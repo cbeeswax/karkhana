@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "grill-217-r2",
+  "stage": "grill",
+  "agent": "factory-grill",
+  "kind": "clean",
+  "from": { "issue": 217, "round": 2, "at": "2026-12-10T21:33:19.956Z", "note": "a later-round CLEAR replayed alone as round 1: job 217's spec-2.md (as spec.md), grill-2.md (as reference.md), issue.md, intake.md and design.md copied unchanged, with no local path or name to redact; round 1 was a REVISE with five gaps, all closed in spec-2.md" },
+  "base": "e09d8e3305eed05234360b4b1bb12c1896da888b",
+  "job": { "title": "[E9.7] Promote L43: give the builder the gate's build-note check as a command", "type": "feature", "risk": "medium", "pain": "low", "surfaces": ["logic", "docs"] },
+  "expected": []
+}
