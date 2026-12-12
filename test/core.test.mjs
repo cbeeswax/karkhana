@@ -106,6 +106,7 @@ import {
   decideHostMerge,
   decideLoopStall,
   decidePanel,
+  decideRecurrence,
   decideRegressionTest,
   decideReplacement,
   decideReroute,
@@ -127,6 +128,7 @@ import {
   extendLessonSet,
   failureSignature,
   filedChild,
+  filesRecord,
   findMark,
   findNotes,
   finishPrDescription,
@@ -214,6 +216,8 @@ import {
   readLessonSet,
   readNotes,
   readSizeEstimate,
+  recurrenceComment,
+  recurrenceRules,
   refreshAtlas,
   regressionPlan,
   relativeLinks,
@@ -271,6 +275,7 @@ import {
   sloppyRatesByMonth,
   sloppyTally,
   slugify,
+  sourceKeyOf,
   specCheckRecord,
   specCodeNames,
   specSectionDiff,
@@ -6398,6 +6403,8 @@ const REQUIRED_ANCHORS = [
   'missingKnownGaps',
   'knownGapsPath',
   'missingRootCause',
+  'decideRecurrence',
+  'escalateAt',
 ];
 const REQUIRED_TRACE_ANCHORS = [
   'tryMerge',
@@ -7829,7 +7836,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'reviewFindingDetails', 'scoreEvalAttempt'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -8132,7 +8139,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-8), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'reviewFindingDetails', 'scoreEvalAttempt']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-10), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -19822,6 +19829,373 @@ test('readSizeEstimate and repoSizeFrom run in linear time on their worst shapes
     'a path of .min': (n) => grRec('1', '0', '.min'.repeat(n)),
   };
   for (const [label, make] of Object.entries(listings)) assertLinear(`repoSizeFrom: ${label}`, (n) => { const text = make(n); return () => repoSizeFrom(text, DEFAULT_CONFIG); });
+});
+
+// ---------------------------------------------------------------- recurring bugs (#112)
+
+const RECUR_AT = '2026-04-01T00:00:00.000Z';
+const RECUR_SUBJECT = { id: 'new', type: 'bug', issue: 7, sourceKey: 'sentry:42', files: ['src/save.js', 'factory/lib/core.mjs'] };
+const RECUR_JOBS = [
+  { id: 'e1', title: 'Crash on save', type: 'bug', issue: 7, stage: 'merged', pr: { url: 'https://example.invalid/o/r/pull/40', number: 40 },
+    changedPaths: ['src/save.js', 'factory/lib/core.mjs'], createdAt: '2026-01-01T00:00:00.000Z',
+    history: [{ stage: 'intake', at: '2026-01-01T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-05T10:00:00.000Z' }] },
+  { id: 'e2', title: 'Crash on save again', type: 'bug', issue: 9, sourceKey: 'sentry:42', stage: 'merged', pr: { url: 'https://example.invalid/o/r/pull/41', number: 41 },
+    changedPaths: ['src/save.js'], createdAt: '2026-01-20T00:00:00.000Z', history: [{ stage: 'merged', at: '2026-02-01T10:00:00.000Z' }] },
+  { id: 'e3', title: 'Save fix attempt', type: 'bug', issue: 9, sourceKey: null, stage: 'rejected', pr: null,
+    createdAt: '2026-01-22T00:00:00.000Z', history: [{ stage: 'rejected', at: '2026-01-25T00:00:00.000Z' }] },
+  { id: 'e4', title: 'Faster load', type: 'feature', issue: 12, sourceKey: null, stage: 'merged', pr: { url: 'https://example.invalid/o/r/pull/50', number: 50 },
+    changedPaths: ['src/save.js', 'docs/a.md'], createdAt: '2026-02-20T00:00:00.000Z', history: [{ stage: 'merged', at: '2026-03-01T00:00:00.000Z' }] },
+  { id: 'e5', title: 'Crash on save, in flight', type: 'bug', issue: 7, sourceKey: null, stage: 'build', pr: null,
+    createdAt: '2026-03-10T00:00:00.000Z', history: [{ stage: 'build', at: '2026-03-11T00:00:00.000Z' }] },
+  { id: 'new', title: 'Crash on save, third time', type: null, issue: 7, sourceKey: 'sentry:42', stage: 'intake', pr: null,
+    createdAt: '2026-04-01T00:00:00.000Z', history: [{ stage: 'intake', at: '2026-04-01T00:00:00.000Z' }] },
+];
+const RECUR_RECORD = {
+  at: '2026-04-01T00:00:00.000Z', status: 'checked', count: 2, escalated: true,
+  fixes: [
+    { id: 'e1', title: 'Crash on save', type: 'bug', issue: 7, pr: 40, prUrl: 'https://example.invalid/o/r/pull/40', outcome: 'merged', at: '2026-01-05T10:00:00.000Z', link: ['issue'], paths: ['src/save.js', 'factory/lib/core.mjs'] },
+    { id: 'e2', title: 'Crash on save again', type: 'bug', issue: 9, pr: 41, prUrl: 'https://example.invalid/o/r/pull/41', outcome: 'merged', at: '2026-02-01T10:00:00.000Z', link: ['issue', 'source'], paths: ['src/save.js'] },
+  ],
+  attempts: [
+    { id: 'e3', title: 'Save fix attempt', type: 'bug', issue: 9, pr: null, prUrl: null, outcome: 'rejected', at: '2026-01-25T00:00:00.000Z', link: ['issue'], paths: null },
+  ],
+  related: [
+    { id: 'e4', title: 'Faster load', type: 'feature', issue: 12, pr: 50, prUrl: 'https://example.invalid/o/r/pull/50', outcome: 'merged', at: '2026-03-01T00:00:00.000Z', link: ['files'], paths: ['src/save.js'] },
+  ],
+};
+const RECUR_UNREADABLE = { at: RECUR_AT, status: 'unreadable', count: 0, escalated: false, fixes: [], attempts: [], related: [] };
+const RECUR_EMPTY = { at: RECUR_AT, status: 'checked', count: 0, escalated: false, fixes: [], attempts: [], related: [] };
+const RECUR_BUG = { type: 'bug', risk: 'low', pain: 'low', surfaces: ['logic'] };
+const recurRevoked = () => { const p = Proxy.revocable({}, {}); p.revoke(); return p.proxy; };
+const recurThrowing = (base, key) => Object.defineProperty({ ...base }, key, { get() { throw new Error(`no ${key}`); }, enumerable: true });
+// Records as the spec's lists write them: title 'x', one history entry at the record's stage, one day apart from 2026-01-02.
+const recurDay = (i) => new Date(Date.UTC(2026, 0, 2 + i)).toISOString();
+const recurRecords = (list) => list.map(({ stage = 'merged', ...r }, i) => ({ title: 'x', stage, history: [{ stage, at: recurDay(i) }], createdAt: recurDay(i), ...r }));
+const recurIds = (list) => list.map((e) => e.id);
+const recurCfg = (recurrence) => mergeConfig(DEFAULT_CONFIG, { recurrence });
+
+test('recurring bugs: sourceKeyOf reads the last qualifying Factory-Source line (#112 AC1, AC2)', () => {
+  const a200 = 'a'.repeat(200);
+  const rows = [
+    ['Crash on save', null],
+    ['Body text.\n\n---\nFactory-Source: sentry:42', 'sentry:42'],
+    ['Factory-Source: sentry:1\nFactory-Source: sentry:42', 'sentry:42'],
+    [`Factory-Source: sentry:42\nFactory-Source: ${a200}a`, 'sentry:42'],
+    ['Factory-Source: sentry:42\n---\nPart of job p (x), ticket "a".', 'sentry:42'],
+    ['Factory-Source:sentry:42', 'sentry:42'],
+    ['Factory-Source: sentry:42  \t', 'sentry:42'],
+    ['factory-source: sentry:42', null],
+    ['  Factory-Source: sentry:42', null],
+    ['> Factory-Source: sentry:42', null],
+    ['Factory-Source:    ', null],
+    [`Factory-Source: ${a200}`, a200],
+    [`Factory-Source: ${a200}a`, null],
+    ['Factory-Source: a\rb', 'a'],
+    ['Factory-Source: a b', null],
+    ['Factory-Source: sentry:42', ' sentry:42'],
+    ['Factory-Source: constructor', 'constructor'],
+    ['Factory-Source: a\r\nFactory-Source: b\r\n', 'b'],
+  ];
+  for (const [text, want] of rows) assert.equal(sourceKeyOf(text), want, JSON.stringify(text));
+  for (const bad of [null, [null], 42, Symbol('x'), undefined, {}]) assert.equal(sourceKeyOf(bad), null);
+});
+
+test('recurring bugs: decideRecurrence links by issue and key, transitively, and counts merged fixes only (#112 AC3)', () => {
+  assert.deepEqual(decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, DEFAULT_CONFIG, RECUR_AT), RECUR_RECORD);
+  const copy = decideRecurrence(RECUR_SUBJECT, [...RECUR_JOBS, { ...RECUR_JOBS[0], title: 'copy' }], DEFAULT_CONFIG, RECUR_AT);
+  assert.deepEqual([copy.count, recurIds(copy.fixes), copy.fixes[0].title], [2, ['e1', 'e2'], 'Crash on save']);
+  assert.equal(decideRecurrence(RECUR_SUBJECT, RECUR_JOBS).at, null, 'no at argument gives a null at');
+  assert.equal(decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, DEFAULT_CONFIG, 5).at, null);
+  // A string issue and a key with a trailing space are no issue and no key.
+  const loose = decideRecurrence({ ...RECUR_SUBJECT, issue: '7', sourceKey: 'sentry:42 ' }, RECUR_JOBS, DEFAULT_CONFIG, RECUR_AT);
+  assert.deepEqual([loose.count, loose.attempts], [0, []]);
+});
+
+test('recurring bugs: a linked split links its children, by issue or by parent, and only a split does (#112 AC27)', () => {
+  const subject = { id: 'new', type: 'bug', issue: 7, sourceKey: null, files: [] };
+  const tracker = recurRecords([{ id: 's', issue: 7, stage: 'split', children: { a: 31, b: 32 } }, { id: 'c1', issue: 31 }, { id: 'c2', issue: 31 }]);
+  const t = decideRecurrence(subject, tracker);
+  assert.deepEqual([t.count, t.escalated, recurIds(t.attempts), t.attempts[0].link], [2, true, ['s'], ['issue']]);
+  assert.deepEqual(t.fixes.map((e) => [e.id, e.link]), [['c1', ['issue', 'parent']], ['c2', ['issue', 'parent']]]);
+  const local = (stage) => recurRecords([{ id: 'p', issue: 7, stage }, { id: 't1', issue: null, parent: 'p' }, { id: 't2', issue: null, parent: 'p' }]);
+  const l = decideRecurrence(subject, local('split'));
+  assert.deepEqual([l.count, l.escalated, l.fixes.map((e) => [e.id, e.link])], [2, true, [['t1', ['parent']], ['t2', ['parent']]]]);
+  const rejected = decideRecurrence(subject, local('rejected'));
+  assert.deepEqual([rejected.count, recurIds(rejected.attempts), rejected.fixes], [0, ['p'], []]);
+  const loose = recurRecords([{ id: 's', issue: 7, stage: 'split', children: { a: '31', b: 0 } }, { id: 'c1', issue: 31 }, { id: 'c2', issue: 31 }]);
+  assert.equal(decideRecurrence(subject, loose).count, 0);
+  // AC10's tracker child: the subject is the split's child, which does not link the split.
+  const parent = { id: 'p', title: 'x', issue: 29, stage: 'split', children: { api: 30 }, history: [{ stage: 'split', at: recurDay(0) }] };
+  const child = decideRecurrence({ ...subject, issue: 30 }, [parent]);
+  assert.deepEqual([child.count, child.attempts], [0, []]);
+});
+
+test('recurring bugs: files shared with merged jobs list related jobs, never counted, minus common files (#112 AC4)', () => {
+  assert.deepEqual(decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, recurCfg({ commonFileJobs: 3 }), RECUR_AT).related, []);
+  const six = [1, 2, 3, 4, 5, 6].map((k) => ({ id: `r${k}`, title: 'x', issue: null, sourceKey: null, stage: 'merged', changedPaths: ['src/save.js'], history: [{ stage: 'merged', at: `2026-01-0${k}T00:00:00.000Z` }] }));
+  const subject = { id: 'new', type: 'bug', issue: null, sourceKey: null, files: ['src/save.js'] };
+  const wide = decideRecurrence(subject, six, recurCfg({ commonFileJobs: 10 }));
+  assert.deepEqual([recurIds(wide.related), wide.count, wide.escalated], [['r6', 'r5', 'r4', 'r3', 'r2'], 0, false]);
+  assert.deepEqual(wide.related[0], { id: 'r6', title: 'x', type: null, issue: null, pr: null, prUrl: null, outcome: 'merged', at: '2026-01-06T00:00:00.000Z', link: ['files'], paths: ['src/save.js'] });
+  assert.deepEqual(decideRecurrence(subject, six).related, []);
+  // Compared lower-cased, in the subject's spelling.
+  const upper = decideRecurrence({ ...subject, files: ['SRC/Save.js'] }, six.slice(0, 2));
+  assert.deepEqual(upper.related.map((e) => e.paths), [['SRC/Save.js'], ['SRC/Save.js']]);
+  // e1 and e2 share src/save.js but are listed only as fixes.
+  assert.deepEqual(recurIds(RECUR_RECORD.related), ['e4']);
+  const jobs = RECUR_JOBS.map((j) => (j.id === 'e4' ? { ...j, changedPaths: [5, null, 'src/save.js'] } : j));
+  assert.deepEqual(decideRecurrence(RECUR_SUBJECT, jobs, DEFAULT_CONFIG, RECUR_AT).related, RECUR_RECORD.related);
+});
+
+test('recurring bugs: count is the merged fixes, and escalation needs escalateAt above 0 (#112 AC5)', () => {
+  const subject = { id: 'new', type: 'bug', issue: 7, sourceKey: null, files: [] };
+  const run = (stages, cfg = DEFAULT_CONFIG) => decideRecurrence(subject, recurRecords(stages.map((stage, i) => ({ id: `j${i}`, issue: 7, stage }))), cfg);
+  const pick = (r) => [r.count, r.escalated, r.attempts.length];
+  assert.deepEqual(pick(run(['merged', 'merged'])), [2, true, 0]);
+  assert.deepEqual(pick(run(['merged'])), [1, false, 0]);
+  assert.deepEqual(pick(run(['merged', 'rejected', 'rejected'])), [1, false, 2]);
+  assert.deepEqual(pick(run(['merged', 'merged'], recurCfg({ escalateAt: 0 }))), [2, false, 0]);
+  assert.deepEqual(pick(run(['merged'], recurCfg({ escalateAt: 1 }))), [1, true, 0]);
+});
+
+test('recurring bugs: decideRecurrence guards every read and never throws (#112 AC6)', () => {
+  for (const subject of [null, [null], Symbol('x'), { ...RECUR_SUBJECT, type: 'feature' }, recurThrowing(RECUR_SUBJECT, 'type'), recurThrowing(RECUR_SUBJECT, 'files'), recurRevoked()]) {
+    assert.equal(decideRecurrence(subject, RECUR_JOBS, DEFAULT_CONFIG, RECUR_AT), null);
+  }
+  const trapped = new Proxy([1, 2], { get() { throw new Error('trap'); } });
+  for (const jobs of [null, 'x', 42, {}, trapped, recurRevoked()]) assert.deepEqual(decideRecurrence(RECUR_SUBJECT, jobs, DEFAULT_CONFIG, RECUR_AT), RECUR_UNREADABLE);
+  assert.deepEqual(decideRecurrence(RECUR_SUBJECT, [null], DEFAULT_CONFIG, RECUR_AT), RECUR_EMPTY);
+  for (const cfg of [null, recurThrowing(DEFAULT_CONFIG, 'recurrence'), recurRevoked()]) assert.deepEqual(decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, cfg, RECUR_AT), RECUR_RECORD);
+  const noIssue = decideRecurrence(RECUR_SUBJECT, [recurThrowing(RECUR_JOBS[0], 'issue'), ...RECUR_JOBS.slice(1)], DEFAULT_CONFIG, RECUR_AT);
+  assert.deepEqual([noIssue.count, recurIds(noIssue.fixes)], [1, ['e2']]);
+  const revoked = decideRecurrence(RECUR_SUBJECT, [recurRevoked(), ...RECUR_JOBS.slice(1)], DEFAULT_CONFIG, RECUR_AT);
+  assert.deepEqual([revoked.status, revoked.count, recurIds(revoked.fixes), recurIds(revoked.attempts)], ['checked', 1, ['e2'], ['e3']]);
+});
+
+test('recurring bugs: recurrenceRules reads usable values and the config key sits after playbooks (#112 AC7, AC11)', () => {
+  const keys = Object.keys(DEFAULT_CONFIG);
+  assert.deepEqual(DEFAULT_CONFIG.recurrence, { escalateAt: 2, commonFileJobs: 5 });
+  assert.equal(keys[keys.indexOf('playbooks') + 1], 'recurrence');
+  assert.equal(keys.at(-1), 'growth');
+  const defaults = { escalateAt: 2, commonFileJobs: 5 };
+  for (const raw of [null, [null], undefined, Symbol('x'), recurRevoked(), { escalateAt: -1, commonFileJobs: 2.5 }, recurThrowing({ commonFileJobs: 5 }, 'escalateAt')]) assert.deepEqual(recurrenceRules(raw), defaults);
+  assert.deepEqual(recurrenceRules({ escalateAt: 0, commonFileJobs: 0 }), { escalateAt: 0, commonFileJobs: 5 });
+  assert.deepEqual(recurrenceRules({ escalateAt: 3, commonFileJobs: 1 }), { escalateAt: 3, commonFileJobs: 1 });
+  assert.deepEqual(recurrenceRules({ escalateAt: 2 ** 53, commonFileJobs: '3' }), defaults);
+  assert.deepEqual(Object.keys(DEFAULT_CONFIG.playbooks.bug.skills), ['design', 'spec', 'builder']);
+  assert.deepEqual(DEFAULT_CONFIG.playbooks.bug.skills.design, ['diagnosing-bugs', 'codebase-design']);
+});
+
+test('recurring bugs: an escalated recurrence adds the design stage and the plan review, in the fast lane and under never (#112 AC8)', () => {
+  const low = { type: 'bug', risk: 'low', pain: 'low', surfaces: ['logic'] };
+  const today = planJob(low);
+  assert.deepEqual(today.stages, ['intake', 'spec', 'spec check', 'build', 'gate', 'review (code, qa)', 'approve']);
+  const up = planJob({ ...low, recurrence: { escalated: true } });
+  assert.deepEqual(up.stages, ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve']);
+  assert.deepEqual([up.design, up.planReview, up.specCheck, up.lane], [true, true, true, false]);
+  assert.deepEqual(Object.keys(up), Object.keys(today));
+  for (const recurrence of [{ escalated: false }, null, { escalated: 'true' }, [null]]) assert.deepEqual(planJob({ ...low, recurrence }), today);
+  const lane = mergeConfig(DEFAULT_CONFIG, { fastLane: { types: ['bug'] } });
+  const docs = { ...low, surfaces: ['docs'] };
+  const fast = planJob({ ...docs, recurrence: { escalated: true } }, lane);
+  assert.deepEqual([fast.lane, fast.specCheck, fast.reviewers.map((r) => r.name)], [true, false, ['code']]);
+  assert.deepEqual(fast.stages, ['intake', 'design', 'spec', 'human plan review', 'build', 'gate', 'review (code)', 'approve']);
+  assert.deepEqual(planJob(docs, lane).stages, ['intake', 'spec', 'build', 'gate', 'review (code)', 'approve']);
+  assert.equal(planJob({ ...low, recurrence: { escalated: true } }, mergeConfig(DEFAULT_CONFIG, { planReview: 'never' })).planReview, true);
+});
+
+test('recurring bugs: acceptedPlan reads the history with the caller config and stores the recurrence after plan (#112 AC9)', () => {
+  const history = { self: { id: 'new', issue: 7, sourceKey: 'sentry:42' }, jobs: RECUR_JOBS, at: RECUR_AT };
+  const cfg = recurCfg({ escalateAt: 3, commonFileJobs: 3 });
+  const held = acceptedPlan(RECUR_BUG, cfg, RECUR_SUBJECT.files, '', history);
+  assert.deepEqual([held.stage, held.fields.planReview], ['spec', false]);
+  assert.deepEqual(held.fields.recurrence, decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, cfg, RECUR_AT));
+  assert.deepEqual([held.fields.recurrence.count, held.fields.recurrence.escalated, held.fields.recurrence.related], [2, false, []]);
+  const up = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', history);
+  assert.deepEqual([up.stage, up.fields.planReview], ['design', true]);
+  assert.deepEqual(up.fields.recurrence, RECUR_RECORD);
+  assert.deepEqual(Object.keys(up.fields).slice(-2), ['plan', 'recurrence']);
+  const noSelf = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', { jobs: RECUR_JOBS, at: RECUR_AT }).fields.recurrence;
+  assert.deepEqual([noSelf.count, noSelf.escalated, recurIds(noSelf.related)], [0, false, ['e4', 'e2', 'e1']]);
+  assert.deepEqual(noSelf.related[2].paths, ['src/save.js', 'factory/lib/core.mjs']);
+  const feature = { ...RECUR_BUG, type: 'feature' };
+  for (const [c, h] of [[feature, history], [RECUR_BUG, null], [RECUR_BUG, undefined], [RECUR_BUG, [null]], [RECUR_BUG, 'x']]) {
+    const plan = acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', h);
+    assert.deepEqual(plan, acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files));
+    assert.equal(Object.hasOwn(plan.fields, 'recurrence'), false);
+  }
+});
+
+test('recurring bugs: a pre-scoped ticket and a tracker child pass the history on (#112 AC10)', () => {
+  const blank = decideTicketIntake({ classification: RECUR_BUG, body: 'Fix it.' }, DEFAULT_CONFIG, { self: { id: null, issue: null, sourceKey: null }, jobs: RECUR_JOBS, at: RECUR_AT });
+  assert.deepEqual([blank.fields.recurrence.status, blank.fields.recurrence.count], ['checked', 0]);
+  const keyed = decideTicketIntake({ classification: RECUR_BUG, body: 'Fix it.' }, DEFAULT_CONFIG, { self: { id: null, issue: null, sourceKey: 'sentry:42' }, jobs: RECUR_JOBS, at: RECUR_AT });
+  assert.deepEqual([keyed.fields.recurrence.count, keyed.fields.recurrence.escalated, keyed.stage], [2, true, 'design']);
+  assert.ok(!keyed.fields.plan.stages.includes('intake'));
+  const parent = { id: 'p', title: 'Parent', issue: 29, stage: 'split', children: { api: 30 }, childClassifications: { api: RECUR_BUG } };
+  const jobs = [parent, ...RECUR_JOBS];
+  const child = decideTrackerChildIntake(30, jobs, DEFAULT_CONFIG, { self: { id: null, issue: 30, sourceKey: 'sentry:42' }, jobs, at: RECUR_AT });
+  assert.deepEqual([child.skip, child.fields.recurrence.count, child.fields.recurrence.escalated, child.stage], [true, 2, true, 'design']);
+  assert.ok(!child.fields.plan.stages.includes('intake'));
+  assert.equal(Object.hasOwn(decideTrackerChildIntake(30, jobs).fields, 'recurrence'), false);
+  assert.equal(Object.hasOwn(decideTicketIntake({ classification: RECUR_BUG }).fields, 'recurrence'), false);
+});
+
+const RECUR_BRIEF_SECTION = [
+  '## Earlier fixes of this bug', '',
+  'This bug has been fixed 2 times before and came back. The earlier fixes did not hold. Find out why each one did not hold, from its pull request and the files it changed, before you design or build a new one.', '',
+  '- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Title: `Crash on save`. Changed: `src/save.js`, `factory/lib/core.mjs`.',
+  '- `e2`: merged 2026-02-01, issue #9, PR #41 `https://example.invalid/o/r/pull/41`, linked by the same issue and the same Factory-Source key. Title: `Crash on save again`. Changed: `src/save.js`.',
+  '- `e3`: rejected 2026-01-25, issue #9, linked by the same issue. Title: `Save fix attempt`. Its changed files were not recorded.', '',
+  '### Earlier jobs that changed the same files (not counted as this bug)', '',
+  '- `e4`: merged 2026-03-01, issue #12, PR #50 `https://example.invalid/o/r/pull/50`, linked by shared files. Title: `Faster load`. Shared files: `src/save.js`.', '',
+  '',
+].join('\n');
+// The brief's section for a record, cut out between its heading and the lessons; '' when it has none.
+const recurSection = (recurrence, role = null) => {
+  const text = renderBrief({ ...briefJob, recurrence }, [briefLesson], DEFAULT_CONFIG, [], role, null, null, true, true);
+  const from = text.indexOf('## Earlier fixes of this bug');
+  return from < 0 ? '' : text.slice(from, text.indexOf('## Lessons from earlier jobs'));
+};
+
+test('recurring bugs: every brief lists the earlier fixes after the atlas and notes pointers (#112 AC12)', () => {
+  for (const role of [null, ...BRIEF_ROLES]) assert.equal(recurSection(RECUR_RECORD, role), RECUR_BRIEF_SECTION, role);
+  const text = renderBrief({ ...briefJob, recurrence: RECUR_RECORD }, [briefLesson], DEFAULT_CONFIG, [], null, null, null, true, true);
+  assert.ok(text.indexOf('## Repo atlas') < text.indexOf('## Research notes'));
+  assert.ok(text.indexOf('## Research notes') < text.indexOf('## Earlier fixes of this bug'));
+  const odd = { id: 'x`y', outcome: 'other', at: 'soon', link: ['files', 'constructor', 'issue'], paths: [], title: 'a\nb', pr: 3, prUrl: 5 };
+  const bare = recurSection({ ...RECUR_RECORD, fixes: [odd], attempts: [], related: [] });
+  assert.ok(bare.includes('- ``x`y``:, PR #3, linked by shared files and the same issue. Title: `a b`. Changed: none.\n'), bare);
+});
+
+test('recurring bugs: the section lead follows the first rule that applies, and a record that is not well formed adds nothing (#112 AC13, AC28)', () => {
+  const plain = renderBrief(briefJob, [briefLesson]);
+  const lead = (r) => recurSection(r).split('\n')[2] ?? '';
+  for (const recurrence of [undefined, null, [null], 'x', { status: 'unreadable' }, { ...RECUR_RECORD, count: 1.5 }, { ...RECUR_RECORD, escalated: 'yes' }, { ...RECUR_RECORD, status: 'done' }, { ...RECUR_RECORD, related: {} }]) {
+    assert.equal(renderBrief({ ...briefJob, recurrence }, [briefLesson]), plain, JSON.stringify(recurrence));
+  }
+  assert.equal(recurSection(RECUR_UNREADABLE), '## Earlier fixes of this bug\n\nThe factory could not read the earlier jobs, so it does not know whether this bug was fixed before.\n\n');
+  const oneFix = 'This bug has been fixed 1 time before and came back. Read what each earlier fix changed, and why it did not hold, before you start.';
+  assert.equal(recurSection({ ...RECUR_RECORD, fixes: [null], attempts: [], related: [], count: 1, escalated: false }), `## Earlier fixes of this bug\n\n${oneFix}\n\n`);
+  assert.equal(lead({ ...RECUR_RECORD, fixes: [null], count: 1, escalated: false }), oneFix);
+  assert.equal(lead({ ...RECUR_RECORD, escalated: false }), 'This bug has been fixed 2 times before and came back. Read what each earlier fix changed, and why it did not hold, before you start.');
+  assert.equal(lead({ ...RECUR_RECORD, fixes: [], count: 0, escalated: false }), 'No earlier job fixed this bug, but 1 earlier job on it ended without a merge. Read why before you start.');
+  assert.equal(lead({ ...RECUR_RECORD, fixes: [], attempts: [...RECUR_RECORD.attempts, RECUR_RECORD.attempts[0]], count: 0, escalated: false }), 'No earlier job fixed this bug, but 2 earlier jobs on it ended without a merge. Read why before you start.');
+  assert.equal(lead({ ...RECUR_RECORD, fixes: [], attempts: [null], count: 0, escalated: false }), 'No earlier job on this bug was found.');
+  assert.equal(recurSection({ ...RECUR_EMPTY, attempts: [null], related: [7] }), '');
+  // An escalated record with count 0 does not get the escalated lead.
+  assert.equal(lead({ ...RECUR_RECORD, fixes: [], count: 0 }), 'No earlier job fixed this bug, but 1 earlier job on it ended without a merge. Read why before you start.');
+  const titled = recurSection({ ...RECUR_RECORD, fixes: [{ ...RECUR_RECORD.fixes[0], title: 5 }] });
+  assert.ok(titled.includes('- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Changed: `src/save.js`, `factory/lib/core.mjs`.\n'), titled);
+  const nulled = recurSection({ ...RECUR_RECORD, fixes: [null, RECUR_RECORD.fixes[1]] });
+  assert.deepEqual(nulled.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(0, 6)), ['- `e2`', '- `e3`', '- `e4`']);
+  assert.ok(nulled.includes('This bug has been fixed 2 times before and came back. The earlier fixes did not hold.'));
+});
+
+test('recurring bugs: titles, pull request urls and paths are bounded before they are stored or shown (#112 privacy review)', () => {
+  const long = 'T'.repeat(250);
+  const wide = 'p'.repeat(301);
+  const withUser = ['https://u:p', 'host.invalid/o/r/pull/40'].join('@');
+  const urls = [['http://host.invalid/o/r/pull/40', null], [withUser, null], ['https://host.invalid/a b', null], [`https://${'a'.repeat(293)}`, null], [`https://${'a'.repeat(292)}`, `https://${'a'.repeat(292)}`], [RECUR_JOBS[0].pr.url, RECUR_JOBS[0].pr.url]];
+  for (const [url, want] of urls) {
+    const jobs = RECUR_JOBS.map((j) => (j.id === 'e1' ? { ...j, title: long, pr: { ...j.pr, url }, changedPaths: [wide, 'src/save.js'] } : j));
+    const e1 = decideRecurrence(RECUR_SUBJECT, jobs, DEFAULT_CONFIG, RECUR_AT).fixes[0];
+    assert.deepEqual([e1.title, e1.prUrl, e1.paths], ['T'.repeat(200), want, ['src/save.js']], url);
+  }
+  // A title cut inside a surrogate pair does not keep half of it.
+  const pair = decideRecurrence(RECUR_SUBJECT, RECUR_JOBS.map((j) => (j.id === 'e1' ? { ...j, title: `${'T'.repeat(199)}😀` } : j)), DEFAULT_CONFIG, RECUR_AT);
+  assert.ok(pair.fixes[0].title.isWellFormed());
+  // A subject file over the bound is not compared, so it is never shown as a shared file.
+  assert.deepEqual(decideRecurrence({ ...RECUR_SUBJECT, files: [wide] }, RECUR_JOBS.map((j) => (j.id === 'e4' ? { ...j, changedPaths: [wide] } : j)), DEFAULT_CONFIG, RECUR_AT).related, []);
+  // A stored record read for the brief is bounded the same way, and shows at most 20 paths.
+  const stored = { ...RECUR_RECORD.fixes[0], title: long, prUrl: withUser, paths: [wide, ...Array.from({ length: 25 }, (_, i) => `f${i}.js`)] };
+  const line = recurSection({ ...RECUR_RECORD, fixes: [stored], attempts: [], related: [] }).split('\n').find((l) => l.startsWith('- '));
+  assert.equal(line, `- \`e1\`: merged 2026-01-05, issue #7, PR #40, linked by the same issue. Title: \`${'T'.repeat(200)}\`. Changed: ${Array.from({ length: 20 }, (_, i) => `\`f${i}.js\``).join(', ')}.`);
+});
+
+test('recurring bugs: recurrenceComment names the fixes by issue and pull request only (#112 AC14, AC28)', () => {
+  assert.equal(recurrenceComment(RECUR_RECORD), ' This bug was fixed before in #7 (PR #40), #9 (PR #41). Those fixes did not hold, so the plan has a design stage and a human plan review.');
+  for (const r of [null, [null], Symbol('x'), { status: 'unreadable' }, { ...RECUR_RECORD, count: 1.5 }, { ...RECUR_RECORD, escalated: 'yes' }, RECUR_EMPTY, { ...RECUR_EMPTY, attempts: RECUR_RECORD.attempts }, recurThrowing(RECUR_RECORD, 'fixes')]) {
+    assert.equal(recurrenceComment(r), '');
+  }
+  assert.equal(recurrenceComment(RECUR_UNREADABLE), ' The factory could not read its earlier jobs, so it could not check whether this bug was fixed before.');
+  assert.equal(recurrenceComment({ ...RECUR_RECORD, fixes: [null], count: 1, escalated: false }), ' This bug was fixed 1 time before.');
+  assert.equal(recurrenceComment({ ...RECUR_RECORD, fixes: [null, RECUR_RECORD.fixes[1]], escalated: false }), ' This bug was fixed before in #9 (PR #41).');
+  const kinds = [{ id: 'a', issue: 3 }, { id: 'b', pr: 4 }, { id: 'c' }, { id: 'd', issue: 0, pr: 1.5 }];
+  assert.equal(recurrenceComment({ ...RECUR_EMPTY, count: 4, fixes: kinds }), ' This bug was fixed before in #3, PR #4, a local job, a local job.');
+  assert.ok(!recurrenceComment(RECUR_RECORD).includes('Crash') && !recurrenceComment(RECUR_RECORD).includes('e1'));
+});
+
+test('recurring bugs: planReviewReason says the earlier fixes did not hold for an escalated job (#112 AC15)', () => {
+  const first = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+  assert.equal(planReviewReason({ recurrence: RECUR_RECORD }), `${first} This bug came back after 2 earlier fixes (#7 (PR #40), #9 (PR #41)): they did not hold.`);
+  for (const job of [null, [null], {}, { recurrence: { ...RECUR_RECORD, escalated: false } }, { recurrence: { status: 'unreadable' } }, recurThrowing({}, 'recurrence'), { recurrence: { ...RECUR_RECORD, fixes: [], count: 0 } }]) {
+    assert.equal(planReviewReason(job), first);
+  }
+  assert.equal(planReviewReason({ recurrence: { ...RECUR_RECORD, fixes: [null], count: 1 } }), `${first} This bug came back after 1 earlier fix: they did not hold.`);
+});
+
+test('recurring bugs: a merge records at most 300 changed paths (#112 AC16)', () => {
+  const files = Array.from({ length: 301 }, (_, i) => `f${i}.js`);
+  const rec = filesRecord(files);
+  assert.deepEqual([rec.filesChanged, rec.changedPaths.length, rec.changedPaths.at(-1)], [301, 300, 'f299.js']);
+  assert.deepEqual(filesRecord(['hello.txt']), { filesChanged: 1, changedPaths: ['hello.txt'] });
+});
+
+test('recurring bugs: the boundary probes of escalation through acceptedPlan (#112 Boundary probes)', () => {
+  const base = (jobs, { cfg = DEFAULT_CONFIG, issue = 7, sourceKey = null, files = [], surfaces = ['logic'] } = {}) => {
+    const f = acceptedPlan({ ...RECUR_BUG, surfaces }, cfg, files, '', { self: { id: 'new', issue, sourceKey }, jobs, at: RECUR_AT }).fields;
+    return [f.recurrence.count, f.recurrence.escalated, f.plan.design, f.planReview];
+  };
+  const pass = (n) => [n, false, false, false];
+  const hold = (n) => [n, true, true, true];
+  const recs = (list) => recurRecords(list.map((r, i) => ({ id: `p${i + 1}`, sourceKey: null, ...r })));
+  const merged = (n, issue = 7) => recs(Array.from({ length: n }, () => ({ issue })));
+  // S1: the issue number.
+  assert.deepEqual(base(merged(2, null)), pass(0));
+  const sharing = recs([{ issue: null, changedPaths: ['src/save.js'] }, { issue: null, changedPaths: ['src/save.js'] }]);
+  assert.deepEqual(base(sharing, { files: ['src/save.js'] }), pass(0));
+  assert.equal(acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, ['src/save.js'], '', { self: { id: 'new', issue: 7, sourceKey: null }, jobs: sharing, at: RECUR_AT }).fields.recurrence.related.length, 2);
+  assert.deepEqual(base(merged(2)), hold(2));
+  const split = recurRecords([{ id: 's', issue: 7, stage: 'split', children: { a: 31 } }, { id: 'p1', issue: 31 }, { id: 'p2', issue: 31 }]);
+  assert.deepEqual(base(split), hold(2));
+  assert.deepEqual(base(merged(2), { cfg: mergeConfig(DEFAULT_CONFIG, { fastLane: { types: ['bug'] } }), surfaces: ['docs'] }), hold(2));
+  assert.deepEqual(base(recs([{ issue: '7' }, { issue: 7 }])), pass(1));
+  assert.deepEqual(base(recs([{ issue: 7, stage: 'rejected' }, { issue: 7 }])), pass(1));
+  const once = recs([{ issue: 7 }]);
+  assert.deepEqual(base([once[0], once[0]]), pass(1));
+  assert.deepEqual(base(merged(2, 123456), { issue: 123456 }), hold(2));
+  assert.deepEqual(base(merged(2, 0), { issue: 0 }), pass(0));
+  assert.deepEqual(base(merged(2, 2 ** 53 - 1), { issue: 2 ** 53 - 1 }), hold(2));
+  assert.deepEqual(base(merged(2, 2 ** 53), { issue: 2 ** 53 }), pass(0));
+  // S2: the subject's key comes from the issue text; the two records carry issue null and the key sentry:42 unless named.
+  const keyed = (text, key = 'sentry:42') => base(recs([{ issue: null, sourceKey: key }, { issue: null, sourceKey: key }]), { issue: null, sourceKey: sourceKeyOf(text) });
+  assert.deepEqual(keyed('Crash on save'), pass(0));
+  assert.deepEqual(keyed('Factory-Source: sentry:1\nFactory-Source: sentry:42'), hold(2));
+  assert.deepEqual(keyed('Factory-Source: sentry:42\nFactory-Source: sentry:1'), pass(0));
+  for (const text of ['factory-source: sentry:42', '  Factory-Source: sentry:42', '> Factory-Source: sentry:42']) assert.deepEqual(keyed(text), pass(0), text);
+  assert.deepEqual(keyed('Factory-Source:sentry:42'), hold(2));
+  assert.deepEqual(keyed('Factory-Source: sentry:42  \t'), hold(2));
+  assert.deepEqual(keyed('Factory-Source: constructor', 'constructor'), hold(2));
+  assert.deepEqual(keyed(`Factory-Source: ${'a'.repeat(200)}`, 'a'.repeat(200)), hold(2));
+  assert.deepEqual(keyed(`Factory-Source: ${'a'.repeat(201)}`, 'a'.repeat(201)), pass(0));
+  // S3: the config's escalateAt against the merged fixes.
+  const at = (recurrence, n) => base(merged(n), { cfg: recurrence === undefined ? DEFAULT_CONFIG : recurCfg(recurrence) });
+  assert.deepEqual(at(undefined, 2), hold(2));
+  assert.deepEqual(base(merged(2), { cfg: recurThrowing(DEFAULT_CONFIG, 'recurrence') }), hold(2));
+  assert.deepEqual(base(merged(1), { cfg: mergeConfig(recurCfg({ escalateAt: 3 }), { recurrence: { escalateAt: 1 } }) }), hold(1));
+  for (const recurrence of [{ escalateAt: '1' }, { escalateat: 1 }, { escalateAt: true }]) assert.deepEqual(at(recurrence, 1), pass(1), JSON.stringify(recurrence));
+  assert.deepEqual(at({ escalateAt: 3 }, 3), hold(3));
+  assert.deepEqual(at({ escalateAt: 2 }, 4), hold(4));
+  assert.deepEqual(at({ escalateAt: 0 }, 2), pass(2));
+  assert.deepEqual(at({ escalateAt: 2 ** 53 - 1 }, 2), pass(2));
+  assert.deepEqual(at({ escalateAt: 2 ** 53 }, 2), hold(2));
+  assert.deepEqual(at({ escalateAt: 2 }, 0), pass(0));
+  assert.deepEqual(at({ escalateAt: 2 }, 500), hold(500));
+  // R1 and R2: the edges of fixes >= escalate and escalate > 0.
+  assert.deepEqual(at({ escalateAt: 2 }, 2), hold(2));
+  assert.deepEqual(at({ escalateAt: 2 }, 1), pass(1));
+  assert.deepEqual(at({ escalateAt: 1 }, 1), hold(1));
 });
 
 // ---------------------------------------------------------------- design triggers (#115)

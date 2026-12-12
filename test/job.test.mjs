@@ -27,6 +27,7 @@ import {
   matchesAny,
   mergeConfig,
   parseGrill,
+  planReviewReason,
   renderBriefs,
   renderCodeDecision,
   renderPrescopedIntake,
@@ -309,6 +310,7 @@ test('happy path: a low-risk local job is built, gated, reviewed and auto-merged
     const s = r.state(id);
     assert.equal(s.stage, 'merged');
     assert.equal(s.mergedBy, 'factory');
+    assert.deepEqual([s.filesChanged, s.changedPaths], [1, ['hello.txt']], 'the merge records the paths it changed (#112 AC16)');
     assert.equal(s.learn, 'none', 'a job with no mistakes has nothing to learn');
     assert.deepEqual(parents(r, 'main')[1], lastGate.head, 'the merge names the pinned commit');
     assert.equal(r.g('log', '-1', '--format=%s', 'main').trim(), `Merge ${s.branch}: Add hello file`);
@@ -4596,6 +4598,8 @@ test('tracker child: a recorded child starts planned and its issue cannot change
       [s.stage, s.prevStage, s.waitingFor, s.issue, s.source, s.type, s.risk, s.pain, s.surfaces, s.planReview, s.classifiedBy],
       ['spec', null, null, 101, 'issue', 'bug', 'low', 'low', ['logic'], false, 'decompose'],
     );
+    // #112 AC20: a bug child is planned with its recurrence checked; its body carries no Factory-Source key.
+    assert.deepEqual([s.recurrence.status, s.recurrence.count, s.sourceKey], ['checked', 0, null]);
     assert.deepEqual(s.reviewers.map((x) => x.name), ['code', 'qa']);
     assert.deepEqual(s.plan.stages, ['spec', 'spec check', 'build', 'gate', 'review (code, qa)', 'approve']);
     assert.deepEqual(['parent', 'ticket', 'dependsOn'].filter((k) => Object.hasOwn(s, k)), []);
@@ -4611,7 +4615,7 @@ test('tracker child: a recorded child starts planned and its issue cannot change
     const docs = r.job('create', '102', '--no-setup');
     assert.equal(docs.code, 0, docs.out);
     const d = r.state('102-billing-docs');
-    assert.deepEqual([d.stage, d.planReview], ['design', true]);
+    assert.deepEqual([d.stage, d.planReview, Object.hasOwn(d, 'recurrence')], ['design', true, false]);
     assert.deepEqual(d.reviewers.map((x) => x.name), ['code', 'qa', 'security', 'architecture']);
     assert.match(docs.out, /^NEXT:.*factory-design/m);
     h.host(issue(103, 'Billing page'));
@@ -9132,5 +9136,109 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const ruled = JSON.parse(r.job('stats').out).growth;
     assert.deepEqual(ruled, growthStats(records, { overFactor: 5, minExcess: 0 }));
     assert.deepEqual(ruled.over.map((o) => o.id), ['gd']);
+  } finally { r.cleanup(); }
+});
+
+// ---------------------------------------------------------------- recurring bugs (#112)
+
+const RECUR_SEEDS_LOCAL = [
+  { id: 'old-1', title: 'Seeded fix one', issue: null, url: null, source: 'local', sourceKey: 'sentry:42', stage: 'merged', type: 'bug', round: 1, pr: null,
+    history: [{ stage: 'intake', at: '2026-01-01T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-05T00:00:00.000Z' }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', mistakes: [], sloppyWork: [], usage: [], learn: 'done' },
+  { id: 'old-2', title: 'Seeded fix two', issue: null, url: null, source: 'local', sourceKey: 'sentry:42', stage: 'merged', type: 'bug', round: 1, pr: null,
+    history: [{ stage: 'intake', at: '2026-01-02T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-06T00:00:00.000Z' }],
+    createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-06T00:00:00.000Z', mistakes: [], sloppyWork: [], usage: [], learn: 'done' },
+];
+const RECUR_SEEDS_HOST = [
+  { id: 'old-1', title: 'Seeded fix one', issue: 7, url: 'https://example.invalid/o/r/issues/7', source: 'issue', sourceKey: null, stage: 'merged', type: 'bug', round: 1,
+    pr: { number: 40, url: 'https://example.invalid/o/r/pull/40' },
+    history: [{ stage: 'intake', at: '2026-01-01T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-05T00:00:00.000Z' }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', mistakes: [], sloppyWork: [], usage: [], learn: 'done' },
+  { id: 'old-2', title: 'Seeded fix two', issue: 7, url: 'https://example.invalid/o/r/issues/7', source: 'issue', sourceKey: null, stage: 'merged', type: 'bug', round: 1,
+    pr: { number: 41, url: 'https://example.invalid/o/r/pull/41' },
+    history: [{ stage: 'intake', at: '2026-01-02T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-06T00:00:00.000Z' }],
+    createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-06T00:00:00.000Z', mistakes: [], sloppyWork: [], usage: [], learn: 'done' },
+];
+const RECUR_SEED_SOURCE = { id: 'old-src', title: 'Seeded keyed fix', issue: null, url: null, source: 'local', sourceKey: 'sentry:42', stage: 'merged', type: 'bug', round: 1, pr: null,
+  history: [{ stage: 'intake', at: '2026-01-01T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-05T00:00:00.000Z' }],
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-05T00:00:00.000Z', mistakes: [], sloppyWork: [], usage: [], learn: 'done' };
+const RECUR_SECTION = '## Earlier fixes of this bug';
+const RECUR_ACCEPT = ['--decision', 'accept', '--type', 'bug', '--risk', 'low', '--pain', 'low', '--surfaces', 'logic', '--reason', 'fine'];
+
+/** Writes each seeded job record as factory/jobs/<id>/job.json, as an earlier job on this machine left it. */
+function recurSeed(r, records) {
+  for (const rec of records) {
+    mkdirSync(join(r.root, 'factory', 'jobs', rec.id), { recursive: true });
+    writeFileSync(join(r.root, 'factory', 'jobs', rec.id, 'job.json'), JSON.stringify(rec));
+  }
+}
+
+test('recurring bugs: a job records its Factory-Source key, and a bug fixed twice before gets a design stage and a plan review (#112 AC17, AC18)', () => {
+  const r = makeRepo();
+  try {
+    assert.equal(r.job('create', '--title', 'Plain', '--body', 'Crash on save', '--no-setup').code, 0);
+    assert.equal(r.state('L1-plain').sourceKey, null);
+    recurSeed(r, RECUR_SEEDS_LOCAL);
+    const made = r.job('create', '--title', 'Crash', '--body', 'Crash on save\nFactory-Source: sentry:42', '--no-setup');
+    assert.equal(made.code, 0, made.out);
+    const id = 'L2-crash';
+    assert.equal(JSON.parse(r.job('list', '--json').out).at(-1).id, id);
+    const keys = Object.keys(r.state(id));
+    assert.deepEqual([r.state(id).sourceKey, keys[keys.indexOf('source') + 1]], ['sentry:42', 'sourceKey']);
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const accepted = r.job('intake', id, ...RECUR_ACCEPT);
+    assert.equal(accepted.code, 0, accepted.out);
+    let s = r.state(id);
+    assert.deepEqual([s.stage, s.planReview, s.recurrence.count, s.recurrence.escalated], ['design', true, 2, true]);
+    assert.deepEqual(s.recurrence.fixes.map((f) => [f.id, f.link]), [['old-1', ['source']], ['old-2', ['source']]]);
+    for (const brief of ['brief.md', 'brief-design.md']) assert.ok(jobText(r, id, brief).includes(RECUR_SECTION), brief);
+    r.jobFile(id, 'design.md', '# Design\n');
+    assert.equal(r.job('design-done', id).code, 0);
+    r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}${ROOT_CAUSE}`);
+    assert.match(specDone(r, id).out, /Waiting for a human to approve the plan/);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor], ['needs-human', 'plan']);
+    assert.equal(s.blockedReason, planReviewReason(s));
+    assert.equal(s.blockedReason, 'Plan review: read spec.md and approve it, or give feedback, before any code is written. This bug came back after 2 earlier fixes (a local job, a local job): they did not hold.');
+
+    assert.equal(r.job('feedback', id, 'it is a feature', '--to', 'intake').code, 0);
+    assert.equal(r.state(id).stage, 'intake');
+    const again = r.job('intake', id, ...RECUR_ACCEPT.map((a) => (a === 'bug' ? 'feature' : a)));
+    assert.equal(again.code, 0, again.out);
+    s = r.state(id);
+    assert.deepEqual([s.type, Object.hasOwn(s, 'recurrence')], ['feature', false]);
+    assert.ok(!jobText(r, id, 'brief.md').includes(RECUR_SECTION));
+  } finally { r.cleanup(); }
+});
+
+test('recurring bugs: the intake comment names the earlier fixes by issue and pull request, never their titles (#112 AC19)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    h.host({ issue: { body: 'Crash on save.\n\n---\nFactory-Source: sentry:42' } });
+    recurSeed(r, RECUR_SEEDS_HOST);
+    const made = r.job('create', '7', '--no-setup');
+    assert.equal(made.code, 0, made.out);
+    const id = '7-add-a';
+    assert.equal(r.state(id).sourceKey, 'sentry:42');
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const before = h.log().length;
+    assert.equal(r.job('intake', id, ...RECUR_ACCEPT).code, 0);
+    const posted = h.log().slice(before);
+    assert.ok(posted.includes('Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa) → approve. This bug was fixed before in #7 (PR #40), #7 (PR #41). Those fixes did not hold, so the plan has a design stage and a human plan review.'), posted);
+    assert.ok(!posted.includes('Seeded fix one') && !posted.includes('Seeded fix two'), posted);
+  } finally { r.cleanup(); }
+});
+
+test('pre-scoped tickets: a bug ticket\'s Factory-Source key links its recurrence (#112 AC20)', () => {
+  const r = makeRepo();
+  try {
+    recurSeed(r, [RECUR_SEED_SOURCE]);
+    // A split needs two tickets: the keyed bug ticket the spec names, and the docs ticket of PRESCOPED_TICKETS.
+    const parent = splitLocally(r, 'Rebuild billing', [{ key: 'api', title: 'Billing API', body: TICKET_BODY + '\n\nFactory-Source: sentry:42', dependsOn: [], classification: { type: 'bug', risk: 'low', pain: 'low', surfaces: ['logic'] } }, PRESCOPED_TICKETS[1]]);
+    const child = startTicket(r, parent, 'api');
+    const s = r.state(child);
+    assert.deepEqual([s.stage, s.sourceKey, s.recurrence.status, s.recurrence.count, s.recurrence.escalated], ['spec', 'sentry:42', 'checked', 1, false]);
+    assert.deepEqual(s.recurrence.fixes.map((f) => [f.id, f.link]), [['old-src', ['source']]]);
   } finally { r.cleanup(); }
 });
