@@ -64,6 +64,12 @@
       {
         "type": "inbox",
         "dir": "factory/inbox"
+      },
+      {
+        "type": "gardener",
+        "keep": [
+          "bench/cases/**"
+        ]
       }
     ]
   },
