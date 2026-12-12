@@ -187,7 +187,7 @@ test('an existing config in a Rails app is left alone and no Stack line is print
   });
 });
 
-test('an empty repo and a Ruby gem with a dummy app get today\'s config (#117 AC20)', () => {
+test('an empty repo and a Ruby gem with a dummy app get the default config (#117 AC20)', () => {
   const empty = emptyConfig();
   assert.deepEqual([empty.checks, empty.setup, empty.regression, empty.slop.rules], [[], null, undefined, undefined]);
   assert.deepEqual(empty.approval.escalatePaths, template().approval.escalatePaths);

@@ -11565,8 +11565,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158).
-  assert.deepEqual(gaps.slice(-17, -8).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117).
+  assert.deepEqual(gaps.slice(-22, -13).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -21026,7 +21026,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
   assert.ok(['db/migrate/x.rb', 'db/animals_migrate/x.rb', 'db/schema.rb', 'db/animals_schema.rb'].every(migration));
 });
 
-test('stack presets: presetNextStep prints the review step for an applied preset, else today\'s step (#117 AC36)', () => {
+test('stack presets: presetNextStep prints the review step for an applied preset, else the default step (#117 AC36)', () => {
   assert.deepEqual(presetNextStep(stackPreset(RAILS_FULL)), RAILS_STEP);
   const one = ['  1. Review what the e preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.'];
   assert.deepEqual(presetNextStep({ stack: { id: 'e', name: 'e', note: '' }, matched: ['e'], config: {} }), one);
