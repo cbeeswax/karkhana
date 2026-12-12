@@ -13036,31 +13036,71 @@ function bodySinkProblems(source) {
   return { sinks, problems };
 }
 
+const BODY_FIRST = ['comment', 'reopen'];
+const IDENT_PART = /^[A-Za-z_$][A-Za-z0-9_$]*\s*:/;
+
+/**
+ * The scan of #129 AC15: every tracker or code host call in `source` that carries a body must take it straight from
+ * hostText, as the second argument of comment and reopen and the one `body:` part of the others' object argument,
+ * whose parts are all written `name: value`.
+ */
+function interfaceSinkProblems(source) {
+  let sinks = 0;
+  const problems = [];
+  String(source).split(/\r?\n/).forEach((line, i) => {
+    for (const m of line.matchAll(/(?<![A-Za-z0-9_$.])(tracker|codeHost)\.(comment|reopen|create|edit|openPull|updatePull|merge)\s*\(/g)) {
+      sinks++;
+      const [, object, method] = m;
+      const notDirect = `line ${i + 1}: the body of ${object}.${method} is not a direct hostText( call`;
+      const call = bracketParts(line, m.index + m[0].length - 1);
+      if (!call) {
+        problems.push(`line ${i + 1}: the call does not close on the line it opens`);
+        continue;
+      }
+      if (BODY_FIRST.includes(method)) {
+        if (!isDirectHostText(call.parts[1])) problems.push(notDirect);
+        continue;
+      }
+      const last = call.parts.at(-1) ?? '';
+      const literal = last.startsWith('{') ? bracketParts(last, 0) : null;
+      const parts = literal && literal.end === last.length - 1 ? literal.parts.filter((p) => p !== '') : null;
+      if (parts && parts.some((p) => !IDENT_PART.test(p))) {
+        problems.push(`line ${i + 1}: the body of ${object}.${method} is hidden by a spread or computed part`);
+        continue;
+      }
+      const bodies = (parts ?? []).filter((p) => /^body\s*:/.test(p));
+      if (bodies.length !== 1 || !isDirectHostText(bodies[0].replace(/^body\s*:/, '').trim())) problems.push(notDirect);
+    }
+  });
+  return { sinks, problems };
+}
+
 const JOB_SOURCE = () => readFileSync(new URL('../factory/bin/job.mjs', import.meta.url), 'utf8');
 
 test('every body job.mjs posts to the host is a direct hostText call (#218 AC8)', () => {
-  const found = bodySinkProblems(JOB_SOURCE());
+  assert.deepEqual(bodySinkProblems(JOB_SOURCE()), { sinks: 0, problems: [] });
+  const found = interfaceSinkProblems(JOB_SOURCE());
   assert.deepEqual(found.problems, []);
-  assert.ok(found.sinks >= 6, `sinks: ${found.sinks}`);
+  assert.ok(found.sinks >= 7, `sinks: ${found.sinks}`);
 });
 
 test('the body-sink scan fails each of the seven sinks once its hostText call is taken away (#218 AC9)', () => {
   const lines = JOB_SOURCE().split(/\r?\n/);
   const sinks = [
-    ['\'issue\', \'comment\', String(job.issue), \'--body\'', '--body is not followed by a direct hostText( call'],
-    ['\'issue\', \'create\', \'--title\', t.title', 'the input of --body-file - is not a direct hostText( call'],
-    ['\'pr\', \'edit\', String(job.pr.number), \'--body-file\'', 'the input of --body-file - is not a direct hostText( call'],
-    ['\'pr\', \'create\', \'--head\'', 'the input of --body-file - is not a direct hostText( call'],
-    ['\'issue\', \'create\', \'--title\', ticket.title', 'the input of --body-file - is not a direct hostText( call'],
-    ['\'issue\', \'edit\', String(issue), \'--title\', t.title', 'the input of --body-file - is not a direct hostText( call'],
-    ['\'--match-head-commit\', pinned, \'--body-file\'', 'the input of --body-file - is not a direct hostText( call'],
+    ['tracker.comment(job.issue,', 'tracker.comment'],
+    ['tracker.create({ title: t.title,', 'tracker.create'],
+    ['codeHost.updatePull(', 'codeHost.updatePull'],
+    ['codeHost.openPull(', 'codeHost.openPull'],
+    ['tracker.create({ title: ticket.title,', 'tracker.create'],
+    ['tracker.edit(issue,', 'tracker.edit'],
+    ['codeHost.merge(', 'codeHost.merge'],
   ];
-  for (const [fragment, why] of sinks) {
+  for (const [fragment, call] of sinks) {
     const at = lines.flatMap((l, i) => (l.includes(fragment) ? [i] : []));
     assert.equal(at.length, 1, fragment);
     assert.ok(lines[at[0]].includes('hostText('), fragment);
     const changed = lines.map((l, i) => (i === at[0] ? l.replace('hostText(', 'String(') : l)).join('\n');
-    assert.deepEqual(bodySinkProblems(changed).problems, [`line ${at[0] + 1}: ${why}`], fragment);
+    assert.deepEqual(interfaceSinkProblems(changed).problems, [`line ${at[0] + 1}: the body of ${call} is not a direct hostText( call`], fragment);
   }
 });
 
@@ -20107,4 +20147,46 @@ test('hostChoice shows a type that holds a line breaker on one line (#129 AC4)',
   const [problem] = hostChoice({ tracker: { type: feed } }).problems;
   assert.ok(problem.includes(`git${String.fromCharCode(92)}nhub`), problem);
   assert.equal(problem.search(LINE_BREAKERS), -1, problem);
+});
+
+test('the interface body scan reads each fixture source as the spec says (#129 AC15)', () => {
+  const clean = { sinks: 1, problems: [] };
+  const one = (why) => ({ sinks: 1, problems: [`line 1: ${why}`] });
+  const notDirect = (call) => one(`the body of ${call} is not a direct hostText( call`);
+  const hidden = (call) => one(`the body of ${call} is hidden by a spread or computed part`);
+  const fixtures = [
+    ['I1', 'tracker.comment(job.issue, hostText(job, `a`));', clean],
+    ['I2', 'codeHost.openPull({ head: b, base: c, title: t, body: hostText(job, prBody(job)) });', clean],
+    ['I3', 'const m = attempt(() => codeHost.merge(n, { method: x, head: p, body: hostText(job, body) }));', clean],
+    ['I4', 'tracker.comment(job.issue, body);', notDirect('tracker.comment')],
+    ['I5', 'tracker.create({ title: t, labels: l, body: hostText(job, b) + x });', notDirect('tracker.create')],
+    ['I6', 'tracker.edit(issue, { title: t });', notDirect('tracker.edit')],
+    ['I7', 'codeHost.updatePull(n, opts);', notDirect('codeHost.updatePull')],
+    ['I8', 'tracker.comment(job.issue,', one('the call does not close on the line it opens')],
+    ['I9', 'tracker.addLabel(job.issue, x); other.comment(y); x.tracker.comment(z);', { sinks: 0, problems: [] }],
+    ['I10', 'codeHost.merge(n, { method: x, head: p, body: hostText(job, b), body: y });', notDirect('codeHost.merge')],
+    ['I11', 'codeHost.merge(n, { body: hostText(job, b), ...opts });', hidden('codeHost.merge')],
+    ['I12', 'tracker.reopen(id, x);', notDirect('tracker.reopen')],
+    ['I13', 'tracker.reopen(id, hostText(job, x));', clean],
+    ['I14', 'tracker.create({ title: t, labels: l, body });', hidden('tracker.create')],
+    ['I15', 'tracker.edit(issue, { title: t, body: hostText(null, b), });', clean],
+    ['I16', 'tracker.create({ title: t, labels: labels, body: hostText(null, b) });', clean],
+  ];
+  for (const [name, source, expected] of fixtures) assert.deepEqual(interfaceSinkProblems(source), expected, name);
+});
+
+test('only env.mjs and github.mjs call gh or ghTry or name GH_ENABLED, and job.mjs and collect.mjs import none of them (#129 AC11)', () => {
+  const call = /(?<![A-Za-z0-9_$.])(?:ghTry|gh)\s*\(/;
+  const allowed = ['factory/lib/env.mjs', 'factory/lib/github.mjs'];
+  const files = ['factory/bin', 'factory/lib', 'factory/dashboard']
+    .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.mjs')).map((e) => `${dir}/${e.name}`));
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
+  assert.deepEqual(offending, []);
+  for (const file of allowed) assert.ok(files.includes(file), file);
+  for (const file of ['factory/bin/job.mjs', 'factory/bin/collect.mjs']) {
+    const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => m[1].split(',').map((n) => n.trim()));
+    assert.deepEqual(imported.filter((n) => ['gh', 'ghTry', 'GH_ENABLED'].includes(n)), [], file);
+  }
 });

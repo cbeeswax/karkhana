@@ -97,6 +97,7 @@ import {
   grillFormatProblems,
   growthRules,
   growthStatus,
+  hostChoice,
   hostWaitDeadline,
   hostWaitSlice,
   inputTokenStats,
@@ -209,13 +210,10 @@ import {
   withTrailers,
 } from '../lib/core.mjs';
 import {
-  GH_ENABLED,
   JOBS_DIR,
   PROSE_FILE,
   ROOT,
   errorCode,
-  gh,
-  ghTry,
   git,
   gitRaw,
   gitTry,
@@ -243,6 +241,7 @@ import {
   writeJobFile,
 } from '../lib/env.mjs';
 import { detectSetup, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
+import { attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';
@@ -268,19 +267,20 @@ let sink = null;
 function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg}`); process.exit(1); }
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
+// Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
+const { problems: hostProblems } = hostChoice(cfg);
+if (hostProblems.length) fail(hostProblems.join(' '));
+const tracker = openTracker(cfg);
+const codeHost = openCodeHost(cfg);
+
 const LABEL_RUNNING = `${cfg.label}:running`;
 const LABEL_HUMAN = `${cfg.label}:needs-human`;
 
 /** Labels are how the ticket tracker shows a human, and any other factory, what a ticket is doing. */
 function label(job, add, remove = []) {
-  if (!job.issue || !GH_ENABLED) return;
-  const n = String(job.issue);
-  for (const l of remove) ghTry(['issue', 'edit', n, '--remove-label', l]);
-  for (const l of add) {
-    if (ghTry(['issue', 'edit', n, '--add-label', l]).ok) continue;
-    ghTry(['label', 'create', l, '--color', l === LABEL_HUMAN ? 'D93F0B' : 'FBCA04']);
-    ghTry(['issue', 'edit', n, '--add-label', l]);
-  }
+  if (!job.issue || !tracker.enabled) return;
+  for (const l of remove) tracker.removeLabel(job.issue, l);
+  for (const l of add) tracker.addLabel(job.issue, l);
 }
 
 function transition(job, stage, note) {
@@ -346,8 +346,8 @@ function requireStage(job, ...stages) {
 
 /** Posts on the job's issue. Every factory comment goes through here, and its whole text through hostText; it never throws. */
 function comment(job, body) {
-  if (!job.issue || !cfg.comments || !GH_ENABLED) return;
-  ghTry(['issue', 'comment', String(job.issue), '--body', hostText(job, `**Factory** (job \`${job.id}\`): ${String(body ?? '')}`)]);
+  if (!job.issue || !cfg.comments || !tracker.enabled) return;
+  tracker.comment(job.issue, hostText(job, `**Factory** (job \`${job.id}\`): ${String(body ?? '')}`));
 }
 
 /** The folders that must not leave the machine: the checkout, any `more` (a job's worktree), the temp folder and the home folder. */
@@ -802,23 +802,23 @@ function quietly(name, args) {
 
 /** A trusted human answered a waiting job in a ticket comment: act on it. */
 function readTracker(job) {
-  const r = ghTry(['issue', 'view', String(job.issue), '--json', 'comments']);
+  const r = attempt(() => tracker.comments(job.issue));
   if (!r.ok) return null;
-  const comments = JSON.parse(r.out).comments;
+  const comments = r.value;
   // Only what was said after the factory last spoke on the ticket. Going by position in the thread
   // avoids trusting this machine's clock to agree with the tracker's.
   const lastOwn = comments.findLastIndex((c) => c.body.startsWith('**Factory**'));
   const since = Date.parse(job.history.at(-1).at);
   for (const c of comments.slice(lastOwn + 1)) {
     if (lastOwn < 0 && Date.parse(c.createdAt) <= since) continue;
-    if (c.id === job.trackerSeen || !cfg.tracker.trusted.includes(c.authorAssociation)) continue;
+    if (c.id === job.trackerSeen || !cfg.tracker.trusted.includes(c.role)) continue;
     const cmd = parseTrackerCommand(c.body, cfg.tracker.commandPrefix);
     if (!cmd) continue;
     job.trackerSeen = c.id;
     saveJob(job);
     const args = { _: cmd.action === 'feedback' ? [job.id, cmd.text] : [job.id], flags: cmd.action === 'reject' ? { reason: cmd.text || 'Rejected on the ticket' } : {} };
     const done = quietly(cmd.action === 'approve' ? 'approve-human' : cmd.action, args);
-    return { job: job.id, by: c.author && c.author.login, action: cmd.action, ok: done.ok, result: done.out.split('\n')[0] };
+    return { job: job.id, by: c.author, action: cmd.action, ok: done.ok, result: done.out.split('\n')[0] };
   }
   return null;
 }
@@ -826,11 +826,11 @@ function readTracker(job) {
 commands.queue = () => {
   let jobs = listJobs();
   const fromTracker = [];
-  if (GH_ENABLED) for (const j of jobs.filter((x) => x.stage === 'needs-human' && x.issue)) { const t = readTracker(j); if (t) fromTracker.push(t); }
+  if (tracker.enabled) for (const j of jobs.filter((x) => x.stage === 'needs-human' && x.issue)) { const t = readTracker(j); if (t) fromTracker.push(t); }
   jobs = listJobs();
   const active = jobs.filter((j) => !TERMINAL.includes(j.stage));
   const running = jobs.filter(countsAsRunning);
-  // Local splits work with GitHub off: their tickets become local jobs once every dependency merged.
+  // Local splits work with the tracker off: their tickets become local jobs once every dependency merged.
   const pendingTickets = [];
   const ticketCandidates = [];
   const localBlocked = [];
@@ -852,28 +852,28 @@ commands.queue = () => {
   const blocked = [];
   const claimedElsewhere = [];
   let warning = null;
-  if (GH_ENABLED) {
-    const r = ghTry(['issue', 'list', '--label', cfg.label, '--state', 'open', '--limit', '200', '--json', 'number,title,body,labels']);
+  if (tracker.enabled) {
+    const r = attempt(() => tracker.readyTickets());
     if (r.ok) {
       const mine = new Set(active.map((j) => j.issue).filter(Boolean));
-      const all = ghTry(['issue', 'list', '--state', 'open', '--limit', '1000', '--json', 'number']);
-      const open = new Set(all.ok ? JSON.parse(all.out).map((i) => i.number) : []);
+      const all = attempt(() => tracker.openTicketIds());
+      const open = new Set(all.ok ? all.value : []);
       const finished = new Set(jobs.filter((j) => TERMINAL.includes(j.stage)).map((j) => j.issue).filter(Boolean));
-      for (const i of JSON.parse(r.out).sort((a, b) => a.number - b.number)) {
-        if (mine.has(i.number)) continue;
+      for (const i of r.value.sort((a, b) => a.id - b.id)) {
+        if (mine.has(i.id)) continue;
         // The tracker's label search lags by a few seconds. For a ticket this factory already
         // finished with, ask for the ticket itself before believing it is queued again.
-        if (finished.has(i.number)) {
-          const now = ghTry(['issue', 'view', String(i.number), '--json', 'state,labels']);
+        if (finished.has(i.id)) {
+          const now = attempt(() => tracker.ticketStatus(i.id));
           if (!now.ok) continue;
-          const fresh = JSON.parse(now.out);
-          if (fresh.state !== 'OPEN' || !fresh.labels.some((l) => l.name === cfg.label)) continue;
+          const fresh = now.value;
+          if (!fresh.open || !fresh.labels.includes(cfg.label)) continue;
           i.labels = fresh.labels;
         }
-        const entry = { number: i.number, title: i.title };
-        const waitingOn = parseDependencies(i.body).filter((d) => d !== i.number && open.has(d));
+        const entry = { number: i.id, title: i.title };
+        const waitingOn = parseDependencies(i.body).filter((d) => d !== i.id && open.has(d));
         // Another factory has this ticket. Two runs must never do the same work.
-        if (i.labels.some((l) => l.name === LABEL_RUNNING)) claimedElsewhere.push(entry);
+        if (i.labels.includes(LABEL_RUNNING)) claimedElsewhere.push(entry);
         else if (waitingOn.length) blocked.push({ ...entry, waitingOn });
         else {
           pending.push(entry);
@@ -942,8 +942,7 @@ commands.create = ({ _, flags }) => {
     const jobs = listJobs();
     const existing = jobs.find((j) => j.issue === issue && !TERMINAL.includes(j.stage));
     if (existing) return report(existing, `Job already exists for issue #${issue}.`);
-    const data = JSON.parse(gh(['issue', 'view', String(issue), '--json', 'number,title,body,url']));
-    ({ title, body, url } = data);
+    ({ title, body, url } = tracker.ticket(issue));
     planned = trackerChildPlan(issue, title, jobs);
   }
   if (!title || title === true) fail(CREATE_USAGE);
@@ -1024,7 +1023,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   if (claimError) fail(`Could not claim the job directory for ${id}: ${claimError}`);
   const base = baseBranch();
   // baseRef is the ref the job will merge into: origin/<base> for a job that gets a pull request, the local base otherwise.
-  const remote = issue && GH_ENABLED && hasOrigin();
+  const remote = issue && codeHost.enabled && hasOrigin();
   if (remote) gitTry(['fetch', 'origin', base]);
   const baseRef = remote && gitTry(['rev-parse', '--verify', '--quiet', `origin/${base}`]).ok ? `origin/${base}` : base;
   const branch = `factory/${id}`;
@@ -1078,7 +1077,7 @@ commands.intake = ({ _, flags }) => {
     transition(job, 'rejected', reason || 'Rejected at intake');
     cleanupWorktree(job);
     comment(job, `rejected at intake. ${reason || ''}`);
-    if (job.issue && GH_ENABLED) ghTry(['issue', 'edit', String(job.issue), '--remove-label', cfg.label]);
+    if (job.issue && tracker.enabled) tracker.removeLabel(job.issue, cfg.label);
     return report(job, 'Rejected.');
   }
   if (decision === 'needs-info') {
@@ -1122,8 +1121,8 @@ commands.split = ({ _ }) => {
   if (problems.length) fail(`tickets.json needs fixing:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
   // validateTickets checked each classification; copy its four keys in their order, or none when it is absent.
   const ratingOf = (c) => (c === undefined ? undefined : { type: c.type, risk: c.risk, pain: c.pain, surfaces: [...c.surfaces] });
-  if (!job.issue || !GH_ENABLED) {
-    // A tracker split that a gh failure interrupted already filed issues: finishing it locally would build them twice.
+  if (!job.issue || !tracker.enabled) {
+    // A tracker split that a tracker failure interrupted already filed issues: finishing it locally would build them twice.
     const filed = Object.values(job.children || {});
     if (filed.length) fail(`Job ${job.id} already filed tickets on the tracker (${filed.map((n) => `#${n}`).join(', ')}); finish the split with GitHub on.`);
     job.tickets = order.map((key) => {
@@ -1148,13 +1147,13 @@ commands.split = ({ _ }) => {
     const rated = ratingOf(t.classification);
     const deps = t.dependsOn.map((d) => `#${issueOf(d)}`);
     const body = `${t.body.trim()}\n\n---\nPart of #${job.issue}.${deps.length ? `\nDepends on ${deps.join(', ')}` : ''}`;
-    const url = gh(['issue', 'create', '--title', t.title, '--label', cfg.label, '--body-file', '-'], { input: hostText(job, body) }).split(/\r?\n/).pop();
-    job.children[key] = Number(url.split('/').pop());
+    const made = tracker.create({ title: t.title, labels: [cfg.label], body: hostText(job, body) });
+    job.children[key] = made.id;
     if (rated !== undefined) job.childClassifications[key] = rated;
     saveJob(job);
   }
   comment(job, `too big for one job, so it was split into ${order.map((k) => `#${issueOf(k)}`).join(', ')}. They are built in dependency order; this ticket stays open to track them.`);
-  ghTry(['issue', 'edit', String(job.issue), '--remove-label', cfg.label]);
+  tracker.removeLabel(job.issue, cfg.label);
   transition(job, 'split', `split into ${order.length} tickets`);
   cleanupWorktree(job);
   report(job, `Split into ${order.length} tickets.`);
@@ -2045,15 +2044,14 @@ function prBody(job) {
 }
 
 function openPr(job) {
-  if (!job.issue || !GH_ENABLED || !hasOrigin()) return;
+  if (!job.issue || !codeHost.enabled || !hasOrigin()) return;
   const push = gitTry(['push', '-u', 'origin', job.branch], job.worktree);
   if (!push.ok) throw Object.assign(new Error(`git push failed: ${push.err}`), { push: true, detail: push.err });
   // What was pushed, and when: a head pushed moments ago may have checks the host has not reported yet (decideHostMerge).
   const at = new Date().toISOString();
   const recordPush = () => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); job.pr.pushed = head.ok ? { head: head.out, at } : null; };
-  if (job.pr) { recordPush(); gh(['pr', 'edit', String(job.pr.number), '--body-file', '-'], { input: hostText(job, prBody(job)) }); return; }
-  const url = gh(['pr', 'create', '--head', job.branch, '--base', job.base, '--title', `${job.title} (#${job.issue})`, '--body-file', '-'], { input: hostText(job, prBody(job)) }).split(/\r?\n/).pop();
-  job.pr = { url, number: Number(url.split('/').pop()) };
+  if (job.pr) { recordPush(); codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) }); return; }
+  job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: `${job.title} (#${job.issue})`, body: hostText(job, prBody(job)) });
   recordPush();
 }
 
@@ -2106,7 +2104,7 @@ commands.verdict = ({ _, flags }) => {
     }
     delete job.hostCheck;
     let host = '';
-    if (job.pr && GH_ENABLED) {
+    if (job.pr && codeHost.enabled) {
       const view = hostFacts(job);
       let h = decideHostMerge(view, job.lastGate.head, 'approve', waitFacts(job, null), cfg);
       if (h.next === 'head-moved') {
@@ -2174,8 +2172,7 @@ function isAncestor(a, b) {
 
 /** The pull request as the host sees it; null with no pull request, GitHub off, or an answer that is not JSON. */
 function hostFacts(job) {
-  const r = job.pr && GH_ENABLED ? ghTry(['pr', 'view', String(job.pr.number), '--json', 'state,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup']) : { ok: false };
-  try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; }
+  return job.pr && codeHost.enabled ? codeHost.pull(job.pr.number) : null;
 }
 
 /** The remote branch's head, fetched into its tracking ref only (never the job's branch); '' when it cannot be read. */
@@ -2258,7 +2255,7 @@ function enterChecksWait(job, by, h) {
 function recordMerged(job, by, files = changedFiles(job)) {
   measureRepo(job);
   cleanupWorktree(job);
-  if (job.pr && GH_ENABLED) gitTry(['push', 'origin', '--delete', job.branch]);
+  if (job.pr && codeHost.enabled) gitTry(['push', 'origin', '--delete', job.branch]);
   job.mergedBy = by;
   job.filesChanged = files.length;
   transition(job, 'merged', `merged by ${by}`);
@@ -2294,10 +2291,8 @@ function doMerge(job, by) {
   const pinned = job.lastGate?.head;
   if (!pinned) throw new Error('No reviewed commit is recorded, so nothing can be merged.');
   const body = landedBody(job, pinned);
-  if (job.pr && GH_ENABLED) {
-    const m = cfg.approval.mergeMethod === 'rebase'
-      ? ghTry(['pr', 'merge', String(job.pr.number), '--rebase', '--match-head-commit', pinned])
-      : ghTry(['pr', 'merge', String(job.pr.number), `--${cfg.approval.mergeMethod}`, '--match-head-commit', pinned, '--body-file', '-'], { input: hostText(job, body) });
+  if (job.pr && codeHost.enabled) {
+    const m = attempt(() => codeHost.merge(job.pr.number, { method: cfg.approval.mergeMethod, head: pinned, body: hostText(job, body) }));
     const view = hostFacts(job);
     const h = decideHostMerge(view, pinned, 'merge', waitFacts(job), cfg);
     if (m.ok) return h.merged ? recordMerged(job, by) : waitHost(job, { rule: 'host-queued', reason: `The host queued the merge (state ${view?.state ?? 'unknown'}); it has not merged yet.`, nextStep: HOST_NEXT_STEP['host-queued'] });
@@ -2362,7 +2357,7 @@ function holdNewSkip(job, d, run, target) {
 /** Merges only what was checked and reviewed: the pinned head, after the base check (see decideBaseCheck) and, with a pull request, the host's own read (see decideHostMerge). A moved head re-gates; a host that will refuse waits. */
 function tryMerge(job, by) {
   try {
-    const hosted = Boolean(job.pr && GH_ENABLED);
+    const hosted = Boolean(job.pr && codeHost.enabled);
     let view = hostFacts(job);
     if (hosted) {
       // Read first: a queued merge that has landed is recorded, and a moved remote head is decided before the base check.
@@ -2430,7 +2425,7 @@ function mergeRefusal(job) {
   const stage = stageRefusal(job, 'approve');
   if (stage) return stage;
   if (!waitingOnChecks(job)) return `Job ${job.id} is not waiting for the host's checks, so there is nothing to merge.\n${nextHint(job)}`;
-  if (!GH_ENABLED || !job.pr) return `Job ${job.id} is waiting for the host's checks, but the host cannot be read here (GitHub is off or there is no pull request). Run merge where gh works, or reject the job.`;
+  if (!codeHost.enabled || !job.pr) return `Job ${job.id} is waiting for the host's checks, but the host cannot be read here (GitHub is off or there is no pull request). Run merge where gh works, or reject the job.`;
   return null;
 }
 
@@ -2488,8 +2483,8 @@ commands.merge = ({ _ }) => {
     const end = Date.now() + hostWaitSlice({ now: Date.now(), since }, cfg);
     while (Date.now() < end) {
       const t0 = Date.now();
-      // Only passes time: what decides is a fresh read of the host, never the exit code of gh pr checks.
-      ghTry(['pr', 'checks', String(job.pr.number), '--required', '--watch', '--fail-fast', '--interval', String(HOST_POLL_MS / 1000)], { timeout: Math.max(1, end - t0) });
+      // Only passes time: what decides is a fresh read of the host, never how the code host's check watch ended.
+      codeHost.watchChecks(job.pr.number, { intervalSeconds: HOST_POLL_MS / 1000, timeoutMs: Math.max(1, end - t0) });
       if (decideHostMerge(hostFacts(job), job.lastGate?.head, 'merge', waitFacts(job), cfg).next !== 'pending') break;
       const spent = Date.now() - t0;
       if (spent < HOST_POLL_MS) sleep(Math.min(HOST_POLL_MS - spent, end - Date.now()));
@@ -2587,12 +2582,12 @@ commands.reject = ({ _, flags }) => {
   const job = loadJob(_[0]);
   if (TERMINAL.includes(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
   const reason = flags.reason && flags.reason !== true ? flags.reason : 'Rejected';
-  if (job.pr && GH_ENABLED) ghTry(['pr', 'close', String(job.pr.number)]);
+  if (job.pr && codeHost.enabled) codeHost.closePull(job.pr.number);
   transition(job, 'rejected', reason);
   cleanupWorktree(job);
   if (job.pr && hasOrigin()) gitTry(['push', 'origin', '--delete', job.branch]);
   comment(job, `rejected. ${reason}`);
-  if (job.issue && GH_ENABLED) ghTry(['issue', 'edit', String(job.issue), '--remove-label', cfg.label]);
+  if (job.issue && tracker.enabled) tracker.removeLabel(job.issue, cfg.label);
   report(job, 'Rejected.');
 };
 
@@ -3174,29 +3169,27 @@ function trackerTicket(lesson) {
 
 /** The tracker issue for a ticket: the one its Factory-Source line finds, else one filed now. Throws when either fails. */
 function ticketIssue(ticket, labels) {
-  const search = ghTry(['issue', 'list', '--state', 'all', '--search', `"Factory-Source: ${ticket.key}" in:body`, '--json', 'number,state', '--limit', '1']);
+  const search = attempt(() => tracker.findBySource(ticket.key, 'all'));
   if (!search.ok) throw new Error(search.err || 'the search failed');
-  const found = JSON.parse(search.out);
-  if (!Array.isArray(found)) throw new Error('the search did not return a list');
-  if (found.length) {
-    if (!(Number.isSafeInteger(found[0]?.number) && found[0].number >= 1)) throw new Error('the search returned an issue without a number');
-    return { issue: found[0].number, found: true };
+  const found = search.value;
+  if (found) {
+    if (!(Number.isSafeInteger(found.id) && found.id >= 1)) throw new Error('the search returned an issue without a number');
+    return { issue: found.id, found: true };
   }
-  for (const l of labels) ghTry(['label', 'create', l, '--color', 'BFD4F2']);
-  const made = ghTry(['issue', 'create', '--title', ticket.title, '--label', labels.join(','), '--body-file', '-'], { input: hostText(null, ticket.body) });
+  for (const l of labels) tracker.ensureLabel(l);
+  const made = attempt(() => tracker.create({ title: ticket.title, labels: labels, body: hostText(null, ticket.body) }));
   if (!made.ok) throw new Error(made.err || 'issue create failed');
-  const last = made.out.split(/\r?\n/).pop().split('/').pop();
-  const issue = /^\d+$/.test(last) ? Number(last) : NaN;
-  if (!(Number.isSafeInteger(issue) && issue >= 1)) throw new Error(`issue create printed no issue number (${last})`);
+  const issue = made.value.id;
+  if (!(Number.isSafeInteger(issue) && issue >= 1)) throw new Error(`issue create printed no issue number (${String(made.value.url).split('/').pop()})`);
   return { issue, found: false };
 }
 
 /**
  * Files one tracker ticket for each lesson waiting for a check that has none, saving each number as soon as it is
- * known so an interruption never files twice. Silent with GitHub off or no origin. Never throws; a failure is one line.
+ * known so an interruption never files twice. Silent with the tracker off or no origin. Never throws; a failure is one line.
  */
 function fileLessonTickets(lessons) {
-  if (!lessonsToFile(lessons, cfg).length || !GH_ENABLED || !hasOrigin()) return;
+  if (!lessonsToFile(lessons, cfg).length || !tracker.enabled || !hasOrigin()) return;
   const labels = [cfg.collect.label, ...(cfg.collect.autoQueue === true ? [cfg.label] : [])];
   let current = lessons;
   for (const lesson of lessonsToFile(lessons, cfg)) {
@@ -3214,11 +3207,11 @@ function fileLessonTickets(lessons) {
 /** The lesson's filed ticket shows its current draft and count. A failure is one line; it never throws. */
 function updateLessonTicket(lesson) {
   const issue = promotionOf(lesson, cfg)?.issue;
-  if (!issue || !GH_ENABLED || !hasOrigin()) return;
+  if (!issue || !tracker.enabled || !hasOrigin()) return;
   const failed = (why) => say(`Could not update ticket #${issue} for lesson ${lesson.id}: ${firstLine(why)}.`);
   try {
     const t = trackerTicket(lesson);
-    const r = ghTry(['issue', 'edit', String(issue), '--title', t.title, '--body-file', '-'], { input: hostText(null, t.body) });
+    const r = attempt(() => tracker.edit(issue, { title: t.title, body: hostText(null, t.body) }));
     if (!r.ok) failed(r.err);
   } catch (e) {
     failed(e);
@@ -3255,7 +3248,7 @@ commands.lesson = ({ _, flags }) => {
     // A job still waiting to be learned has its tickets filed and edited once, by its `learned`.
     if (defersLessonTickets(job)) {
       const owed = lessonsToFile(lessons, cfg).length > 0 || Boolean(change && promotionOf(lesson, cfg)?.issue);
-      if (owed && GH_ENABLED && hasOrigin()) say(`Ticket filing for lesson(s) waits for learned (job ${job.id} is waiting to be learned).`);
+      if (owed && tracker.enabled && hasOrigin()) say(`Ticket filing for lesson(s) waits for learned (job ${job.id} is waiting to be learned).`);
       return;
     }
     if (change) updateLessonTicket(lesson);
@@ -3281,7 +3274,7 @@ commands.lesson = ({ _, flags }) => {
   if (action === 'file') {
     const due = lessonsToFile(lessons, cfg).length;
     if (!due) return say('Every lesson waiting for a check has a ticket.');
-    if (!GH_ENABLED || !hasOrigin()) return say(`GitHub is off or there is no origin: ${due} lesson(s) wait for a ticket. Their drafted tickets are in factory/LESSONS.md under "## Waiting for a check".`);
+    if (!tracker.enabled || !hasOrigin()) return say(`GitHub is off or there is no origin: ${due} lesson(s) wait for a ticket. Their drafted tickets are in factory/LESSONS.md under "## Waiting for a check".`);
     return fileLessonTickets(lessons);
   }
   if (action === 'remove') {

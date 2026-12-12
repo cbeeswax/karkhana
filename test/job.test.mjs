@@ -9134,3 +9134,221 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     assert.deepEqual(ruled.over.map((o) => o.id), ['gd']);
   } finally { r.cleanup(); }
 });
+
+// ---------------------------------------------------------------- the fake tracker drives the lifecycle (#129)
+
+// Fixture FT1: ready ticket 7, ticket 8 waiting on it, ticket 9 claimed by another factory, and closed ticket 10.
+const FT1 = {
+  next: 100,
+  tickets: [
+    { id: 7, title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] },
+    { id: 8, title: 'Add b', body: 'Depends on #7', url: null, open: true, labels: ['factory'], comments: [] },
+    { id: 9, title: 'Add c', body: '', url: null, open: true, labels: ['factory', 'factory:running'], comments: [] },
+    { id: 10, title: 'Old', body: '', url: null, open: false, labels: ['factory'], comments: [] },
+  ],
+  calls: [],
+};
+
+/** Writes `state` as the repository's fake tracker file when given, and returns the file's state. */
+function fakeState(r, state) {
+  const file = join(r.root, '.factory', 'fake-tracker.json');
+  if (state !== undefined) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(state));
+  }
+  return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+/** A repository on the fake tracker holding FT1, with GitHub off, so the code host is off and jobs merge locally. */
+function fakeRepo() {
+  const r = makeRepo({ tracker: { type: 'fake' } });
+  fakeState(r, FT1);
+  return r;
+}
+
+const fakeTicket = (r, id) => fakeState(r).tickets.find((t) => t.id === id);
+const changeTicket = (r, id, change) => {
+  const s = fakeState(r);
+  change(s.tickets.find((t) => t.id === id));
+  fakeState(r, s);
+};
+const createFrom7 = (r) => {
+  const created = r.job('create', '7', '--no-setup');
+  assert.equal(created.code, 0, created.out);
+  return '7-add-a';
+};
+
+test('job.mjs stops before any command when the config names an unknown tracker or code host (#129 AC12)', () => {
+  for (const [config, line] of [
+    [{ tracker: { type: 'jira' } }, 'ERROR: tracker.type must be one of: github, fake (it is "jira").'],
+    [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
+  ]) {
+    const r = makeRepo(config);
+    try {
+      const listed = r.job('list');
+      assert.deepEqual([listed.code, listed.out.trim()], [1, line]);
+      const jobs = join(r.root, 'factory', 'jobs');
+      assert.ok(!existsSync(jobs) || readdirSync(jobs).length === 0, 'no job file is written');
+    } finally { r.cleanup(); }
+  }
+});
+
+test('fake tracker: queue lists ready, blocked and claimed tickets, and create claims one (#129 AC20)', () => {
+  const r = fakeRepo();
+  try {
+    const q = queueOf(r);
+    assert.deepEqual(q.pendingIssues, [{ number: 7, title: 'Add a' }]);
+    assert.deepEqual(q.blockedByDependencies, [{ number: 8, title: 'Add b', waitingOn: [7] }]);
+    assert.deepEqual(q.claimedElsewhere, [{ number: 9, title: 'Add c' }]);
+    assert.deepEqual(q.startNow, ['node factory/bin/job.mjs create 7']);
+    assert.equal(q.warning, undefined);
+    assert.deepEqual(fakeState(r).calls, [{ method: 'readyTickets', args: [] }, { method: 'openTicketIds', args: [] }]);
+
+    const id = createFrom7(r);
+    const s = r.state(id);
+    assert.deepEqual([s.issue, s.url, s.title], [7, null, 'Add a']);
+    assert.ok(jobText(r, id, 'issue.md').startsWith('# Add a\n\n(no description)'));
+    const added = fakeState(r).calls.slice(2);
+    assert.deepEqual(added.slice(0, 2), [{ method: 'ticket', args: [7] }, { method: 'addLabel', args: [7, 'factory:running'] }]);
+    assert.equal(added.length, 3);
+    assert.deepEqual([added[2].method, added[2].args[0]], ['comment', 7]);
+    assert.ok(added[2].args[1].startsWith('**Factory** (job `7-add-a`): picked up. Starting intake.'), added[2].args[1]);
+    assert.deepEqual(fakeTicket(r, 7).labels, ['factory', 'factory:running']);
+
+    const before = fakeState(r).calls.length;
+    const again = queueOf(r);
+    assert.deepEqual(again.pendingIssues, []);
+    assert.deepEqual(again.blockedByDependencies, [{ number: 8, title: 'Add b', waitingOn: [7] }]);
+    assert.deepEqual(again.claimedElsewhere, [{ number: 9, title: 'Add c' }]);
+    assert.ok(!fakeState(r).calls.slice(before).some((c) => c.method === 'ticketStatus'));
+  } finally { r.cleanup(); }
+});
+
+test('fake tracker: a trusted ticket comment answers a waiting job, an untrusted one does not (#129 AC21)', () => {
+  const r = fakeRepo();
+  try {
+    const id = createFrom7(r);
+    assert.equal(r.job('block', id, '--reason', 'Need a decision').code, 0);
+    assert.ok(fakeTicket(r, 7).labels.includes('factory:needs-human'));
+    assert.ok(fakeTicket(r, 7).comments.at(-1).body.startsWith('**Factory** (job `7-add-a`): needs a human. Need a decision'));
+
+    const say = (cid, author, role) => changeTicket(r, 7, (t) => t.comments.push({ id: cid, body: '/factory reject not wanted', createdAt: new Date().toISOString(), author, role }));
+    say('u1', 'mallory', 'NONE');
+    assert.equal(queueOf(r).fromTracker, undefined);
+    assert.equal(r.state(id).stage, 'needs-human');
+
+    say('t1', 'ann', 'OWNER');
+    assert.deepEqual(queueOf(r).fromTracker, [{ job: id, by: 'ann', action: 'reject', ok: true, result: 'Rejected.' }]);
+    assert.deepEqual([r.state(id).stage, r.state(id).trackerSeen], ['rejected', 't1']);
+    const seven = fakeTicket(r, 7);
+    assert.deepEqual([seven.labels, seven.open], [[], true]);
+    assert.ok(seven.comments.at(-1).body.startsWith('**Factory** (job `7-add-a`): rejected. not wanted'), seven.comments.at(-1).body);
+
+    changeTicket(r, 7, (t) => { t.labels = ['factory', 'factory:running']; });
+    const before = fakeState(r).calls.length;
+    const claimed = queueOf(r);
+    assert.deepEqual(fakeState(r).calls.slice(before).filter((c) => c.method === 'ticketStatus'), [{ method: 'ticketStatus', args: [7] }]);
+    assert.deepEqual(claimed.claimedElsewhere, [{ number: 7, title: 'Add a' }, { number: 9, title: 'Add c' }]);
+    assert.deepEqual(claimed.pendingIssues, []);
+
+    changeTicket(r, 7, (t) => { t.labels = ['factory']; });
+    assert.deepEqual(queueOf(r).pendingIssues, [{ number: 7, title: 'Add a' }]);
+  } finally { r.cleanup(); }
+});
+
+test('fake tracker: an intake reject removes the labels and says why (#129 AC22)', () => {
+  const r = fakeRepo();
+  try {
+    const id = createFrom7(r);
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const before = fakeState(r).calls.length;
+    assert.equal(r.job('intake', id, '--decision', 'reject', '--reason', 'out of scope').code, 0);
+    const added = fakeState(r).calls.slice(before);
+    assert.deepEqual(added.map((c) => [c.method, c.args[0], c.method === 'comment' ? '' : c.args[1]]), [
+      ['removeLabel', 7, 'factory:running'],
+      ['removeLabel', 7, 'factory:needs-human'],
+      ['comment', 7, ''],
+      ['removeLabel', 7, 'factory'],
+    ]);
+    assert.ok(added[2].args[1].startsWith('**Factory** (job `7-add-a`): rejected at intake. out of scope'), added[2].args[1]);
+    assert.deepEqual(fakeTicket(r, 7).labels, []);
+  } finally { r.cleanup(); }
+});
+
+test('fake tracker: a split files its children on the tracker in dependency order (#129 AC23)', () => {
+  const r = fakeRepo();
+  try {
+    const id = createFrom7(r);
+    r.jobFile(id, 'tickets.json', JSON.stringify([tk('api', 'Billing API'), tk('ui', 'Billing page', ['api'])]));
+    assert.equal(r.job('intake', id, '--decision', 'split', '--reason', 'pieces').code, 0);
+    const split = r.job('split', id);
+    assert.equal(split.code, 0, split.out);
+    const state = fakeState(r);
+    const [api, ui] = [101, 102].map((n) => state.tickets.find((t) => t.id === n));
+    assert.deepEqual([api.title, api.labels, api.body], ['Billing API', ['factory'], `${TICKET_BODY}\n\n---\nPart of #7.`]);
+    assert.equal(ui.title, 'Billing page');
+    assert.ok(ui.body.endsWith('Part of #7.\nDepends on #101'), ui.body);
+    assert.equal(state.next, 102);
+    assert.deepEqual([r.state(id).children, r.state(id).stage], [{ api: 101, ui: 102 }, 'split']);
+    assert.deepEqual(fakeTicket(r, 7).labels, []);
+    assert.ok(fakeTicket(r, 7).comments.at(-1).body.startsWith('**Factory** (job `7-add-a`): too big for one job, so it was split into #101, #102.'));
+  } finally { r.cleanup(); }
+});
+
+/** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
+function bareOrigin(r) {
+  const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  r.g('remote', 'add', 'origin', origin);
+  const cleanup = r.cleanup;
+  r.cleanup = () => { cleanup(); rmSync(origin, { recursive: true, force: true, maxRetries: 5 }); };
+  return origin;
+}
+
+test('fake tracker: a lesson that starts waiting for a check gets one ticket, and its draft edits it (#129 AC24)', () => {
+  const r = fakeRepo();
+  try {
+    bareOrigin(r);
+    r.job('lesson', 'add', '--agents', 'builder', '--text', PARSE_LESSON);
+    r.job('lesson', 'seen', 'L1');
+    const before = fakeState(r).calls.length;
+    const third = r.job('lesson', 'seen', 'L1');
+    assert.ok(third.out.includes('Filed ticket #101 for lesson L1.'), third.out);
+    const added = fakeState(r).calls.slice(before);
+    assert.deepEqual(added.map((c) => c.method), ['findBySource', 'ensureLabel', 'create']);
+    const [key, scope] = added[0].args;
+    assert.ok(key.startsWith('lesson:L1:'), key);
+    assert.equal(scope, 'all');
+    assert.deepEqual(added[1].args, ['factory:triage']);
+    assert.deepEqual(added[2].args[0].labels, ['factory:triage']);
+    assert.ok(fakeTicket(r, 101).body.split('\n').includes(`Factory-Source: ${key}`));
+
+    const drafted = fakeState(r).calls.length;
+    assert.equal(r.job('lesson', 'draft', 'L1', '--kind', 'spec-done').code, 0);
+    assert.deepEqual(fakeState(r).calls.slice(drafted).map((c) => [c.method, c.args[0]]), [['edit', 101]]);
+    assert.ok(fakeTicket(r, 101).title.startsWith('Turn lesson L1 into a check (spec-done): '), fakeTicket(r, 101).title);
+  } finally { r.cleanup(); }
+});
+
+test('a lesson ticket whose created URL ends in no number keeps its message (#129 AC30)', () => {
+  const r = makeRepo();
+  try {
+    const origin = bareOrigin(r);
+    const stub = join(origin, 'gh.cjs');
+    writeFileSync(stub, [
+      "const args = process.argv.slice(2);",
+      "const call = args.slice(0, 2).join(' ');",
+      "if (args.includes('--body-file')) require('fs').readFileSync(0);",
+      "if (call === 'issue list') console.log('[]');",
+      "if (call === 'issue create') console.log('https://example.invalid/o/r/issues/abc');",
+    ].join('\n'));
+    delete r.env.FACTORY_NO_GH;
+    r.env.FACTORY_GH = stub;
+    r.job('lesson', 'add', '--agents', 'builder', '--text', PARSE_LESSON);
+    r.job('lesson', 'seen', 'L1');
+    const third = r.job('lesson', 'seen', 'L1');
+    assert.equal(third.code, 0);
+    assert.ok(third.out.includes('Could not file a ticket for lesson L1: issue create printed no issue number (abc). It is tried again on the next lesson command or learned.'), third.out);
+    assert.equal(storedLesson(r, 'L1').promotion, undefined);
+  } finally { r.cleanup(); }
+});
