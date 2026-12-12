@@ -92,3 +92,10 @@ test('the mermaid oracle, a tool of this repository only, is not installed into 
     assert.equal(existsSync(join(dir, 'test')), false);
   });
 });
+
+test('the agent eval set, a tool of this repository only, is not installed into a project', () => {
+  withRepo((dir) => {
+    install(dir);
+    assert.equal(existsSync(join(dir, 'evals')), false);
+  });
+});

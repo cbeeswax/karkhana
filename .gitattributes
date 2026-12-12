@@ -4,3 +4,6 @@ bench/scorecard.json text eol=lf
 bench/floor.json text eol=lf
 factory/LESSONS.md text eol=lf
 .github/agents/factory-*.agent.md text eol=lf
+evals/RESULTS.md text eol=lf
+evals/runs/*.json text eol=lf
+evals/cases/** -text

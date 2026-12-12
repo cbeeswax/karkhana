@@ -15,6 +15,7 @@
   "scripts": {
     "test": "node scripts/test.mjs",
     "bench": "node bench/run.mjs",
+    "eval": "node evals/eval.mjs",
     "dashboard": "node factory/dashboard/server.mjs",
     "queue": "node factory/bin/job.mjs queue",
     "collect": "node factory/bin/collect.mjs"

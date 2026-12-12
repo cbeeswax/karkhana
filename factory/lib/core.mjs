@@ -343,6 +343,8 @@ export const DEFAULT_CONFIG = {
       'missingRootCause',
       'designTriggers',
       'decideDesignTriggers',
+      'reviewFindingDetails',
+      'scoreEvalAttempt',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -9463,12 +9465,22 @@ export function renderEvidence({ problems, rows, anchors, specProbes }, round) {
   return ['## Acceptance criteria evidence', ...[body.join('\n'), probeLine, list].filter(Boolean).flatMap((part) => ['', part])].join('\n');
 }
 
+/**
+ * The verdict word a review's first "# " line outside a fence ends in, lower-cased, or null: trailing white space and
+ * `*` are dropped first, by a loop walking back from the line's end, so the time is linear in the line's length.
+ */
+function headingVerdict(lines) {
+  const line = lines.find((l) => !l.inFence && l.line.startsWith('# '))?.line;
+  let end = line?.length ?? 0;
+  while (end > 0 && /[\s*]/.test(line[end - 1])) end--;
+  return line ? (/\b(PASS|FAIL)$/i.exec(line.slice(0, end))?.[1].toLowerCase() ?? null) : null;
+}
+
 /** What is wrong with recording `verdict` ('pass' or 'fail') for this review file. Empty means it may be recorded. */
 export function checkReview(text, verdict) {
   const lines = fenced(text);
   const problems = [];
-  const heading = lines.find((l) => !l.inFence && l.line.startsWith('# '));
-  const word = heading?.line.replace(/[\s*]+$/, '').match(/\b(PASS|FAIL)$/i)?.[1].toLowerCase();
+  const word = headingVerdict(lines);
   if (!word) problems.push({ rule: 'heading-without-verdict', message: 'The review\'s first "# " heading must end in PASS or FAIL.' });
   else if (word !== verdict) problems.push({ rule: 'verdict-contradicts-heading', message: `The review's heading says ${word.toUpperCase()}, but the verdict being recorded is ${verdict}.` });
   const checked = sectionLines(lines, 'What I checked');
@@ -9488,18 +9500,437 @@ export function checkReview(text, verdict) {
 const REPEATS_LINE = /^[ \t]*(?:[-*][ \t]+)?(?:\*\*Repeats:\*\*|\*\*Repeats\*\*:|Repeats:)(.*)$/i;
 
 /**
- * The findings of a review file: each column-0 `### ` line outside a fence in its first `## Findings` section, numbered
- * from 1, with what its `Repeats:` marker lines say (repeatsValue). Pure; never throws.
+ * The one walk of a review's findings: each column-0 `### ` line outside a fence in its first `## Findings` section
+ * starts one, which holds its lines (fenced ones included), its `Repeats:` values and its `Where:` citations (both
+ * read outside fences only).
+ */
+function reviewWalk(text) {
+  const found = [];
+  for (const { line, inFence } of sectionLines(fenced(text), 'Findings') || []) {
+    if (!inFence && line.startsWith('### ')) found.push({ title: line.slice(4).trim(), lines: [], values: [], citations: [] });
+    const f = found.at(-1);
+    if (!f) continue;
+    f.lines.push(line);
+    if (inFence) continue;
+    const repeats = REPEATS_LINE.exec(line);
+    if (repeats) f.values.push(markerValue(repeats[1]));
+    const where = WHERE_LINE.exec(line);
+    if (where) for (const c of textCitations(where[1])) f.citations.push(c);
+  }
+  return found;
+}
+
+/**
+ * The findings of a review file (reviewWalk), numbered from 1, with what each one's `Repeats:` marker lines say
+ * (repeatsValue). Pure; never throws.
  */
 export function reviewFindings(text) {
-  const findings = [];
-  for (const { line, inFence } of sectionLines(fenced(text), 'Findings') || []) {
-    if (inFence) continue;
-    if (line.startsWith('### ')) findings.push({ n: findings.length + 1, values: [] });
-    const m = findings.length ? REPEATS_LINE.exec(line) : null;
-    if (m) findings.at(-1).values.push(markerValue(m[1]));
+  return reviewWalk(text).map((f, i) => ({ n: i + 1, repeats: repeatsValue(f.values) }));
+}
+
+/**
+ * Each finding of a review file (reviewWalk), with the same `n` as reviewFindings: `title` (the `### ` line without
+ * `### `, trimmed), `text` (its lines up to the next finding or the end of the section, trailing blank lines dropped,
+ * joined with LF) and `citations` (`{ path, from?, to? }` for each `Where:` line outside a fence). Never throws.
+ */
+export function reviewFindingDetails(text) {
+  try {
+    if (typeof text !== 'string') return [];
+    return reviewWalk(text).map((f, i) => {
+      let end = f.lines.length;
+      while (end > 0 && !f.lines[end - 1].trim()) end--;
+      return { n: i + 1, title: f.title, text: f.lines.slice(0, end).join('\n'), citations: f.citations };
+    });
+  } catch {
+    return [];
   }
-  return findings.map(({ n, values }) => ({ n, repeats: repeatsValue(values) }));
+}
+
+// ---------------------------------------------------------------- the agent eval set (#158)
+
+/** The shape of an eval case id, an expected finding's key and an eval run's name. */
+export const EVAL_ID = /^[a-z0-9][a-z0-9-]{2,47}$/;
+/** The job files an eval case of each stage holds under `inputs/`. */
+export const EVAL_INPUTS = Object.freeze({
+  grill: Object.freeze({ required: Object.freeze(['issue.md', 'intake.md', 'spec.md']), optional: Object.freeze(['design.md']) }),
+  review: Object.freeze({ required: Object.freeze(['issue.md', 'intake.md', 'spec.md', 'build-1.md', 'gate-1.md']), optional: Object.freeze(['design.md']) }),
+});
+/** The repository files an attempt reads as they are today, laid over the case's base commit. */
+export const EVAL_OVERLAY = Object.freeze({ grill: Object.freeze([]), review: Object.freeze(['factory/REVIEW_CONTRACT.md']) });
+// The verdict each kind of case expects; a planted grill case is right with revise or ask.
+const EVAL_VERDICTS = { grill: { planted: 'revise-or-ask', clean: 'clear' }, review: { planted: 'fail', clean: 'pass' } };
+// Words every finding of the output templates holds: the eight GRILL_LABEL words and the REVIEW_CONTRACT.md finding words.
+const EVAL_TEMPLATE_WORDS = ['gap', 'answer', 'recommended', 'evidence', 'needs a human', 'repeats', 'why it matters', 'options', 'where', 'fix', 'blocker', 'major', 'minor'];
+const EVAL_WORD = /[\p{L}\p{N}]/u;
+const EVAL_TERM_EDGE = /[\p{L}\p{N}_]/u;
+
+/** A text's normal form for matching: NFKC, lower case, backticks and `*` deleted, outer `_` made spaces, white space collapsed. */
+function evalText(s) {
+  const cps = [...String(s).normalize('NFKC').toLowerCase().replace(/[`*]/g, '')];
+  const word = (c) => c !== undefined && EVAL_WORD.test(c);
+  return cps.map((c, i) => (c === '_' && !(word(cps[i - 1]) && word(cps[i + 1])) ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
+}
+
+/** The code point that ends just before `i`, or ''. */
+const pointBefore = (s, i) => (i === 0 ? '' : String.fromCodePoint(s.codePointAt(i >= 2 && /[\udc00-\udfff]/.test(s[i - 1]) ? i - 2 : i - 1)));
+
+/** Does the normalised `term` occur in the normalised `text` with neither a letter, a digit nor `_` on either side? */
+function termAt(text, term) {
+  if (!term) return false;
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+    const after = i + term.length < text.length ? String.fromCodePoint(text.codePointAt(i + term.length)) : '';
+    if (!EVAL_TERM_EDGE.test(pointBefore(text, i)) && !EVAL_TERM_EDGE.test(after)) return true;
+  }
+  return false;
+}
+
+/** Does a citation meet a `where` entry: the same path, and overlapping lines when the entry has lines? */
+function citationMeets(c, w) {
+  if (c.path !== w.path) return false;
+  if (w.from === undefined && w.to === undefined) return true;
+  return c.from !== undefined && c.from <= c.to && c.from <= w.to && c.to >= w.from;
+}
+
+/** The test that one expected finding is caught by a finding `{ section, text, citations }`, or null when it is malformed. */
+function evalMatcher(e, stage) {
+  const { terms, where, section } = e;
+  const group = (g) => Array.isArray(g) && g.length > 0 && g.every((t) => typeof t === 'string');
+  if (!Array.isArray(terms) || !terms.length || !terms.every(group)) return null;
+  if (where !== undefined && !(Array.isArray(where) && where.every(isPlain))) return null;
+  const groups = terms.map((g) => g.map(evalText));
+  return (f) => (stage !== 'grill' || section === undefined || section === 'any' || section === f.section)
+    && groups.every((g) => g.some((t) => termAt(f.text, t)))
+    && (where === undefined || where.some((w) => f.citations.some((c) => citationMeets(c, w))));
+}
+
+/** One output's findings as scoreEvalAttempt matches them, with its verdict word and format problem count. */
+function evalOutput(stage, text) {
+  if (stage === 'review') {
+    const got = headingVerdict(fenced(text));
+    const findings = reviewFindingDetails(text).map((f) => ({ text: evalText(f.text), citations: f.citations }));
+    return { got, findings, problems: got ? checkReview(text, got).length : 0 };
+  }
+  const title = fenced(text, true).find((l) => !l.inFence && l.line.startsWith('# '))?.line;
+  const grill = parseGrill(text);
+  return {
+    got: title && GRILL_TITLE.test(title) ? title.slice(title.lastIndexOf(' ') + 1).toLowerCase() : null,
+    findings: grill.items.map((it) => ({ section: it.section, text: evalText(it.quote), citations: textCitations(it.quote) })),
+    problems: grillFormatProblems(grill).length,
+  };
+}
+
+/**
+ * Scores one agent output against an eval case: `{ status, verdict: { expected, got, right }, caught, missed, findings,
+ * unmatched, falseAlarms, formatProblems }`. An expected finding is caught when one finding holds a term of every group,
+ * as a whole word (evalText, termAt), and meets one of its `where` entries. Status is `scored`, `unreadable` (no
+ * output or no verdict) or `invalid-case`. Never throws.
+ */
+export function scoreEvalAttempt(evalCase, output) {
+  const zero = { findings: 0, unmatched: 0, falseAlarms: 0, formatProblems: 0 };
+  const invalid = { status: 'invalid-case', verdict: { expected: null, got: null, right: false }, caught: [], missed: [], ...zero };
+  try {
+    if (!isPlain(evalCase) || !Array.isArray(evalCase.expected)) return invalid;
+    const { stage, kind, expected } = evalCase;
+    if (typeof stage !== 'string' || !Object.hasOwn(EVAL_VERDICTS, stage) || typeof kind !== 'string' || !Object.hasOwn(EVAL_VERDICTS[stage], kind)) return invalid;
+    const wanted = EVAL_VERDICTS[stage][kind];
+    const entries = expected.filter((e) => isPlain(e) && typeof e.key === 'string');
+    const unreadable = { status: 'unreadable', verdict: { expected: wanted, got: null, right: false }, caught: [], missed: entries.map((e) => e.key), ...zero };
+    if (typeof output !== 'string') return unreadable;
+    const { got, findings, problems } = evalOutput(stage, output);
+    if (!got) return unreadable;
+    const used = findings.map(() => false);
+    const caught = [];
+    const missed = [];
+    for (const e of entries) {
+      const caughtBy = evalMatcher(e, stage);
+      let hit = false;
+      findings.forEach((f, i) => { if (caughtBy?.(f)) hit = used[i] = true; });
+      (hit ? caught : missed).push(e.key);
+    }
+    const right = wanted === 'revise-or-ask' ? got === 'revise' || got === 'ask' : got === wanted;
+    return {
+      status: 'scored', verdict: { expected: wanted, got, right }, caught, missed, findings: findings.length,
+      unmatched: kind === 'planted' ? used.filter((u) => !u).length : 0, falseAlarms: kind === 'clean' ? findings.length : 0, formatProblems: problems,
+    };
+  } catch {
+    return invalid;
+  }
+}
+
+const EVAL_FROM_PROBLEM = 'from must hold issue and round as whole numbers from 1, at as an ISO time such as 2026-12-10T14:36:44.751Z, and a note of 1 to 300 characters';
+const EVAL_FIELDS = ['format', 'id', 'stage', 'agent', 'reviewer', 'kind', 'from', 'base', 'tree', 'job', 'expected'];
+const LEVELS = ['low', 'medium', 'high'];
+const isText = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max;
+const hasKeys = (o, keys) => isPlain(o) && JSON.stringify(Object.keys(o).sort(byCodeUnit)) === JSON.stringify([...keys].sort(byCodeUnit));
+const isIsoAt = (v) => typeof v === 'string' && !Number.isNaN(new Date(v).getTime()) && new Date(v).toISOString() === v;
+
+/** What is wrong with case.json's fields, each as `<field> <what is wrong>`, in EVAL_FIELDS order, then unknown keys. */
+function evalFieldProblems(c, id) {
+  const grill = c.stage === 'grill';
+  const review = c.stage === 'review';
+  const absent = (key) => !Object.hasOwn(c, key);
+  const sha = /^[0-9a-f]{40}$/;
+  const { from, job } = c;
+  const checks = [
+    ['id', typeof c.id === 'string' && EVAL_ID.test(c.id) && c.id === id, `id must match EVAL_ID and equal the folder name ${id}`],
+    ['stage', grill || review, 'stage must be grill or review'],
+    ['agent', grill ? c.agent === 'factory-grill' : !review || c.agent === `factory-reviewer-${c.reviewer}`, 'agent must be factory-grill for a grill case and factory-reviewer-<reviewer> for a review case'],
+    ['reviewer', review ? typeof c.reviewer === 'string' && /^[a-z]{2,20}$/.test(c.reviewer) : absent('reviewer'), 'reviewer must be 2 to 20 lower-case letters on a review case and absent on a grill case'],
+    ['kind', c.kind === 'planted' || c.kind === 'clean', 'kind must be planted or clean'],
+    ['from', hasKeys(from, ['issue', 'round', 'at', 'note']) && [from.issue, from.round].every((n) => Number.isSafeInteger(n) && n >= 1) && isIsoAt(from.at) && isText(from.note, 1, 300), EVAL_FROM_PROBLEM],
+    ['base', typeof c.base === 'string' && sha.test(c.base), 'base must be a commit id of 40 lower-case hex digits'],
+    ['tree', review ? typeof c.tree === 'string' && sha.test(c.tree) : absent('tree'), 'tree must be a tree id of 40 lower-case hex digits on a review case and absent on a grill case'],
+    ['job', hasKeys(job, ['title', 'type', 'risk', 'pain', 'surfaces']) && isText(job.title, 1, 200) && typeof job.type === 'string' && Object.hasOwn(DEFAULT_CONFIG.playbooks, job.type)
+      && LEVELS.includes(job.risk) && LEVELS.includes(job.pain) && Array.isArray(job.surfaces) && job.surfaces.length <= 10 && job.surfaces.every((s) => typeof s === 'string' && /^[a-z][a-z-]{0,30}$/.test(s)),
+    'job must hold title (1 to 200 characters), type (a playbook), risk and pain (low, medium or high) and up to 10 surfaces'],
+    ['expected', Array.isArray(c.expected), 'expected must be an array'],
+  ];
+  const unknown = Object.keys(c).filter((k) => !EVAL_FIELDS.includes(k)).sort(byCodeUnit).map((k) => `${k} is not a field of format 1`);
+  return [...checks.filter(([, ok]) => !ok).map(([, , message]) => message), ...unknown];
+}
+
+/** What is wrong with one expected finding, each as the text after `expected[<i>] `. */
+function expectedProblems(e, grill) {
+  if (!isPlain(e)) return ['must be an object'];
+  const wrong = [];
+  if (Object.keys(e).some((k) => !['key', 'summary', 'terms', 'where', 'section'].includes(k))) wrong.push('may hold only key, summary, terms, where and section');
+  if (typeof e.key !== 'string' || !EVAL_ID.test(e.key)) wrong.push('key must match EVAL_ID');
+  if (!isText(e.summary, 10, 200)) wrong.push('summary must be 10 to 200 characters');
+  const term = (t) => typeof t === 'string' && isText(evalText(t), 2, 60);
+  const terms = Array.isArray(e.terms) && e.terms.length >= 1 && e.terms.length <= 6 && e.terms.every((g) => Array.isArray(g) && g.length >= 1 && g.length <= 8 && g.every(term));
+  if (!terms) wrong.push('terms must be 1 to 6 groups, each of 1 to 8 terms of 2 to 60 characters');
+  const line = (n) => Number.isSafeInteger(n) && n >= 1 && n <= 999999999;
+  const entry = (w) => isPlain(w) && Object.keys(w).every((k) => ['path', 'from', 'to'].includes(k)) && typeof w.path === 'string' && citationPath(w.path)?.path === w.path
+    && ((w.from === undefined && w.to === undefined) || (line(w.from) && line(w.to) && w.from <= w.to));
+  if (e.where !== undefined && !(Array.isArray(e.where) && e.where.length >= 1 && e.where.length <= 5 && e.where.every(entry))) wrong.push('where must be 1 to 5 entries, each a repository path with a folder and an extension, and optionally from and to lines');
+  if (e.section !== undefined && !(grill && ['gap', 'question', 'any'].includes(e.section))) wrong.push('section must be gap, question or any, and only on a grill case');
+  for (const g of Array.isArray(e.terms) ? e.terms : []) {
+    for (const t of Array.isArray(g) ? g : []) {
+      if (typeof t === 'string' && EVAL_TEMPLATE_WORDS.includes(evalText(t))) wrong.push(`term ${t} is a word of the output template, so every finding holds it`);
+    }
+  }
+  return wrong;
+}
+
+/**
+ * What is wrong with one eval case folder: `input` is `{ id, files }`, the folder name and each path under it (forward
+ * slashes) mapped to its UTF-8 text, or null when it could not be read. Returns `[{ rule, message }]`, in a fixed order:
+ * file contents (secret, personal-data, unreadable-file), case-json (which stops the rest), field, unknown-file and
+ * missing-file, kind-expected, expected, duplicate-key, weak-matcher, and last reference-stale. Never throws.
+ */
+export function evalCaseProblems(input) {
+  const problems = [];
+  const add = (rule, message) => problems.push({ rule, message });
+  try {
+    const id = isPlain(input) ? input.id : undefined;
+    const files = isPlain(input) && isPlain(input.files) ? input.files : {};
+    const paths = Object.keys(files).sort(byCodeUnit);
+    for (const p of paths) {
+      const text = files[p];
+      if (typeof text !== 'string') { add('unreadable-file', `\`${p}\` cannot be read as UTF-8 text.`); continue; }
+      const secret = scanSecrets(text)[0];
+      if (secret) add('secret', `\`${p}\` line ${secret.line} looks like a credential (${secret.rule}).`);
+      const personal = personalData(text);
+      if (personal.length) add('personal-data', `\`${p}\` holds personal data (${personal.join(', ')}).`);
+    }
+    const raw = Object.hasOwn(files, 'case.json') ? files['case.json'] : null;
+    const broken = {};
+    let c;
+    try { c = typeof raw === 'string' ? JSON.parse(raw) : undefined; } catch { c = broken; }
+    const stop = typeof raw !== 'string' ? 'case.json is missing.' : c === broken ? 'case.json is not valid JSON.'
+      : !isPlain(c) ? 'case.json is not a JSON object.' : c.format !== 1 ? `case.json has format ${JSON.stringify(c.format)}; this reader reads format 1.` : null;
+    if (stop) { add('case-json', stop); return problems; }
+    for (const message of evalFieldProblems(c, id)) add('field', `case.json: ${message}.`);
+    const stage = c.stage === 'grill' || c.stage === 'review' ? c.stage : null;
+    if (stage) {
+      const { required, optional } = EVAL_INPUTS[stage];
+      const patch = stage === 'review' ? ['change.patch'] : [];
+      const allowed = ['case.json', 'reference.md', ...patch, ...[...required, ...optional].map((n) => `inputs/${n}`)];
+      for (const p of paths) if (!allowed.includes(p)) add('unknown-file', `\`${p}\` is not a file a ${stage} case may hold.`);
+      for (const p of ['reference.md', ...patch, ...required.map((n) => `inputs/${n}`)].sort(byCodeUnit)) if (!Object.hasOwn(files, p)) add('missing-file', `\`${p}\` is missing.`);
+    }
+    if (Array.isArray(c.expected)) {
+      const n = c.expected.length;
+      if ((c.kind === 'planted' && (n < 1 || n > 10)) || (c.kind === 'clean' && n > 0)) add('kind-expected', `case.json: a ${c.kind} case needs ${c.kind === 'planted' ? '1 to 10' : 'no'} expected findings; it has ${n}.`);
+      const sound = c.expected.map((e, i) => {
+        const wrong = expectedProblems(e, stage === 'grill');
+        for (const w of wrong) add('expected', `case.json: expected[${i}] ${w}.`);
+        return !wrong.length;
+      });
+      const keys = new Set();
+      c.expected.forEach((e, i) => {
+        if (!isPlain(e) || typeof e.key !== 'string') return;
+        if (keys.has(e.key)) add('duplicate-key', `case.json: expected[${i}] key ${e.key} is used more than once.`);
+        keys.add(e.key);
+      });
+      c.expected.forEach((e, i) => {
+        if (sound[i] && e.terms.length < 2 && e.where === undefined) add('weak-matcher', `case.json: expected[${i}] (${e.key}) needs at least 2 term groups, or 1 group and a where.`);
+      });
+    }
+    if (problems.length) return problems;
+    const s = scoreEvalAttempt(c, files['reference.md']);
+    const details = s.status !== 'scored' ? ['unreadable'] : [
+      ...(s.verdict.right ? [] : [`verdict ${s.verdict.got} (expected ${s.verdict.expected})`]),
+      ...(s.missed.length ? [`missed ${s.missed.join(', ')}`] : []),
+      ...(c.kind === 'clean' && s.findings ? [`${s.findings} finding(s) on a clean case`] : []),
+      ...(s.formatProblems ? [`${s.formatProblems} format problem(s)`] : []),
+    ];
+    if (details.length) add('reference-stale', `reference.md no longer scores as the case expects: ${details.join('; ')}.`);
+    return problems;
+  } catch {
+    return problems.length ? problems : [{ rule: 'case-json', message: 'case.json is missing.' }];
+  }
+}
+
+/** An eval run file as compareEvalRuns and renderEvalResults read it: format 1, a run name, cases and attempts. */
+const isEvalRun = (r) => isPlain(r) && r.format === 1 && typeof r.run === 'string' && isPlain(r.cases) && Array.isArray(r.attempts);
+
+/**
+ * An eval run's numbers from `{ cases, attempts }`: totals, `byAttempt` (per `k`, ascending), `byCase` and `byAgent`
+ * (keys in code-unit order). An attempt counts when it is `scored` or `unreadable`; one for an unknown case, or a second
+ * one with the same case and `k`, is skipped. Never throws.
+ */
+export function summarizeEvalRun(input) {
+  const totals = () => ({ caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, verdicts: 0, scored: 0, unreadable: 0, unprepared: 0, notRun: 0 });
+  try {
+    const cases = isPlain(input) && isPlain(input.cases) ? input.cases : {};
+    const attempts = isPlain(input) && Array.isArray(input.attempts) ? input.attempts : [];
+    const out = totals();
+    const byK = new Map();
+    const byCase = {};
+    const byAgent = {};
+    const ids = Object.keys(cases).filter((id) => isPlain(cases[id])).sort(byCodeUnit);
+    const keysOf = (id) => (Array.isArray(cases[id].expected) ? cases[id].expected.filter((k) => typeof k === 'string') : []);
+    for (const agent of [...new Set(ids.map((id) => String(cases[id].agent)))].sort(byCodeUnit)) {
+      own(byAgent, agent, () => ({ attempts: 0, caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, unreadable: 0 }));
+    }
+    for (const id of ids) {
+      const caught = {};
+      for (const key of keysOf(id)) own(caught, key, () => 0);
+      own(byCase, id, () => ({ attempts: 0, caught, falseAlarms: 0, verdictsRight: 0, unreadable: 0 }));
+    }
+    const seen = new Set();
+    for (const a of attempts) {
+      if (!isPlain(a) || typeof a.case !== 'string' || !Object.hasOwn(byCase, a.case)) continue;
+      const once = JSON.stringify([a.case, a.k ?? null]);
+      if (seen.has(once)) continue;
+      seen.add(once);
+      if (a.status === 'unprepared' || a.status === 'not-run') out[a.status === 'unprepared' ? 'unprepared' : 'notRun']++;
+      if (a.status !== 'scored' && a.status !== 'unreadable') continue;
+      const c = cases[a.case];
+      const keys = keysOf(a.case);
+      const hits = keys.filter((k) => Array.isArray(a.caught) && a.caught.includes(k));
+      const right = isPlain(a.verdict) && a.verdict.right === true ? 1 : 0;
+      const alarms = Number.isSafeInteger(a.falseAlarms) && a.falseAlarms > 0 ? a.falseAlarms : 0;
+      const clean = c.kind === 'clean' ? 1 : 0;
+      const unread = a.status === 'unreadable' ? 1 : 0;
+      Object.assign(out, {
+        caught: out.caught + hits.length, expected: out.expected + keys.length, falseAlarms: out.falseAlarms + alarms, cleanAttempts: out.cleanAttempts + clean,
+        verdictsRight: out.verdictsRight + right, verdicts: out.verdicts + 1, scored: out.scored + 1 - unread, unreadable: out.unreadable + unread,
+      });
+      if (!byK.has(a.k)) byK.set(a.k, { k: a.k, caught: 0, expected: 0, falseAlarms: 0 });
+      const row = byK.get(a.k);
+      Object.assign(row, { caught: row.caught + hits.length, expected: row.expected + keys.length, falseAlarms: row.falseAlarms + alarms });
+      const bc = byCase[a.case];
+      Object.assign(bc, { attempts: bc.attempts + 1, falseAlarms: bc.falseAlarms + alarms, verdictsRight: bc.verdictsRight + right, unreadable: bc.unreadable + unread });
+      for (const k of hits) bc.caught[k]++;
+      const ba = byAgent[String(c.agent)];
+      Object.assign(ba, {
+        attempts: ba.attempts + 1, caught: ba.caught + hits.length, expected: ba.expected + keys.length, falseAlarms: ba.falseAlarms + alarms,
+        cleanAttempts: ba.cleanAttempts + clean, verdictsRight: ba.verdictsRight + right, unreadable: ba.unreadable + unread,
+      });
+    }
+    return { ...out, byAttempt: [...byK.values()].sort((x, y) => x.k - y.k), byCase, byAgent };
+  } catch {
+    return { ...totals(), byAttempt: [], byCase: {}, byAgent: {} };
+  }
+}
+
+/**
+ * Two eval run files side by side: `{ comparable, reasons, rows, totals }`. Reasons name cases in one run only or
+ * changed between them, and a run with 1 attempt per case. Numbers are recomputed with summarizeEvalRun; each side of
+ * `totals` also carries its `run` name, for the heading renderEvalComparison writes. Never throws.
+ */
+export function compareEvalRuns(before, after) {
+  const unreadable = (side) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
+  try {
+    if (!isEvalRun(before)) return unreadable('before');
+    if (!isEvalRun(after)) return unreadable('after');
+    const reasons = [];
+    const hashOf = (r, id) => (isPlain(r.cases[id]) ? r.cases[id].hash : undefined);
+    for (const id of [...new Set([...Object.keys(before.cases), ...Object.keys(after.cases)])].sort(byCodeUnit)) {
+      const inBoth = [before, after].map((r) => Object.hasOwn(r.cases, id));
+      if (!inBoth[0] || !inBoth[1]) reasons.push(`case ${id} is in ${(inBoth[0] ? before : after).run} only`);
+      else if (hashOf(before, id) !== hashOf(after, id)) reasons.push(`case ${id} changed between the runs`);
+    }
+    for (const r of [before, after]) if (r.attemptsPerCase === 1) reasons.push(`${r.run} has 1 attempt per case, so its spread is unknown`);
+    const [b, a] = [before, after].map((r) => summarizeEvalRun({ cases: r.cases, attempts: r.attempts }));
+    const side = (s, agent) => (Object.hasOwn(s.byAgent, agent) ? s.byAgent[agent] : null);
+    const rows = [...new Set([...Object.keys(b.byAgent), ...Object.keys(a.byAgent)])].sort(byCodeUnit).map((agent) => ({ agent, before: side(b, agent), after: side(a, agent) }));
+    const total = (s, run) => { const { byAttempt, byCase, byAgent, ...t } = s; return { run, ...t }; };
+    return { comparable: !reasons.length, reasons, rows, totals: { before: total(b, before.run), after: total(a, after.run) } };
+  } catch {
+    return unreadable('before');
+  }
+}
+
+const evalCell = (s) => String(s).replace(/\|/g, '\\|').replace(LINE_BREAKERS, ' ');
+const evalRow = (cells) => `| ${cells.map(evalCell).join(' | ')} |`;
+/** Caught, false alarms and verdicts right of one byAgent entry or totals record, as table cells; '-' for none. */
+const evalCells = (s) => (isPlain(s)
+  ? [`${s.caught} of ${s.expected}`, `${s.falseAlarms} on ${s.cleanAttempts}`, `${s.verdictsRight} of ${Object.hasOwn(s, 'attempts') ? s.attempts : s.verdicts}`]
+  : ['-', '-', '-']);
+
+/** One readable run's section of evals/RESULTS.md. */
+function evalRunLines(r) {
+  const s = summarizeEvalRun({ cases: r.cases, attempts: r.attempts });
+  const by = s.byAttempt.length ? s.byAttempt.map((x) => x.caught).join(', ') : 'none';
+  const headline = `Caught ${s.caught} of ${s.expected} (by attempt: ${by}); false alarms ${s.falseAlarms} on ${s.cleanAttempts} clean attempt${s.cleanAttempts === 1 ? '' : 's'}; verdicts right ${s.verdictsRight} of ${s.verdicts}; ${s.unreadable} unreadable, ${s.unprepared} unprepared, ${s.notRun} not run.`;
+  const model = typeof r.model === 'string' ? r.model : 'as configured';
+  const runner = `${String(r.head).slice(0, 12)}${r.dirty === true ? ' with uncommitted changes' : ''}`;
+  const caseRow = (id) => {
+    const c = r.cases[id];
+    const e = s.byCase[id];
+    const caught = c.kind === 'clean' ? '-' : Object.keys(e.caught).map((k) => `${k} ${e.caught[k]}/${e.attempts}`).join(', ');
+    return evalRow([id, c.stage, c.kind, caught, e.falseAlarms, `${e.verdictsRight} of ${e.attempts}`]);
+  };
+  return [`## ${evalCell(r.run)}`, '', headline, '', evalCell(`Model: ${model}. Attempts per case: ${r.attemptsPerCase}. Runner: ${runner}. Finished: ${r.finishedAt}.`), '',
+    '| Agent | Caught | False alarms | Verdicts right | Unreadable |', '|---|---|---|---|---|',
+    ...Object.keys(s.byAgent).map((agent) => evalRow([agent, ...evalCells(s.byAgent[agent]), s.byAgent[agent].unreadable])), '',
+    '| Case | Stage | Kind | Caught by key | False alarms | Verdicts right |', '|---|---|---|---|---|---|',
+    ...Object.keys(s.byCase).map(caseRow), ''];
+}
+
+/** The whole text of evals/RESULTS.md for these run files (null for one that is not valid JSON), newest first. Never throws. */
+export function renderEvalResults(runs) {
+  const head = ['# Agent eval results', '', 'Generated by `node evals/eval.mjs` from `evals/runs/*.json`; do not edit it by hand. How to run an eval: `docs/production.md`, "The agent eval set".', ''];
+  try {
+    const list = Array.isArray(runs) ? runs : [];
+    const readable = list.filter(isEvalRun).sort((a, b) => byCodeUnit(String(b.startedAt), String(a.startedAt)) || byCodeUnit(a.run, b.run));
+    const skipped = list.length - readable.length;
+    const lines = [...head, ...(readable.length ? readable.flatMap(evalRunLines) : ['No runs yet.', '']), ...(skipped ? [`Skipped ${skipped} unreadable run file(s).`] : [])];
+    return `${lines.join('\n').trimEnd()}\n`;
+  } catch {
+    return `${[...head, 'No runs yet.'].join('\n')}\n`;
+  }
+}
+
+/** compareEvalRuns' result as Markdown for a pull request description; '' for anything else. Never throws. */
+export function renderEvalComparison(comparison) {
+  try {
+    if (!isPlain(comparison) || !Array.isArray(comparison.reasons) || !Array.isArray(comparison.rows) || !isPlain(comparison.totals)) return '';
+    const { before, after } = comparison.totals;
+    const name = (t) => (isPlain(t) && typeof t.run === 'string' ? t.run : '-');
+    const pair = (b, a) => { const [x, y] = [evalCells(b), evalCells(a)]; return [x[0], y[0], x[1], y[1], x[2], y[2]]; };
+    const verdict = comparison.comparable === true ? 'Comparable: the same cases with the same contents, and at least 2 attempts per case in each run.'
+      : `Not comparable: ${comparison.reasons.join('; ')}.`;
+    return [`## Agent eval: ${evalCell(name(before))} to ${evalCell(name(after))}`, '', evalCell(verdict), '',
+      '| Agent | Caught before | Caught after | False alarms before | False alarms after | Verdicts right before | Verdicts right after |',
+      '|---|---|---|---|---|---|---|', evalRow(['(all)', ...pair(before, after)]),
+      ...comparison.rows.filter(isPlain).map((r) => evalRow([r.agent, ...pair(r.before, r.after)])), ''].join('\n');
+  } catch {
+    return '';
+  }
 }
 
 // ---------------------------------------------------------------- the spec check's recommended answers

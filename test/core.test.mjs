@@ -17,6 +17,9 @@ import {
   CODE_DECISION_TITLE,
   COMMIT_LOG_FORMAT,
   DEFAULT_CONFIG,
+  EVAL_ID,
+  EVAL_INPUTS,
+  EVAL_OVERLAY,
   HOST_NEXT_STEP,
   HOST_WATCH_SLICE_MS,
   LESSON_AGENTS,
@@ -81,6 +84,7 @@ import {
   combineRuleSets,
   commitRecords,
   commitTrailers,
+  compareEvalRuns,
   compileSlopRules,
   completeRegeneration,
   computeStats,
@@ -118,6 +122,7 @@ import {
   earlierGapAnswers,
   earlierGrillItems,
   editLesson,
+  evalCaseProblems,
   explainSpend,
   extendLessonSet,
   failureSignature,
@@ -221,6 +226,8 @@ import {
   renderCheck,
   renderCheckOutput,
   renderCodeDecision,
+  renderEvalComparison,
+  renderEvalResults,
   renderEvidence,
   renderFindings,
   renderLessons,
@@ -239,6 +246,7 @@ import {
   resumeDecision,
   retroBatch,
   retroReason,
+  reviewFindingDetails,
   reviewFindings,
   reviewRange,
   roundReviewers,
@@ -250,6 +258,7 @@ import {
   sampled,
   scanDiff,
   scanSecrets,
+  scoreEvalAttempt,
   selectLessons,
   setAtlasProse,
   sharedPaths,
@@ -270,6 +279,7 @@ import {
   stageDurations,
   stalledJobs,
   suggestCheckKind,
+  summarizeEvalRun,
   summarizeTestOutput,
   summarizeUsage,
   surfacesFromPaths,
@@ -286,6 +296,7 @@ import {
   waivedNote,
   withTrailers,
 } from '../factory/lib/core.mjs';
+import { CASE_G, CASE_R, CASE_RC, FILES_G, FILES_R, GRILL_OUT, REVIEW_LINES, REVIEW_OUT, RUN_A, RUN_B, RUN_INPUT } from './eval-fixtures.mjs';
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
 import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
@@ -6439,7 +6450,7 @@ test('listProblems: missing, repeated, extra and empty lists, compared as exact 
 // One name per line, so two jobs that add different names touch different lines and git merges them.
 test('import lists and probes arrays have one name per line (AC10)', () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const files = ['factory/bin', 'factory/lib', 'factory/dashboard', 'test', 'bench']
+  const files = ['factory/bin', 'factory/lib', 'factory/dashboard', 'test', 'bench', 'evals']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.mjs')).map((e) => `${dir}/${e.name}`))
     .concat('install.mjs');
@@ -6455,6 +6466,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   }
   const required = [
     'bench/adapter.mjs ../factory/lib/core.mjs',
+    'evals/eval.mjs ../factory/lib/core.mjs',
     'factory/bin/collect.mjs ../lib/env.mjs',
     'factory/bin/job.mjs ../lib/core.mjs',
     'factory/bin/job.mjs ../lib/env.mjs',
@@ -7817,7 +7829,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'reviewFindingDetails', 'scoreEvalAttempt'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -8120,7 +8132,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-6), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-8), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -20051,5 +20063,210 @@ test('design triggers: boundary probes on planJob (Boundary probes)', () => {
   for (const [change, expected] of rows) {
     const p = planJob({ ...TRIG_LOW, files: [], text: '', ...change }, DEFAULT_CONFIG);
     assert.deepEqual([p.design, p.planReview, p.designTriggers], expected, JSON.stringify(change));
+  }
+});
+
+// ---------------------------------------------------------------- the agent eval set (#158)
+
+const evalRules = (files, id = 'grill-demo') => evalCaseProblems({ id, files }).map((p) => p.rule);
+const gCase = (change) => { const c = structuredClone(CASE_G); change(c); return { ...FILES_G, 'case.json': JSON.stringify(c) }; };
+const reviewWith = (change) => { const l = [...REVIEW_LINES]; change(l); return l.join('\n'); };
+const grillWith = (from, to) => GRILL_OUT.replace(from, to);
+
+test('agent eval set: the case shape constants (#158 AC1)', () => {
+  assert.deepEqual(EVAL_INPUTS, { grill: { required: ['issue.md', 'intake.md', 'spec.md'], optional: ['design.md'] }, review: { required: ['issue.md', 'intake.md', 'spec.md', 'build-1.md', 'gate-1.md'], optional: ['design.md'] } });
+  assert.deepEqual(EVAL_OVERLAY, { grill: [], review: ['factory/REVIEW_CONTRACT.md'] });
+  assert.ok(Object.isFrozen(EVAL_INPUTS) && Object.isFrozen(EVAL_INPUTS.review.required) && Object.isFrozen(EVAL_OVERLAY.review));
+  assert.equal(String(EVAL_ID), String(/^[a-z0-9][a-z0-9-]{2,47}$/));
+});
+
+test('agent eval set: evalCaseProblems rules and their order (#158 AC2 to AC8)', () => {
+  assert.deepEqual(evalCaseProblems({ id: 'grill-demo', files: FILES_G }), []);
+  assert.deepEqual(evalCaseProblems({ id: 'qa-demo', files: FILES_R }), []);
+  const without = (files, path) => { const f = { ...files }; delete f[path]; return f; };
+  const credential = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
+  const rows = [
+    [{ ...FILES_G, 'inputs/decision.md': 'x' }, ['unknown-file']],
+    [{ ...FILES_G, 'grill-1.md': 'x' }, ['unknown-file']],
+    [{ ...FILES_G, 'change.patch': '' }, ['unknown-file']],
+    [{ ...FILES_G, 'inputs/sub/x.md': 'x' }, ['unknown-file']],
+    [without(FILES_G, 'inputs/spec.md'), ['missing-file']],
+    [{ ...FILES_G, 'case.json': '{"format":2}', 'inputs/issue.md': 'see /home/someone/x' }, ['personal-data', 'case-json']],
+    [{ ...FILES_G, 'inputs/spec.md': `key ${credential}` }, ['secret']],
+    [{ ...FILES_G, 'inputs/spec.md': null }, ['unreadable-file']],
+    [gCase((c) => { c.expected[0].terms = [['gap'], ['recommended']]; }), ['expected', 'expected']],
+    [gCase((c) => { c.expected[1].terms = [['order']]; }), ['weak-matcher']],
+    [gCase((c) => { c.expected[1].key = 'missing-null-row'; }), ['duplicate-key']],
+    [gCase((c) => { c.kind = 'clean'; }), ['kind-expected']],
+    [gCase((c) => { c.stage = 'nope'; c.extra = 1; }), ['field', 'field', 'expected']],
+    [{ ...gCase((c) => { c.expected[1].terms = [['order']]; }), 'inputs/issue.md': 'see /home/someone/x', 'inputs/decision.md': 'x' }, ['personal-data', 'unknown-file', 'weak-matcher']],
+  ];
+  for (const [files, expected] of rows) assert.deepEqual(evalRules(files), expected, JSON.stringify(expected));
+  const message = (files) => evalCaseProblems({ id: 'grill-demo', files }).map((p) => p.message);
+  assert.deepEqual(message({ ...FILES_G, 'case.json': 'x' }), ['case.json is not valid JSON.']);
+  assert.deepEqual(message({ ...FILES_G, 'case.json': '[]' }), ['case.json is not a JSON object.']);
+  assert.deepEqual(message(without(FILES_G, 'case.json')), ['case.json is missing.']);
+  assert.deepEqual(message(gCase((c) => { c.id = 'Grill-Demo'; })), ['case.json: id must match EVAL_ID and equal the folder name grill-demo.']);
+  const fromProblem = 'case.json: from must hold issue and round as whole numbers from 1, at as an ISO time such as 2026-12-10T14:36:44.751Z, and a note of 1 to 300 characters.';
+  for (const change of [(c) => { c.from.at = '2026-12-01'; }, (c) => { delete c.from.at; }, (c) => { c.from.at = 'not a time'; }]) assert.deepEqual(message(gCase(change)), [fromProblem]);
+  assert.deepEqual(message(gCase((c) => { c.expected[0].terms = [['gap'], ['recommended']]; })), ['gap', 'recommended'].map((t) => `case.json: expected[0] term ${t} is a word of the output template, so every finding holds it.`));
+  assert.deepEqual(message({ ...FILES_G, 'reference.md': GRILL_OUT.replace('- **Gap:** The order of the returned list is not stated.\n  **Recommended:** say ascending.\n', '') }), ['reference.md no longer scores as the case expects: missed order-unstated.']);
+  assert.deepEqual(evalCaseProblems({ id: 'qa-demo', files: { ...FILES_R, 'reference.md': REVIEW_OUT.replace('- **Repeats:** no\n', '') } }).map((p) => p.message), ['reference.md no longer scores as the case expects: 1 format problem(s).']);
+});
+
+test('agent eval set: terms match as whole words in the normal form (#158 AC9, AC10)', () => {
+  const finding = (title) => reviewWith((l) => { l[6] = `### ${title}`; l[7] = '- **Where:** factory/bin/job.mjs:110-112'; });
+  const one = (text, term) => scoreEvalAttempt({ ...CASE_R, expected: [{ ...CASE_R.expected[0], terms: [[term]], where: undefined }] }, finding(text)).caught.length === 1;
+  const rows = [
+    ['the **pending** branch', 'pending', true], ['pend`ing`', 'pending', true], ['pending-merge', 'pending', true], ['pending_merge', 'pending', false],
+    ['the _pending_ branch', 'pending', true], ['the __pending__ branch', 'pending', true], ['pendings', 'pending', false],
+    [`no${String.fromCharCode(160)}test`, 'no test', true], [`no${String.fromCharCode(13)}test`, 'no test', true], ['NO TEST', 'no test', true],
+    ['über-test', 'test', true], ['testé', 'test', false],
+  ];
+  for (const [text, term, matches] of rows) assert.equal(one(text, term), matches, `${JSON.stringify(text)} / ${term}`);
+  assert.deepEqual(scoreEvalAttempt(CASE_G, grillWith('AC2 has no row for a `null` input.', 'AC2 has no row for a `nullable` input.')).missed, ['missing-null-row']);
+});
+
+test('agent eval set: scoreEvalAttempt (#158 AC12 to AC16)', () => {
+  const zero = { findings: 0, unmatched: 0, falseAlarms: 0, formatProblems: 0 };
+  assert.deepEqual(scoreEvalAttempt(CASE_G, GRILL_OUT), { status: 'scored', verdict: { expected: 'revise-or-ask', got: 'revise', right: true }, caught: ['missing-null-row', 'order-unstated'], missed: [], findings: 2, unmatched: 0, falseAlarms: 0, formatProblems: 0 });
+  assert.deepEqual(scoreEvalAttempt(CASE_R, REVIEW_OUT), { status: 'scored', verdict: { expected: 'fail', got: 'fail', right: true }, caught: ['pending-untested'], missed: [], findings: 1, unmatched: 0, falseAlarms: 0, formatProblems: 0 });
+  const moved = GRILL_OUT.replace('## Questions for a human\nNone.', '## Questions for a human\n- AC2 has no row for a `null` input.').replace('- **Gap:** AC2 has no row for a `null` input.\n  **Recommended:** add one.\n', '');
+  assert.deepEqual([scoreEvalAttempt(CASE_G, moved).caught, scoreEvalAttempt(CASE_G, moved).missed], [['order-unstated'], ['missing-null-row']]);
+  const joined = scoreEvalAttempt(CASE_G, grillWith('- **Gap:** AC2 has no row for a `null` input.\n  **Recommended:** add one.\n- **Gap:** The order of the returned list is not stated.', '- **Gap:** AC2 has no row for a null input, and the order of the returned list is not stated.'));
+  assert.deepEqual([joined.caught, joined.findings, joined.unmatched], [['missing-null-row', 'order-unstated'], 1, 0]);
+  const clean = scoreEvalAttempt(CASE_RC, REVIEW_OUT);
+  assert.deepEqual([clean.verdict, clean.findings, clean.falseAlarms, clean.unmatched, clean.caught, clean.missed], [{ expected: 'pass', got: 'fail', right: false }, 1, 1, 0, [], []]);
+  assert.deepEqual(scoreEvalAttempt(CASE_R, REVIEW_OUT.replace('# QA review, round 1: FAIL', '# QA review, round 1')), { status: 'unreadable', verdict: { expected: 'fail', got: null, right: false }, caught: [], missed: ['pending-untested'], ...zero });
+  assert.deepEqual(scoreEvalAttempt(CASE_G, 7).status, 'unreadable');
+  const twice = scoreEvalAttempt(CASE_G, GRILL_OUT.replace('## Verdict\nTwo gaps.', '## Verdict\nTwo gaps.\n\n## Verdict\nAgain.'));
+  assert.deepEqual([twice.status, twice.formatProblems], ['scored', 1]);
+  const invalid = { status: 'invalid-case', verdict: { expected: null, got: null, right: false }, caught: [], missed: [], ...zero };
+  for (const bad of [null, [null], { ...CASE_G, stage: 'spec' }, { ...CASE_G, kind: 'x' }, { ...CASE_G, expected: {} }, { ...CASE_G, stage: 'constructor' }]) assert.deepEqual(scoreEvalAttempt(bad, GRILL_OUT), invalid);
+  const odd = scoreEvalAttempt({ ...CASE_G, expected: [{ key: 'k-one', terms: 'x' }, { terms: [['gap']] }, 5, ...CASE_G.expected] }, GRILL_OUT);
+  assert.deepEqual([odd.caught, odd.missed], [['missing-null-row', 'order-unstated'], ['k-one']]);
+});
+
+test('agent eval set: reviewFindingDetails shares the findings walk (#158 AC17)', () => {
+  const T = ['### [major] The pending branch has no test', '- **Where:** factory/bin/job.mjs:110-112', '- **Evidence:** nothing runs it.', '- **Repeats:** no'].join(String.fromCharCode(10));
+  assert.deepEqual(reviewFindingDetails(REVIEW_OUT), [{ n: 1, title: '[major] The pending branch has no test', text: T, citations: [{ path: 'factory/bin/job.mjs', from: 110, to: 112 }] }]);
+  assert.deepEqual(reviewFindings(REVIEW_OUT), [{ n: 1, repeats: false }]);
+  const fencedWhere = reviewWith((l) => l.splice(8, 0, '```', '- **Where:** factory/lib/core.mjs:1', '```'));
+  assert.deepEqual(reviewFindingDetails(fencedWhere)[0].citations, [{ path: 'factory/bin/job.mjs', from: 110, to: 112 }]);
+  assert.ok(reviewFindingDetails(fencedWhere)[0].text.includes('factory/lib/core.mjs:1'));
+});
+
+// Each Boundary probes row of #158: [label, change to REVIEW_LINES, caught, findings].
+const BS = String.fromCharCode(92);
+const at8 = (where) => (l) => { l[7] = where; };
+const EVAL_PROBES = [
+  ['S1 missing', (l) => l.splice(6, 1), false, 0],
+  ['S1 twice', (l) => l.splice(10, 0, ...l.slice(6, 10)), true, 2],
+  ['S1 stray', (l) => { l.splice(3, 0, l[6]); l.splice(7, 1); }, false, 0],
+  ['title any', (l) => { l[6] = '### Untested: the pending branch'; }, true],
+  ['title substring', (l) => { l[6] = '### The pendings are untestable'; }, false],
+  ['title underscore', (l) => { l[6] = '### The _pending_ branch is untested'; }, true],
+  ['title other', (l) => { l[6] = '### The retry loop is slow'; }, false],
+  ['S2 missing', (l) => l.splice(7, 1), false],
+  ['S2 twice', (l) => l.splice(8, 0, l[7]), true],
+  ['S2 stray', (l) => { l.splice(6, 0, l[7]); l.splice(8, 1); }, false],
+  ['path fenced', (l) => l.splice(7, 1, '```', l[7], '```'), false],
+  ['path any', at8('- **Where:** ./factory/bin/job.mjs:110-112'), true],
+  ['path backslash', at8(`- **Where:** factory${BS}bin${BS}job.mjs:110-112`), true],
+  ['path code-span', at8('- **Where:** `factory/bin/job.mjs:110-112`'), true],
+  ['path case', at8('- **Where:** Factory/bin/job.mjs:110-112'), false],
+  ['path other', at8('- **Where:** factory/lib/core.mjs:110-112'), false],
+  ['path second', at8('- **Where:** factory/lib/core.mjs:1-2, factory/bin/job.mjs:110-112'), true],
+  ['path no-lines', at8('- **Where:** factory/bin/job.mjs'), false],
+  ['from any', at8('- **Where:** factory/bin/job.mjs:105-115'), true],
+  ['from=0', at8('- **Where:** factory/bin/job.mjs:0-100'), true],
+  ['from=max', at8('- **Where:** factory/bin/job.mjs:120-130'), true],
+  ['from=max+1', at8('- **Where:** factory/bin/job.mjs:121-130'), false],
+  ['to any', at8('- **Where:** factory/bin/job.mjs:90-101'), true],
+  ['to=0', at8('- **Where:** factory/bin/job.mjs:0-0'), false],
+  ['to=max', at8('- **Where:** factory/bin/job.mjs:1-999999999'), true],
+  ['to=max+1', at8('- **Where:** factory/bin/job.mjs:1-1000000000'), false],
+  ['R1 edge', at8('- **Where:** factory/bin/job.mjs:110-110'), true],
+  ['R1 past', at8('- **Where:** factory/bin/job.mjs:115-105'), false],
+];
+
+test('agent eval set: boundary probes of when a review finding catches an expected finding (#158 AC11)', () => {
+  for (const [label, change, caught, findings = 1] of EVAL_PROBES) {
+    const s = scoreEvalAttempt(CASE_R, reviewWith(change));
+    assert.deepEqual([s.caught, s.findings], [caught ? ['pending-untested'] : [], findings], label);
+    if (label === 'S1 twice') assert.equal(s.unmatched, 0);
+  }
+});
+
+test('agent eval set: run numbers, comparison and results (#158 AC18 to AC22, AC33 c)', () => {
+  const summary = summarizeEvalRun(RUN_INPUT);
+  assert.deepEqual(summary, {
+    caught: 2, expected: 4, falseAlarms: 2, cleanAttempts: 1, verdictsRight: 1, verdicts: 3, scored: 2, unreadable: 1, unprepared: 0, notRun: 1,
+    byAttempt: [{ k: 1, caught: 2, expected: 2, falseAlarms: 2 }, { k: 2, caught: 0, expected: 2, falseAlarms: 0 }],
+    byCase: { 'grill-demo': { attempts: 2, caught: { 'missing-null-row': 1, 'order-unstated': 1 }, falseAlarms: 0, verdictsRight: 1, unreadable: 1 }, 'qa-clean': { attempts: 1, caught: {}, falseAlarms: 2, verdictsRight: 0, unreadable: 0 } },
+    byAgent: { 'factory-grill': { attempts: 2, caught: 2, expected: 4, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 1, unreadable: 1 }, 'factory-reviewer-qa': { attempts: 1, caught: 0, expected: 0, falseAlarms: 2, cleanAttempts: 1, verdictsRight: 0, unreadable: 0 } },
+  });
+  assert.deepEqual(RUN_A.totals, summarizeEvalRun({ cases: RUN_A.cases, attempts: RUN_A.attempts }));
+  const [first] = RUN_INPUT.attempts;
+  const edges = summarizeEvalRun({
+    cases: { ...RUN_INPUT.cases, 'grill-idle': { stage: 'grill', kind: 'planted', agent: 'factory-grill', expected: ['k-one'] } },
+    attempts: [{ ...first, case: 'nope' }, ...RUN_INPUT.attempts, { ...first, caught: [] }, { ...first, k: 3, caught: ['stray'] }],
+  });
+  assert.deepEqual(edges.byCase['grill-idle'], { attempts: 0, caught: { 'k-one': 0 }, falseAlarms: 0, verdictsRight: 0, unreadable: 0 });
+  assert.deepEqual([edges.caught, edges.expected, edges.byAgent['factory-grill'].attempts], [2, 6, 3]);
+  const zero = { caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, verdicts: 0, scored: 0, unreadable: 0, unprepared: 0, notRun: 0, byAttempt: [], byCase: {}, byAgent: {} };
+  for (const input of [{ cases: {}, attempts: [] }, null, [null]]) assert.deepEqual(summarizeEvalRun(input), zero);
+  const proto = summarizeEvalRun({ cases: { constructor: { stage: 'grill', kind: 'planted', agent: 'constructor', expected: ['toString'] } }, attempts: [{ ...first, case: 'constructor', caught: ['toString'] }] });
+  assert.ok(Object.hasOwn(proto.byCase, 'constructor') && Object.hasOwn(proto.byCase.constructor.caught, 'toString') && Object.hasOwn(proto.byAgent, 'constructor'));
+  assert.deepEqual([proto.byCase.constructor.caught.toString, proto.byAgent.constructor.caught], [1, 1]);
+
+  const cmp = compareEvalRuns(RUN_A, RUN_B);
+  assert.deepEqual([cmp.comparable, cmp.reasons, cmp.rows.map((r) => r.agent)], [false, ['case qa-clean changed between the runs', 'run-a has 1 attempt per case, so its spread is unknown'], ['factory-grill', 'factory-reviewer-qa']]);
+  assert.deepEqual(compareEvalRuns({ ...RUN_B, cases: { 'grill-demo': RUN_B.cases['grill-demo'] } }, RUN_B).reasons, ['case qa-clean is in run-b only']);
+  const unreadable = (side) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
+  for (const [b, a, side] of [[null, null, 'before'], [[null], [null], 'before'], [RUN_A, { ...RUN_A, format: 2 }, 'after']]) assert.deepEqual(compareEvalRuns(b, a), unreadable(side));
+  const md = renderEvalComparison(cmp).split('\n');
+  assert.deepEqual(md.slice(0, 3), ['## Agent eval: run-a to run-b', '', 'Not comparable: case qa-clean changed between the runs; run-a has 1 attempt per case, so its spread is unknown.']);
+  assert.ok(md.includes('| (all) | 2 of 4 | 2 of 4 | 2 on 1 | 2 on 1 | 1 of 3 | 1 of 3 |'));
+  assert.ok(renderEvalComparison({ ...cmp, comparable: true, rows: [{ agent: 'a|b', before: null, after: null }] }).includes('Comparable: the same cases with the same contents, and at least 2 attempts per case in each run.\n'));
+  assert.ok(renderEvalComparison({ ...cmp, rows: [{ agent: 'a|b', before: null, after: null }] }).includes('| a\\|b | - | - | - | - | - | - |'));
+  for (const bad of [null, [null]]) assert.equal(renderEvalComparison(bad), '');
+
+  const head = ['# Agent eval results', '', 'Generated by `node evals/eval.mjs` from `evals/runs/*.json`; do not edit it by hand. How to run an eval: `docs/production.md`, "The agent eval set".', ''];
+  assert.equal(renderEvalResults(null), [...head, 'No runs yet.', ''].join('\n'));
+  assert.equal(renderEvalResults([null]), [...head, 'No runs yet.', '', 'Skipped 1 unreadable run file(s).', ''].join('\n'));
+  const text = renderEvalResults([RUN_A, RUN_B]);
+  assert.ok(text.endsWith('|\n') && !text.endsWith('\n\n'));
+  assert.ok(text.indexOf('## run-b') < text.indexOf('## run-a'));
+  assert.ok(text.includes('\nCaught 2 of 4 (by attempt: 2, 0); false alarms 2 on 1 clean attempt; verdicts right 1 of 3; 1 unreadable, 0 unprepared, 1 not run.\n'));
+  assert.ok(text.includes(['| Case | Stage | Kind | Caught by key | False alarms | Verdicts right |', '|---|---|---|---|---|---|',
+    '| grill-demo | grill | planted | missing-null-row 1/2, order-unstated 1/2 | 0 | 1 of 2 |', '| qa-clean | review | clean | - | 2 | 0 of 1 |', ''].join('\n')));
+  assert.ok(renderEvalResults([{ ...RUN_A, attempts: [], model: 'm|x' }]).includes('(by attempt: none); false alarms 0 on 0 clean attempts;'));
+});
+
+test('agent eval set: the readers never throw on JSON values (#158 AC23)', () => {
+  const missing = [{ rule: 'case-json', message: 'case.json is missing.' }];
+  for (const v of [null, [null], undefined, 1, 'x', {}, { files: [null] }]) {
+    assert.deepEqual(evalCaseProblems(v), missing);
+    assert.deepEqual(reviewFindingDetails(v), []);
+    assert.equal(typeof renderEvalResults(v), 'string');
+  }
+  for (const files of [{ 'case.json': '{"format":1,"from":null,"job":[],"expected":[null,{"terms":[[null]],"where":[null]}]}' }, { 'case.json': '{"format":1,"stage":"grill","expected":[{"where":{}}]}' }]) {
+    assert.ok(evalCaseProblems({ id: 'x', files }).every((p) => typeof p.message === 'string'));
+  }
+});
+
+test('agent eval set: scoring grows linearly with the output (#158 AC24)', () => {
+  const head = '# QA review, round 1: FAIL\n\n## Findings\n';
+  const tail = '\n\n## What I checked\n- Read.\n';
+  const ticks = (n) => Array.from({ length: n }, (_, i) => '`'.repeat(i % 50 + 1) + 'a').join(' ');
+  const shapes = [
+    ['review with n findings', CASE_R, (n) => head + '### x\n- **Where:** factory/bin/job.mjs:1-2\npending\n'.repeat(n) + tail],
+    ['Where: line of unclosed backtick runs', CASE_R, (n) => `${head}### x\n- **Where:** ${ticks(n)}${tail}`],
+    ['grill with n gaps', CASE_G, (n) => `# Spec check, round 1: REVISE\n\n## Gaps the spec writer should close\n${`- **Gap:** ${'a'.repeat(60)}\n`.repeat(n)}`],
+    ['heading of n spaces', CASE_R, (n) => `# x${' '.repeat(n * 20)}x\n`],
+  ];
+  for (const [label, evalCase, make] of shapes) {
+    assertLinear(label, (n) => { const text = make(n); return () => scoreEvalAttempt(evalCase, text); }, { small: 1_000, big: 8_000 });
   }
 });

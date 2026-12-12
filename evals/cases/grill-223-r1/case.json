@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "grill-223-r1",
+  "stage": "grill",
+  "agent": "factory-grill",
+  "kind": "planted",
+  "from": { "issue": 223, "round": 1, "at": "2026-12-10T14:36:44.751Z", "note": "later spec rounds rewrote RULE's ending and AC6's check" },
+  "base": "2d6a2c1808697c09f4cc126dbc866563ef2b9891",
+  "job": { "title": "[E9.13] Agents must not leave background shells running when they hand back", "type": "bug", "risk": "low", "pain": "low", "surfaces": ["logic", "docs"] },
+  "expected": [
+    { "key": "rule-claims-harness", "summary": "RULE ends on a claim about what the harness does, which lesson L54 rules out of agent text.", "terms": [["harness"], ["rule", "clause"], ["l54", "consequence", "by hand", "runs on"]] },
+    { "key": "scratch-copy-unread", "summary": "AC6's by-hand check edits a scratch copy that the test never reads.", "terms": [["scratch", "outside the worktree"], ["ac6"], ["copy", "test"]] }
+  ]
+}
