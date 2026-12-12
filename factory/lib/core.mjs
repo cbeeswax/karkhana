@@ -4646,11 +4646,20 @@ const RECURRENCE_KEY_MAX = 200;
 const RECURRENCE_PATHS_SHOWN = 20;
 const RECURRENCE_RELATED_MAX = 5;
 const MERGED_PATHS_KEPT = 300;
+const RECURRENCE_TITLE_MAX = 200;
+const RECURRENCE_URL_MAX = 300;
+const RECURRENCE_PATH_MAX = 300;
 // An issue number a recurrence reads: a safe integer from 1.
-const recurrenceIssue = (v) => (Number.isSafeInteger(v) && v >= 1 ? v : null);
+const recurrenceIssue = (v) => (countable(v) ? v : null);
 // A Factory-Source key a recurrence reads: what sourceKeyOf can return.
 const recurrenceKey = (v) => (typeof v === 'string' && v.length >= 1 && v.length <= RECURRENCE_KEY_MAX && !LINE_BREAKER.test(v) && trimSpaceTab(v) === v ? v : null);
-const stringsOf = (v) => v.filter((s) => typeof s === 'string');
+// Titles, pull request urls and paths come from other jobs and are replayed into later briefs, so each is bounded:
+// a title cut to 200 characters (never half a surrogate pair), an https url of at most 300 without spaces or a user
+// part, and only the paths of at most 300 characters.
+const recurrenceTitle = (v) => (typeof v === 'string' ? v.slice(0, RECURRENCE_TITLE_MAX).toWellFormed() : '');
+const HTTPS_URL = /^https:\/\/[^\s@]+$/;
+const recurrenceUrl = (v) => (typeof v === 'string' && v.length <= RECURRENCE_URL_MAX && HTTPS_URL.test(v) ? v : null);
+const recurrencePaths = (v) => v.filter((s) => typeof s === 'string' && s.length <= RECURRENCE_PATH_MAX);
 
 /**
  * The Factory-Source key a collected issue carries (collect.mjs writes `Factory-Source: <key>` as the body's last line), or
@@ -4675,7 +4684,7 @@ export function sourceKeyOf(issueText) {
  * revoked Proxy. Never throws.
  */
 export function recurrenceRules(raw) {
-  const defaults = () => ({ escalateAt: 2, commonFileJobs: 5 });
+  const defaults = () => ({ ...DEFAULT_CONFIG.recurrence });
   try {
     const rules = defaults();
     if (!isPlain(raw)) return rules;
@@ -4706,7 +4715,7 @@ function lastAtStage(history, stage) {
   return at;
 }
 
-/** One job record read once into what decideRecurrence uses, or null when it is not a plain object or a read throws. */
+/** One job record read once into what decideRecurrence uses, its title, url and paths bounded, or null when it is not a plain object or a read throws. */
 function recurrenceRecord(job) {
   try {
     if (!isPlain(job)) return null;
@@ -4716,13 +4725,13 @@ function recurrenceRecord(job) {
     const url = plainPr ? pr.url : null;
     return {
       id, stage,
-      title: typeof title === 'string' ? title : '',
+      title: recurrenceTitle(title),
       type: typeof type === 'string' ? type : null,
       issue: recurrenceIssue(issue),
       key: recurrenceKey(sourceKey),
       pr: recurrenceIssue(number),
-      prUrl: typeof url === 'string' ? url : null,
-      changedPaths: Array.isArray(changedPaths) ? stringsOf(changedPaths) : null,
+      prUrl: recurrenceUrl(url),
+      changedPaths: Array.isArray(changedPaths) ? recurrencePaths(changedPaths) : null,
       at: lastAtStage(history, stage),
       children: isPlain(children) ? Object.values(children).filter((v) => recurrenceIssue(v) !== null) : [],
       parent: typeof parent === 'string' ? parent : null,
@@ -4761,7 +4770,7 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
     try {
       if (!isPlain(subject)) return null;
       const { id, type, issue, sourceKey, files } = subject;
-      self = { id, type, issue, sourceKey, files: Array.isArray(files) ? stringsOf(files) : [] };
+      self = { id, type, issue, sourceKey, files: Array.isArray(files) ? recurrencePaths(files) : [] };
     } catch {
       return null;
     }
@@ -5776,20 +5785,23 @@ const RECURRENCE_LINKS = new Map([['issue', 'the same issue'], ['source', 'the s
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
 const timesWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
 
-/** One stored recurrence entry as the brief and the comment show it, or null when it is not a plain object with a string id. */
+/**
+ * One stored recurrence entry as the brief and the comment show it, its title, url and paths bounded as when they were
+ * stored and at most 20 paths, or null when it is not a plain object with a string id.
+ */
 function shownRecurrenceEntry(e) {
   if (!isPlain(e) || typeof e.id !== 'string') return null;
   const pr = countable(e.pr) ? e.pr : null;
   return {
     id: e.id,
-    title: typeof e.title === 'string' ? e.title : '',
+    title: recurrenceTitle(e.title),
     issue: countable(e.issue) ? e.issue : null,
     pr,
-    prUrl: pr !== null && typeof e.prUrl === 'string' ? e.prUrl : null,
+    prUrl: pr !== null ? recurrenceUrl(e.prUrl) : null,
     outcome: RECURRENCE_OUTCOMES.includes(e.outcome) ? e.outcome : null,
     day: typeof e.at === 'string' && DAY.test(e.at) ? e.at.slice(0, 10) : null,
     link: Array.isArray(e.link) ? e.link.filter((w) => RECURRENCE_LINKS.has(w)) : [],
-    paths: Array.isArray(e.paths) ? stringsOf(e.paths) : null,
+    paths: Array.isArray(e.paths) ? recurrencePaths(e.paths).slice(0, RECURRENCE_PATHS_SHOWN) : null,
   };
 }
 

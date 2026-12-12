@@ -20077,6 +20077,27 @@ test('recurring bugs: the section lead follows the first rule that applies, and 
   assert.ok(nulled.includes('This bug has been fixed 2 times before and came back. The earlier fixes did not hold.'));
 });
 
+test('recurring bugs: titles, pull request urls and paths are bounded before they are stored or shown (#112 privacy review)', () => {
+  const long = 'T'.repeat(250);
+  const wide = 'p'.repeat(301);
+  const withUser = ['https://u:p', 'host.invalid/o/r/pull/40'].join('@');
+  const urls = [['http://host.invalid/o/r/pull/40', null], [withUser, null], ['https://host.invalid/a b', null], [`https://${'a'.repeat(293)}`, null], [`https://${'a'.repeat(292)}`, `https://${'a'.repeat(292)}`], [RECUR_JOBS[0].pr.url, RECUR_JOBS[0].pr.url]];
+  for (const [url, want] of urls) {
+    const jobs = RECUR_JOBS.map((j) => (j.id === 'e1' ? { ...j, title: long, pr: { ...j.pr, url }, changedPaths: [wide, 'src/save.js'] } : j));
+    const e1 = decideRecurrence(RECUR_SUBJECT, jobs, DEFAULT_CONFIG, RECUR_AT).fixes[0];
+    assert.deepEqual([e1.title, e1.prUrl, e1.paths], ['T'.repeat(200), want, ['src/save.js']], url);
+  }
+  // A title cut inside a surrogate pair does not keep half of it.
+  const pair = decideRecurrence(RECUR_SUBJECT, RECUR_JOBS.map((j) => (j.id === 'e1' ? { ...j, title: `${'T'.repeat(199)}😀` } : j)), DEFAULT_CONFIG, RECUR_AT);
+  assert.ok(pair.fixes[0].title.isWellFormed());
+  // A subject file over the bound is not compared, so it is never shown as a shared file.
+  assert.deepEqual(decideRecurrence({ ...RECUR_SUBJECT, files: [wide] }, RECUR_JOBS.map((j) => (j.id === 'e4' ? { ...j, changedPaths: [wide] } : j)), DEFAULT_CONFIG, RECUR_AT).related, []);
+  // A stored record read for the brief is bounded the same way, and shows at most 20 paths.
+  const stored = { ...RECUR_RECORD.fixes[0], title: long, prUrl: withUser, paths: [wide, ...Array.from({ length: 25 }, (_, i) => `f${i}.js`)] };
+  const line = recurSection({ ...RECUR_RECORD, fixes: [stored], attempts: [], related: [] }).split('\n').find((l) => l.startsWith('- '));
+  assert.equal(line, `- \`e1\`: merged 2026-01-05, issue #7, PR #40, linked by the same issue. Title: \`${'T'.repeat(200)}\`. Changed: ${Array.from({ length: 20 }, (_, i) => `\`f${i}.js\``).join(', ')}.`);
+});
+
 test('recurring bugs: recurrenceComment names the fixes by issue and pull request only (#112 AC14, AC28)', () => {
   assert.equal(recurrenceComment(RECUR_RECORD), ' This bug was fixed before in #7 (PR #40), #9 (PR #41). Those fixes did not hold, so the plan has a design stage and a human plan review.');
   for (const r of [null, [null], Symbol('x'), { status: 'unreadable' }, { ...RECUR_RECORD, count: 1.5 }, { ...RECUR_RECORD, escalated: 'yes' }, RECUR_EMPTY, { ...RECUR_EMPTY, attempts: RECUR_RECORD.attempts }, recurThrowing(RECUR_RECORD, 'fixes')]) {
