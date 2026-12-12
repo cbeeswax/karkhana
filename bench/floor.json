@@ -1,6 +1,6 @@
 {
   "replayThrough": "cc6580fe29cd301f541d474703213f0a3e4b9fdd",
-  "detected": 165,
+  "detected": 169,
   "falsePositivesMax": 0,
   "replayFindingsMax": 1,
   "byClass": {
@@ -24,6 +24,7 @@
     "prescoped-ticket": { "detected": 5 },
     "prescoped-tracker-child": { "detected": 4 },
     "reasked-item": { "detected": 3 },
+    "recurring-bug": { "detected": 4 },
     "recurring-lesson": { "detected": 4 },
     "regression-test": { "detected": 3 },
     "rework-scope": { "detected": 3 },

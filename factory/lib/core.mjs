@@ -85,7 +85,8 @@ export const DEFAULT_CONFIG = {
     docs: ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.adoc', '**/docs/**'],
   },
   // The fast lane (decideFastLane): a job of one of these types, risk and pain low, docs only, gets no design stage (unless
-  // designTriggers adds one), no spec check (unless frontPage adds it to a docs job) and one reviewer. At the gate each changed path must match `paths` and none
+  // designTriggers adds one), no spec check (unless frontPage adds it to a docs job) and one reviewer; a bug that recurred
+  // (decideRecurrence) gets the design stage too. At the gate each changed path must match `paths` and none
   // of `exclude` (behaviour-bearing prose).
   fastLane: {
     types: ['docs', 'chore'],
@@ -104,7 +105,7 @@ export const DEFAULT_CONFIG = {
     bug: {
       design: false,
       approach: 'Reproduce it first. Write a failing test that captures the bug, find the root cause, and make the smallest fix that addresses the cause and not the symptom. The failing test stays as the regression test. The gate runs the test files you add or change on the base code, where they must fail, and on the branch, where they must pass. Do not refactor or add features along the way.',
-      skills: { spec: ['debugging-and-error-recovery', 'diagnosing-bugs'], builder: ['debugging-and-error-recovery', 'diagnosing-bugs', 'test-driven-development', 'tdd'] },
+      skills: { design: ['diagnosing-bugs', 'codebase-design'], spec: ['debugging-and-error-recovery', 'diagnosing-bugs'], builder: ['debugging-and-error-recovery', 'diagnosing-bugs', 'test-driven-development', 'tdd'] },
     },
     refactor: {
       design: 'auto',
@@ -132,6 +133,8 @@ export const DEFAULT_CONFIG = {
       skills: { builder: ['prototype', 'research'] },
     },
   },
+  // Recurring bugs (decideRecurrence): a bug already fixed escalateAt times gets a design stage and a plan review (0: never); a file at least commonFileJobs merged jobs changed is not a related-job link.
+  recurrence: { escalateAt: 2, commonFileJobs: 5 },
   memory: { maxLessonsInBrief: 12, promoteAfter: 3, sampleCleanJobs: 0.1, retroBatch: 10, retireAfterJobs: 30 },
   // The ticket tracker is the human interface: a trusted person can answer a waiting job in a ticket comment.
   tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' },
@@ -345,6 +348,10 @@ export const DEFAULT_CONFIG = {
       'missingRootCause',
       'designTriggers',
       'decideDesignTriggers',
+      'decideRecurrence',
+      'escalateAt',
+      'reviewFindingDetails',
+      'scoreEvalAttempt',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -644,9 +651,10 @@ export function jobOnlyFindings(main, own) {
 
 /**
  * Is this job in the fast lane: no design stage unless a design trigger adds one (planJob), one reviewer (code), and no
- * spec check unless planJob's front-page rule adds one? Decided from type, risk, pain and surfaces, and at the gate also
- * from the changed paths (`files`): each must be trivial, that is under fastLane.paths, outside fastLane.exclude,
- * approval.escalatePaths and the charter, and of no surface but docs. Never throws; anything it cannot read keeps the job out of the lane.
+ * spec check unless planJob's front-page rule adds one? A bug that recurred (decideRecurrence) also gets the design stage.
+ * Decided from type, risk, pain and surfaces, and at the gate also from the changed paths (`files`): each must be
+ * trivial, that is under fastLane.paths, outside fastLane.exclude, approval.escalatePaths and the charter, and of no
+ * surface but docs. Never throws; anything it cannot read keeps the job out of the lane.
  */
 export function decideFastLane(input, cfg = DEFAULT_CONFIG) {
   try {
@@ -836,7 +844,11 @@ export function renderReroute(added) {
   return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize, ...back].join('\n');
 }
 
-/** Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks for one when a design trigger fires, unless planReview is 'never'. */
+/**
+ * Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks
+ * for one when a design trigger fires, unless planReview is 'never'. It also adds one for an escalated recurrence
+ * (decideRecurrence), whatever planReview says.
+ */
 export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
   if (cfg.planReview === 'always') return true;
   if (cfg.planReview === 'never') return false;
@@ -848,20 +860,6 @@ export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
  */
 export function planReviewAhead(job, cfg = DEFAULT_CONFIG) {
   return (job.planReview || needsPlanReview(job, cfg)) && !job.planApproved;
-}
-
-/**
- * The reason the spec acceptance blocks with for a plan review. After a return to design (the newest job.reroutes entry
- * whose redesign names a surface) it names the surprise and says the code is on the branch; otherwise the first-pass text.
- * Never throws.
- */
-export function planReviewReason(job) {
-  const entries = isPlain(job) && Array.isArray(job.reroutes) ? job.reroutes : [];
-  const named = (e) => (isPlain(e) && Array.isArray(e.redesign) ? [...new Set(e.redesign.filter((s) => typeof s === 'string' && SURFACES.includes(s)))] : []);
-  const names = entries.map(named).findLast((n) => n.length);
-  if (!names) return 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
-  return `Plan review: the gate sent this job back to design because the build touched ${names.join(', ')}, which the plan did not cover.`
-    + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
 }
 
 const BEFORE_CODE = 'because a human reviews the plan before the job builds';
@@ -4666,6 +4664,223 @@ export function growthStats(jobs, rules) {
   }
 }
 
+// ---------------------------------------------------------------- recurring bugs (#112)
+
+const SOURCE_LABEL = 'Factory-Source:';
+// LINE_BREAKERS without its global flag, so test() keeps no lastIndex between calls.
+const LINE_BREAKER = new RegExp(LINE_BREAKERS.source);
+const RECURRENCE_KEY_MAX = 200;
+const RECURRENCE_PATHS_SHOWN = 20;
+const RECURRENCE_RELATED_MAX = 5;
+const MERGED_PATHS_KEPT = 300;
+const RECURRENCE_TITLE_MAX = 200;
+const RECURRENCE_URL_MAX = 300;
+const RECURRENCE_PATH_MAX = 300;
+// An issue number a recurrence reads: a safe integer from 1.
+const recurrenceIssue = (v) => (countable(v) ? v : null);
+// A Factory-Source key a recurrence reads: what sourceKeyOf can return.
+const recurrenceKey = (v) => (typeof v === 'string' && v.length >= 1 && v.length <= RECURRENCE_KEY_MAX && !LINE_BREAKER.test(v) && trimSpaceTab(v) === v ? v : null);
+// Titles, pull request urls and paths come from other jobs and are replayed into later briefs, so each is bounded:
+// a title cut to 200 characters (never half a surrogate pair), an https url of at most 300 without spaces or a user
+// part, and only the paths of at most 300 characters.
+const recurrenceTitle = (v) => (typeof v === 'string' ? v.slice(0, RECURRENCE_TITLE_MAX).toWellFormed() : '');
+const HTTPS_URL = /^https:\/\/[^\s@]+$/;
+const recurrenceUrl = (v) => (typeof v === 'string' && v.length <= RECURRENCE_URL_MAX && HTTPS_URL.test(v) ? v : null);
+const recurrencePaths = (v) => v.filter((s) => typeof s === 'string' && s.length <= RECURRENCE_PATH_MAX);
+
+/**
+ * The Factory-Source key a collected issue carries (collect.mjs writes `Factory-Source: <key>` as the body's last line), or
+ * null. A line qualifies when it starts at its first character with exactly the label and its value, spaces and tabs
+ * removed at both ends, is 1 to 200 characters with no LINE_BREAKERS character; the last qualifying line wins. Lines
+ * are split at CRLF, LF and a lone CR only. Never throws.
+ */
+export function sourceKeyOf(issueText) {
+  if (typeof issueText !== 'string') return null;
+  let key = null;
+  for (const line of issueText.split(/\r\n|\n|\r/)) {
+    if (!line.startsWith(SOURCE_LABEL)) continue;
+    const value = recurrenceKey(trimSpaceTab(line.slice(SOURCE_LABEL.length)));
+    if (value !== null) key = value;
+  }
+  return key;
+}
+
+/**
+ * Usable recurrence rules: escalateAt a safe integer of 0 or more (0 never escalates), commonFileJobs one of 1 or more,
+ * each else its default. Each value is read in its own try, and the whole body in one, since isPlain throws on a
+ * revoked Proxy. Never throws.
+ */
+export function recurrenceRules(raw) {
+  const defaults = () => ({ ...DEFAULT_CONFIG.recurrence });
+  try {
+    const rules = defaults();
+    if (!isPlain(raw)) return rules;
+    try {
+      const v = raw.escalateAt;
+      if (Number.isSafeInteger(v) && v >= 0) rules.escalateAt = v;
+    } catch { /* the default stays */ }
+    try {
+      const v = raw.commonFileJobs;
+      if (Number.isSafeInteger(v) && v >= 1) rules.commonFileJobs = v;
+    } catch { /* the default stays */ }
+    return rules;
+  } catch {
+    return defaults();
+  }
+}
+
+/** What a merge records about the files it changed: their count, and the first 300 paths (decideRecurrence reads them). */
+export function filesRecord(files) {
+  return { filesChanged: files.length, changedPaths: files.slice(0, MERGED_PATHS_KEPT) };
+}
+
+/** The `at` of the last history entry at `stage`, or null. May throw on a hostile getter; the caller catches. */
+function lastAtStage(history, stage) {
+  let at = null;
+  if (!Array.isArray(history)) return at;
+  for (const h of history) if (isPlain(h) && h.stage === stage && typeof h.at === 'string') at = h.at;
+  return at;
+}
+
+/** One job record read once into what decideRecurrence uses, its title, url and paths bounded, or null when it is not a plain object or a read throws. */
+function recurrenceRecord(job) {
+  try {
+    if (!isPlain(job)) return null;
+    const { id, title, type, issue, sourceKey, stage, pr, changedPaths, history, children, parent } = job;
+    const plainPr = isPlain(pr);
+    const number = plainPr ? pr.number : null;
+    const url = plainPr ? pr.url : null;
+    return {
+      id, stage,
+      title: recurrenceTitle(title),
+      type: typeof type === 'string' ? type : null,
+      issue: recurrenceIssue(issue),
+      key: recurrenceKey(sourceKey),
+      pr: recurrenceIssue(number),
+      prUrl: recurrenceUrl(url),
+      changedPaths: Array.isArray(changedPaths) ? recurrencePaths(changedPaths) : null,
+      at: lastAtStage(history, stage),
+      children: isPlain(children) ? Object.values(children).filter((v) => recurrenceIssue(v) !== null) : [],
+      parent: typeof parent === 'string' ? parent : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Sorts by `at`, ascending or descending, with a null `at` last; the sort is stable, so equal values keep jobs order. */
+const byAt = (descending) => (a, b) => {
+  if (a.at === b.at) return 0;
+  if (a.at === null) return 1;
+  if (b.at === null) return -1;
+  return (a.at < b.at) === descending ? 1 : -1;
+};
+
+const unreadableRecurrence = (at) => ({ at, status: 'unreadable', count: 0, escalated: false, fixes: [], attempts: [], related: [] });
+
+/**
+ * Has this bug been fixed before? `subject` is { id, type, issue, sourceKey, files } of the job being planned; `jobs` are
+ * the job records of this machine. Null unless the subject is a bug. A record is linked when it shares a valid issue
+ * number or Factory-Source key with the subject or with another linked record (followed until nothing changes), or is a
+ * child of a linked split (its issue among the split's `children`, or its `parent` the split's id). Linked records at
+ * `merged` are fixes, at `rejected` or `split` attempts, oldest first; merged records that are not linked but share a
+ * file with the subject are related, newest first, at most 5, minus files at least commonFileJobs merged records
+ * changed. It escalates at recurrenceRules' escalateAt fixes (0 never). Every input is read once into a snapshot, each
+ * in its own try: a subject that cannot be read gives null, a cfg the defaults, a record is skipped, and a `jobs` that
+ * is not an array or cannot be copied gives the unreadable record. The first record of each id is the one read, and
+ * the subject's own id is left out. Never throws.
+ */
+export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null) {
+  const when = typeof at === 'string' ? at : null;
+  try {
+    let self;
+    try {
+      if (!isPlain(subject)) return null;
+      const { id, type, issue, sourceKey, files } = subject;
+      self = { id, type, issue, sourceKey, files: Array.isArray(files) ? recurrencePaths(files) : [] };
+    } catch {
+      return null;
+    }
+    if (self.type !== 'bug') return null;
+    let rules;
+    try {
+      rules = recurrenceRules(isPlain(cfg) ? cfg.recurrence : undefined);
+    } catch {
+      rules = recurrenceRules(undefined);
+    }
+    let list;
+    try {
+      if (!Array.isArray(jobs)) return unreadableRecurrence(when);
+      list = Array.from(jobs);
+    } catch {
+      return unreadableRecurrence(when);
+    }
+    const selfId = typeof self.id === 'string' ? self.id : null;
+    const ids = new Set();
+    const records = [];
+    for (const job of list) {
+      const r = recurrenceRecord(job);
+      if (!r || typeof r.id !== 'string' || r.id === selfId || ids.has(r.id)) continue;
+      ids.add(r.id);
+      records.push(r);
+    }
+    // The closure: issues, keys and linked split ids grow until no record links.
+    const selfIssue = recurrenceIssue(self.issue);
+    const selfKey = recurrenceKey(self.sourceKey);
+    const issues = new Set(selfIssue === null ? [] : [selfIssue]);
+    const keys = new Set(selfKey === null ? [] : [selfKey]);
+    const splits = new Set();
+    const childIssues = new Set();
+    const linked = new Set();
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const r of records) {
+        if (linked.has(r) || !(issues.has(r.issue) || keys.has(r.key) || splits.has(r.parent))) continue;
+        linked.add(r);
+        grew = true;
+        if (r.issue !== null) issues.add(r.issue);
+        if (r.key !== null) keys.add(r.key);
+        if (r.stage !== 'split') continue;
+        splits.add(r.id);
+        for (const c of r.children) { issues.add(c); childIssues.add(c); }
+      }
+    }
+    // How many of the subject and the linked records hold each issue and key, for the link words.
+    const issueHolders = new Map();
+    const keyHolders = new Map();
+    const tally = (map, v) => { if (v !== null) map.set(v, (map.get(v) ?? 0) + 1); };
+    for (const r of [{ issue: selfIssue, key: selfKey }, ...linked]) { tally(issueHolders, r.issue); tally(keyHolders, r.key); }
+    const linkOf = (r) => [
+      ...(issueHolders.get(r.issue) >= 2 ? ['issue'] : []),
+      ...(keyHolders.get(r.key) >= 2 ? ['source'] : []),
+      ...(childIssues.has(r.issue) || splits.has(r.parent) ? ['parent'] : []),
+    ];
+    const entry = (r, link, paths) => ({ id: r.id, title: r.title, type: r.type, issue: r.issue, pr: r.pr, prUrl: r.prUrl, outcome: r.stage, at: r.at, link, paths });
+    const own = (r) => entry(r, linkOf(r), r.changedPaths ? r.changedPaths.slice(0, RECURRENCE_PATHS_SHOWN) : null);
+    const ordered = records.filter((r) => linked.has(r));
+    const fixes = ordered.filter((r) => r.stage === 'merged').map(own).sort(byAt(false));
+    const attempts = ordered.filter((r) => r.stage === 'rejected' || r.stage === 'split').map(own).sort(byAt(false));
+    // Related: merged records sharing a file that fewer than commonFileJobs merged records changed, compared lower-cased.
+    const merged = records.filter((r) => r.stage === 'merged' && r.changedPaths);
+    const lowered = new Map(merged.map((r) => [r, new Set(r.changedPaths.map((p) => p.toLowerCase()))]));
+    const counts = new Map();
+    for (const set of lowered.values()) for (const p of set) counts.set(p, (counts.get(p) ?? 0) + 1);
+    const related = [];
+    for (const r of merged) {
+      if (linked.has(r)) continue;
+      const paths = self.files.filter((p) => lowered.get(r).has(p.toLowerCase()) && counts.get(p.toLowerCase()) < rules.commonFileJobs);
+      if (paths.length) related.push(entry(r, ['files'], paths.slice(0, RECURRENCE_PATHS_SHOWN)));
+    }
+    const count = fixes.length;
+    return {
+      at: when, status: 'checked', count, escalated: rules.escalateAt > 0 && count >= rules.escalateAt,
+      fixes, attempts, related: related.sort(byAt(true)).slice(0, RECURRENCE_RELATED_MAX),
+    };
+  } catch {
+    return unreadableRecurrence(when);
+  }
+}
+
 // ---------------------------------------------------------------- planning a job
 
 const DESIGN_TRIGGER_LISTS = ['paths', 'surfaces', 'keywords'];
@@ -4756,17 +4971,21 @@ export function designTriggerText(triggers) {
  * unless cfg.planReview is 'never'; `designTriggers` lists what fired ([] otherwise). A fast-lane job has no spec check
  * unless the front-page rule adds one: a docs job whose `files` include a front-page file (frontPageFiles) gets the spec
  * check whenever cfg.specReview is on, and `frontPage` lists those files ([] otherwise). `lane`, `designTriggers` and
- * `frontPage` are decisions; acceptedPlan stores `frontPage` and `designTriggers` only when each is non-empty.
+ * `frontPage` are decisions; acceptedPlan stores `frontPage` and `designTriggers` only when each is non-empty. A plan
+ * whose recurrence is escalated (decideRecurrence) has the design stage and a plan review whatever the rest says, even
+ * under planReview 'never' and in the fast lane; a fast-lane job still has no spec check (unless the front-page rule
+ * adds one) and keeps its one reviewer.
  */
-export function planJob({ type, risk, pain, surfaces = [], files = [], text = '' }, cfg = DEFAULT_CONFIG) {
+export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null }, cfg = DEFAULT_CONFIG) {
   const pb = cfg.playbooks[type] || cfg.playbooks.feature;
   const lane = decideFastLane({ type, risk, pain, surfaces }, cfg).lane;
+  const escalated = isPlain(recurrence) && recurrence.escalated === true;
   const { fired, triggers: designTriggers } = decideDesignTriggers({ surfaces, files, text }, cfg);
-  const design = fired || (!lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design)));
+  const design = escalated || fired || (!lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design)));
   const frontPage = type === 'docs' && cfg.specReview ? frontPageFiles(files, cfg) : [];
   const specCheck = Boolean(cfg.specReview) && (frontPage.length > 0 || (!lane && pb.specCheck !== false));
   const reviewers = route({ type, risk, pain, surfaces }, cfg);
-  const planReview = needsPlanReview({ risk, pain }, cfg) || (fired && cfg.planReview !== 'never');
+  const planReview = escalated || needsPlanReview({ risk, pain }, cfg) || (fired && cfg.planReview !== 'never');
   const stages = ['intake', ...(design ? ['design'] : []), 'spec', ...(specCheck ? ['spec check'] : []), ...(planReview ? ['human plan review'] : []), 'build', 'gate', `review (${reviewers.map((r) => r.name).join(', ')})`, 'approve'];
   return { design, specCheck, lane, planReview, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, designTriggers, frontPage };
 }
@@ -4776,16 +4995,24 @@ export function planJob({ type, risk, pain, surfaces = [], files = [], text = ''
  * and the stage it moves to. Used by intake's accept and by a pre-scoped ticket's child. Assumes a valid classification.
  * `files` are the job's expected files (jobFiles); plan.frontPage is stored, after stages, only when planJob's frontPage is non-empty.
  * `text` is the issue's title and body; plan.designTriggers is stored, after frontPage, only when planJob's designTriggers is non-empty.
+ * With a history ({ self, jobs, at }), a bug's recurrence (decideRecurrence) is stored after plan and can force the design stage and the plan review.
  */
-export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], text = '') {
+export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], text = '', history = null) {
   const { type, risk, pain, surfaces } = classification;
-  const plan = planJob({ type, risk, pain, surfaces, files, text }, cfg);
+  let recurrence = null;
+  if (isPlain(history)) {
+    const self = isPlain(history.self) ? history.self : {};
+    const subject = { id: self.id ?? null, issue: self.issue ?? null, sourceKey: self.sourceKey ?? null, type, files };
+    recurrence = decideRecurrence(subject, history.jobs, cfg, history.at);
+  }
+  const plan = planJob({ type, risk, pain, surfaces, files, text, recurrence }, cfg);
   const { design, specCheck, autoMerge, approach, skills, stages, frontPage, designTriggers } = plan;
   return {
     stage: design ? 'design' : 'spec',
     fields: {
       type, risk, pain, surfaces: [...surfaces], reviewers: plan.reviewers, planReview: plan.planReview,
       plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}), ...(designTriggers.length ? { designTriggers } : {}) },
+      ...(recurrence ? { recurrence } : {}),
     },
   };
 }
@@ -4799,16 +5026,16 @@ const PLAN_FAILED = 'No plan could be made from this classification with the cur
  * 'decompose'. Otherwise it runs intake: rule no-classification, invalid-classification (with the problems), or
  * plan-failed when the config cannot plan it. Its expected files are the paths its `body` names (pathsIn), so a docs
  * ticket naming a front-page file gets the spec check. Its text, for the design triggers (decideDesignTriggers), is its `title` and `body`, joined by a line feed.
- * Never throws.
+ * history is passed to acceptedPlan. Never throws.
  */
-export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG) {
+export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null) {
   try {
     if (!isPlain(ticket) || !Object.hasOwn(ticket, 'classification') || ticket.classification === undefined) return { skip: false, rule: 'no-classification' };
     const problems = classificationProblems(ticket.classification);
     if (problems.length) return { skip: false, rule: 'invalid-classification', problems };
     const { title, body } = ticket;
     const text = [title, body].filter((s) => typeof s === 'string').join('\n');
-    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof body === 'string' ? pathsIn(body) : [], text);
+    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof body === 'string' ? pathsIn(body) : [], text, history);
     const stages = fields.plan.stages.filter((s, i) => !(i === 0 && s === 'intake'));
     return { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages }, classifiedBy: 'decompose' } };
   } catch {
@@ -4821,9 +5048,11 @@ export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG) {
  * records the issue as a child (`children[key] === issue`), no job has run for the issue yet, and the classification
  * that job recorded beside it (`childClassifications[key]`) passes decideTicketIntake. Otherwise it falls back to
  * intake: no-parent, ambiguous-parent, already-run, no-classification, decideTicketIntake's own refusals, or
- * lookup-failed when reading the jobs throws. It reads only the jobs, never the issue's text, so only the recorded surfaces can fire a design trigger. Never throws.
+ * lookup-failed when reading the jobs throws. It reads only the jobs, never the issue's text, so only the recorded
+ * surfaces can fire a design trigger. history (whose self.sourceKey is the body's Factory-Source key, sourceKeyOf) is
+ * passed to acceptedPlan. Never throws.
  */
-export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG) {
+export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, history = null) {
   try {
     if (!Number.isSafeInteger(issue) || issue <= 0 || !Array.isArray(jobs)) return { skip: false, rule: 'no-parent' };
     const plain = jobs.filter(isPlain);
@@ -4842,7 +5071,7 @@ export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG) {
     const [{ job, key }] = claims;
     const rated = Object.hasOwn(job, 'childClassifications') && isPlain(job.childClassifications) && Object.hasOwn(job.childClassifications, key) ? job.childClassifications[key] : undefined;
     if (rated === undefined) return { skip: false, rule: 'no-classification', problems: [`Job ${job.id} recorded no classification for ticket "${key}".`] };
-    const decided = decideTicketIntake({ classification: rated }, cfg);
+    const decided = decideTicketIntake({ classification: rated }, cfg, history);
     if (!decided.skip) return decided;
     return { skip: true, stage: decided.stage, fields: decided.fields, parent: { id: job.id, title: job.title, issue: job.issue }, key, classification: rated };
   } catch {
@@ -5576,6 +5805,123 @@ function scopeLines(scope) {
   ];
 }
 
+// ---------------------------------------------------------------- what people and agents see of a recurrence (#112)
+
+const RECURRENCE_OUTCOMES = ['merged', 'rejected', 'split'];
+const RECURRENCE_LINKS = new Map([['issue', 'the same issue'], ['source', 'the same Factory-Source key'], ['parent', 'a split of the same bug'], ['files', 'shared files']]);
+const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
+const timesWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
+
+/**
+ * One stored recurrence entry as the brief and the comment show it, its title, url and paths bounded as when they were
+ * stored and at most 20 paths, or null when it is not a plain object with a string id.
+ */
+function shownRecurrenceEntry(e) {
+  if (!isPlain(e) || typeof e.id !== 'string') return null;
+  const pr = countable(e.pr) ? e.pr : null;
+  return {
+    id: e.id,
+    title: recurrenceTitle(e.title),
+    issue: countable(e.issue) ? e.issue : null,
+    pr,
+    prUrl: pr !== null ? recurrenceUrl(e.prUrl) : null,
+    outcome: RECURRENCE_OUTCOMES.includes(e.outcome) ? e.outcome : null,
+    day: typeof e.at === 'string' && DAY.test(e.at) ? e.at.slice(0, 10) : null,
+    link: Array.isArray(e.link) ? e.link.filter((w) => RECURRENCE_LINKS.has(w)) : [],
+    paths: Array.isArray(e.paths) ? recurrencePaths(e.paths).slice(0, RECURRENCE_PATHS_SHOWN) : null,
+  };
+}
+
+/**
+ * The one reading of a stored job.recurrence that the brief, the intake comment and the plan-review reason share: null
+ * unless it is well formed (a plain object, status checked or unreadable, count a count, escalated a boolean, and the
+ * three lists arrays), else the record with only its shown entries. May throw on a hostile getter; callers that can
+ * meet one catch.
+ */
+function shownRecurrence(r) {
+  if (!isPlain(r)) return null;
+  const { status, count, escalated, fixes, attempts, related } = r;
+  if (!['checked', 'unreadable'].includes(status) || !isCount(count) || typeof escalated !== 'boolean') return null;
+  if (![fixes, attempts, related].every(Array.isArray)) return null;
+  const shown = (list) => list.map(shownRecurrenceEntry).filter(Boolean);
+  return { status, count, escalated, fixes: shown(fixes), attempts: shown(attempts), related: shown(related) };
+}
+
+/** The shown fixes named for the public comment and the plan-review reason: issue and pull request numbers only. */
+const fixList = (fixes) => fixes.map((f) => (f.issue !== null && f.pr !== null ? `#${f.issue} (PR #${f.pr})` : f.issue !== null ? `#${f.issue}` : f.pr !== null ? `PR #${f.pr}` : 'a local job')).join(', ');
+
+/** One brief line for a shown entry; `changed` is the label of its paths (`Changed` or `Shared files`). */
+function recurrenceEntryLine(e, changed) {
+  const when = [e.outcome, e.day].filter((x) => x !== null).map((x) => ` ${x}`).join('');
+  const pr = e.pr === null ? '' : `, PR #${e.pr}${e.prUrl === null ? '' : ` ${inlineCode(e.prUrl)}`}`;
+  const link = e.link.length ? `, linked by ${e.link.map((w) => RECURRENCE_LINKS.get(w)).join(' and ')}` : '';
+  const title = e.title === '' ? '' : ` Title: ${inlineCode(e.title)}.`;
+  const paths = e.paths === null ? ' Its changed files were not recorded.' : ` ${changed}: ${e.paths.length ? `${e.paths.map(inlineCode).join(', ')}.` : 'none.'}`;
+  return `- ${inlineCode(e.id)}:${when}${e.issue === null ? '' : `, issue #${e.issue}`}${pr}${link}.${title}${paths}`;
+}
+
+/** The brief's "## Earlier fixes of this bug" section from job.recurrence, or [] when it is not well formed or shows nothing. */
+function recurrenceLines(recurrence) {
+  const r = shownRecurrence(recurrence);
+  if (!r) return [];
+  const head = ['## Earlier fixes of this bug', ''];
+  if (r.status === 'unreadable') return [...head, 'The factory could not read the earlier jobs, so it does not know whether this bug was fixed before.', ''];
+  let lead;
+  if (r.escalated && r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. The earlier fixes did not hold. Find out why each one did not hold, from its pull request and the files it changed, before you design or build a new one.`;
+  else if (r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. Read what each earlier fix changed, and why it did not hold, before you start.`;
+  else if (r.attempts.length) lead = `No earlier job fixed this bug, but ${r.attempts.length} earlier job${r.attempts.length === 1 ? '' : 's'} on it ended without a merge. Read why before you start.`;
+  else if (r.related.length) lead = 'No earlier job on this bug was found.';
+  else return [];
+  const own = [...r.fixes, ...r.attempts].map((e) => recurrenceEntryLine(e, 'Changed'));
+  const related = r.related.map((e) => recurrenceEntryLine(e, 'Shared files'));
+  return [
+    ...head, lead, '',
+    ...(own.length ? [...own, ''] : []),
+    ...(related.length ? ['### Earlier jobs that changed the same files (not counted as this bug)', '', ...related, ''] : []),
+  ];
+}
+
+/** What intake's accept comment adds about a bug's recurrence: '' unless it was fixed before or could not be checked. Names no title, path or job id. Never throws. */
+export function recurrenceComment(recurrence) {
+  try {
+    const r = shownRecurrence(recurrence);
+    if (!r) return '';
+    if (r.status === 'unreadable') return ' The factory could not read its earlier jobs, so it could not check whether this bug was fixed before.';
+    if (r.count < 1) return '';
+    const list = fixList(r.fixes);
+    const fixed = list ? ` This bug was fixed before in ${list}.` : ` This bug was fixed ${timesWord(r.count)} before.`;
+    return r.escalated ? `${fixed} Those fixes did not hold, so the plan has a design stage and a human plan review.` : fixed;
+  } catch {
+    return '';
+  }
+}
+
+const PLAN_REVIEW_REASON = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+
+/**
+ * The reason the spec acceptance blocks with for a plan review. After a return to design (the newest job.reroutes entry
+ * whose redesign names a surface) it names the surprise and says the code is on the branch; otherwise the first-pass text.
+ * An escalated recurrence adds that its earlier fixes did not hold. Never throws.
+ */
+export function planReviewReason(job) {
+  try {
+    if (!isPlain(job)) return PLAN_REVIEW_REASON;
+    const entries = Array.isArray(job.reroutes) ? job.reroutes : [];
+    const named = (e) => (isPlain(e) && Array.isArray(e.redesign) ? [...new Set(e.redesign.filter((s) => typeof s === 'string' && SURFACES.includes(s)))] : []);
+    const names = entries.map(named).findLast((n) => n.length);
+    const reason = names
+      ? `Plan review: the gate sent this job back to design because the build touched ${names.join(', ')}, which the plan did not cover.`
+        + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.'
+      : PLAN_REVIEW_REASON;
+    const r = shownRecurrence(job.recurrence);
+    if (!r || r.escalated !== true || r.count < 1) return reason;
+    const list = fixList(r.fixes);
+    return `${reason} This bug came back after ${r.count} earlier fix${r.count === 1 ? '' : 'es'}${list ? ` (${list})` : ''}: they did not hold.`;
+  } catch {
+    return PLAN_REVIEW_REASON;
+  }
+}
+
 /**
  * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
  * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
@@ -5585,6 +5931,7 @@ function scopeLines(scope) {
  * atlas: true when the job folder holds atlas.md, which adds the fixed "## Repo atlas" section to every brief; any other value adds nothing.
  * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
  * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
+ * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
  */
 export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], role = null, earlier = null, scope = null, atlas = false, notes = false) {
   if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
@@ -5605,6 +5952,7 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
   lines.push(...charterLines(charter, cfg));
   if (atlas === true) lines.push(...ATLAS_POINTER);
   if (notes === true && (!role || NOTE_ROLES.includes(role))) lines.push(...NOTES_POINTER);
+  lines.push(...recurrenceLines(job.recurrence));
   const readable = (role ? lessons.filter((l) => l.agents.includes(role) || l.agents.includes('all')) : lessons).filter((l) => !waiting.includes(l) && !isArchived(l, cfg));
   const picked = selectLessons(readable, { type: job.type, surfaces: job.surfaces }, cfg.memory.maxLessonsInBrief);
   lines.push('## Lessons from earlier jobs', '');
@@ -9714,12 +10062,20 @@ export function renderEvidence({ problems, rows, anchors, specProbes }, round) {
   return ['## Acceptance criteria evidence', ...[body.join('\n'), probeLine, list].filter(Boolean).flatMap((part) => ['', part])].join('\n');
 }
 
+/** PASS or FAIL ending a review's first "# " line outside a fence, lower-cased, or null. Trailing white space and `*`
+ * are dropped by a loop walking back from the line's end, so the time is linear in the line's length. */
+function headingVerdict(lines) {
+  const line = lines.find((l) => !l.inFence && l.line.startsWith('# '))?.line;
+  let end = line?.length ?? 0;
+  while (end > 0 && /[\s*]/.test(line[end - 1])) end--;
+  return line ? (/\b(PASS|FAIL)$/i.exec(line.slice(0, end))?.[1].toLowerCase() ?? null) : null;
+}
+
 /** What is wrong with recording `verdict` ('pass' or 'fail') for this review file. Empty means it may be recorded. */
 export function checkReview(text, verdict) {
   const lines = fenced(text);
   const problems = [];
-  const heading = lines.find((l) => !l.inFence && l.line.startsWith('# '));
-  const word = heading?.line.replace(/[\s*]+$/, '').match(/\b(PASS|FAIL)$/i)?.[1].toLowerCase();
+  const word = headingVerdict(lines);
   if (!word) problems.push({ rule: 'heading-without-verdict', message: 'The review\'s first "# " heading must end in PASS or FAIL.' });
   else if (word !== verdict) problems.push({ rule: 'verdict-contradicts-heading', message: `The review's heading says ${word.toUpperCase()}, but the verdict being recorded is ${verdict}.` });
   const checked = sectionLines(lines, 'What I checked');
@@ -9739,18 +10095,417 @@ export function checkReview(text, verdict) {
 const REPEATS_LINE = /^[ \t]*(?:[-*][ \t]+)?(?:\*\*Repeats:\*\*|\*\*Repeats\*\*:|Repeats:)(.*)$/i;
 
 /**
- * The findings of a review file: each column-0 `### ` line outside a fence in its first `## Findings` section, numbered
- * from 1, with what its `Repeats:` marker lines say (repeatsValue). Pure; never throws.
+ * The one walk of a review's findings: each column-0 `### ` line outside a fence in its first `## Findings` section
+ * starts one, which holds its lines (fenced ones included), its `Repeats:` values and its `Where:` citations (both
+ * read outside fences only).
+ */
+function reviewWalk(text) {
+  const found = [];
+  for (const { line, inFence } of sectionLines(fenced(text), 'Findings') || []) {
+    if (!inFence && line.startsWith('### ')) found.push({ title: line.slice(4).trim(), lines: [], values: [], citations: [] });
+    const f = found.at(-1);
+    if (!f) continue;
+    f.lines.push(line);
+    if (inFence) continue;
+    const repeats = REPEATS_LINE.exec(line);
+    if (repeats) f.values.push(markerValue(repeats[1]));
+    const where = WHERE_LINE.exec(line);
+    if (where) for (const c of textCitations(where[1])) f.citations.push(c);
+  }
+  return found;
+}
+
+/**
+ * The findings of a review file (reviewWalk), numbered from 1, with what each one's `Repeats:` marker lines say
+ * (repeatsValue). Pure; never throws.
  */
 export function reviewFindings(text) {
-  const findings = [];
-  for (const { line, inFence } of sectionLines(fenced(text), 'Findings') || []) {
-    if (inFence) continue;
-    if (line.startsWith('### ')) findings.push({ n: findings.length + 1, values: [] });
-    const m = findings.length ? REPEATS_LINE.exec(line) : null;
-    if (m) findings.at(-1).values.push(markerValue(m[1]));
+  return reviewWalk(text).map((f, i) => ({ n: i + 1, repeats: repeatsValue(f.values) }));
+}
+
+/** Each finding of a review file (reviewWalk), with reviewFindings' `n`: `title` (the `### ` line's text, trimmed), `text` (its
+ * lines, trailing blank ones dropped, joined with LF) and `citations` (from its `Where:` lines outside fences). Never throws. */
+export function reviewFindingDetails(text) {
+  try {
+    if (typeof text !== 'string') return [];
+    return reviewWalk(text).map((f, i) => {
+      let end = f.lines.length;
+      while (end > 0 && !f.lines[end - 1].trim()) end--;
+      return { n: i + 1, title: f.title, text: f.lines.slice(0, end).join('\n'), citations: f.citations };
+    });
+  } catch {
+    return [];
   }
-  return findings.map(({ n, values }) => ({ n, repeats: repeatsValue(values) }));
+}
+
+// ---------------------------------------------------------------- the agent eval set (#158)
+
+/** The shape of an eval case id, an expected finding's key and an eval run's name. */
+export const EVAL_ID = /^[a-z0-9][a-z0-9-]{2,47}$/;
+/** The job files an eval case of each stage holds under `inputs/`. */
+export const EVAL_INPUTS = Object.freeze({
+  grill: Object.freeze({ required: Object.freeze(['issue.md', 'intake.md', 'spec.md']), optional: Object.freeze(['design.md']) }),
+  review: Object.freeze({ required: Object.freeze(['issue.md', 'intake.md', 'spec.md', 'build-1.md', 'gate-1.md']), optional: Object.freeze(['design.md']) }),
+});
+/** The repository files an attempt reads as they are today, laid over the case's base commit. */
+export const EVAL_OVERLAY = Object.freeze({ grill: Object.freeze([]), review: Object.freeze(['factory/REVIEW_CONTRACT.md']) });
+// The verdict each kind of case expects; a planted grill case is right with revise or ask.
+const EVAL_VERDICTS = { grill: { planted: 'revise-or-ask', clean: 'clear' }, review: { planted: 'fail', clean: 'pass' } };
+// Words every finding of the output templates holds: the eight GRILL_LABEL words and the REVIEW_CONTRACT.md finding words.
+const EVAL_TEMPLATE_WORDS = ['gap', 'answer', 'recommended', 'evidence', 'needs a human', 'repeats', 'why it matters', 'options', 'where', 'fix', 'blocker', 'major', 'minor'];
+const EVAL_WORD = /[\p{L}\p{N}]/u;
+const EVAL_TERM_EDGE = /[\p{L}\p{N}_]/u;
+
+/** A text's normal form for matching: NFKC, lower case, backticks and `*` deleted, outer `_` made spaces, white space collapsed. */
+function evalText(s) {
+  const cps = [...String(s).normalize('NFKC').toLowerCase().replace(/[`*]/g, '')];
+  const word = (c) => c !== undefined && EVAL_WORD.test(c);
+  return cps.map((c, i) => (c === '_' && !(word(cps[i - 1]) && word(cps[i + 1])) ? ' ' : c)).join('').replace(/\s+/g, ' ').trim();
+}
+
+/** The code point that ends just before `i`, or ''. */
+const pointBefore = (s, i) => (i === 0 ? '' : String.fromCodePoint(s.codePointAt(i >= 2 && /[\udc00-\udfff]/.test(s[i - 1]) ? i - 2 : i - 1)));
+
+/** Does the normalised `term` occur in the normalised `text` with neither a letter, a digit nor `_` on either side? */
+function termAt(text, term) {
+  if (!term) return false;
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+    const after = i + term.length < text.length ? String.fromCodePoint(text.codePointAt(i + term.length)) : '';
+    if (!EVAL_TERM_EDGE.test(pointBefore(text, i)) && !EVAL_TERM_EDGE.test(after)) return true;
+  }
+  return false;
+}
+
+/** Does a citation meet a `where` entry: the same path, and overlapping lines when the entry has lines? */
+function citationMeets(c, w) {
+  if (c.path !== w.path) return false;
+  if (w.from === undefined && w.to === undefined) return true;
+  return c.from !== undefined && c.from <= c.to && c.from <= w.to && c.to >= w.from;
+}
+
+/** The test that one expected finding is caught by a finding `{ section, text, citations }`, or null when it is malformed. */
+function evalMatcher(e, stage) {
+  const { terms, where, section } = e;
+  const group = (g) => Array.isArray(g) && g.length > 0 && g.every((t) => typeof t === 'string');
+  if (!Array.isArray(terms) || !terms.length || !terms.every(group)) return null;
+  if (where !== undefined && !(Array.isArray(where) && where.every(isPlain))) return null;
+  const groups = terms.map((g) => g.map(evalText));
+  return (f) => (stage !== 'grill' || section === undefined || section === 'any' || section === f.section)
+    && groups.every((g) => g.some((t) => termAt(f.text, t)))
+    && (where === undefined || where.some((w) => f.citations.some((c) => citationMeets(c, w))));
+}
+
+/** One output's findings as scoreEvalAttempt matches them, with its verdict word and format problem count. */
+function evalOutput(stage, text) {
+  if (stage === 'review') {
+    const got = headingVerdict(fenced(text));
+    const findings = reviewFindingDetails(text).map((f) => ({ text: evalText(f.text), citations: f.citations }));
+    return { got, findings, problems: got ? checkReview(text, got).length : 0 };
+  }
+  const title = fenced(text, true).find((l) => !l.inFence && l.line.startsWith('# '))?.line;
+  const grill = parseGrill(text);
+  return {
+    got: title && GRILL_TITLE.test(title) ? title.slice(title.lastIndexOf(' ') + 1).toLowerCase() : null,
+    findings: grill.items.map((it) => ({ section: it.section, text: evalText(it.quote), citations: textCitations(it.quote) })),
+    problems: grillFormatProblems(grill).length,
+  };
+}
+
+/** Scores one agent output against an eval case. An expected finding is caught when one finding holds a term of every
+ * group as a whole word (evalText, termAt) and meets one of its `where` entries. Status is `scored`, `unreadable` (no
+ * output or no verdict) or `invalid-case`. Never throws. */
+export function scoreEvalAttempt(evalCase, output) {
+  const zero = { findings: 0, unmatched: 0, falseAlarms: 0, formatProblems: 0 };
+  const invalid = { status: 'invalid-case', verdict: { expected: null, got: null, right: false }, caught: [], missed: [], ...zero };
+  try {
+    if (!isPlain(evalCase) || !Array.isArray(evalCase.expected)) return invalid;
+    const { stage, kind, expected } = evalCase;
+    if (typeof stage !== 'string' || !Object.hasOwn(EVAL_VERDICTS, stage) || typeof kind !== 'string' || !Object.hasOwn(EVAL_VERDICTS[stage], kind)) return invalid;
+    const wanted = EVAL_VERDICTS[stage][kind];
+    const entries = expected.filter((e) => isPlain(e) && typeof e.key === 'string');
+    const unreadable = { status: 'unreadable', verdict: { expected: wanted, got: null, right: false }, caught: [], missed: entries.map((e) => e.key), ...zero };
+    if (typeof output !== 'string') return unreadable;
+    const { got, findings, problems } = evalOutput(stage, output);
+    if (!got) return unreadable;
+    const used = findings.map(() => false);
+    const caught = [];
+    const missed = [];
+    for (const e of entries) {
+      const caughtBy = evalMatcher(e, stage);
+      let hit = false;
+      findings.forEach((f, i) => { if (caughtBy?.(f)) hit = used[i] = true; });
+      (hit ? caught : missed).push(e.key);
+    }
+    const right = wanted === 'revise-or-ask' ? got === 'revise' || got === 'ask' : got === wanted;
+    return {
+      status: 'scored', verdict: { expected: wanted, got, right }, caught, missed, findings: findings.length,
+      unmatched: kind === 'planted' ? used.filter((u) => !u).length : 0, falseAlarms: kind === 'clean' ? findings.length : 0, formatProblems: problems,
+    };
+  } catch {
+    return invalid;
+  }
+}
+
+const EVAL_FROM_PROBLEM = 'from must hold issue and round as whole numbers from 1, at as an ISO time such as 2026-12-10T14:36:44.751Z, and a note of 1 to 300 characters';
+const EVAL_FIELDS = ['format', 'id', 'stage', 'agent', 'reviewer', 'kind', 'from', 'base', 'tree', 'job', 'expected'];
+const LEVELS = ['low', 'medium', 'high'];
+const isText = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max;
+const hasKeys = (o, keys) => isPlain(o) && JSON.stringify(Object.keys(o).sort(byCodeUnit)) === JSON.stringify([...keys].sort(byCodeUnit));
+const isIsoAt = (v) => typeof v === 'string' && !Number.isNaN(new Date(v).getTime()) && new Date(v).toISOString() === v;
+
+/** What is wrong with case.json's fields, each as `<field> <what is wrong>`, in EVAL_FIELDS order, then unknown keys. */
+function evalFieldProblems(c, id) {
+  const grill = c.stage === 'grill';
+  const review = c.stage === 'review';
+  const absent = (key) => !Object.hasOwn(c, key);
+  const sha = /^[0-9a-f]{40}$/;
+  const { from, job } = c;
+  const checks = [
+    ['id', typeof c.id === 'string' && EVAL_ID.test(c.id) && c.id === id, `id must match EVAL_ID and equal the folder name ${id}`],
+    ['stage', grill || review, 'stage must be grill or review'],
+    ['agent', grill ? c.agent === 'factory-grill' : !review || c.agent === `factory-reviewer-${c.reviewer}`, 'agent must be factory-grill for a grill case and factory-reviewer-<reviewer> for a review case'],
+    ['reviewer', review ? typeof c.reviewer === 'string' && /^[a-z]{2,20}$/.test(c.reviewer) : absent('reviewer'), 'reviewer must be 2 to 20 lower-case letters on a review case and absent on a grill case'],
+    ['kind', c.kind === 'planted' || c.kind === 'clean', 'kind must be planted or clean'],
+    ['from', hasKeys(from, ['issue', 'round', 'at', 'note']) && [from.issue, from.round].every((n) => Number.isSafeInteger(n) && n >= 1) && isIsoAt(from.at) && isText(from.note, 1, 300), EVAL_FROM_PROBLEM],
+    ['base', typeof c.base === 'string' && sha.test(c.base), 'base must be a commit id of 40 lower-case hex digits'],
+    ['tree', review ? typeof c.tree === 'string' && sha.test(c.tree) : absent('tree'), 'tree must be a tree id of 40 lower-case hex digits on a review case and absent on a grill case'],
+    ['job', hasKeys(job, ['title', 'type', 'risk', 'pain', 'surfaces']) && isText(job.title, 1, 200) && typeof job.type === 'string' && Object.hasOwn(DEFAULT_CONFIG.playbooks, job.type)
+      && LEVELS.includes(job.risk) && LEVELS.includes(job.pain) && Array.isArray(job.surfaces) && job.surfaces.length <= 10 && job.surfaces.every((s) => typeof s === 'string' && /^[a-z][a-z-]{0,30}$/.test(s)),
+    'job must hold title (1 to 200 characters), type (a playbook), risk and pain (low, medium or high) and up to 10 surfaces'],
+    ['expected', Array.isArray(c.expected), 'expected must be an array'],
+  ];
+  const unknown = Object.keys(c).filter((k) => !EVAL_FIELDS.includes(k)).sort(byCodeUnit).map((k) => `${k} is not a field of format 1`);
+  return [...checks.filter(([, ok]) => !ok).map(([, , message]) => message), ...unknown];
+}
+
+/** What is wrong with one expected finding, each as the text after `expected[<i>] `. */
+function expectedProblems(e, grill) {
+  if (!isPlain(e)) return ['must be an object'];
+  const wrong = [];
+  if (Object.keys(e).some((k) => !['key', 'summary', 'terms', 'where', 'section'].includes(k))) wrong.push('may hold only key, summary, terms, where and section');
+  if (typeof e.key !== 'string' || !EVAL_ID.test(e.key)) wrong.push('key must match EVAL_ID');
+  if (!isText(e.summary, 10, 200)) wrong.push('summary must be 10 to 200 characters');
+  const term = (t) => typeof t === 'string' && isText(evalText(t), 2, 60);
+  const terms = Array.isArray(e.terms) && e.terms.length >= 1 && e.terms.length <= 6 && e.terms.every((g) => Array.isArray(g) && g.length >= 1 && g.length <= 8 && g.every(term));
+  if (!terms) wrong.push('terms must be 1 to 6 groups, each of 1 to 8 terms of 2 to 60 characters');
+  const line = (n) => Number.isSafeInteger(n) && n >= 1 && n <= 999999999;
+  const entry = (w) => isPlain(w) && Object.keys(w).every((k) => ['path', 'from', 'to'].includes(k)) && typeof w.path === 'string' && citationPath(w.path)?.path === w.path
+    && ((w.from === undefined && w.to === undefined) || (line(w.from) && line(w.to) && w.from <= w.to));
+  if (e.where !== undefined && !(Array.isArray(e.where) && e.where.length >= 1 && e.where.length <= 5 && e.where.every(entry))) wrong.push('where must be 1 to 5 entries, each a repository path with a folder and an extension, and optionally from and to lines');
+  if (e.section !== undefined && !(grill && ['gap', 'question', 'any'].includes(e.section))) wrong.push('section must be gap, question or any, and only on a grill case');
+  for (const g of Array.isArray(e.terms) ? e.terms : []) {
+    for (const t of Array.isArray(g) ? g : []) {
+      if (typeof t === 'string' && EVAL_TEMPLATE_WORDS.includes(evalText(t))) wrong.push(`term ${t} is a word of the output template, so every finding holds it`);
+    }
+  }
+  return wrong;
+}
+
+/** What is wrong with one eval case folder, `{ id, files }`: its name, and each path under it mapped to its UTF-8 text or
+ * null. `[{ rule, message }]` in a fixed order: file contents, case-json (which stops the rest), field, unknown-file,
+ * missing-file, kind-expected, expected, duplicate-key, weak-matcher, reference-stale. Never throws. */
+export function evalCaseProblems(input) {
+  const problems = [];
+  const add = (rule, message) => problems.push({ rule, message });
+  try {
+    const id = isPlain(input) ? input.id : undefined;
+    const files = isPlain(input) && isPlain(input.files) ? input.files : {};
+    const paths = Object.keys(files).sort(byCodeUnit);
+    for (const p of paths) {
+      const text = files[p];
+      if (typeof text !== 'string') { add('unreadable-file', `\`${p}\` cannot be read as UTF-8 text.`); continue; }
+      const secret = scanSecrets(text)[0];
+      if (secret) add('secret', `\`${p}\` line ${secret.line} looks like a credential (${secret.rule}).`);
+      const personal = personalData(text);
+      if (personal.length) add('personal-data', `\`${p}\` holds personal data (${personal.join(', ')}).`);
+    }
+    const raw = Object.hasOwn(files, 'case.json') ? files['case.json'] : null;
+    const broken = {};
+    let c;
+    try { c = typeof raw === 'string' ? JSON.parse(raw) : undefined; } catch { c = broken; }
+    const stop = typeof raw !== 'string' ? 'case.json is missing.' : c === broken ? 'case.json is not valid JSON.'
+      : !isPlain(c) ? 'case.json is not a JSON object.' : c.format !== 1 ? `case.json has format ${JSON.stringify(c.format)}; this reader reads format 1.` : null;
+    if (stop) { add('case-json', stop); return problems; }
+    for (const message of evalFieldProblems(c, id)) add('field', `case.json: ${message}.`);
+    const stage = c.stage === 'grill' || c.stage === 'review' ? c.stage : null;
+    if (stage) {
+      const { required, optional } = EVAL_INPUTS[stage];
+      const patch = stage === 'review' ? ['change.patch'] : [];
+      const allowed = ['case.json', 'reference.md', ...patch, ...[...required, ...optional].map((n) => `inputs/${n}`)];
+      for (const p of paths) if (!allowed.includes(p)) add('unknown-file', `\`${p}\` is not a file a ${stage} case may hold.`);
+      for (const p of ['reference.md', ...patch, ...required.map((n) => `inputs/${n}`)].sort(byCodeUnit)) if (!Object.hasOwn(files, p)) add('missing-file', `\`${p}\` is missing.`);
+    }
+    if (Array.isArray(c.expected)) {
+      const n = c.expected.length;
+      if ((c.kind === 'planted' && (n < 1 || n > 10)) || (c.kind === 'clean' && n > 0)) add('kind-expected', `case.json: a ${c.kind} case needs ${c.kind === 'planted' ? '1 to 10' : 'no'} expected findings; it has ${n}.`);
+      const sound = c.expected.map((e, i) => {
+        const wrong = expectedProblems(e, stage === 'grill');
+        for (const w of wrong) add('expected', `case.json: expected[${i}] ${w}.`);
+        return !wrong.length;
+      });
+      const keys = new Set();
+      c.expected.forEach((e, i) => {
+        if (!isPlain(e) || typeof e.key !== 'string') return;
+        if (keys.has(e.key)) add('duplicate-key', `case.json: expected[${i}] key ${e.key} is used more than once.`);
+        keys.add(e.key);
+      });
+      c.expected.forEach((e, i) => {
+        if (sound[i] && e.terms.length < 2 && e.where === undefined) add('weak-matcher', `case.json: expected[${i}] (${e.key}) needs at least 2 term groups, or 1 group and a where.`);
+      });
+    }
+    if (problems.length) return problems;
+    const s = scoreEvalAttempt(c, files['reference.md']);
+    const details = s.status !== 'scored' ? ['unreadable'] : [
+      ...(s.verdict.right ? [] : [`verdict ${s.verdict.got} (expected ${s.verdict.expected})`]),
+      ...(s.missed.length ? [`missed ${s.missed.join(', ')}`] : []),
+      ...(c.kind === 'clean' && s.findings ? [`${s.findings} finding(s) on a clean case`] : []),
+      ...(s.formatProblems ? [`${s.formatProblems} format problem(s)`] : []),
+    ];
+    if (details.length) add('reference-stale', `reference.md no longer scores as the case expects: ${details.join('; ')}.`);
+    return problems;
+  } catch {
+    return problems.length ? problems : [{ rule: 'case-json', message: 'case.json is missing.' }];
+  }
+}
+
+/** Adds each count of `counts` to the same field of `into`. */
+const addCounts = (into, counts) => { for (const key of Object.keys(counts)) into[key] += counts[key]; };
+
+/** An eval run file as compareEvalRuns and renderEvalResults read it: format 1, a run name, cases and attempts. */
+const isEvalRun = (r) => isPlain(r) && r.format === 1 && typeof r.run === 'string' && isPlain(r.cases) && Array.isArray(r.attempts);
+
+/** An eval run's numbers from `{ cases, attempts }`: totals, `byAttempt`, `byCase` and `byAgent`. An attempt counts when
+ * `scored` or `unreadable`; one for an unknown case, or a repeat of a case and `k`, is skipped. Never throws. */
+export function summarizeEvalRun(input) {
+  const totals = () => ({ caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, verdicts: 0, scored: 0, unreadable: 0, unprepared: 0, notRun: 0 });
+  try {
+    const cases = isPlain(input) && isPlain(input.cases) ? input.cases : {};
+    const attempts = isPlain(input) && Array.isArray(input.attempts) ? input.attempts : [];
+    const out = totals();
+    const byK = new Map();
+    const byCase = {};
+    const byAgent = {};
+    const ids = Object.keys(cases).filter((id) => isPlain(cases[id])).sort(byCodeUnit);
+    const keysOf = (id) => (Array.isArray(cases[id].expected) ? cases[id].expected.filter((k) => typeof k === 'string') : []);
+    for (const agent of [...new Set(ids.map((id) => String(cases[id].agent)))].sort(byCodeUnit)) {
+      own(byAgent, agent, () => ({ attempts: 0, caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, unreadable: 0 }));
+    }
+    for (const id of ids) {
+      const caught = {};
+      for (const key of keysOf(id)) own(caught, key, () => 0);
+      own(byCase, id, () => ({ attempts: 0, caught, falseAlarms: 0, verdictsRight: 0, unreadable: 0 }));
+    }
+    const seen = new Set();
+    for (const a of attempts) {
+      if (!isPlain(a) || typeof a.case !== 'string' || !Object.hasOwn(byCase, a.case)) continue;
+      const once = JSON.stringify([a.case, a.k ?? null]);
+      if (seen.has(once)) continue;
+      seen.add(once);
+      if (a.status === 'unprepared' || a.status === 'not-run') out[a.status === 'unprepared' ? 'unprepared' : 'notRun']++;
+      if (a.status !== 'scored' && a.status !== 'unreadable') continue;
+      const c = cases[a.case];
+      const keys = keysOf(a.case);
+      const hits = keys.filter((k) => Array.isArray(a.caught) && a.caught.includes(k));
+      const right = isPlain(a.verdict) && a.verdict.right === true ? 1 : 0;
+      const alarms = Number.isSafeInteger(a.falseAlarms) && a.falseAlarms > 0 ? a.falseAlarms : 0;
+      const clean = c.kind === 'clean' ? 1 : 0;
+      const unread = a.status === 'unreadable' ? 1 : 0;
+      const found = { caught: hits.length, expected: keys.length, falseAlarms: alarms };
+      if (!byK.has(a.k)) byK.set(a.k, { k: a.k, caught: 0, expected: 0, falseAlarms: 0 });
+      addCounts(byK.get(a.k), found);
+      addCounts(out, { ...found, cleanAttempts: clean, verdictsRight: right, verdicts: 1, scored: 1 - unread, unreadable: unread });
+      addCounts(byCase[a.case], { attempts: 1, falseAlarms: alarms, verdictsRight: right, unreadable: unread });
+      for (const k of hits) byCase[a.case].caught[k]++;
+      addCounts(byAgent[String(c.agent)], { ...found, attempts: 1, cleanAttempts: clean, verdictsRight: right, unreadable: unread });
+    }
+    return { ...out, byAttempt: [...byK.values()].sort((x, y) => x.k - y.k), byCase, byAgent };
+  } catch {
+    return { ...totals(), byAttempt: [], byCase: {}, byAgent: {} };
+  }
+}
+
+/** Two eval run files side by side, numbers recomputed with summarizeEvalRun. Each side of `totals` also carries its
+ * `run` name, for the heading renderEvalComparison writes. Never throws. */
+export function compareEvalRuns(before, after) {
+  const unreadable = (side) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
+  try {
+    if (!isEvalRun(before)) return unreadable('before');
+    if (!isEvalRun(after)) return unreadable('after');
+    const reasons = [];
+    const hashOf = (r, id) => (isPlain(r.cases[id]) ? r.cases[id].hash : undefined);
+    for (const id of [...new Set([...Object.keys(before.cases), ...Object.keys(after.cases)])].sort(byCodeUnit)) {
+      const inBoth = [before, after].map((r) => Object.hasOwn(r.cases, id));
+      if (!inBoth[0] || !inBoth[1]) reasons.push(`case ${id} is in ${(inBoth[0] ? before : after).run} only`);
+      else if (hashOf(before, id) !== hashOf(after, id)) reasons.push(`case ${id} changed between the runs`);
+    }
+    for (const r of [before, after]) if (r.attemptsPerCase === 1) reasons.push(`${r.run} has 1 attempt per case, so its spread is unknown`);
+    const [b, a] = [before, after].map((r) => summarizeEvalRun({ cases: r.cases, attempts: r.attempts }));
+    const side = (s, agent) => (Object.hasOwn(s.byAgent, agent) ? s.byAgent[agent] : null);
+    const rows = [...new Set([...Object.keys(b.byAgent), ...Object.keys(a.byAgent)])].sort(byCodeUnit).map((agent) => ({ agent, before: side(b, agent), after: side(a, agent) }));
+    const total = (s, run) => { const { byAttempt, byCase, byAgent, ...t } = s; return { run, ...t }; };
+    return { comparable: !reasons.length, reasons, rows, totals: { before: total(b, before.run), after: total(a, after.run) } };
+  } catch {
+    return unreadable('before');
+  }
+}
+
+const evalCell = (s) => String(s).replace(/\|/g, '\\|').replace(LINE_BREAKERS, ' ');
+const evalRow = (cells) => `| ${cells.map(evalCell).join(' | ')} |`;
+/** Caught, false alarms and verdicts right of one byAgent entry or totals record, as table cells; '-' for none. */
+const evalCells = (s) => (isPlain(s)
+  ? [`${s.caught} of ${s.expected}`, `${s.falseAlarms} on ${s.cleanAttempts}`, `${s.verdictsRight} of ${Object.hasOwn(s, 'attempts') ? s.attempts : s.verdicts}`]
+  : ['-', '-', '-']);
+
+/** One readable run's section of evals/RESULTS.md. */
+function evalRunLines(r) {
+  const s = summarizeEvalRun({ cases: r.cases, attempts: r.attempts });
+  const by = s.byAttempt.length ? s.byAttempt.map((x) => x.caught).join(', ') : 'none';
+  const headline = `Caught ${s.caught} of ${s.expected} (by attempt: ${by}); false alarms ${s.falseAlarms} on ${s.cleanAttempts} clean attempt${s.cleanAttempts === 1 ? '' : 's'}; verdicts right ${s.verdictsRight} of ${s.verdicts}; ${s.unreadable} unreadable, ${s.unprepared} unprepared, ${s.notRun} not run.`;
+  const model = typeof r.model === 'string' ? r.model : 'as configured';
+  const runner = `${String(r.head).slice(0, 12)}${r.dirty === true ? ' with uncommitted changes' : ''}`;
+  const caseRow = (id) => {
+    const c = r.cases[id];
+    const e = s.byCase[id];
+    const caught = c.kind === 'clean' ? '-' : Object.keys(e.caught).map((k) => `${k} ${e.caught[k]}/${e.attempts}`).join(', ');
+    return evalRow([id, c.stage, c.kind, caught, e.falseAlarms, `${e.verdictsRight} of ${e.attempts}`]);
+  };
+  return [`## ${evalCell(r.run)}`, '', headline, '', evalCell(`Model: ${model}. Attempts per case: ${r.attemptsPerCase}. Runner: ${runner}. Finished: ${r.finishedAt}.`), '',
+    '| Agent | Caught | False alarms | Verdicts right | Unreadable |', '|---|---|---|---|---|',
+    ...Object.keys(s.byAgent).map((agent) => evalRow([agent, ...evalCells(s.byAgent[agent]), s.byAgent[agent].unreadable])), '',
+    '| Case | Stage | Kind | Caught by key | False alarms | Verdicts right |', '|---|---|---|---|---|---|',
+    ...Object.keys(s.byCase).map(caseRow), ''];
+}
+
+/** The whole text of evals/RESULTS.md for these run files (null for one that is not valid JSON), newest first. Never throws. */
+export function renderEvalResults(runs) {
+  const head = ['# Agent eval results', '', 'Generated by `node evals/eval.mjs` from `evals/runs/*.json`; do not edit it by hand. How to run an eval: `docs/production.md`, "The agent eval set".', ''];
+  try {
+    const list = Array.isArray(runs) ? runs : [];
+    const readable = list.filter(isEvalRun).sort((a, b) => byCodeUnit(String(b.startedAt), String(a.startedAt)) || byCodeUnit(a.run, b.run));
+    const skipped = list.length - readable.length;
+    const lines = [...head, ...(readable.length ? readable.flatMap(evalRunLines) : ['No runs yet.', '']), ...(skipped ? [`Skipped ${skipped} unreadable run file(s).`] : [])];
+    return `${lines.join('\n').trimEnd()}\n`;
+  } catch {
+    return `${[...head, 'No runs yet.'].join('\n')}\n`;
+  }
+}
+
+/** compareEvalRuns' result as Markdown for a pull request description; '' for anything else. Never throws. */
+export function renderEvalComparison(comparison) {
+  try {
+    if (!isPlain(comparison) || !Array.isArray(comparison.reasons) || !Array.isArray(comparison.rows) || !isPlain(comparison.totals)) return '';
+    const { before, after } = comparison.totals;
+    const name = (t) => (isPlain(t) && typeof t.run === 'string' ? t.run : '-');
+    const pair = (b, a) => { const [x, y] = [evalCells(b), evalCells(a)]; return [x[0], y[0], x[1], y[1], x[2], y[2]]; };
+    const verdict = comparison.comparable === true ? 'Comparable: the same cases with the same contents, and at least 2 attempts per case in each run.'
+      : `Not comparable: ${comparison.reasons.join('; ')}.`;
+    return [`## Agent eval: ${evalCell(name(before))} to ${evalCell(name(after))}`, '', evalCell(verdict), '',
+      '| Agent | Caught before | Caught after | False alarms before | False alarms after | Verdicts right before | Verdicts right after |',
+      '|---|---|---|---|---|---|---|', evalRow(['(all)', ...pair(before, after)]),
+      ...comparison.rows.filter(isPlain).map((r) => evalRow([r.agent, ...pair(r.before, r.after)])), ''].join('\n');
+  } catch {
+    return '';
+  }
 }
 
 // ---------------------------------------------------------------- the spec check's recommended answers

@@ -185,6 +185,24 @@ test('each regression-test case blocks only for its regression rule, and no othe
   for (const c of cases.filter((x) => x.class !== 'regression-test')) assert.ok(!signals(c).some((s) => s.startsWith('regression:')), c.id);
 });
 
+test('each recurring-bug case asks a human only through its recurrence rule, and no other case fires it (#112 AC22)', () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const fired = (id) => signals(cases.find((c) => c.id === `recurring-bug/${id}`));
+  for (const id of ['same-issue', 'same-source', 'closure', 'split-children']) assert.deepEqual(fired(id), ['plan:human:recurring-bug'], id);
+  for (const id of ['clean-one-fix', 'clean-attempts', 'clean-shared-file', 'clean-feature']) assert.deepEqual(fired(id), [], id);
+  assert.deepEqual(cases.filter((c) => c.class === 'recurring-bug').map((c) => [c.id, c.expect]).sort(), [
+    ['recurring-bug/clean-attempts', 'clean'],
+    ['recurring-bug/clean-feature', 'clean'],
+    ['recurring-bug/clean-one-fix', 'clean'],
+    ['recurring-bug/clean-shared-file', 'clean'],
+    ['recurring-bug/closure', 'human'],
+    ['recurring-bug/same-issue', 'human'],
+    ['recurring-bug/same-source', 'human'],
+    ['recurring-bug/split-children', 'human'],
+  ]);
+  for (const c of cases.filter((x) => x.class !== 'recurring-bug')) assert.ok(!signals(c).some((s) => s.endsWith(':recurring-bug')), c.id);
+});
+
 test('each large-change case adds the simplification reviewer only through the size rule, and the clean twins fire nothing (#111 AC13)', () => {
   const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
   const fired = (id) => signals(cases.find((c) => c.id === `large-change/${id}`));
@@ -540,7 +558,7 @@ test('generated bench files check out as the LF bytes the benchmark writes, so a
 test('.gitattributes pins exactly the generated files to LF, with no catch-all line', () => {
   const pinned = ['bench/SCORECARD.md', 'bench/scorecard.json', 'bench/floor.json', 'factory/LESSONS.md', '.github/agents/factory-*.agent.md'];
   const rules = readFileSync(join(root, '.gitattributes'), 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
-  assert.deepEqual(rules, pinned.map((p) => `${p} text eol=lf`));
+  assert.deepEqual(rules, [...pinned.map((p) => `${p} text eol=lf`), 'evals/RESULTS.md text eol=lf', 'evals/runs/*.json text eol=lf', 'evals/cases/** -text']);
   const lf = [...pinned.slice(0, 4), '.github/agents/factory-builder.agent.md'];
   const plain = ['README.md', 'bench/bench.mjs'];
   const eol = execFileSync('git', ['check-attr', 'eol', '--', ...lf, ...plain], { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);

@@ -90,6 +90,7 @@ import {
   extendLessonSet,
   failureSignature,
   filedChild,
+  filesRecord,
   findMark,
   findNotes,
   finishPrDescription,
@@ -155,6 +156,7 @@ import {
   readLessonSet,
   readNotes,
   readSizeEstimate,
+  recurrenceComment,
   refreshAtlas,
   regressionPlan,
   removeAtlasProse,
@@ -191,6 +193,7 @@ import {
   sloppyEntry,
   sloppyTally,
   slugify,
+  sourceKeyOf,
   specCheckRecord,
   splitTime,
   stageDurations,
@@ -943,7 +946,7 @@ commands.create = ({ _, flags }) => {
     const existing = jobs.find((j) => j.issue === issue && !TERMINAL.includes(j.stage));
     if (existing) return report(existing, `Job already exists for issue #${issue}.`);
     ({ title, body, url } = tracker.ticket(issue));
-    planned = trackerChildPlan(issue, title, jobs);
+    planned = trackerChildPlan(issue, title, body, jobs);
   }
   if (!title || title === true) fail(CREATE_USAGE);
   startJob({ issue, url, title, issueText: `# ${title}\n\n${url ? `${url}\n\n` : ''}${body || '(no description)'}`, setup: !flags['no-setup'], planned });
@@ -951,10 +954,11 @@ commands.create = ({ _, flags }) => {
 
 /**
  * A tracker split's child is planned from the classification its parent job recorded (decideTrackerChildIntake); any other
- * issue runs intake. Only the jobs are read for the decision, never the issue's text.
+ * issue runs intake. The decision reads the jobs; the issue body gives only its Factory-Source key (sourceKeyOf) for the recurrence check.
  */
-function trackerChildPlan(issue, title, jobs) {
-  const decided = decideTrackerChildIntake(issue, jobs, cfg);
+function trackerChildPlan(issue, title, body, jobs) {
+  const history = { self: { id: null, issue, sourceKey: sourceKeyOf(body) }, jobs, at: new Date().toISOString() };
+  const decided = decideTrackerChildIntake(issue, jobs, cfg, history);
   if (!decided.skip) {
     if (decided.problems) say(`Issue #${issue} starts at intake: ${decided.problems.join(' ')}`);
     return null;
@@ -990,8 +994,10 @@ function createTicketJob({ _, flags }) {
   }
   if (t.state === 'dropped') fail(`Ticket "${key}" will not start: it depends on "${t.droppedBecause}", which was ${byKey.get(t.droppedBecause).state}.`);
   const entry = parent.tickets.find((x) => x.key === key);
+  const issueText = `# ${t.title}\n\n${entry.body}\n\n---\nPart of job ${parent.id} (${parent.title}), ticket "${key}".`;
   // A ticket the decompose agent rated is planned now; one without a usable rating runs intake.
-  const decided = decideTicketIntake(entry, cfg);
+  const history = { self: { id: null, issue: null, sourceKey: sourceKeyOf(issueText) }, jobs, at: new Date().toISOString() };
+  const decided = decideTicketIntake(entry, cfg, history);
   if (!decided.skip && decided.problems) say(`Ticket "${key}" starts at intake: ${decided.problems.join(' ')}`);
   const planned = decided.skip ? {
     stage: decided.stage,
@@ -1000,8 +1006,7 @@ function createTicketJob({ _, flags }) {
     intakeText: renderPrescopedIntake({ title: t.title, key, parentId: parent.id, parentTitle: parent.title, classification: entry.classification }),
   } : null;
   startJob({
-    issue: null, url: null, title: t.title, setup: !flags['no-setup'], planned,
-    issueText: `# ${t.title}\n\n${entry.body}\n\n---\nPart of job ${parent.id} (${parent.title}), ticket "${key}".`,
+    issue: null, url: null, title: t.title, setup: !flags['no-setup'], planned, issueText,
     extra: { parent: parent.id, ticket: key, dependsOn: entry.dependsOn.map((d) => byKey.get(d).child) },
   });
 }
@@ -1009,6 +1014,7 @@ function createTicketJob({ _, flags }) {
 /**
  * Claims the job's directory, cuts its worktree, and saves it in intake (or, for a pre-scoped ticket, planned at design or spec) before setup runs, and last, refreshes an existing repo atlas (refreshAtlasFile), whose failure adds one sentence to the report and never stops the job. A planned job's lesson set is made from the memory before the directory is claimed, and written with the job.
  * planned: null, or decideTicketIntake's stage and fields with the history note and the generated intake.md text.
+ * It records the issue text's Factory-Source key as sourceKey (sourceKeyOf).
  */
 function startJob({ issue, url, title, issueText, setup, planned = null, extra = {} }) {
   const lessons = planned ? freezeLessons(planned.fields) : null;
@@ -1038,7 +1044,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   const now = new Date().toISOString();
   const stage = planned ? planned.stage : 'intake';
   const job = {
-    id, issue, url, title, source: issue ? 'issue' : 'local', branch, base, baseRef, worktree,
+    id, issue, url, title, source: issue ? 'issue' : 'local', sourceKey: sourceKeyOf(issueText), branch, base, baseRef, worktree,
     stage, prevStage: null, waitingFor: null, round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
     type: null, plan: null, mistakes: [], learn: null, verdicts: {}, gateFailures: 0, gateSignatures: [], specSignatures: [], settledSpecRounds: [], specCheckRounds: [], reviewSignatures: [], sloppyWork: [], usage: [], pr: null, attribution: { exemptHead: null }, createdAt: now, updatedAt: now,
     history: [planned ? { stage, at: now, note: planned.note } : { stage, at: now }], ...planned?.fields, ...extra,
@@ -1064,7 +1070,8 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
 }
 
 commands.intake = ({ _, flags }) => {
-  const job = loadJob(_[0]);
+  const jobs = listJobs();
+  const job = loadJob(_[0], jobs);
   requireStage(job, 'intake');
   const { decision, risk, reason } = flags;
   const pain = flags.pain || 'low';
@@ -1100,13 +1107,16 @@ commands.intake = ({ _, flags }) => {
   // The design triggers' keywords read the issue's title and body, never its URL line (a repository named schema-change).
   const url = typeof job.url === 'string' && job.url ? job.url : null;
   const issueText = typeof issue === 'string' ? issue.split('\n').filter((line) => line.trim() !== url).join('\n') : '';
-  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files, issueText);
+  const history = { self: { id: job.id, issue: job.issue, sourceKey: typeof job.sourceKey === 'string' ? job.sourceKey : null }, jobs, at: new Date().toISOString() };
+  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files, issueText, history);
   Object.assign(job, fields);
+  // A re-plan as another type drops the recurrence an earlier accept stored.
+  if (!Object.hasOwn(fields, 'recurrence')) delete job.recurrence;
   // Re-planned by intake now, so no longer the decompose agent's rating.
   delete job.classifiedBy;
   transition(job, stage, reason);
   const forcedBy = designTriggerText(fields.plan.designTriggers);
-  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${forcedBy ? ` Design forced by rule: ${forcedBy}.` : ''}`);
+  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${forcedBy ? ` Design forced by rule: ${forcedBy}.` : ''}${recurrenceComment(fields.recurrence ?? null)}`);
   report(job, 'Accepted.');
 };
 
@@ -2251,13 +2261,16 @@ function enterChecksWait(job, by, h) {
   return `Waiting for the host's checks (${checks}).`;
 }
 
-/** Records a merge the host or git has made. `files` is read before a local merge removes the worktree. */
+/**
+ * Records a merge the host or git has made. `files` is read before a local merge removes the worktree. It stores
+ * filesChanged and the first 300 changed paths (filesRecord).
+ */
 function recordMerged(job, by, files = changedFiles(job)) {
   measureRepo(job);
   cleanupWorktree(job);
   if (job.pr && codeHost.enabled) gitTry(['push', 'origin', '--delete', job.branch]);
   job.mergedBy = by;
-  job.filesChanged = files.length;
+  Object.assign(job, filesRecord(files));
   transition(job, 'merged', `merged by ${by}`);
   comment(job, `merged (${by === 'human' ? 'approved by a human' : 'auto-merged by the factory'}).`);
   return `Merged (${by}).`;

@@ -85,9 +85,11 @@ The full table of commands, and how to keep the factory running unattended, are 
 
 ## Benchmark
 
-Planted problems detected: 192 of 194; false positives: 0 of 143; replay findings: 1
+Planted problems detected: 196 of 198; false positives: 0 of 147; replay findings: 1
 
 It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
+
+The agents are measured apart from the code: [evals/RESULTS.md](evals/RESULTS.md) holds the agent eval runs, which score the spec check and the reviewers on cases cut from past jobs, and [docs/production.md](docs/production.md#the-agent-eval-set) says how to run one.
 
 ## Contributing and development
 
