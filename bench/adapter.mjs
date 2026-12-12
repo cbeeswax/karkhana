@@ -153,6 +153,11 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     const { type, risk, pain, surfaces } = fixture.job;
     const frontPage = typeof fixture.intake === 'string' ? acceptedPlan({ type, risk, pain, surfaces }, cfg, jobFiles({ intake: fixture.intake })).fields.plan.frontPage : undefined;
     if (frontPage) signals.push({ probe: 'plan', outcome: 'human', rule: 'front-page-spec-check' });
+    // Recurring bugs (#112): a fixture with a job history is planned as intake's accept plans it with that history.
+    if (fixture.history !== undefined) {
+      const files = typeof fixture.intake === 'string' ? jobFiles({ intake: fixture.intake }) : [];
+      if (acceptedPlan({ type, risk, pain, surfaces }, cfg, files, fixture.history).fields.recurrence?.escalated === true) signals.push({ probe: 'plan', outcome: 'human', rule: 'recurring-bug' });
+    }
     // The regression check (#109), as the gate decides it: the fixture carries the two runs' results as data.
     if (fixture.regression) {
       const plan = regressionPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd: fixture.regression.cmd ?? 'node --test {files}' } }));
