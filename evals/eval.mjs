@@ -46,7 +46,10 @@ const isDir = (path) => Boolean(lstat(path)?.isDirectory());
 const bytes = (path) => { try { return lstat(path)?.isFile() ? readFileSync(path) : null; } catch { return null; } };
 const decode = (path) => { try { const b = bytes(path); return b && new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b); } catch { return null; } };
 const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
-const firstLine = (err) => String(err?.stderr || err?.message || err).split(/\r?\n/).find((l) => l.trim())?.replace(LINE_BREAKERS, ' ') ?? '';
+// An absolute path, quoted whole or unquoted up to a space; a stored reason or a printed line holds <path> instead.
+const ABSOLUTE = /'(?:[A-Za-z]:)?[\\/][^']*'|(?<![^\s(=])(?:[A-Za-z]:)?[\\/][^\s'")]*/g;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+const firstLine = (err) => (String(err?.stderr || err?.message || err).split(/\r?\n/).find((l) => l.trim()) ?? '').replace(LINE_BREAKERS, ' ').replace(ABSOLUTE, '<path>');
 
 /** Writes through `<file>.<pid>.tmp` and a rename, so no reader sees half a file. */
 const writeAtomic = (path, text) => { writeFileSync(`${path}.${process.pid}.tmp`, text); renameSync(`${path}.${process.pid}.tmp`, path); };
@@ -128,7 +131,7 @@ function parseArgs(args) {
     const m = /^--([a-z-]+)$/.exec(args[i]);
     if (!m) pos.push(args[i]);
     else if (m[1] === 'keep') flags.keep = true;
-    else flags[m[1]] = args[++i];
+    else flags[m[1]] = args[++i] ?? '';
   }
   return { pos, flags };
 }
@@ -196,11 +199,11 @@ function prepare(run, id, c, k, model, cfg, lessons) {
 
 function start(args) {
   const { pos: [run], flags } = parseArgs(args);
-  if (!EVAL_ID.test(String(run))) return fail(`Run name ${run} must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.`);
+  if (typeof run !== 'string' || !EVAL_ID.test(run)) return fail(`Run name ${run} must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.`);
   if (existsSync(finished(run))) return fail(`Run ${run} is already finished: evals/runs/${run}.json exists.`);
   const attempts = flags.attempts === undefined ? 1 : /^\d{1,2}$/.test(flags.attempts) ? Number(flags.attempts) : 0;
   if (attempts < 1 || attempts > 10) return fail('--attempts must be a whole number from 1 to 10.');
-  if (flags.model !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(flags.model)) return fail('--model must be a model name of letters, digits, ".", "_", ":" and "-".');
+  if (flags.model !== undefined && !MODEL.test(flags.model)) return fail('--model must be a model name of letters, digits, ".", "_", ":" and "-".');
   let ids;
   if (flags.cases !== undefined) {
     ids = [...new Set(String(flags.cases).split(','))].sort(byCodeUnit);
@@ -237,10 +240,10 @@ function start(args) {
   writeAtomic(join(runDir(run), 'run.json'), `${JSON.stringify(file, null, 2)}\n`);
   for (const a of records) {
     const c = cases[a.case];
-    const { worktree, job } = attemptPaths(run, a);
+    const at = `.factory/evals/${run}/${a.case}.${a.k}`;
     const range = c.stage === 'review' ? ' Review range: whole diff.' : '';
     say(a.prepared
-      ? `NEXT: delegate to agent ${c.agent} (model ${a.model}) with the prompt "Job eval-${run}-${a.case}-${a.k}. Job dir: ${job}. Worktree: ${worktree}. Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mjs record ${run} ${a.case}.${a.k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`
+      ? `NEXT: delegate to agent ${c.agent} (model ${a.model}) with the prompt "Job eval-${run}-${a.case}-${a.k}. Job dir: ${at}/job. Worktree: ${at}/worktree (both relative to the repository root). Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mjs record ${run} ${a.case}.${a.k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`
       : `UNPREPARED: ${a.case}.${a.k}: ${a.reason}`);
   }
   return 0;
@@ -265,7 +268,7 @@ function record(args) {
     : /^\d+$/.test(String(flags.tokens)) ? { input: null, output: null, cacheRead: null, cacheWrite: null, total: Number(flags.tokens) } : null;
   if (messages) tokens.total = tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
   const { identity } = resolveRunIdentity({ flags: { agent: c.agent, cli: flags.cli, cliVersion: flags['cli-version'] }, transcript: null, briefHash: a.briefHash });
-  const model = messages?.at(-1)?.model ?? flags.model ?? 'unknown';
+  const model = messages?.at(-1)?.model ?? (MODEL.test(flags.model ?? '') ? flags.model : 'unknown');
   const out = { case: a.case, k: a.k, ...score, identity: { ...identity, model, agentHash: file.agentHashes?.[c.agent] ?? null, overlayHash: file.overlayHash ?? null }, tokens };
   writeAtomic(join(A, 'score.json'), `${JSON.stringify(out, null, 2)}\n`);
   say(`${name}: ${score.status}; caught ${score.caught.length} of ${score.caught.length + score.missed.length}; ${score.findings} finding(s); verdict ${score.verdict.got ?? 'none'} (${score.verdict.right ? 'right' : 'wrong'}).`);
@@ -326,7 +329,7 @@ function finish(args) {
 function compare(args) {
   const { pos: names } = parseArgs(args);
   const missing = names.slice(0, 2).find((n) => !EVAL_ID.test(String(n)) || !existsSync(finished(n)));
-  if (missing !== undefined || names.length < 2) return fail(`No run ${missing}: evals/runs/${missing}.json does not exist.`);
+  if (missing !== undefined || names.length < 2) return fail(missing === undefined ? USAGE : `No run ${missing}: evals/runs/${missing}.json does not exist.`);
   say(renderEvalComparison(compareEvalRuns(readJson(finished(names[0])), readJson(finished(names[1])))));
   return 0;
 }

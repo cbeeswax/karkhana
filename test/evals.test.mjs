@@ -80,9 +80,9 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     assert.deepEqual([ev('check', 'grill-tiny', 'grill-tiny').code, ev('check', 'grill-tiny', 'grill-tiny').lines], [0, ['1 case(s) checked, no problems.']]);
     assert.deepEqual(ev('check', 'nope').lines, ['nope: missing-case: no folder evals/cases/nope.']);
     const refusals = [
-      [['Bad_Name'], 'Run name Bad_Name must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'],
+      [['Bad_Name'], 'Run name Bad_Name must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'], [[], 'Run name undefined must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'],
       [['r-x', '--attempts', '0'], '--attempts must be a whole number from 1 to 10.'], [['r-x', '--attempts', '11'], '--attempts must be a whole number from 1 to 10.'],
-      [['r-x', '--model', 'a b'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'],
+      [['r-x', '--model', 'a b'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'], [['r-x', '--model'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'],
       [['r-x', '--cases', 'nope'], 'nope: missing-case: no folder evals/cases/nope.'], [['r-x', '--agent', 'factory-reviewer-security'], 'No case targets agent factory-reviewer-security.'],
     ];
     for (const [args, line] of refusals) assert.deepEqual([ev('start', ...args).code, ev('start', ...args).lines], [1, [line]], line);
@@ -94,8 +94,8 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     const started = ev('start', 'r-one', '--attempts', '2');
     const cfg = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(dir, 'factory', 'factory.config.json'), 'utf8')));
     const next = (id, k, agent, model, range = '') => {
-      const A = attemptDir(dir, 'r-one', `${id}.${k}`);
-      return `NEXT: delegate to agent ${agent} (model ${model}) with the prompt "Job eval-r-one-${id}-${k}. Job dir: ${join(A, 'job')}. Worktree: ${join(A, 'worktree')}. Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mjs record r-one ${id}.${k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`;
+      const A = `.factory/evals/r-one/${id}.${k}`;
+      return `NEXT: delegate to agent ${agent} (model ${model}) with the prompt "Job eval-r-one-${id}-${k}. Job dir: ${A}/job. Worktree: ${A}/worktree (both relative to the repository root). Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mjs record r-one ${id}.${k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`;
     };
     assert.deepEqual([started.code, started.lines], [0, [1, 2].map((k) => next('grill-tiny', k, 'factory-grill', cfg.models.grill))
       .concat([1, 2].map((k) => next('qa-tiny', k, 'factory-reviewer-qa', cfg.models.reviewer.medium, ' Review range: whole diff.')))]);
@@ -115,6 +115,8 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     rmSync(join(attemptDir(dir, 'r-one', 'grill-tiny.2'), 'score.json'));
     writeFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'job', 'grill-1.md'), fx.GRILL_OUT);
     const score = () => JSON.parse(readFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'score.json'), 'utf8'));
+    ev('record', 'r-one', 'grill-tiny.1', '--model', 'm b', '--tokens', '42');
+    assert.equal(score().identity.model, 'unknown');
     ev('record', 'r-one', 'grill-tiny.1', '--model', 'm1', '--tokens', '42');
     assert.deepEqual([score().tokens.total, score().identity.model], [42, 'm1']);
     write(dir, '.factory/transcript.jsonl', TRANSCRIPT);
@@ -137,7 +139,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     write(dir, 'evals/runs/junk.json', '{');
     ev('render');
     assert.ok(readFileSync(join(dir, 'evals', 'RESULTS.md'), 'utf8').endsWith('Skipped 1 unreadable run file(s).\n'));
-    for (const args of [['frobnicate'], []]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean ...']]);
+    for (const args of [['frobnicate'], [], ['compare', 'r-one']]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean ...']]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -178,6 +180,10 @@ test('eval runner: the other start, record and finish branches (#158 AC26 to AC3
     assert.equal(ev('clean', 'r-crash').code, 0);
     assert.equal(ev('start', 'r-crash', '--cases', 'grill-tiny').code, 0);
 
+    const reason = 'overlay: ENOENT: no such file or directory, copyfile <path> -> <path>';
+    renameSync(join(dir, 'factory', 'REVIEW_CONTRACT.md'), join(dir, 'contract.md'));
+    assert.deepEqual([ev('start', 'r-gone', '--cases', 'qa-tiny').lines, runJson(dir, 'r-gone').attempts[0].reason], [[`UNPREPARED: qa-tiny.1: ${reason}`], reason]);
+    renameSync(join(dir, 'contract.md'), join(dir, 'factory', 'REVIEW_CONTRACT.md'));
     ev('start', 'r-keep', '--cases', 'grill-tiny,qa-tiny');
     assert.equal(ev('finish', 'r-keep', '--keep').code, 0);
     for (const a of ['grill-tiny.1', 'qa-tiny.1']) assert.ok(worktrees(dir).some((w) => w.endsWith(`r-keep/${a}/worktree`)), a);
