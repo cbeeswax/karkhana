@@ -1,6 +1,6 @@
 {
   "replayThrough": "cc6580fe29cd301f541d474703213f0a3e4b9fdd",
-  "detected": 167,
+  "detected": 169,
   "falsePositivesMax": 0,
   "replayFindingsMax": 1,
   "byClass": {
@@ -10,6 +10,7 @@
     "citation": { "detected": 4 },
     "credential": { "detected": 3 },
     "debris": { "detected": 2 },
+    "design-trigger": { "detected": 3 },
     "fast-lane": { "detected": 5 },
     "front-page": { "detected": 4 },
     "frozen-lessons": { "detected": 4 },
@@ -32,7 +33,7 @@
     "stale-base": { "detected": 7 },
     "stall": { "detected": 12 },
     "stub": { "detected": 3 },
-    "unforeseen-surface": { "detected": 4 },
+    "unforeseen-surface": { "detected": 6 },
     "unasked-question": { "detected": 5 },
     "unattributed-commit": { "detected": 3 },
     "unchecked-sections": { "detected": 4 },

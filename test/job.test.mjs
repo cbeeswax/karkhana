@@ -32,6 +32,7 @@ import {
   renderCodeDecision,
   renderPrescopedIntake,
   repoSizeFrom,
+  runIdentity,
   specSubstance,
   waitingLessonsFor,
 } from '../factory/lib/core.mjs';
@@ -2017,6 +2018,162 @@ test('re-route: a diff of routing.simplification.minLines changed lines brings t
   } finally { r.cleanup(); }
 });
 
+// The return to design (#116): a gate pass whose diff adds a surface in routing.redesign.surfaces the job lacked.
+const RETURN_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve'];
+const RETURN_REASON = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
+  + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
+const SENT_BACK = (list) => `Sent back to design: the plan did not cover ${list}. The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.`;
+const INIT_SQL = 'CREATE TABLE t (id int);\n';
+
+test('re-route: a migration the plan lacked sends the job back to design, and the next gate goes to review (#116)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    h.host({ issue: { number: 7, title: 'Add 7' } });
+    const id = toBuild(r, 7);
+    assert.equal(r.job('lesson', 'add', '--agents', 'design', '--surfaces', 'data', '--text', FORMAT_LESSON).code, 0);
+    specDone(r, id);
+    assert.equal(r.state(id).stage, 'build');
+    r.commit(id, '0001_init.sql', INIT_SQL);
+    const before = h.log().length;
+    const gate = r.job('gate', id);
+    // AC8: the report, the state and the history.
+    assert.equal(gate.code, 0, gate.out);
+    assert.ok(gate.out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design. Re-routed: added security, privacy.'), gate.out);
+    assert.ok(gate.out.includes('stage=design round=1'), gate.out);
+    assert.ok(gate.out.includes('NEXT: delegate to agent "factory-design"'), gate.out);
+    assert.ok(!gate.out.includes('Gate PASSED.'), gate.out);
+    let s = r.state(id);
+    assert.deepEqual(
+      [s.stage, s.prevStage, s.round, s.specRound, s.planReview, s.planApproved, s.plan.design, s.plan.specCheck, s.gateFailures, s.gateSignatures, s.surfaces],
+      ['design', 'gate', 1, 1, true, false, true, true, 0, [], ['logic', 'data']]);
+    assert.equal(existsSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md')), false);
+    assert.deepEqual(s.reviewers.map((x) => x.name), ['code', 'qa', 'security', 'privacy']);
+    assert.deepEqual(s.plan.stages, RETURN_STAGES);
+    assert.equal(Object.hasOwn(s.verdicts, '1'), false);
+    assert.equal(s.panels?.['1'], undefined);
+    assert.deepEqual([s.history.at(-1).stage, s.history.at(-1).note], ['design', 're-route: data']);
+    // AC9: the gate file, the re-route entry, the comment and the brief.
+    const gateFile = jobText(r, id, 'gate-1.md').replace(/\r\n/g, '\n');
+    assert.ok(gateFile.includes(['', '## Re-route', '', 'Surface added: data (0001_init.sql).', 'Reviewer added: security, because of data.',
+      'Reviewer added: privacy, because of data.', SENT_BACK('data (0001_init.sql)')].join('\n')), gateFile);
+    assert.ok(!gateFile.includes('## Review panel'), gateFile);
+    assert.deepEqual(Object.keys(s.reroutes[0]), ['round', 'at', 'gated', 'surfaces', 'reviewers', 'redesign', 'lessons']);
+    const { at, ...entry } = s.reroutes[0];
+    assert.ok(at);
+    assert.deepEqual(entry, {
+      round: 1, gated: s.lastGate.head, surfaces: [{ name: 'data', paths: ['0001_init.sql'] }],
+      reviewers: [{ name: 'security', model: 'sonnet', because: ['data'] }, { name: 'privacy', model: 'sonnet', because: ['data'] }], redesign: ['data'], lessons: ['L1'],
+    });
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 7 --body '));
+    assert.equal(comments.length, 1, comments.join('\n'));
+    assert.ok(comments[0].includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, '
+      + 'and the build touches data (0001_init.sql), so security, privacy now review it, from round 1. Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);
+    assert.ok(jobText(r, id, 'brief.md').includes('- **Pipeline:** intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve'));
+
+    // AC10: design, spec, the spec check and the plan review come before the rebuild; the next gate goes to review.
+    r.jobFile(id, 'design.md', '# Design\n');
+    assert.equal(r.job('design-done', id).code, 0);
+    assert.equal(r.state(id).stage, 'spec');
+    specDone(r, id);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', RETURN_REASON('data')]);
+    assert.equal(r.job('approve-human', id).code, 0);
+    assert.deepEqual([r.state(id).stage, r.state(id).planApproved], ['build', true]);
+    r.commit(id, 'b.js', 'export const b = 1;\n');
+    const again = r.job('gate', id).out;
+    assert.ok(again.includes('Gate PASSED.'), again);
+    assert.ok(!again.includes('sent back to design'), again);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.round, s.reroutes.length], ['review', 1, 1]);
+    const rewritten = jobText(r, id, 'gate-1.md').replace(/\r\n/g, '\n');
+    assert.ok(rewritten.includes('## Re-route\n\nNothing added: the diff touches no surface this job lacks.'), rewritten);
+    assert.ok(rewritten.includes('Reviewers: code, qa, security, privacy.'), rewritten);
+  } finally { r.cleanup(); }
+});
+
+test('re-route: an approved plan is sent back too, and the spec round moves on (#116)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Add a report', ['--risk', 'medium', '--pain', 'high', '--surfaces', 'logic'], 'feature');
+    specDone(r, id);
+    let s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', 'Plan review: read spec.md and approve it, or give feedback, before any code is written.']);
+    assert.equal(r.job('approve-human', id).code, 0);
+    assert.deepEqual([r.state(id).stage, r.state(id).planApproved], ['build', true]);
+    r.commit(id, 'schema.prisma', 'model Report { id Int @id }\n');
+    const grill1 = readFileSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md'));
+    const spec1 = readFileSync(join(r.root, 'factory', 'jobs', id, 'spec-1.md'));
+    const out = r.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design. Re-routed: added privacy.'), out);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.specRound, s.planApproved, s.planReview], ['design', 2, false, true]);
+    assert.deepEqual(s.plan.stages, ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, architecture, privacy)', 'approve']);
+    assert.equal(r.job('design-done', id).code, 0);
+    specDone(r, id);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', RETURN_REASON('data')]);
+    assert.deepEqual(readFileSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md')), grill1);
+    assert.deepEqual(readFileSync(join(r.root, 'factory', 'jobs', id, 'spec-1.md')), spec1);
+    assert.ok(existsSync(join(r.root, 'factory', 'jobs', id, 'spec-2.md')));
+  } finally { r.cleanup(); }
+});
+
+test('re-route: nothing is sent back when the rule is off or the surface was foreseen, and a job without a plan is still held (#116)', () => {
+  const off = makeRepo({ routing: { redesign: { surfaces: [] } } });
+  try {
+    const id = toBuild(off, 'Add a table');
+    specDone(off, id);
+    off.commit(id, '0001_init.sql', INIT_SQL);
+    const out = off.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED. Re-routed: added security, privacy.'), out);
+    const s = off.state(id);
+    assert.deepEqual([s.stage, Object.hasOwn(s.reroutes[0], 'redesign'), s.planReview], ['review', false, false]);
+  } finally { off.cleanup(); }
+  const r = makeRepo();
+  try {
+    const foreseen = toBuild(r, 'Add a table', ['--risk', 'low', '--surfaces', 'logic,data']);
+    specDone(r, foreseen);
+    // Planning for data fires the design trigger (#115), so the plan review comes before the build.
+    assert.deepEqual([r.state(foreseen).stage, r.state(foreseen).waitingFor], ['needs-human', 'plan']);
+    assert.equal(r.job('approve-human', foreseen).code, 0);
+    r.commit(foreseen, '0001_init.sql', INIT_SQL);
+    r.job('gate', foreseen);
+    const s = r.state(foreseen);
+    assert.deepEqual([s.stage, s.reroutes], ['review', undefined]);
+    assert.ok(jobText(r, foreseen, 'gate-1.md').replace(/\r\n/g, '\n').includes('## Re-route\n\nNothing added: the diff touches no surface this job lacks.'));
+
+    const planless = toBuild(r, 'Add another table');
+    specDone(r, planless);
+    editJob(r, planless, (job) => { job.plan = null; });
+    r.commit(planless, '0001_init.sql', INIT_SQL);
+    r.job('gate', planless);
+    const p = r.state(planless);
+    assert.deepEqual([p.stage, p.planReview, p.planApproved, p.plan], ['design', true, false, null]);
+  } finally { r.cleanup(); }
+});
+
+test('re-route: a return that adds no reviewer still reports and comments it (#116)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    h.host({ issue: { number: 8, title: 'Add 8' } });
+    const id = toBuild(r, 8, ['--risk', 'medium', '--surfaces', 'logic,pii']);
+    specDone(r, id);
+    r.commit(id, '0001_init.sql', INIT_SQL);
+    const before = h.log().length;
+    const out = r.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design.'), out);
+    assert.ok(!out.includes('Re-routed'), out);
+    const s = r.state(id);
+    assert.deepEqual([s.stage, s.reroutes[0].reviewers, s.reroutes[0].redesign], ['design', [], ['data']]);
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 8 --body '));
+    assert.equal(comments.length, 1, comments.join('\n'));
+    assert.ok(comments[0].includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, from round 1. '
+      + 'Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);
+  } finally { r.cleanup(); }
+});
+
 test('fast lane: a docs-only chore skips the spec check, and the gate brings qa back when it touches CLAUDE.md (#276)', () => {
   const r = makeRepo();
   try {
@@ -2364,6 +2521,55 @@ test('high-pain work stops for human plan review before any code is written', ()
     specDone(r, id);
     assert.equal(r.job('approve-human', id).code, 0);
     assert.equal(r.state(id).stage, 'build');
+  } finally { r.cleanup(); }
+});
+
+test('design triggers: intake accept forces the design stage from the issue title and body, never its URL (#115 AC11)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  const SCHEMA = { title: 'Add a schema change', body: 'Orders need a status.' };
+  const PLAIN = { title: 'Rename the orders page', body: 'Plain copy change.' };
+  const url = (repo, n) => `https://example.invalid/${repo}/issues/${n}`;
+  const accept = (n, issue, surfaces = 'logic', before = () => {}) => {
+    h.host({ issue: { number: n, url: url('o/r', n), ...issue } });
+    assert.equal(r.job('create', String(n), '--no-setup').code, 0);
+    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    before(id);
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const out = r.job('intake', id, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', surfaces, '--reason', 'fine');
+    assert.equal(out.code, 0, out.out);
+    return { id, s: r.state(id), comment: h.log().split('\n').filter((l) => l.startsWith(`issue comment ${n} --body `) && l.includes('accepted as')).at(-1) ?? '' };
+  };
+  const issueMd = (id) => join(r.root, 'factory', 'jobs', id, 'issue.md');
+  try {
+    const seven = accept(7, SCHEMA);
+    assert.deepEqual([seven.s.stage, seven.s.planReview, seven.s.plan.designTriggers], ['design', true, [{ kind: 'keyword', match: 'schema change', by: 'issue' }]]);
+    assert.ok(seven.comment.includes('Design forced by rule: keyword "schema change".'), seven.comment);
+    assert.ok(jobText(r, seven.id, 'brief.md').split(/\r?\n/).includes('- **Design forced by:** keyword "schema change"'));
+
+    const eight = accept(8, PLAIN);
+    assert.ok(eight.comment.endsWith('→ approve.'), eight.comment);
+    assert.ok(!eight.comment.includes('Design forced by'), eight.comment);
+
+    // The URL line names a repository called schema-change: it is removed before the keywords are matched.
+    const eleven = accept(11, { ...PLAIN, url: url('acme/schema-change', 11) });
+    assert.match(jobText(r, eleven.id, 'issue.md'), /acme\/schema-change/);
+    assert.deepEqual([Object.hasOwn(eleven.s.plan, 'designTriggers'), eleven.s.stage], [false, 'spec']);
+    assert.ok(!eleven.comment.includes('Design forced by'), eleven.comment);
+
+    // issue.md missing (null) or a directory (false): no keyword is read, and the rated surface still fires.
+    const nine = accept(9, SCHEMA, 'data', (id) => rmSync(issueMd(id)));
+    const ten = accept(10, SCHEMA, 'data', (id) => { rmSync(issueMd(id)); mkdirSync(issueMd(id)); });
+    for (const { s } of [nine, ten]) assert.deepEqual(s.plan.designTriggers, [{ kind: 'surface', match: 'data', by: 'classification' }], s.id);
+
+    // A local job has no URL, so nothing is removed and its title is read.
+    assert.equal(r.job('create', '--title', SCHEMA.title, '--body', SCHEMA.body, '--no-setup').code, 0);
+    const local = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    assert.equal(r.state(local).url, null);
+    r.jobFile(local, 'intake.md', '# Intake\n');
+    assert.equal(r.job('intake', local, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', 'logic', '--reason', 'fine').code, 0);
+    const s = r.state(local);
+    assert.deepEqual([s.stage, s.planReview, s.plan.designTriggers], ['design', true, [{ kind: 'keyword', match: 'schema change', by: 'issue' }]]);
   } finally { r.cleanup(); }
 });
 
@@ -3481,7 +3687,7 @@ test('spec check: a protected path does not hold while a plan review is ahead, a
     const id = toBuild(r, 'Pending plan', ['--risk', 'low', '--pain', 'high', '--surfaces', 'logic'], 'feature');
     const out = grillWith(r, id, markedGrill('Edit `factory/lib/core.mjs`.'));
     assert.match(out, /The factory accepted/);
-    assert.match(out, /Not held for these, because a human reviews the plan before any code is written:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mjs/);
+    assert.match(out, /Not held for these, because a human reviews the plan before the job builds:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mjs/);
     const feedback = jobText(r, id, 'feedback-1.md');
     assert.ok(feedback.startsWith('# Factory feedback 1\n\nThe factory accepted every recommended answer in grill-2.md, because no item needed a human. Write them into the spec as decisions.'));
     assert.match(feedback, /^- gap 1 names a protected path: factory\/lib\/core\.mjs$/m);
@@ -4487,8 +4693,8 @@ test('a job rejected with no mistakes and no sloppy work owes no retro (#242 AC1
 
 // Synthetic transcript lines; nothing is copied from a real transcript.
 let clock = 0;
-const tline = (id, { model = 'claude-opus-5-5', input = 1000, output = 2000, cacheRead = 3000, cacheWrite = 4000, text = 'ok' } = {}) => JSON.stringify({
-  type: 'assistant', timestamp: new Date(Date.UTC(2026, 11, 1, 0, 0, ++clock)).toISOString(),
+const tline = (id, { model = 'claude-opus-5-5', input = 1000, output = 2000, cacheRead = 3000, cacheWrite = 4000, text = 'ok', version } = {}) => JSON.stringify({
+  type: 'assistant', timestamp: new Date(Date.UTC(2026, 11, 1, 0, 0, ++clock)).toISOString(), ...(version === undefined ? {} : { version }),
   message: { id, model, content: [{ type: 'text', text }], usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } },
 });
 function transcripts() {
@@ -4617,7 +4823,7 @@ test('usage --transcript reads the key from the path, and refuses paths, files a
     assert.equal(r.state(id).usage.length, count, 'no failure wrote anything');
     assert.equal(r.job('usage', id, '--stage', 'spec', '--model', 'opus', '--tokens', '500', '--ms', '9').code, 0);
     const legacy = r.state(id).usage.at(-1);
-    assert.deepEqual(Object.keys(legacy), ['stage', 'model', 'tokens', 'ms', 'source', 'recordedAt']);
+    assert.deepEqual(Object.keys(legacy), ['stage', 'model', 'tokens', 'ms', 'source', 'identity', 'recordedAt']);
     assert.deepEqual([legacy.stage, legacy.model, legacy.tokens, legacy.ms, legacy.source], ['spec', 'opus', 500, 9, 'legacy']);
   } finally { t.cleanup(); r.cleanup(); }
 });
@@ -4633,10 +4839,13 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.match(status, /^ {2}legacy, unsplit: 1\.2M tokens \(~\$18\.00 at the old flat rate\)$/m);
     assert.doesNotMatch(status, /^cost:|^tokens:|by stage:/m, 'a legacy-only job shows only the legacy line');
     const file = t.write('s/subagents/agent-q.jsonl', [
-      tline('a', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }),
-      tline('b', { model: 'claude-haiku-5-5', input: 30000, output: 0, cacheRead: 0, cacheWrite: 0 }),
+      tline('a', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0, version: '2.1.340' }),
+      tline('b', { model: 'claude-haiku-5-5', input: 30000, output: 0, cacheRead: 0, cacheWrite: 0, version: '2.1.340' }),
     ]);
-    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', file).code, 0);
+    status = r.job('status', id).out;
+    assert.match(status, /^ {2}runs:\r?\n {4}spec unknown on opus via unknown \(1 run\)$/m, 'a legacy-only job lists its run');
+    assert.doesNotMatch(status, /by stage:|by CLI:/);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--agent', 'factory-builder', '--cli', 'claude-code', '--transcript', file).code, 0);
     status = r.job('status', id).out;
     assert.match(status, /^cost: {3}~\$4\.00 \+ unpriced at standard rates \(pricing 2026-12-06\)$/m, 'a partly unpriced total is never shown as complete');
     assert.match(status, /^tokens: in 1\.0M · out 0 · cache read 0 · cache write 0$/m);
@@ -4644,7 +4853,15 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.match(status, /^ {2}by model: claude-opus-5-5 ~\$4\.00, claude-haiku-5-5 unpriced$/m);
     assert.match(status, /^ {2}unpriced: claude-haiku-5-5 30k tokens$/m);
     assert.match(status, /^ {2}legacy, unsplit: 1\.2M tokens/m);
+    const lines = status.split(/\r?\n/);
+    const order = ['  by CLI: claude-code ~$4.00 + unpriced', '  runs:', '    spec unknown on opus via unknown (1 run)', '    build factory-builder on claude-opus-5-5, claude-haiku-5-5 via claude-code 2.1.340 (1 run)'].map((l) => lines.indexOf(l));
+    assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `by CLI and runs lines in order: ${order}`);
+    assert.ok(lines.indexOf('  by CLI: claude-code ~$4.00 + unpriced') === lines.findIndex((l) => l.startsWith('  by model: ')) + 1, 'by CLI follows by model');
+    assert.ok(lines.findIndex((l) => l.startsWith('  legacy, unsplit:')) < order[1], 'runs come after the legacy line');
     const stats = JSON.parse(r.job('stats').out);
+    assert.deepEqual(Object.keys(stats.usage.byCli), ['unknown', 'claude-code']);
+    assert.equal(stats.usage.byCli.unknown.legacyTokens, 1200000);
+    assert.equal(stats.usage.byCli['claude-code'].cost, 4);
     assert.equal(stats.usage.total.cost, 4);
     assert.equal(stats.usage.total.legacyTokens, 1200000);
     assert.equal(stats.usage.byJob[id].cost, 4);
@@ -4652,6 +4869,176 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.deepEqual(stats.pricingErrors, []);
     assert.equal(stats.tokens, undefined);
   } finally { t.cleanup(); r.cleanup(); }
+});
+
+// The sha256 the factory stores for a brief: over its bytes with CR LF folded to LF.
+const lfHash = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+const metaSentinel = () => ['META', 'SENT', String(process.pid)].join('-');
+const META = () => `{"agentType":"factory-builder","description":"${metaSentinel()} free text that must never be stored"}`;
+const transcriptJob = (sentinel) => [
+  JSON.stringify({ type: 'user', message: { content: `${sentinel} prompt` } }),
+  tline('m1', { text: sentinel, version: '2.1.340' }),
+  tline('m2', { model: 'claude-sonnet-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40, version: '2.1.340' }),
+];
+
+test('usage records who ran a subagent, from the flags, the meta file and the transcript, with the brief hash over LF bytes (#104 AC10)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Identity');
+    const brief = join(r.root, 'factory', 'jobs', id, 'brief-builder.md');
+    writeFileSync(brief, 'one\r\ntwo\r\n');
+    const H = createHash('sha256').update('one\ntwo\n').digest('hex');
+    assert.notEqual(H, createHash('sha256').update(readFileSync(brief)).digest('hex'), 'the raw bytes hash differently');
+    const sentinel = ['SENT', 'INEL', String(process.pid)].join('-');
+    const lines = transcriptJob(sentinel);
+    const file = t.write('sess-1/subagents/agent-a1.jsonl', lines);
+    t.write('sess-1/subagents/agent-a1.meta.json', [META()]);
+    const out = r.job('usage', id, '--stage', 'build', '--agent', 'factory-builder', '--cli', 'claude-code', '--transcript', file);
+    assert.equal(out.code, 0, out.out);
+    assert.doesNotMatch(out.out, /Warning:/);
+    const recs = transcriptRecords(r, id);
+    assert.deepEqual(recs.map((u) => u.model), ['claude-opus-5-5', 'claude-sonnet-5-5']);
+    const firstAt = JSON.parse(lines[1]).timestamp;
+    for (const u of recs) {
+      assert.deepEqual(u.identity, { agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340', briefHash: H });
+      assert.equal(u.slice.firstAt, firstAt);
+    }
+    const raw = readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8');
+    for (const text of [metaSentinel(), sentinel, t.dir, JSON.stringify(t.dir).slice(1, -1), 'factory-transcripts-']) assert.equal(raw.includes(text), false, 'no meta text, transcript text or path in job.json');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage takes the agent from a regular, small, JSON meta file of the right shape, and otherwise records unknown without a warning (#104 AC11)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Meta files');
+    const cases = [
+      ['none', () => {}],
+      ['big', (meta) => {
+        const [open, close] = ['{"agentType":"factory-builder","pad":"', '"}'];
+        writeFileSync(meta, `${open}${'x'.repeat(65537 - open.length - close.length)}${close}`);
+      }],
+      ['notjson', (meta) => writeFileSync(meta, '{not json')],
+      ['badname', (meta) => writeFileSync(meta, '{"agentType":"bad name"}')],
+      ['folder', (meta) => mkdirSync(meta)],
+    ];
+    for (const [name, make] of cases) {
+      for (const agent of [[], ['--agent', 'factory-qa']]) {
+        const session = `${name}${agent.length}`;
+        const file = t.write(`${session}/subagents/agent-a1.jsonl`, [tline(`${session}-m`, { version: '2.1.340' })]);
+        const meta = join(dirname(file), 'agent-a1.meta.json');
+        make(meta);
+        if (name === 'big') assert.equal(statSync(meta).size, 65537);
+        const out = r.job('usage', id, '--stage', 'build', ...agent, '--transcript', file);
+        assert.equal(out.code, 0, `${name} ${out.out}`);
+        assert.doesNotMatch(out.out, /Warning:/, name);
+        const rec = transcriptRecords(r, id).at(-1);
+        assert.equal(rec.slice.session, session);
+        assert.equal(rec.identity.agent, agent.length ? 'factory-qa' : 'unknown', name);
+      }
+    }
+    const file = t.write('good/subagents/agent-a1.jsonl', [tline('good-m')]);
+    t.write('good/subagents/agent-a1.meta.json', [META()]);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', file).code, 0);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'factory-builder');
+    const main = t.write('main-x.jsonl', [tline('main-m')]);
+    t.write('main-x.meta.json', [META()]);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', main).code, 0);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'unknown', 'a main session reads no meta file');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage drops flag values of the wrong shape with a warning, warns on a disagreeing agent, and resolves nothing when nothing is recorded (#104 AC12)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Bad flags');
+    const H2 = lfHash(readFileSync(join(r.root, 'factory', 'jobs', id, 'brief-builder.md'), 'utf8'));
+    const file = t.write('bad-flags.jsonl', transcriptJob('x'));
+    const out = r.job('usage', id, '--stage', 'build', '--agent', 'bad name', '--cli-version', '2.1 340', '--transcript', file);
+    assert.equal(out.code, 0, out.out);
+    const lines = out.out.split(/\r?\n/);
+    const warnAgent = lines.indexOf('Warning: the --agent value is not of the expected shape; it was not recorded.');
+    const warnVersion = lines.indexOf('Warning: the --cli-version value is not of the expected shape; it was not recorded.');
+    const recorded = lines.findIndex((l) => l.startsWith('Recorded '));
+    assert.ok(warnAgent >= 0 && warnVersion > warnAgent && recorded > warnVersion, out.out);
+    const recs = transcriptRecords(r, id);
+    assert.equal(recs.length, 2, 'the tokens are recorded');
+    for (const u of recs) assert.deepEqual(u.identity, { agent: 'unknown', cli: 'unknown', cliVersion: '2.1.340', briefHash: H2 });
+    const raw = readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8');
+    for (const text of ['bad name', '2.1 340']) {
+      assert.equal(out.out.includes(text), false, text);
+      assert.equal(raw.includes(text), false, text);
+    }
+    const count = r.state(id).usage.length;
+    const again = r.job('usage', id, '--stage', 'build', '--agent', 'bad name', '--transcript', file);
+    assert.equal(again.code, 0);
+    assert.deepEqual(again.out.trim().split(/\r?\n/).length, 1, again.out);
+    assert.match(again.out, /^No new usage since /);
+    assert.doesNotMatch(again.out, /Warning:/);
+    assert.equal(r.state(id).usage.length, count);
+
+    const sub = t.write('dis/subagents/agent-a1.jsonl', [tline('dis-m')]);
+    t.write('dis/subagents/agent-a1.meta.json', [META()]);
+    const differs = r.job('usage', id, '--stage', 'build', '--agent', 'factory-spec', '--transcript', sub);
+    assert.equal(differs.code, 0);
+    assert.match(differs.out, /^Warning: --agent factory-spec differs from the transcript's agent type factory-builder; factory-spec was recorded\.$/m);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'factory-spec');
+
+    const trailing = r.job('usage', id, '--stage', 'spec', '--tokens', '5', '--cli');
+    assert.equal(trailing.code, 0, trailing.out);
+    const tl = trailing.out.split(/\r?\n/);
+    const warnCli = tl.indexOf('Warning: the --cli value is not of the expected shape; it was not recorded.');
+    assert.ok(warnCli >= 0 && tl.indexOf('Recorded 5 tokens for spec.') > warnCli, trailing.out);
+    assert.equal(r.state(id).usage.at(-1).identity.cli, 'unknown');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage --tokens records identity with the stage brief\'s hash, or null when the stage has none or it is not a readable regular file (#104 AC13)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Tokens identity');
+    const dir = join(r.root, 'factory', 'jobs', id);
+    const briefSpec = join(dir, 'brief-spec.md');
+    writeFileSync(briefSpec, '# spec brief\r\nline\r\n');
+    const hash = lfHash('# spec brief\nline\n');
+    const out = r.job('usage', id, '--stage', 'spec', '--model', 'opus', '--tokens', '500', '--ms', '9', '--agent', 'factory-spec', '--cli', 'copilot-cli', '--cli-version', '1.0.2');
+    assert.equal(out.code, 0, out.out);
+    const rec = r.state(id).usage.at(-1);
+    assert.deepEqual(Object.keys(rec), ['stage', 'model', 'tokens', 'ms', 'source', 'identity', 'recordedAt']);
+    const identity = { agent: 'factory-spec', cli: 'copilot-cli', cliVersion: '1.0.2', briefHash: hash };
+    assert.deepEqual(rec.identity, identity);
+    assert.deepEqual(runIdentity(rec), { ...identity, startedAt: null, endedAt: null });
+
+    assert.equal(r.job('usage', id, '--stage', 'orchestrator', '--tokens', '5').code, 0);
+    assert.deepEqual(r.state(id).usage.at(-1).identity, { agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', briefHash: null });
+
+    rmSync(briefSpec);
+    assert.equal(r.job('usage', id, '--stage', 'spec', '--tokens', '5').code, 0);
+    assert.equal(r.state(id).usage.at(-1).identity.briefHash, null);
+
+    mkdirSync(briefSpec);
+    const folder = r.job('usage', id, '--stage', 'spec', '--tokens', '5');
+    assert.equal(folder.code, 0);
+    assert.equal(r.state(id).usage.at(-1).identity.briefHash, null);
+    assert.doesNotMatch(folder.out, /Warning:|brief-spec/);
+  } finally { r.cleanup(); }
+});
+
+test('usage help names the identity flags (#104 AC20)', () => {
+  const r = makeRepo();
+  try {
+    const lines = r.job('help').out.split(/\r?\n/);
+    const column = lines.find((l) => l.startsWith('  queue ')).indexOf('What is running');
+    assert.equal(column, 42);
+    const line = lines.find((l) => l.startsWith('  usage <job> '));
+    assert.equal(line, `${'  usage <job> --stage --transcript <f>'.padEnd(column)}Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)`);
+    const bare = r.job('usage', toBuild(r, 'Help'), '--stage', 'build');
+    assert.notEqual(bare.code, 0);
+    assert.match(bare.out, /Usage: usage <job> --stage <name> \(--transcript <file> \| --tokens <n> \[--model <model>\]\) \[--ms <n>\] \[--agent <name>\] \[--cli <name>\] \[--cli-version <v>\]$/m);
+  } finally { r.cleanup(); }
 });
 
 test('status and stats still work when pricing.models is not an object', () => {

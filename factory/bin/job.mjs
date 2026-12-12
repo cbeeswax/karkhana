@@ -41,6 +41,7 @@ import {
   atlasProseText,
   benchFailure,
   blankRoots,
+  briefFileFor,
   buildAtlas,
   callerSourcePaths,
   changePromotion,
@@ -80,6 +81,7 @@ import {
   decideTicketIntake,
   decideTrackerChildIntake,
   defersLessonTickets,
+  designTriggerText,
   detectedSloppy,
   earlierGapAnswers,
   earlierGrillItems,
@@ -174,6 +176,7 @@ import {
   renderResolvedConflicts,
   renderStall,
   repoSizeFrom,
+  resolveRunIdentity,
   restatedSettledItems,
   resumeDecision,
   retroBatch,
@@ -181,6 +184,7 @@ import {
   reviewFindings,
   reviewRange,
   roundReviewers,
+  runsByStage,
   scanDiff,
   setAtlasProse,
   skippedCheckRows,
@@ -1099,16 +1103,21 @@ commands.intake = ({ _, flags }) => {
   // The plan is set now, so the lessons the job reads are fixed now; any earlier set is replaced.
   const unwritten = writeLessonSet(job, freezeLessons({ type, surfaces }));
   if (unwritten) fail(unwritten);
-  const files = filesJobNames({ intake: jobText(job, 'intake.md'), issue: jobText(job, 'issue.md') });
+  const issue = jobText(job, 'issue.md');
+  const files = filesJobNames({ intake: jobText(job, 'intake.md'), issue });
+  // The design triggers' keywords read the issue's title and body, never its URL line (a repository named schema-change).
+  const url = typeof job.url === 'string' && job.url ? job.url : null;
+  const issueText = typeof issue === 'string' ? issue.split('\n').filter((line) => line.trim() !== url).join('\n') : '';
   const history = { self: { id: job.id, issue: job.issue, sourceKey: typeof job.sourceKey === 'string' ? job.sourceKey : null }, jobs, at: new Date().toISOString() };
-  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files, history);
+  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files, issueText, history);
   Object.assign(job, fields);
   // A re-plan as another type drops the recurrence an earlier accept stored.
   if (!Object.hasOwn(fields, 'recurrence')) delete job.recurrence;
   // Re-planned by intake now, so no longer the decompose agent's rating.
   delete job.classifiedBy;
   transition(job, stage, reason);
-  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${recurrenceComment(fields.recurrence ?? null)}`);
+  const forcedBy = designTriggerText(fields.plan.designTriggers);
+  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${forcedBy ? ` Design forced by rule: ${forcedBy}.` : ''}${recurrenceComment(fields.recurrence ?? null)}`);
   report(job, 'Accepted.');
 };
 
@@ -1832,14 +1841,18 @@ function reworkScopeFacts(job) {
  * diff brings (decideReroute, add-only), records them in job.reroutes (with size when the size rule fired), and, for an entry
  * that added surfaces and a job with a lesson set, adds the lessons for the new surfaces (extendLessonSet) and saves job.json at once;
  * a problem is stored as the entry's lessonsProblem. Says what was added under "## Re-route" in the gate file. Returns what was added.
+ * When decideReroute sets added.redesign, the entry records the surface names as redesign and the job is sent back to design (sendBackToDesign) before the lesson-set save, so any save that keeps the new surfaces keeps the return.
  */
 function applyReroute(job, file, files) {
   const stats = job.lastGate.stats;
   const lines = stats && typeof stats === 'object' ? stats.added + stats.removed : NaN;
   const d = decideReroute({ job, files, lines }, cfg);
-  const { surfaces, reviewers, size } = d.added;
+  const { surfaces, reviewers, size, redesign } = d.added;
   const entry = surfaces.length || reviewers.length
-    ? { round: job.round, at: new Date().toISOString(), gated: job.lastGate.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers, ...(size && { size }) }
+    ? {
+      round: job.round, at: new Date().toISOString(), gated: job.lastGate.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers,
+      ...(size && { size }), ...(redesign && { redesign: redesign.surfaces.map((s) => s.name) }),
+    }
     : null;
   if (surfaces.length) job.surfaces = d.surfaces;
   if (entry) {
@@ -1848,13 +1861,32 @@ function applyReroute(job, file, files) {
   }
   if (reviewers.length) job.reviewers = d.reviewers;
   if (d.stages) job.plan.stages = d.stages;
+  const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
+  writeJobFile(job, file, `${text}\n\n## Re-route\n\n${renderReroute(d.added)}`);
+  if (redesign) sendBackToDesign(job, entry.redesign);
   if (surfaces.length && hasLessonSet(job)) {
     const problem = extendLessons(job, entry);
     if (problem) entry.lessonsProblem = problem;
   }
-  const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
-  writeJobFile(job, file, `${text}\n\n## Re-route\n\n${renderReroute(d.added)}`);
   return d.added;
+}
+
+/**
+ * The gate's return to design: a human plan review made due whatever the config says, the design and spec check stages on the
+ * plan, the spec round moved on when its spec check already ran, the gate's failure counters cleared, and the move to design.
+ * The review round, verdicts and lastGate stay: no review was spent. In memory only; the caller saves.
+ */
+function sendBackToDesign(job, names) {
+  job.planReview = true;
+  job.planApproved = false;
+  if (job.plan && typeof job.plan === 'object' && !Array.isArray(job.plan)) {
+    job.plan.design = true;
+    job.plan.specCheck = job.plan.specCheck === true || Boolean(cfg.specReview);
+  }
+  if (existsSync(join(jobDir(job.id), 'grill-' + job.specRound + '.md'))) job.specRound += 1;
+  job.gateFailures = 0;
+  job.gateSignatures = [];
+  transition(job, 'design', `re-route: ${names.join(', ')}`);
 }
 
 /**
@@ -1881,11 +1913,13 @@ function extendLessons(job, entry) {
   }
 }
 
-/** The ticket comment for reviewers added at the gate: those the touched surfaces brought, and the one a large diff brought. */
-function rerouteComment(job, { surfaces, reviewers, size }) {
-  const touched = surfaces.map((s) => `${s.name} (${s.paths[0]})`).join(', ');
+/** The ticket comment for a gate re-route: the return to design, the reviewers the touched surfaces brought, and the one a large diff brought. */
+function rerouteComment(job, { surfaces, reviewers, size, redesign }) {
+  const named = (list) => list.map((s) => `${s.name} (${String(s.paths[0]).replace(LINE_BREAKERS, ' ')})`).join(', ');
+  const touched = named(surfaces);
   const bySurface = reviewers.filter((r) => !size || r.name !== 'simplification').map((r) => r.name);
   const why = [
+    ...(redesign ? [`the plan did not cover ${named(redesign.surfaces)}, so the job goes back to design and spec, and a human reviews the plan before it builds again`] : []),
     ...(bySurface.length ? [`the build touches ${touched}, so ${bySurface.join(', ')} now review it`] : []),
     ...(size ? [`the diff has ${size.lines} changed lines, so simplification now reviews it`] : []),
   ];
@@ -1958,19 +1992,25 @@ commands.gate = ({ _ }) => {
   recordSloppy(job, detectedSloppy('citations', { document: 'build-note', contradicted: citations }));
   if (pass) {
     const added = applyReroute(job, file, files);
-    recordPanel(job, file, target);
-    recordSloppy(job, detectedSloppy('rework-scope', decideReworkScope(reworkScopeFacts(job))), { oncePerRound: true });
-    job.verdicts[job.round] = {};
-    job.gateSignatures = [];
-    transition(job, 'review');
     const names = added.reviewers.map((r) => r.name).join(', ');
-    if (names) comment(job, rerouteComment(job, added));
     const lists = resolved?.filter((f) => f.how === 'text').length;
     const regen = resolved?.filter((f) => f.how !== 'text').map((f) => f.path).join(', ');
     const itself = !resolved ? ''
       : regenerated ? ` Resolved base conflicts itself: ${lists ? `${lists} import list(s); ` : ''}regenerated ${regen}.`
         : ` Resolved base conflicts in ${resolved.length} import list(s) itself.`;
-    return report(job, `Gate PASSED.${itself}${names ? ` Re-routed: added ${names}.` : ''}`);
+    const rerouted = names ? ` Re-routed: added ${names}.` : '';
+    if (added.redesign) {
+      comment(job, rerouteComment(job, added));
+      const back = added.redesign.surfaces.map((s) => s.name).join(', ');
+      return report(job, `Gate PASSED, but the build touched ${back}, which the plan did not cover: sent back to design.${itself}${rerouted}`);
+    }
+    recordPanel(job, file, target);
+    recordSloppy(job, detectedSloppy('rework-scope', decideReworkScope(reworkScopeFacts(job))), { oncePerRound: true });
+    job.verdicts[job.round] = {};
+    job.gateSignatures = [];
+    transition(job, 'review');
+    if (names) comment(job, rerouteComment(job, added));
+    return report(job, `Gate PASSED.${itself}${rerouted}`);
   }
   if (specProblem) {
     // The builder cannot fix a missing spec, so this is not a gate failure: a person sends it back to the spec writer.
@@ -2569,7 +2609,9 @@ commands.reject = ({ _, flags }) => {
   report(job, 'Rejected.');
 };
 
-const USAGE_HELP = 'Usage: usage <job> --stage <name> (--transcript <file> | --tokens <n> [--model <model>]) [--ms <n>]';
+const USAGE_HELP = 'Usage: usage <job> --stage <name> (--transcript <file> | --tokens <n> [--model <model>]) [--ms <n>] [--agent <name>] [--cli <name>] [--cli-version <v>]';
+// A subagent's meta file holds two short fields; anything larger or odd is treated as absent.
+const META_MAX_BYTES = 65536;
 
 // The transcript's key, from its path alone: `<session>/subagents/[...]/agent-<id>.jsonl` is a subagent
 // run, `<session>.jsonl` the main session. Read with basename/dirname so either separator works on Windows.
@@ -2588,6 +2630,39 @@ function transcriptKey(file) {
   return main && base !== 'journal.jsonl' ? ids({ session: main[1], agent: null }) : null;
 }
 
+// The bytes of `file` when it is a regular file (not a link, folder or device) of at most `max` bytes, else null.
+// Never throws, and says nothing: a missing or odd file only means a value is recorded as unknown.
+function regularFileBytes(file, max = Infinity) {
+  try {
+    const st = lstatSync(file);
+    return st.isFile() && st.size <= max ? readFileSync(file) : null;
+  } catch { return null; }
+}
+
+// The agent type a subagent transcript's `agent-<id>.meta.json` names, or undefined. Only that field is read.
+function metaAgentType(transcript, agent) {
+  const bytes = regularFileBytes(join(dirname(transcript), `agent-${agent}.meta.json`), META_MAX_BYTES);
+  if (!bytes) return undefined;
+  try {
+    const meta = JSON.parse(bytes.toString('utf8'));
+    return meta !== null && typeof meta === 'object' && !Array.isArray(meta) && Object.hasOwn(meta, 'agentType') ? meta.agentType : undefined;
+  } catch { return undefined; }
+}
+
+// Who ran the agent: resolveRunIdentity over the flags, the transcript's values and the hash of the stage's brief.
+// Each warning is printed; nothing else is.
+function runIdentityFor(job, flags, transcript) {
+  const brief = briefFileFor(flags.stage);
+  const bytes = brief && regularFileBytes(join(JOBS_DIR, job.id, brief));
+  const { identity, warnings } = resolveRunIdentity({
+    flags: { agent: flags.agent, cli: flags.cli, cliVersion: flags['cli-version'] },
+    transcript,
+    briefHash: bytes ? atlasHash(bytes) : null,
+  });
+  for (const w of warnings) say(w);
+  return identity;
+}
+
 const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 // A bucket's cost; one with unpriced tokens beside a priced part is marked, never shown as complete.
 const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${Object.keys(b.unpriced).length ? ' + unpriced' : ''}`);
@@ -2595,6 +2670,7 @@ const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${
 // Records what an agent run, or the orchestrator's own session, spent. With --transcript, only the
 // messages after the newest record of the same transcript are counted, so nothing is charged twice.
 // The path is never stored or printed to stdout: it holds the user's home folder name.
+// --agent, --cli and --cli-version name who ran it; resolveRunIdentity in core.mjs decides what is stored.
 commands.usage = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const hasTranscript = flags.transcript !== undefined;
@@ -2604,7 +2680,8 @@ commands.usage = ({ _, flags }) => {
   if (!hasTranscript) {
     const tokens = flags.tokens === true ? NaN : Number(flags.tokens);
     if (!Number.isFinite(tokens)) fail(USAGE_HELP);
-    job.usage.push({ stage: flags.stage, model: flags.model || 'unknown', tokens, ms, source: 'legacy', recordedAt: now });
+    const identity = runIdentityFor(job, flags, null);
+    job.usage.push({ stage: flags.stage, model: flags.model || 'unknown', tokens, ms, source: 'legacy', identity, recordedAt: now });
     saveJob(job);
     return say(`Recorded ${tokens} tokens for ${flags.stage}.`);
   }
@@ -2621,7 +2698,9 @@ commands.usage = ({ _, flags }) => {
   if (noTime) fail('The last recorded message of this transcript is no longer in it, and its time is unknown; nothing recorded.');
   if (fallback) say(`Warning: the last recorded message is no longer in the transcript; counting messages after ${mark.lastAt}.`);
   if (!messages.length) return say(mark ? `No new usage since ${mark.lastAt}.` : 'No new usage in the transcript.');
-  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, now });
+  const agentType = key.agent === null ? undefined : metaAgentType(flags.transcript, key.agent);
+  const identity = runIdentityFor(job, flags, { agentType, version: messages.at(-1).version });
+  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, identity, now });
   job.usage.push(...records);
   saveJob(job);
   const parts = records.map((r) => `${r.model} in ${fmtTokens(r.input)} out ${fmtTokens(r.output)} cache read ${fmtTokens(r.cacheRead)} cache write ${fmtTokens(r.cacheWrite)}`);
@@ -2640,7 +2719,7 @@ function passesLine(job) {
 
 // One job's spend, as `status` prints it: lines with nothing to show are left out.
 function usageLines(job) {
-  const { total, byStage, byModel } = summarizeUsage(job.usage, cfg.pricing);
+  const { total, byStage, byModel, byCli } = summarizeUsage(job.usage, cfg.pricing);
   const lines = changedLines(job);
   const spent = (buckets) => Object.entries(buckets).filter(([, b]) => b.messages > 0).map(([name, b]) => `${name} ${fmtCost(b)}`).join(', ');
   const out = [];
@@ -2652,11 +2731,19 @@ function usageLines(job) {
   if (total.messages) {
     out.push(`tokens: in ${fmtTokens(total.input)} · out ${fmtTokens(total.output)} · cache read ${fmtTokens(total.cacheRead)} · cache write ${fmtTokens(total.cacheWrite)}`);
     if (total.premiumMessages) out.push(`  premium: ${total.premiumMessages} messages at fast or US-only rates, priced at standard rates`);
-    out.push(`  by stage: ${spent(byStage)}`, `  by model: ${spent(byModel)}`);
+    out.push(`  by stage: ${spent(byStage)}`, `  by model: ${spent(byModel)}`, `  by CLI: ${spent(byCli)}`);
   }
   const unpriced = Object.entries(total.unpriced);
   if (unpriced.length) out.push(`  unpriced: ${unpriced.map(([model, n]) => `${model} ${fmtTokens(n)} tokens`).join(', ')}`);
   if (total.legacyTokens) out.push(`  legacy, unsplit: ${fmtTokens(total.legacyTokens)} tokens${total.legacyCost === null ? '' : ` (~$${total.legacyCost.toFixed(2)} at the old flat rate)`}`);
+  const runs = runsByStage(job.usage);
+  if (runs.length) {
+    out.push('  runs:');
+    for (const r of runs) {
+      const version = r.cliVersion === 'unknown' ? '' : ` ${r.cliVersion}`;
+      out.push(`    ${r.stage} ${r.agent} on ${r.models.join(', ')} via ${r.cli}${version} (${r.runs} run${r.runs === 1 ? '' : 's'})`);
+    }
+  }
   const passes = passesLine(job);
   if (passes) out.push(passes);
   return out.length ? out : ['usage: none recorded'];
@@ -3300,7 +3387,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job
   block <job> --reason "..."              Stop and wait for a human
   reject <job> --reason "..."             Drop the job
-  usage <job> --stage --transcript <f>    Record an agent run's or the session's spend (--tokens <n> [--model] if no transcript)
+  usage <job> --stage --transcript <f>    Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)
   lesson add|seen|edit|draft|landed|file|remove|list|unarchive  The factory's memory of its own mistakes
   learn                                   Offer the retro now over the oldest jobs waiting to be learned, at most max(memory.retroBatch, 15)
   learned <job> [<job> ...] | --pending   The retro over finished jobs is done; files lesson tickets once

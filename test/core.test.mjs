@@ -64,6 +64,7 @@ import {
   autoAnswerCount,
   benchFailure,
   blankRoots,
+  briefFileFor,
   buildAtlas,
   callerSourcePaths,
   changePromotion,
@@ -93,6 +94,7 @@ import {
   decideApprover,
   decideAttribution,
   decideBaseCheck,
+  decideDesignTriggers,
   decideFastLane,
   decideGateBase,
   decideGateFailure,
@@ -110,6 +112,7 @@ import {
   decideTicketIntake,
   decideTrackerChildIntake,
   defersLessonTickets,
+  designTriggerText,
   detectedSloppy,
   diffCeiling,
   documentCitations,
@@ -235,6 +238,7 @@ import {
   repoSizeFrom,
   resolveHeadline,
   resolveImportList,
+  resolveRunIdentity,
   restatedSettledItems,
   resumeDecision,
   retroBatch,
@@ -245,6 +249,8 @@ import {
   roundsUsed,
   route,
   ruleAnchors,
+  runIdentity,
+  runsByStage,
   sampled,
   scanDiff,
   scanSecrets,
@@ -3358,11 +3364,11 @@ test('computeStats summarises jobs for a retro', () => {
 // ---------------------------------------------------------------- usage and cost
 
 // One synthetic transcript line for an assistant message. Nothing here is copied from a real transcript.
-const usageLine = (id, { model = 'claude-opus-5-5', at = '2026-12-01T10:00:00.000Z', input = 1, output = 2, cacheRead = 3, cacheWrite = 4, oneHour, extra = {}, text = 'ok' } = {}) => JSON.stringify({
-  type: 'assistant', timestamp: at,
+const usageLine = (id, { model = 'claude-opus-5-5', at = '2026-12-01T10:00:00.000Z', input = 1, output = 2, cacheRead = 3, cacheWrite = 4, oneHour, extra = {}, text = 'ok', version } = {}) => JSON.stringify({
+  type: 'assistant', timestamp: at, ...(version === undefined ? {} : { version }),
   message: { id, model, content: [{ type: 'text', text }], usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite, ...(oneHour === undefined ? {} : { cache_creation: { ephemeral_1h_input_tokens: oneHour } }), ...extra } },
 });
-const RECORD_KEYS = ['stage', 'model', 'source', 'input', 'output', 'cacheRead', 'cacheWrite', 'cacheWrite1h', 'messages', 'run', 'slice', 'ms', 'recordedAt'];
+const RECORD_KEYS = ['stage', 'model', 'source', 'input', 'output', 'cacheRead', 'cacheWrite', 'cacheWrite1h', 'messages', 'run', 'slice', 'identity', 'ms', 'recordedAt'];
 const RECORD_KEYS_PREMIUM = [...RECORD_KEYS.slice(0, 8), 'premium', ...RECORD_KEYS.slice(8)];
 
 test('parseTranscriptUsage reads only assistant usage lines, and counts usage lines and unparsable lines', () => {
@@ -3381,8 +3387,8 @@ test('parseTranscriptUsage reads only assistant usage lines, and counts usage li
   assert.equal(r.usageLines, 2);
   assert.equal(r.skipped, 1);
   assert.deepEqual(r.messages, [
-    { id: 'm1', at: '2026-12-01T10:00:00.000Z', model: 'claude-opus-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40, cacheWrite1h: 15, fast: true, usGeo: true },
-    { id: 'm2', at: '2026-12-01T10:00:05Z', model: 'claude-sonnet-5-5', input: 0, output: 0, cacheRead: 0, cacheWrite: 8, cacheWrite1h: 0, fast: false, usGeo: false },
+    { id: 'm1', at: '2026-12-01T10:00:00.000Z', model: 'claude-opus-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40, cacheWrite1h: 15, fast: true, usGeo: true, version: null },
+    { id: 'm2', at: '2026-12-01T10:00:05Z', model: 'claude-sonnet-5-5', input: 0, output: 0, cacheRead: 0, cacheWrite: 8, cacheWrite1h: 0, fast: false, usGeo: false, version: null },
   ]);
   assert.deepEqual(parseTranscriptUsage([]), { messages: [], usageLines: 0, skipped: 0 });
 });
@@ -3427,7 +3433,7 @@ test('no transcript text reaches the parser output or the records, and records h
   assert.doesNotMatch(JSON.stringify(parsed), new RegExp(sentinel));
   assert.doesNotMatch(JSON.stringify(records), new RegExp(sentinel));
   assert.deepEqual(records.map((r) => Object.keys(r)), [RECORD_KEYS, RECORD_KEYS_PREMIUM]);
-  assert.deepEqual(Object.keys(records[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'lastAt', 'lastContext']);
+  assert.deepEqual(Object.keys(records[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
 });
 
 test('usageRecords writes one record per model in first-seen order, sharing run and slice, with ms on the first only', () => {
@@ -3436,10 +3442,11 @@ test('usageRecords writes one record per model in first-seen order, sharing run 
     usageLine('b', { model: 'm-y', at: '2026-12-01T00:00:02Z', input: 10, extra: { speed: 'fast' } }),
     usageLine('c', { model: 'm-x', at: '2026-12-01T00:00:03Z', input: 1, output: 1, cacheRead: 1, cacheWrite: 1, extra: { inference_geo: 'us' } }),
   ]);
-  const slice = { session: 'S', agent: 'A', firstMessageId: 'a', lastMessageId: 'c', lastAt: '2026-12-01T00:00:03Z', lastContext: 4 };
+  const slice = { session: 'S', agent: 'A', firstMessageId: 'a', lastMessageId: 'c', firstAt: '2026-12-01T00:00:01Z', lastAt: '2026-12-01T00:00:03Z', lastContext: 4 };
+  const identity = { agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', briefHash: null };
   assert.deepEqual(usageRecords(messages, { stage: 'build', session: 'S', agent: 'A', ms: 42, now: 'NOW' }), [
-    { stage: 'build', model: 'm-x', source: 'transcript', input: 2, output: 2, cacheRead: 2, cacheWrite: 4, cacheWrite1h: 2, premium: { fast: 0, usGeo: 1 }, messages: 2, run: 'S:A:c', slice, ms: 42, recordedAt: 'NOW' },
-    { stage: 'build', model: 'm-y', source: 'transcript', input: 10, output: 2, cacheRead: 3, cacheWrite: 4, cacheWrite1h: 0, premium: { fast: 1, usGeo: 0 }, messages: 1, run: 'S:A:c', slice, ms: null, recordedAt: 'NOW' },
+    { stage: 'build', model: 'm-x', source: 'transcript', input: 2, output: 2, cacheRead: 2, cacheWrite: 4, cacheWrite1h: 2, premium: { fast: 0, usGeo: 1 }, messages: 2, run: 'S:A:c', slice, identity, ms: 42, recordedAt: 'NOW' },
+    { stage: 'build', model: 'm-y', source: 'transcript', input: 10, output: 2, cacheRead: 3, cacheWrite: 4, cacheWrite1h: 0, premium: { fast: 1, usGeo: 0 }, messages: 1, run: 'S:A:c', slice, identity, ms: null, recordedAt: 'NOW' },
   ]);
   assert.equal(usageRecords(messages, { stage: 'x', session: 'S', now: 'NOW' })[0].run, 'S:main:c');
   assert.deepEqual(usageRecords([], { stage: 'x', session: 'S' }), []);
@@ -3517,8 +3524,147 @@ test('summarizeUsage sums split kinds and cost, keeps unpriced and legacy tokens
   assert.deepEqual(s.byStage.constructor, { ...emptyBucket(), output: 10, cacheRead: 5, messages: 1, unpriced: { constructor: 15 } });
   assert.deepEqual(Object.keys(s.byModel), ['opus', 'claude-opus-5-5', 'constructor', 'x', 'unknown']);
   assert.deepEqual(s.byModel.x, { ...emptyBucket(), legacyTokens: 7 });
-  for (const none of [null, undefined, []]) assert.deepEqual(summarizeUsage(none, pricing), { total: emptyBucket(), byStage: {}, byModel: {} });
+  for (const none of [null, undefined, []]) assert.deepEqual(summarizeUsage(none, pricing), { total: emptyBucket(), byStage: {}, byModel: {}, byCli: {} });
   assert.equal(summarizeUsage(records, {}).total.cost, null, 'nothing priced gives null, not 0');
+});
+
+// Values JSON.parse can give, and a few that it cannot, for the never-throws checks of the identity functions.
+const IDENTITY_HOSTILE = [undefined, null, [null], 'x', 7, true, [], {}, { identity: null }, { identity: [null] }, { slice: 'x' }, { identity: { agent: ['a'] }, slice: { firstAt: 7 } }];
+const UNKNOWN_IDENTITY = { agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', briefHash: null };
+const UNKNOWN_RUN = { ...UNKNOWN_IDENTITY, startedAt: null, endedAt: null };
+
+test('parseTranscriptUsage keeps each message\'s CLI version when it has the version shape, else null, from its last line', () => {
+  const versions = parseTranscriptUsage([
+    usageLine('a', { version: '2.1.340' }),
+    usageLine('b', { version: '2.1 340' }),
+    usageLine('c', { version: 'x'.repeat(33) }),
+    usageLine('d', { version: 7 }),
+    usageLine('e'),
+    usageLine('f', { version: '1.0.0' }),
+    usageLine('f', { version: '1.0.1' }),
+  ]);
+  assert.deepEqual(versions.messages.map((m) => [m.id, m.version]), [['a', '2.1.340'], ['b', null], ['c', null], ['d', null], ['e', null], ['f', '1.0.1']]);
+  assert.equal(versions.skipped, 0, 'a bad version never makes a line skipped');
+  assert.deepEqual(Object.keys(versions.messages[0]).slice(-2), ['usGeo', 'version']);
+});
+
+const IDENTITY_ROWS = [
+  [{ agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340' }, { agentType: 'factory-spec', version: '9.9.9' }, ['factory-builder', 'claude-code', '2.1.340'],
+    ["Warning: --agent factory-builder differs from the transcript's agent type factory-spec; factory-builder was recorded."]],
+  [{}, { agentType: 'software-factory:factory-builder', version: '2.1.340' }, ['software-factory:factory-builder', 'unknown', '2.1.340'], []],
+  [{ agent: 'bad name', cliVersion: '' }, { agentType: 'factory-qa', version: '2.0.1' }, ['factory-qa', 'unknown', '2.0.1'],
+    ['Warning: the --agent value is not of the expected shape; it was not recorded.', 'Warning: the --cli-version value is not of the expected shape; it was not recorded.']],
+  [{ cli: true }, null, ['unknown', 'unknown', 'unknown'], ['Warning: the --cli value is not of the expected shape; it was not recorded.']],
+  [{ agent: 'orchestrator', cli: 'Claude-Code' }, { agentType: 7, version: null }, ['orchestrator', 'unknown', 'unknown'], ['Warning: the --cli value is not of the expected shape; it was not recorded.']],
+];
+
+test('resolveRunIdentity takes a valid flag, then a valid transcript value, then unknown, and warns about dropped flags and disagreements', () => {
+  for (const [flags, transcript, [agent, cli, cliVersion], warnings] of IDENTITY_ROWS) {
+    const r = resolveRunIdentity({ flags, transcript, briefHash: null });
+    assert.deepEqual(r, { identity: { agent, cli, cliVersion, briefHash: null }, warnings }, JSON.stringify(flags));
+  }
+  assert.deepEqual(resolveRunIdentity({ flags: { agent: 'factory-builder' }, transcript: { agentType: 'software-factory:factory-builder' } }).warnings, []);
+  assert.equal(resolveRunIdentity({ briefHash: 'a'.repeat(64) }).identity.briefHash, 'a'.repeat(64));
+  for (const briefHash of ['A'.repeat(64), 'a'.repeat(63), 42]) assert.equal(resolveRunIdentity({ briefHash }).identity.briefHash, null, String(briefHash));
+  const inherited = Object.create({ agent: 'factory-builder' });
+  assert.equal(resolveRunIdentity({ flags: inherited }).identity.agent, 'unknown', 'an inherited flag is not read');
+  assert.deepEqual(resolveRunIdentity({ flags: { agent: undefined } }).warnings, [], 'a flag whose value is undefined was not given');
+});
+
+test('resolveRunIdentity never throws, and gives unknown for null and non-plain parts', () => {
+  const none = { identity: UNKNOWN_IDENTITY, warnings: [] };
+  for (const input of [null, [null], { flags: null, transcript: [null] }, { flags: [null] }, { flags: 'x', transcript: 7, briefHash: [null] }, undefined]) {
+    assert.deepEqual(resolveRunIdentity(input), none, JSON.stringify(input));
+  }
+  for (const input of IDENTITY_HOSTILE) assert.doesNotThrow(() => resolveRunIdentity(input));
+});
+
+test('briefFileFor names the brief each stage\'s agent reads, and null for anything else', () => {
+  const table = { intake: 'brief-intake.md', design: 'brief-design.md', spec: 'brief-spec.md', grill: 'brief-grill.md', build: 'brief-builder.md', review: 'brief-reviewers.md', approve: 'brief.md', decompose: 'brief.md' };
+  for (const [stage, file] of Object.entries(table)) assert.equal(briefFileFor(stage), file, stage);
+  const throwing = { toString() { throw new Error('x'); } };
+  for (const stage of [Symbol('x'), throwing, 'orchestrator', 'retro', 'gate', 'constructor', 'Build', null, [null], undefined, 7, ['build']]) {
+    assert.equal(briefFileFor(stage), null, typeof stage === 'symbol' ? 'symbol' : String(Array.isArray(stage) ? stage : typeof stage));
+  }
+  for (const file of new Set(Object.values(table))) assert.ok(file === 'brief.md' || BRIEF_ROLES.includes(file.slice(6, -3)), file);
+});
+
+test('usageRecords gives every record its own identity copy and the slice its first message\'s time; runIdentity reads them back', () => {
+  const { messages } = parseTranscriptUsage([
+    usageLine('a', { model: 'm-x', at: '2026-12-01T00:00:01Z', version: '2.1.339' }),
+    usageLine('b', { model: 'm-y', at: '2026-12-01T00:00:02Z', version: '2.1.340' }),
+    usageLine('c', { model: 'm-x', at: '2026-12-01T00:00:03Z', version: '2.1.340' }),
+  ]);
+  const ID = { agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340', briefHash: 'a'.repeat(64) };
+  const records = usageRecords(messages, { stage: 'build', session: 'S', agent: 'A', now: 'NOW', identity: ID });
+  assert.equal(records.length, 2);
+  for (const r of records) assert.deepEqual(runIdentity(r), { ...ID, startedAt: '2026-12-01T00:00:01Z', endedAt: '2026-12-01T00:00:03Z' });
+  assert.deepEqual(records.map((r) => [r.run, r.slice.session, r.slice.agent, r.slice.lastMessageId, r.slice.lastAt]), [['S:A:c', 'S', 'A', 'c', '2026-12-01T00:00:03Z'], ['S:A:c', 'S', 'A', 'c', '2026-12-01T00:00:03Z']]);
+  records[0].identity.agent = 'changed';
+  assert.equal(records[1].identity.agent, 'factory-builder', 'no two records share the identity object');
+  assert.notEqual(records[0].identity, ID);
+  for (const identity of [undefined, null, [null], 'x', { agent: 'a b' }]) {
+    assert.deepEqual(usageRecords(messages, { stage: 'build', session: 'S', identity })[0].identity, UNKNOWN_IDENTITY, JSON.stringify(identity));
+  }
+
+  const summary = summarizeUsage(usageRecords(messages, { stage: 'build', session: 'S', agent: 'A', now: 'NOW', identity: ID }), {});
+  assert.equal(summary.byCli['claude-code'].messages, 3, 'both records of a two-model call land under its CLI');
+});
+
+test('runIdentity reads records written before identity as unknown, and never throws', () => {
+  assert.deepEqual(runIdentity({ stage: 'spec', model: 'opus', tokens: 5 }), UNKNOWN_RUN);
+  assert.deepEqual(runIdentity({ source: 'transcript', slice: { session: 'S', agent: null, lastAt: '2026-12-01T00:00:03Z' } }), { ...UNKNOWN_RUN, endedAt: '2026-12-01T00:00:03Z' });
+  assert.deepEqual(runIdentity({ identity: { agent: 'a b', cli: 'X', cliVersion: '', briefHash: 'z' } }), UNKNOWN_RUN);
+  assert.deepEqual(runIdentity({ slice: { firstAt: 'yesterday', lastAt: null } }), UNKNOWN_RUN);
+  for (const record of IDENTITY_HOSTILE) {
+    assert.doesNotThrow(() => runIdentity(record));
+    assert.deepEqual(runIdentity(record), UNKNOWN_RUN, JSON.stringify(record));
+  }
+});
+
+test('summarizeUsage groups by CLI, with legacy and identity-less records under unknown and free-text CLI names kept as own keys', () => {
+  const withCli = (cli, o = {}) => split({ identity: { agent: 'a', cli, cliVersion: '1', briefHash: null }, ...o });
+  const records = [
+    { stage: 'spec', model: 'opus', tokens: 5 },
+    split({ input: 7 }),
+    withCli('claude-code', { input: 3 }),
+    withCli('constructor', { output: 4 }),
+    withCli('__proto__', { cacheRead: 2 }),
+  ];
+  const s = summarizeUsage(records, {});
+  assert.deepEqual(Object.keys(s), ['total', 'byStage', 'byModel', 'byCli']);
+  assert.deepEqual(Object.keys(s.byCli), ['unknown', 'claude-code', 'constructor']);
+  assert.deepEqual(s.byCli.unknown, { ...emptyBucket(), input: 7, cacheRead: 2, messages: 2, unpriced: { 'claude-opus-5-5': 9 }, legacyTokens: 5 });
+  assert.deepEqual(s.byCli.constructor, { ...emptyBucket(), output: 4, messages: 1, unpriced: { 'claude-opus-5-5': 4 } });
+  assert.equal(Object.hasOwn(s.byCli, '__proto__'), false);
+  assert.equal(Object.getPrototypeOf(s.byCli), Object.prototype);
+  const without = summarizeUsage(records.map((r) => { const { identity, ...rest } = r; return rest; }), {});
+  for (const key of ['total', 'byStage', 'byModel']) assert.deepEqual(s[key], without[key], key);
+});
+
+test('runsByStage lists each stage\'s runs by agent, CLI and version, with their models and distinct runs', () => {
+  const ID_B = { agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340', briefHash: null };
+  const ID_Q = { agent: 'factory-reviewer-qa', cli: 'claude-code', cliVersion: '2.1.340', briefHash: null };
+  const RUNS = [
+    { stage: 'spec', model: 'opus', tokens: 5 },
+    split({ stage: 'build', model: 'claude-opus-5-5', run: 'S:A:c', identity: ID_B }),
+    split({ stage: 'build', model: 'claude-haiku-5-5', run: 'S:A:c', identity: ID_B }),
+    split({ stage: 'review', model: 'claude-sonnet-5-5', run: 'S:Q1:x', identity: ID_Q }),
+    { stage: 'spec', model: 'opus', tokens: 7, source: 'legacy' },
+    split({ stage: 'build', model: 'claude-opus-5-5', run: 'S:A:c', identity: ID_B }),
+    split({ stage: 'review', model: 'claude-sonnet-5-5', run: 'S:Q2:y', identity: ID_Q }),
+  ];
+  assert.deepEqual(runsByStage(RUNS), [
+    { stage: 'spec', agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', models: ['opus'], runs: 2 },
+    { stage: 'build', agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340', models: ['claude-opus-5-5', 'claude-haiku-5-5'], runs: 1 },
+    { stage: 'review', agent: 'factory-reviewer-qa', cli: 'claude-code', cliVersion: '2.1.340', models: ['claude-sonnet-5-5'], runs: 2 },
+  ]);
+  assert.deepEqual(runsByStage([{ stage: '', model: 7 }, split({ stage: 'constructor', model: 'constructor', run: 7 }), split({ stage: 'constructor', model: 'constructor', run: 7 })]), [
+    { stage: 'unknown', agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', models: ['unknown'], runs: 1 },
+    { stage: 'constructor', agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', models: ['constructor'], runs: 2 },
+  ]);
+  for (const none of [[], null, [null], 'x']) assert.deepEqual(runsByStage(none), [], JSON.stringify(none));
+  for (const records of [undefined, 7, {}, [[null]], IDENTITY_HOSTILE]) assert.doesNotThrow(() => runsByStage(records));
 });
 
 test('summarizeUsage keeps a model named __proto__ as an ordinary key', () => {
@@ -3809,7 +3955,7 @@ test('usageRecords stores the last message\'s context size on every record of th
   assert.deepEqual(records.map((r) => r.slice.lastContext), [5, 5], 'a missing or negative field counts 0, and all records share it');
   const one = usageRecords(parseTranscriptUsage([usageLine('m')]).messages, { stage: 'build', session: 'S', agent: 'A', now: 'NOW_T12' });
   assert.equal(one[0].slice.lastContext, 10);
-  assert.deepEqual(Object.keys(one[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'lastAt', 'lastContext']);
+  assert.deepEqual(Object.keys(one[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
   assert.deepEqual(Object.keys(one[0]), RECORD_KEYS);
 });
 
@@ -5122,7 +5268,7 @@ test('decideTicketIntake round-trips a classification through JSON with the call
     assert.equal(d.stage, planJob(c, cfg).design ? 'design' : 'spec');
     return d.stage;
   });
-  assert.deepEqual(stages, ['design', 'spec', 'spec', 'spec']);
+  assert.deepEqual(stages, ['design', 'spec', 'spec', 'design']);
   assert.equal(decideTicketIntake({ classification: classifications[1] }, DEFAULT_CONFIG).fields.planReview, false);
 });
 
@@ -7678,7 +7824,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'decideRecurrence', 'escalateAt'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -7981,7 +8127,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-6), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'decideRecurrence', 'escalateAt']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-8), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -9190,10 +9336,10 @@ test('waivedNote: a count on the public issue, the reasons only in the local rep
   const waived = ['gap 1 names a protected path: auth/', 'gap 1 names a protected path: home/me/repo/src/auth/x.js'];
   assert.deepEqual(grillOn(PENDING, posix, null), { ...AUTO, waived });
   const note = waivedNote(waived, 'grill-1.md', 'feedback-1.md');
-  assert.equal(note.comment, '\n2 protected-path reason(s) were not held, because a human reviews the plan before any code is written. They are listed in grill-1.md and feedback-1.md.');
+  assert.equal(note.comment, '\n2 protected-path reason(s) were not held, because a human reviews the plan before the job builds. They are listed in grill-1.md and feedback-1.md.');
   const list = waived.map((h) => `- ${h}`).join('\n');
-  assert.equal(note.report, `\nNot held for these, because a human reviews the plan before any code is written:\n${list}`);
-  assert.equal(note.feedback, `\n\nThese recommendations name protected paths. The factory did not hold for them, because a human reviews the plan before any code is written:\n${list}\n\nName each change to these paths in the spec's "Decisions that are hard to reverse" table.`);
+  assert.equal(note.report, `\nNot held for these, because a human reviews the plan before the job builds:\n${list}`);
+  assert.equal(note.feedback, `\n\nThese recommendations name protected paths. The factory did not hold for them, because a human reviews the plan before the job builds:\n${list}\n\nName each change to these paths in the spec's "Decisions that are hard to reverse" table.`);
 });
 
 // The spec's Boundary probes for job 87: [label, cfg change, job, grill, files, 'pass' (auto-answered with waived) or the held list].
@@ -11214,6 +11360,194 @@ test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22
   ];
   for (const [probe, raw, opts] of pass) assert.equal(jobFails(raw, opts), false, probe);
   for (const [probe, raw, opts] of hold) assert.equal(jobFails(raw, opts), true, probe);
+});
+
+// ---------------------------------------------------------------- the return to design (#116)
+
+const MIGRATION = 'db/migrations/0042_add_index.sql';
+const redesignAt = (value) => mergeConfig(cfg, { routing: { redesign: value } });
+const redesignOf = (d) => (Object.hasOwn(d.added, 'redesign') ? d.added.redesign : null);
+const sonnet = (name) => ({ name, model: 'sonnet' });
+const backFor = (...surfaces) => ({ rule: 'surprise-surface', surfaces });
+const DATA_BACK = backFor({ name: 'data', paths: [MIGRATION] });
+const FULL_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve'];
+
+test('decideReroute: a migration the plan lacked sets added.redesign and adds the return stages (#116 AC1, AC2)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.routing.redesign, { surfaces: ['data'] });
+  const keys = Object.keys(DEFAULT_CONFIG.routing);
+  assert.equal(keys.indexOf('redesign'), keys.indexOf('simplification') + 1);
+  const job = rerouteJob();
+  const before = structuredClone(job);
+  const d = decideReroute({ job, files: [MIGRATION] }, cfg);
+  assert.deepEqual(d, {
+    surfaces: ['logic', 'data'],
+    reviewers: [sonnet('code'), sonnet('qa'), sonnet('security'), sonnet('privacy')],
+    stages: FULL_STAGES,
+    added: {
+      surfaces: [{ name: 'data', paths: [MIGRATION] }],
+      reviewers: [{ name: 'security', model: 'sonnet', because: ['data'] }, { name: 'privacy', model: 'sonnet', because: ['data'] }],
+      leftLane: false,
+      redesign: DATA_BACK,
+    },
+  });
+  assert.deepEqual(Object.keys(d.added), ['surfaces', 'reviewers', 'leftLane', 'redesign']);
+  assert.deepEqual(Object.keys(decideReroute({ job, files: [MIGRATION], lines: 700 }, cfg).added), ['surfaces', 'reviewers', 'leftLane', 'size', 'redesign']);
+  assert.deepEqual(job, before, 'the input job is not mutated');
+});
+
+test('decideReroute: the redesign rule reads only which added surfaces are listed (#116 AC3)', () => {
+  const foreseen = reroute([MIGRATION], { surfaces: ['logic', 'data'] });
+  assert.deepEqual([redesignOf(foreseen), foreseen.added, foreseen.stages], [null, { surfaces: [], reviewers: [], leftLane: false }, null]);
+  const approved = reroute([MIGRATION], { planReview: true, planApproved: true, plan: { design: true, stages: rerouteJob().plan.stages } });
+  assert.deepEqual(redesignOf(approved), DATA_BACK);
+  const perSurface = decideReroute({ job: rerouteJob({ surfaces: ['logic', 'data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['src/auth/session.js'] },
+    redesignAt({ surfaces: ['data', 'auth'] }));
+  assert.deepEqual(redesignOf(perSurface), backFor({ name: 'auth', paths: ['src/auth/session.js'] }));
+  for (const files of [['package.json'], ['src/auth/session.js'], ['src/app.css']]) {
+    const d = reroute(files);
+    assert.equal(redesignOf(d), null, files[0]);
+    assert.deepEqual(d, reroute(files, {}, redesignAt({ surfaces: [] })), files[0]);
+  }
+  const d = reroute([MIGRATION]);
+  assert.notEqual(d.added.redesign.surfaces[0].paths, d.added.surfaces[0].paths, 'paths are a copy');
+});
+
+test('decideReroute: the listed set comes from routing.redesign.surfaces, in added.surfaces order (#116 AC4)', () => {
+  const d = decideReroute({ job: rerouteJob(), files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['auth', 'data'] }));
+  assert.deepEqual(redesignOf(d), backFor({ name: 'data', paths: [MIGRATION] }, { name: 'auth', paths: ['src/auth/s.js'] }));
+  const off = reroute([MIGRATION], {}, redesignAt({ surfaces: [] }));
+  assert.deepEqual([redesignOf(off), off.stages], [null, ['intake', 'design', 'spec', 'spec check', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve']]);
+});
+
+test('decideReroute: a return adds the design, spec check and plan review stages the plan lacks (#116 AC5)', () => {
+  const short = { plan: { stages: ['intake', 'spec', 'build', 'gate', 'review (code, qa)', 'approve'] } };
+  assert.deepEqual(reroute([MIGRATION], short).stages, FULL_STAGES);
+  assert.deepEqual(reroute([MIGRATION], short, mergeConfig(cfg, { specReview: false })).stages,
+    ['intake', 'design', 'spec', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve']);
+  const all = reroute([MIGRATION], { reviewers: [sonnet('code'), sonnet('qa'), sonnet('security'), sonnet('privacy')] });
+  assert.deepEqual(all.added.reviewers, []);
+  assert.notEqual(redesignOf(all), null);
+  assert.deepEqual(all.stages, ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve']);
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: ['gate', 'review (code, qa)'] } }).stages, ['gate', 'review (code, qa, security, privacy)']);
+  const done = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve'];
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: done } }).stages, FULL_STAGES);
+  const none = reroute([MIGRATION], { plan: undefined });
+  assert.deepEqual([none.stages, redesignOf(none)], [null, DATA_BACK]);
+});
+
+test('renderReroute: the Sent back to design line (#116 AC6)', () => {
+  const SENT = ' The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.';
+  assert.equal(renderReroute(decideReroute({ job: rerouteJob(), files: [MIGRATION] }, cfg).added), [
+    `Surface added: data (${MIGRATION}).`,
+    'Reviewer added: security, because of data.',
+    'Reviewer added: privacy, because of data.',
+    `Sent back to design: the plan did not cover data (${MIGRATION}).${SENT}`,
+  ].join('\n'));
+  const two = decideReroute({ job: rerouteJob(), files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['data', 'auth'] }));
+  assert.deepEqual(renderReroute(two.added).split('\n'), [
+    `Surface added: data (${MIGRATION}).`,
+    'Surface added: auth (src/auth/s.js).',
+    'Reviewer added: security, because of data, auth.',
+    'Reviewer added: privacy, because of data.',
+    `Sent back to design: the plan did not cover data (${MIGRATION}), auth (src/auth/s.js).${SENT}`,
+  ]);
+  const seven = [1, 2, 3, 4, 5, 6, 7].map((n) => `db/migrations/${n}.sql`);
+  const shown = 'db/migrations/1.sql, db/migrations/2.sql, db/migrations/3.sql, db/migrations/4.sql, db/migrations/5.sql, and 2 more';
+  const many = renderReroute(reroute(seven).added).split('\n');
+  assert.equal(many[0], `Surface added: data (${shown}).`);
+  assert.equal(many.at(-1), `Sent back to design: the plan did not cover data (${shown}).${SENT}`);
+  const broken = renderReroute(reroute(['db/migrations/a' + String.fromCharCode(10) + 'b.sql']).added).split('\n');
+  assert.equal(broken[0], 'Surface added: data (db/migrations/a b.sql).');
+  assert.equal(broken.at(-1), `Sent back to design: the plan did not cover data (db/migrations/a b.sql).${SENT}`);
+  assert.equal(broken.length, 4);
+  const back = backFor({ name: 'data', paths: ['x.sql'] });
+  assert.equal(renderReroute({ surfaces: [], reviewers: [], leftLane: false, redesign: back }), 'Nothing added: the diff touches no surface this job lacks.');
+  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: { surfaces: [null, { name: 7, paths: [] }] } }),
+    'Surface added: data (x.sql).\nNo reviewer added: no reviewer is routed from data.');
+  for (const redesign of [undefined, null, [back], {}]) {
+    assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign }),
+      'Surface added: data (x.sql).\nNo reviewer added: no reviewer is routed from data.', JSON.stringify(redesign));
+  }
+  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: backFor({ name: 'data', paths: ['x.sql', 7, null] }) }).split('\n').at(-1),
+    `Sent back to design: the plan did not cover data (x.sql).${SENT}`);
+});
+
+// [probe, decideReroute's input, config, the redesign surfaces when it holds or null when it passes]
+const REDESIGN_PROBES = [
+  ['S1 missing', { files: undefined }, cfg, null],
+  ['S1 twice', { files: [MIGRATION, MIGRATION] }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['S1 stray', { job: rerouteJob({ planReview: true, planApproved: true, reroutes: [{ round: 1, redesign: ['auth'] }] }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['have any foreseen', { job: rerouteJob({ surfaces: ['logic', 'data'] }) }, cfg, null],
+  ['have any brake', { job: rerouteJob({ surfaces: ['data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['db/migrations/0043_more.sql'] }, cfg, null],
+  ['have any DATA', { job: rerouteJob({ surfaces: ['logic', 'DATA'] }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['have any non-list', { job: rerouteJob({ surfaces: 'data' }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['paths any src', { files: ['src/a.js'] }, cfg, null],
+  ['paths any deps', { files: ['package.json'] }, cfg, null],
+  ['paths any auth', { files: ['src/auth/session.js'] }, cfg, null],
+  ['paths any junk', { files: [null, 42, ''] }, cfg, null],
+  ['paths any string', { files: MIGRATION }, cfg, null],
+  ['paths any upper case', { files: ['DB/MIGRATIONS/1.SQL'] }, cfg, [{ name: 'data', paths: ['DB/MIGRATIONS/1.SQL'] }]],
+  ['paths any data with auth', { files: [MIGRATION, 'src/auth/s.js'] }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['paths any schema.prisma', { files: ['schema.prisma'] }, cfg, [{ name: 'data', paths: ['schema.prisma'] }]],
+  ['listed any empty', {}, redesignAt({ surfaces: [] }), null],
+  ['listed any null', {}, redesignAt(null), null],
+  ['listed any list', {}, redesignAt(['data']), null],
+  ['listed any string', {}, redesignAt({ surfaces: 'data' }), null],
+  ['listed any no surface', {}, redesignAt({ surfaces: ['Data', null, 7, 'migrations'] }), null],
+  ['listed any no key', {}, { ...cfg, routing: Object.fromEntries(Object.entries(cfg.routing).filter(([k]) => k !== 'redesign')) }, null],
+  ['listed any repeated', {}, redesignAt({ surfaces: ['data', 'data'] }), [{ name: 'data', paths: [MIGRATION] }]],
+  ['listed any two surfaces', { files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['auth', 'data'] }),
+    [{ name: 'data', paths: [MIGRATION] }, { name: 'auth', paths: ['src/auth/s.js'] }]],
+  ['listed any per-surface return', { job: rerouteJob({ surfaces: ['logic', 'data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['src/auth/session.js'] },
+    redesignAt({ surfaces: ['data', 'auth'] }), [{ name: 'auth', paths: ['src/auth/session.js'] }]],
+  ['listed any logic lane', { job: LANE_JOB, files: ['src/index.js'] }, redesignAt({ surfaces: ['logic'] }), [{ name: 'logic', paths: ['src/index.js'] }]],
+];
+
+test("decideReroute: the redesign rule's boundary probes (#116)", () => {
+  for (const [probe, input, c, held] of REDESIGN_PROBES) {
+    const d = decideReroute({ job: rerouteJob(), files: [MIGRATION], ...input }, c);
+    assert.deepEqual(redesignOf(d), held && backFor(...held), probe);
+  }
+});
+
+test('decideReroute and renderReroute: the return to design, probes beyond the spec table (#116)', () => {
+  const held = (c, files = [MIGRATION], over = {}) => redesignOf(decideReroute({ job: rerouteJob(over), files }, c));
+  assert.deepEqual(held(redesignAt({ surfaces: ['constructor', 'data'] })), DATA_BACK, 'an inherited name in the list is ignored');
+  assert.equal(held(redesignAt({ surfaces: ['__proto__', 'toString'] })), null);
+  assert.equal(held(redesignAt({ surfaces: [' data', 'data '] })), null, 'names are compared exactly');
+  assert.deepEqual(held(cfg, [MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }), DATA_BACK);
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }).stages, [null, 7, 'design', 'spec', 'spec check', 'human plan review', 'build']);
+  const sep = 'db/migrations/a' + String.fromCharCode(0x2028) + 'b' + String.fromCharCode(13) + 'c.sql';
+  const text = renderReroute(reroute([sep]).added);
+  assert.equal(text.split('\n').length, 4);
+  assert.ok(!text.includes(String.fromCharCode(0x2028)) && !text.includes(String.fromCharCode(13)), text);
+  assert.ok(text.endsWith('the plan did not cover data (db/migrations/a b c.sql). The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'), text);
+});
+
+test('planReviewReason: the return text after a return to design, the first-pass text otherwise (#116 AC23)', () => {
+  const OLD = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+  const NEW = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
+    + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
+  for (const job of [null, [null], {}, { reroutes: null }, { reroutes: 'data' }, { reroutes: [] }, { reroutes: [{ round: 1, surfaces: [], reviewers: [] }] }]) {
+    assert.equal(planReviewReason(job), OLD, JSON.stringify(job));
+  }
+  for (const job of [undefined, 0, 'x', true, [], { reroutes: {} }, { reroutes: [[], 'data', 7] }, { reroutes: [{ redesign: 'data' }] }, { reroutes: [{ redesign: { 0: 'data' } }] }]) {
+    assert.equal(planReviewReason(job), OLD, JSON.stringify(job));
+  }
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data'] }] }), NEW('data'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data', 'auth', 'data'] }] }), NEW('data, auth'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data'] }, { round: 2, reviewers: [] }, { redesign: ['auth'] }] }), NEW('auth'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['auth'] }, { redesign: [] }, null, { redesign: ['Data', 7, 'migrations'] }] }), NEW('auth'));
+});
+
+test('the design describes the return to design and its limits (#116)', () => {
+  const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(gaps.slice(-3).map((l) => l.split('**')[1]), [
+    'Only the listed surfaces send a job back to design.',
+    'A gate file says a job was sent back to design only until the next gate.',
+    'A return to design does not check that the design changed.',
+  ]);
 });
 
 // ---------------------------------------------------------------- local splits
@@ -18953,7 +19287,7 @@ test('the comments, the builder instructions and the docs describe the attributi
   has('.claude/skills/factory/SKILL.md',
     'When the base branch moved since the build, it merges the base into the job\'s branch first, unless a commit the job added lacks this job\'s trailers, which fails the gate without a merge.');
   const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-6).map((l) => l.split('**')[1]), [
+  assert.deepEqual(gaps.slice(-9, -3).map((l) => l.split('**')[1]), [
     'A commit trailer is a claim.',
     "The landed commit's message is not read back.",
     "Exempt commits carry no trailers, and a person's commit during a build round fails.",
@@ -19658,20 +19992,20 @@ test('recurring bugs: an escalated recurrence adds the design stage and the plan
 test('recurring bugs: acceptedPlan reads the history with the caller config and stores the recurrence after plan (#112 AC9)', () => {
   const history = { self: { id: 'new', issue: 7, sourceKey: 'sentry:42' }, jobs: RECUR_JOBS, at: RECUR_AT };
   const cfg = recurCfg({ escalateAt: 3, commonFileJobs: 3 });
-  const held = acceptedPlan(RECUR_BUG, cfg, RECUR_SUBJECT.files, history);
+  const held = acceptedPlan(RECUR_BUG, cfg, RECUR_SUBJECT.files, '', history);
   assert.deepEqual([held.stage, held.fields.planReview], ['spec', false]);
   assert.deepEqual(held.fields.recurrence, decideRecurrence(RECUR_SUBJECT, RECUR_JOBS, cfg, RECUR_AT));
   assert.deepEqual([held.fields.recurrence.count, held.fields.recurrence.escalated, held.fields.recurrence.related], [2, false, []]);
-  const up = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, history);
+  const up = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', history);
   assert.deepEqual([up.stage, up.fields.planReview], ['design', true]);
   assert.deepEqual(up.fields.recurrence, RECUR_RECORD);
   assert.deepEqual(Object.keys(up.fields).slice(-2), ['plan', 'recurrence']);
-  const noSelf = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, { jobs: RECUR_JOBS, at: RECUR_AT }).fields.recurrence;
+  const noSelf = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', { jobs: RECUR_JOBS, at: RECUR_AT }).fields.recurrence;
   assert.deepEqual([noSelf.count, noSelf.escalated, recurIds(noSelf.related)], [0, false, ['e4', 'e2', 'e1']]);
   assert.deepEqual(noSelf.related[2].paths, ['src/save.js', 'factory/lib/core.mjs']);
   const feature = { ...RECUR_BUG, type: 'feature' };
   for (const [c, h] of [[feature, history], [RECUR_BUG, null], [RECUR_BUG, undefined], [RECUR_BUG, [null]], [RECUR_BUG, 'x']]) {
-    const plan = acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files, h);
+    const plan = acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', h);
     assert.deepEqual(plan, acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files));
     assert.equal(Object.hasOwn(plan.fields, 'recurrence'), false);
   }
@@ -19774,7 +20108,7 @@ test('recurring bugs: a merge records at most 300 changed paths (#112 AC16)', ()
 
 test('recurring bugs: the boundary probes of escalation through acceptedPlan (#112 Boundary probes)', () => {
   const base = (jobs, { cfg = DEFAULT_CONFIG, issue = 7, sourceKey = null, files = [], surfaces = ['logic'] } = {}) => {
-    const f = acceptedPlan({ ...RECUR_BUG, surfaces }, cfg, files, { self: { id: 'new', issue, sourceKey }, jobs, at: RECUR_AT }).fields;
+    const f = acceptedPlan({ ...RECUR_BUG, surfaces }, cfg, files, '', { self: { id: 'new', issue, sourceKey }, jobs, at: RECUR_AT }).fields;
     return [f.recurrence.count, f.recurrence.escalated, f.plan.design, f.planReview];
   };
   const pass = (n) => [n, false, false, false];
@@ -19785,7 +20119,7 @@ test('recurring bugs: the boundary probes of escalation through acceptedPlan (#1
   assert.deepEqual(base(merged(2, null)), pass(0));
   const sharing = recs([{ issue: null, changedPaths: ['src/save.js'] }, { issue: null, changedPaths: ['src/save.js'] }]);
   assert.deepEqual(base(sharing, { files: ['src/save.js'] }), pass(0));
-  assert.equal(acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, ['src/save.js'], { self: { id: 'new', issue: 7, sourceKey: null }, jobs: sharing, at: RECUR_AT }).fields.recurrence.related.length, 2);
+  assert.equal(acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, ['src/save.js'], '', { self: { id: 'new', issue: 7, sourceKey: null }, jobs: sharing, at: RECUR_AT }).fields.recurrence.related.length, 2);
   assert.deepEqual(base(merged(2)), hold(2));
   const split = recurRecords([{ id: 's', issue: 7, stage: 'split', children: { a: 31 } }, { id: 'p1', issue: 31 }, { id: 'p2', issue: 31 }]);
   assert.deepEqual(base(split), hold(2));
@@ -19826,4 +20160,249 @@ test('recurring bugs: the boundary probes of escalation through acceptedPlan (#1
   assert.deepEqual(at({ escalateAt: 2 }, 2), hold(2));
   assert.deepEqual(at({ escalateAt: 2 }, 1), pass(1));
   assert.deepEqual(at({ escalateAt: 1 }, 1), hold(1));
+});
+
+// ---------------------------------------------------------------- design triggers (#115)
+
+const TRIG_LOW = { type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'] };
+const TRIG_SC = { kind: 'keyword', match: 'schema change', by: 'issue' };
+const TRIG_DATA = { kind: 'surface', match: 'data', by: 'classification' };
+const TRIG_NONE = { fired: false, triggers: [] };
+const trigOf = (input, cfg = DEFAULT_CONFIG) => decideDesignTriggers(input, cfg).triggers;
+const trigCfg = (over) => mergeConfig(DEFAULT_CONFIG, over);
+const trigKw = (keyword, text) => trigOf({ text }, trigCfg({ designTriggers: { surfaces: [], keywords: [keyword] } })).length > 0;
+const TRIG_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve'];
+const TRIG_PLAIN = ['intake', 'spec', 'spec check', 'build', 'gate', 'review (code, qa)', 'approve'];
+// The source with each comment's continuation lines joined, so a sentence the spec quotes reads whole (CRLF too: lesson L24).
+const trigSource = () => readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8').replace(/\r?\n\s*(?:\*|\/\/) /g, ' ');
+
+test('design triggers: the default lists, the key order and the comment (AC1)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.designTriggers, {
+    paths: [],
+    surfaces: ['data', 'auth'],
+    keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
+      'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
+  });
+  const keys = Object.keys(DEFAULT_CONFIG);
+  assert.equal(keys[keys.indexOf('frontPage') + 1], 'designTriggers');
+  assert.ok(trigSource().includes('A job whose classification, expected files or issue text hits one of these gets the design stage and a human plan review, whatever its type, risk, pain or lane (decideDesignTriggers). [] turns that trigger off; a list with any invalid entry falls back to its default.'));
+});
+
+test('design triggers: each list is read on its own and falls back to its default on any bad entry (AC2)', () => {
+  const kwAt = (match) => ({ kind: 'keyword', match, by: 'issue' });
+  const rows = [
+    [{ designTriggers: { keywords: [] } }, { surfaces: ['data'], text: 'Add a schema change' }, [TRIG_DATA]],
+    [{ designTriggers: { keywords: ['schema change', 7] } }, { text: 'Alter table orders' }, [kwAt('alter table')]],
+    [{ designTriggers: { keywords: ['--'] } }, { text: 'Alter table orders' }, [kwAt('alter table')]],
+    [{ designTriggers: { keywords: ['schema change.'] } }, { text: 'a schema change' }, [kwAt('schema change.')]],
+    [{ designTriggers: 'x' }, { text: 'Alter table orders' }, [kwAt('alter table')]],
+    [{ designTriggers: { surfaces: ['data', 'Data', 'x'] } }, { surfaces: ['auth'] }, [{ kind: 'surface', match: 'auth', by: 'classification' }]],
+    [{ designTriggers: { surfaces: ['x'] } }, { surfaces: ['data'] }, [TRIG_DATA]],
+    [{ designTriggers: { surfaces: [''] } }, { surfaces: ['auth'] }, [{ kind: 'surface', match: 'auth', by: 'classification' }]],
+    [{ designTriggers: { surfaces: ['pii'] } }, { surfaces: ['pii', 'data'] }, [{ kind: 'surface', match: 'pii', by: 'classification' }]],
+    [{ designTriggers: { paths: null } }, { files: ['config/routes.rb'] }, []],
+    [{ designTriggers: { paths: ['config/routes.rb'] } }, { files: ['config/routes.rb'] }, [{ kind: 'path', match: 'config/routes.rb', by: 'config/routes.rb' }]],
+  ];
+  for (const [over, input, triggers] of rows) assert.deepEqual(trigOf(input, trigCfg(over)), triggers, JSON.stringify(over));
+  const migration = { fired: true, triggers: [{ kind: 'surface', match: 'data', by: 'db/migrations/a.sql' }] };
+  assert.deepEqual(decideDesignTriggers({ files: ['db/migrations/a.sql'] }, null), migration);
+  assert.deepEqual(decideDesignTriggers({ files: ['db/migrations/a.sql'] }, {}), migration);
+});
+
+test('design triggers: paths, then surfaces, then keywords, each configured string once (AC3)', () => {
+  const input = { surfaces: ['logic'], files: ['db/migrations/001.sql', 'src/auth/login.js'], text: 'Add column status. A schema change.' };
+  assert.deepEqual(decideDesignTriggers(input), {
+    fired: true,
+    triggers: [{ kind: 'surface', match: 'data', by: 'db/migrations/001.sql' }, { kind: 'surface', match: 'auth', by: 'src/auth/login.js' }, TRIG_SC, { kind: 'keyword', match: 'add column', by: 'issue' }],
+  });
+  assert.deepEqual(trigOf({ surfaces: ['data'], files: ['db/migrations/001.sql'] }), [TRIG_DATA]);
+  assert.deepEqual(decideDesignTriggers({}), TRIG_NONE);
+  assert.deepEqual(trigOf({ surfaces: ['auth', 'data'] }), [TRIG_DATA, { kind: 'surface', match: 'auth', by: 'classification' }], 'config order, not input order');
+  const kws = (keywords) => trigOf({ text: 'a schema change, a schema change' }, trigCfg({ designTriggers: { keywords } }));
+  assert.deepEqual(kws(['schema change', 'schema change']), [TRIG_SC]);
+  assert.deepEqual(kws(['schema change', 'Schema Change']), [TRIG_SC, { kind: 'keyword', match: 'Schema Change', by: 'issue' }]);
+});
+
+test('design triggers: a keyword matches whole words in a row, case and punctuation ignored (AC4)', () => {
+  const ch = String.fromCharCode;
+  for (const keyword of ['schema change.', '(schema change)', ' schema  change ']) {
+    assert.deepEqual(trigOf({ text: 'a schema change' }, trigCfg({ designTriggers: { surfaces: [], keywords: [keyword] } })), [{ kind: 'keyword', match: keyword, by: 'issue' }], keyword);
+  }
+  const fires = ['Schema-Change', 'SCHEMA  CHANGE', `schema${ch(10)}change`, `schema${ch(13)}change`, `schema${ch(0xa0)}change`, 'schema_change', '`schema` `change`', 'schema change.'];
+  for (const text of fires) assert.equal(trigKw('schema change', text), true, JSON.stringify(text));
+  for (const text of ['schemachange', 'the schema changelog', "schema's change", 'schemas change', '']) assert.equal(trigKw('schema change', text), false, JSON.stringify(text));
+  assert.equal(trigKw('schema changes', 'schema change'), false);
+  assert.deepEqual(trigOf({ text: 'a schema change' }, trigCfg({ designTriggers: { keywords: ['Schema-Change'] } })), [{ kind: 'keyword', match: 'Schema-Change', by: 'issue' }]);
+});
+
+test('design triggers: a path glob matches case-insensitively, backslashes read as slashes (AC5)', () => {
+  const cfg = trigCfg({ designTriggers: { paths: ['config/routes.rb', '**/openapi.yaml'] } });
+  assert.deepEqual(trigOf({ files: ['CONFIG/routes.rb', 'api/openapi.yaml'] }, cfg).slice(0, 2), [
+    { kind: 'path', match: 'config/routes.rb', by: 'CONFIG/routes.rb' },
+    { kind: 'path', match: '**/openapi.yaml', by: 'api/openapi.yaml' },
+  ]);
+  const windows = `config${String.fromCharCode(92)}routes.rb`;
+  assert.deepEqual(trigOf({ files: [windows] }, cfg), [{ kind: 'path', match: 'config/routes.rb', by: windows }]);
+});
+
+test('design triggers: decideDesignTriggers never throws (AC6)', () => {
+  assert.deepEqual(decideDesignTriggers(null), TRIG_NONE);
+  assert.deepEqual(decideDesignTriggers([null]), TRIG_NONE);
+  assert.deepEqual(decideDesignTriggers({ surfaces: [null], files: [null], text: null }, null), TRIG_NONE);
+  const data = { fired: true, triggers: [TRIG_DATA] };
+  assert.deepEqual(decideDesignTriggers({ surfaces: ['data'] }, [null]), data);
+  assert.deepEqual(decideDesignTriggers({ surfaces: ['data'], text: Symbol('x') }), data);
+  assert.deepEqual(decideDesignTriggers({ surfaces: ['data'], text: 10n }), data);
+  assert.deepEqual(decideDesignTriggers({ surfaces: ['data'], get text() { throw new Error('x'); } }), TRIG_NONE);
+  assert.deepEqual(decideDesignTriggers({ surfaces: ['data'] }, { ...DEFAULT_CONFIG, get designTriggers() { throw new Error('x'); } }), TRIG_NONE);
+});
+
+test('design triggers: planJob adds the design stage and a plan review when one fires (AC7)', () => {
+  const rows = [
+    [{ ...TRIG_LOW, text: 'Add a schema change' }, DEFAULT_CONFIG, [true, true], TRIG_STAGES],
+    [{ ...TRIG_LOW, type: 'bug', files: ['db/migrate/20260101_add_index.rb'] }, DEFAULT_CONFIG, [true, true], TRIG_STAGES],
+    [{ type: 'chore', risk: 'low', pain: 'low', surfaces: ['docs'], text: 'Rename column email' }, DEFAULT_CONFIG, [true, true], ['intake', 'design', 'spec', 'human plan review', 'build', 'gate', 'review (code)', 'approve']],
+    [{ ...TRIG_LOW, text: 'Add a schema change' }, { ...DEFAULT_CONFIG, planReview: 'never' }, [true, false], TRIG_STAGES.filter((s) => s !== 'human plan review')],
+    [{ ...TRIG_LOW, text: 'Add a schema change' }, trigCfg({ designTriggers: { keywords: [] } }), [false, false], TRIG_PLAIN],
+    [{ ...TRIG_LOW, text: 'Update the schema changelog' }, DEFAULT_CONFIG, [false, false], TRIG_PLAIN],
+  ];
+  for (const [input, cfg, decided, stages] of rows) {
+    const p = planJob(input, cfg);
+    assert.deepEqual([p.design, p.planReview], decided, JSON.stringify(input));
+    assert.deepEqual(p.stages, stages, JSON.stringify(input));
+    assert.equal(p.designTriggers.length > 0, decided[0], JSON.stringify(input));
+    assert.equal(Object.keys(p).at(-1), 'frontPage');
+    assert.equal(Object.keys(p).at(-2), 'designTriggers');
+  }
+  const chore = planJob(rows[2][0]);
+  assert.deepEqual([chore.lane, chore.specCheck, chore.reviewers.map((r) => r.name)], [true, false, ['code']]);
+  // Nothing but design, planReview, stages and designTriggers moves when a trigger fires.
+  const fired = planJob({ ...TRIG_LOW, text: 'Add a schema change' });
+  const quiet = planJob(TRIG_LOW);
+  for (const key of ['lane', 'specCheck', 'reviewers', 'autoMerge', 'frontPage']) assert.deepEqual(fired[key], quiet[key], key);
+  assert.deepEqual(quiet.designTriggers, []);
+});
+
+test('design triggers: acceptedPlan stores the record after frontPage, only when one fired (AC8)', () => {
+  const pb = DEFAULT_CONFIG.playbooks.feature;
+  assert.deepEqual(acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], 'Add a schema change'), {
+    stage: 'design',
+    fields: {
+      type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'],
+      reviewers: [{ name: 'code', model: 'sonnet' }, { name: 'qa', model: 'sonnet' }], planReview: true,
+      plan: { design: true, specCheck: true, autoMerge: true, approach: pb.approach, skills: pb.skills, stages: TRIG_STAGES, designTriggers: [TRIG_SC] },
+    },
+  });
+  const docs = acceptedPlan(FP, DEFAULT_CONFIG, ['README.md', 'db/migrations/001.sql']);
+  assert.deepEqual(Object.keys(docs.fields.plan), [...FP_PLAN_KEYS, 'frontPage', 'designTriggers']);
+  assert.equal(docs.stage, 'design');
+  assert.deepEqual(Object.keys(acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], 'Rename the orders page').fields.plan), FP_PLAN_KEYS);
+  // Round trip (lesson L96), with the caller's config.
+  const never = { ...DEFAULT_CONFIG, planReview: 'never' };
+  for (const [cls, cfg, files, text] of [[TRIG_LOW, DEFAULT_CONFIG, [], 'Add a schema change'], [FP, DEFAULT_CONFIG, ['README.md', 'db/migrations/001.sql'], ''], [TRIG_LOW, never, [], 'Add a schema change']]) {
+    const { fields } = acceptedPlan(cls, cfg, files, text);
+    assert.deepEqual(JSON.parse(JSON.stringify(fields)).plan.designTriggers, planJob({ ...cls, files, text }, cfg).designTriggers);
+  }
+  // A re-plan replaces the plan whole, so a stale record never survives.
+  const job = { plan: acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], 'Add a schema change').fields.plan };
+  Object.assign(job, acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], '').fields);
+  assert.equal(Object.hasOwn(job.plan, 'designTriggers'), false);
+});
+
+test('design triggers: a ticket fires on its title and body; a tracker child on its rated surfaces only (AC9)', () => {
+  const ticket = { key: 'api', title: 'Add a schema change', body: 'Orders need a status.', dependsOn: [], classification: TRIG_LOW };
+  const d = decideTicketIntake(ticket);
+  assert.deepEqual([d.skip, d.stage, d.fields.planReview, d.fields.plan.designTriggers, d.fields.plan.stages], [true, 'design', true, [TRIG_SC], TRIG_STAGES.slice(1)]);
+  assert.deepEqual(decideTicketIntake({ ...ticket, title: 7, body: 'Add column x' }).fields.plan.designTriggers, [{ kind: 'keyword', match: 'add column', by: 'issue' }]);
+  assert.deepEqual(decideTicketIntake({ ...ticket, title: 'Plan the schema', body: 'change log' }).fields.plan.designTriggers, [TRIG_SC]);
+  const split = (surfaces) => [{ id: 'p', stage: 'split', issue: 1, children: { api: 5 }, childClassifications: { api: { ...TRIG_LOW, surfaces } } }];
+  assert.deepEqual(decideTrackerChildIntake(5, split(['data'])).fields.plan.designTriggers, [TRIG_DATA]);
+  assert.equal(Object.hasOwn(decideTrackerChildIntake(5, split(['logic'])).fields.plan, 'designTriggers'), false);
+});
+
+test('design triggers: designTriggerText renders readable entries on one line, and the brief names them (AC10)', () => {
+  const list = [{ kind: 'path', match: 'config/routes.rb', by: 'config/routes.rb' }, ...trigOf({ surfaces: ['logic'], files: ['db/migrations/001.sql', 'src/auth/login.js'], text: 'Add column status. A schema change.' })];
+  assert.equal(designTriggerText(list), 'path config/routes.rb (config/routes.rb), surface data (db/migrations/001.sql), surface auth (src/auth/login.js), keyword "schema change", keyword "add column"');
+  assert.equal(designTriggerText([TRIG_DATA]), 'surface data (classification)');
+  assert.equal(designTriggerText([TRIG_DATA, { ...TRIG_DATA }]), 'surface data (classification), surface data (classification)');
+  assert.equal(designTriggerText(null), '');
+  assert.equal(designTriggerText([null]), '');
+  assert.equal(designTriggerText([{ get kind() { throw new Error('x'); } }]), '');
+  assert.equal(designTriggerText([{ kind: 'regex', match: 'x', by: 'y' }, TRIG_SC]), 'keyword "schema change"');
+  assert.equal(designTriggerText([{ kind: 'surface', match: 'data' }, { kind: 'path', match: '', by: 'a' }]), '');
+  const job = { title: 'Orders', ...acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], 'Add a schema change').fields };
+  const briefs = renderBriefs(job, []);
+  for (const [name, text] of Object.entries(briefs)) {
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('- **Pipeline:**'));
+    assert.equal(lines[at + 1], '- **Design forced by:** keyword "schema change"', name);
+  }
+  // No record, an empty one or an unreadable one: every brief is what it was.
+  const quiet = { title: 'Orders', ...acceptedPlan(TRIG_LOW, DEFAULT_CONFIG, [], '').fields };
+  const before = renderBriefs(quiet, []);
+  for (const designTriggers of [[], [null], 'keyword']) {
+    assert.deepEqual(renderBriefs({ ...quiet, plan: { ...quiet.plan, designTriggers } }, []), before, JSON.stringify(designTriggers));
+  }
+  assert.ok(!before['brief.md'].includes('Design forced by'));
+});
+
+test('design triggers: a line feed inside a keyword never breaks a line (AC12, lesson L86)', () => {
+  const keyword = 'schema' + String.fromCharCode(10) + 'change';
+  const cfg = trigCfg({ designTriggers: { keywords: [keyword] } });
+  const triggers = trigOf({ text: 'a schema change' }, cfg);
+  assert.deepEqual(triggers, [{ kind: 'keyword', match: keyword, by: 'issue' }]);
+  assert.equal(designTriggerText(triggers), 'keyword "schema change"');
+  const job = { title: 'Orders', ...acceptedPlan(TRIG_LOW, cfg, [], 'a schema change').fields };
+  const line = renderBrief(job, [], cfg).split('\n').find((l) => l.startsWith('- **Design forced by:**'));
+  assert.equal(line, '- **Design forced by:** keyword "schema change"');
+});
+
+test('design triggers: the doc comments name the rule (AC15, lesson L106)', () => {
+  const source = trigSource();
+  for (const quote of [
+    "unless a design trigger fires: when decideDesignTriggers finds one in `surfaces`, `files` or `text`, the plan has the design stage whatever the type, risk, pain or lane, and a plan review unless cfg.planReview is 'never'; `designTriggers` lists what fired ([] otherwise)",
+    'acceptedPlan stores `frontPage` and `designTriggers` only when each is non-empty',
+    "`text` is the issue's title and body; plan.designTriggers is stored, after frontPage, only when planJob's designTriggers is non-empty.",
+    'Its text, for the design triggers (decideDesignTriggers), is its `title` and `body`, joined by a line feed.',
+    "It reads only the jobs, never the issue's text, so only the recorded surfaces can fire a design trigger.",
+    "Is this job in the fast lane: no design stage unless a design trigger adds one (planJob), one reviewer (code), and no spec check unless planJob's front-page rule adds one?",
+    "Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks for one when a design trigger fires, unless planReview is 'never'.",
+    'gets no design stage (unless designTriggers adds one), no spec check',
+    "What kind of job it is decides how it is built. `design: 'auto'` runs the design stage when the job is not low risk or is expensive to reverse; a design trigger (designTriggers) adds it whatever `design` says.",
+    "Which paths touch which surface. When a job is planned, its expected files' surfaces feed the designTriggers surfaces trigger. The gate adds a surface (and the reviewers it routes) that the job's classification (intake's or a pre-scoped ticket's) missed. Matching ignores case.",
+  ]) assert.ok(source.includes(quote), quote);
+});
+
+test('design triggers: decideDesignTriggers is linear in the issue text (AC18, lesson L108)', () => {
+  const shapes = { 'near misses': (n) => 'schema '.repeat(Math.ceil(n / 7)), 'one long word': (n) => 'x'.repeat(n), 'only separators': (n) => String.fromCharCode(0xa0).repeat(n) };
+  for (const [label, make] of Object.entries(shapes)) assertLinear(`design triggers: ${label}`, (n) => { const input = { text: make(n) }; return () => decideDesignTriggers(input, DEFAULT_CONFIG); });
+});
+
+test('design triggers: boundary probes on planJob (Boundary probes)', () => {
+  const PASS = [false, false, []];
+  const hold = (entry) => [true, true, [entry]];
+  const kw = TRIG_SC;
+  const file = (by) => ({ kind: 'surface', match: 'data', by });
+  const rows = [
+    [{ text: 'Rename the orders page' }, PASS],
+    [{ text: 'schema change, then another schema change' }, hold(kw)],
+    [{ text: 'schemachange' }, PASS],
+    [{ text: 'the schema changelog' }, PASS],
+    [{ text: 'Plan: SCHEMA-Change' }, hold(kw)],
+    [{ text: 'a schema change.' }, hold(kw)],
+    [{ files: ['src/orders.js'] }, PASS],
+    [{ files: ['db/migrations/a.sql', 'db/migrations/b.sql'] }, hold(file('db/migrations/a.sql'))],
+    [{ files: ['db/migrations.md'] }, PASS],
+    [{ files: ['migrations/a.rb'] }, hold(file('migrations/a.rb'))],
+    [{ files: ['db/migrations/nested/a.rb'] }, hold(file('db/migrations/nested/a.rb'))],
+    [{ surfaces: ['logic'] }, PASS],
+    [{ surfaces: ['data', 'data'] }, hold(TRIG_DATA)],
+    [{ surfaces: ['Data'] }, PASS],
+    [{ surfaces: ['auth'] }, hold({ kind: 'surface', match: 'auth', by: 'classification' })],
+    [{ surfaces: ['pii'] }, PASS],
+  ];
+  for (const [change, expected] of rows) {
+    const p = planJob({ ...TRIG_LOW, files: [], text: '', ...change }, DEFAULT_CONFIG);
+    assert.deepEqual([p.design, p.planReview, p.designTriggers], expected, JSON.stringify(change));
+  }
 });

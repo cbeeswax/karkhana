@@ -61,10 +61,12 @@ export const DEFAULT_CONFIG = {
     performance: { surfaces: ['perf'] },
     // The gate adds the simplification reviewer when the diff has at least this many changed lines (the gate's count: added plus removed, slop.generated left out). null turns it off.
     simplification: { minLines: 600 },
+    // The gate sends a job back to design, spec and a human plan review when its diff adds one of these surfaces the job did not have (decideReroute's added.redesign). [] turns it off.
+    redesign: { surfaces: ['data'] },
     // Who reviews a round that only resolved a conflict with a moved base (see decidePanel).
     conflictOnly: ['code'],
   },
-  // Which changed paths touch which surface. The gate adds a surface (and the reviewers it routes) that the job's classification (intake's or a pre-scoped ticket's) missed.
+  // Which paths touch which surface. When a job is planned, its expected files' surfaces feed the designTriggers surfaces trigger. The gate adds a surface (and the reviewers it routes) that the job's classification (intake's or a pre-scoped ticket's) missed.
   // Matching ignores case. Only keys in SURFACES count; a project's list replaces the default for that surface.
   surfacePaths: {
     deps: ['**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock',
@@ -82,8 +84,9 @@ export const DEFAULT_CONFIG = {
       '**/*.svelte', '**/components/**', '**/templates/**'],
     docs: ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.adoc', '**/docs/**'],
   },
-  // The fast lane (decideFastLane): a job of one of these types, risk and pain low, docs only, gets no design stage (unless its bug recurred: decideRecurrence), no spec
-  // check (unless frontPage adds it to a docs job) and one reviewer. At the gate each changed path must match `paths` and none
+  // The fast lane (decideFastLane): a job of one of these types, risk and pain low, docs only, gets no design stage (unless
+  // designTriggers adds one), no spec check (unless frontPage adds it to a docs job) and one reviewer; a bug that recurred
+  // (decideRecurrence) gets the design stage too. At the gate each changed path must match `paths` and none
   // of `exclude` (behaviour-bearing prose).
   fastLane: {
     types: ['docs', 'chore'],
@@ -91,8 +94,8 @@ export const DEFAULT_CONFIG = {
     exclude: ['.github/**', '**/.*/**', '**/agents/**', '**/commands/**', '**/skills/**', '**/prompts/**', '**/AGENTS.md', '**/AGENTS.override.md',
       '**/CLAUDE.md', '**/GEMINI.md', '**/SKILL.md', '**/*.agent.md', '**/*prompt.md', '**/*.instructions.md'],
   },
-  // What kind of job it is decides how it is built. `design: 'auto'` runs the design stage when
-  // the job is not low risk or is expensive to reverse.
+  // What kind of job it is decides how it is built. `design: 'auto'` runs the design stage when the job is not low risk or
+  // is expensive to reverse; a design trigger (designTriggers) adds it whatever `design` says.
   playbooks: {
     feature: {
       design: 'auto',
@@ -148,6 +151,15 @@ export const DEFAULT_CONFIG = {
   // Front-page files: root globs, case ignored. A docs job whose expected files include one gets the spec check, even in the
   // fast lane, and its spec check's questions go to a human (planJob, autoAnswerHeld). [] turns it off.
   frontPage: ['README.md'],
+  // A job whose classification, expected files or issue text hits one of these gets the design stage and a human plan review,
+  // whatever its type, risk, pain or lane (decideDesignTriggers). [] turns that trigger off; a list with any invalid entry
+  // falls back to its default.
+  designTriggers: {
+    paths: [],
+    surfaces: ['data', 'auth'],
+    keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
+      'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
+  },
   slop: {
     mode: 'fail',
     maxDiffLines: 800,
@@ -332,6 +344,8 @@ export const DEFAULT_CONFIG = {
       'missingKnownGaps',
       'knownGapsPath',
       'missingRootCause',
+      'designTriggers',
+      'decideDesignTriggers',
       'decideRecurrence',
       'escalateAt',
     ],
@@ -609,9 +623,10 @@ export function jobOnlyFindings(main, own) {
 }
 
 /**
- * Is this job in the fast lane: no design stage (unless its bug recurred: decideRecurrence), one reviewer (code), and no spec check unless planJob's front-page rule
- * adds one? Decided from type, risk, pain and surfaces, and at the gate also from the changed paths (`files`): each must
- * be trivial, that is under fastLane.paths, outside fastLane.exclude, approval.escalatePaths and the charter, and of no
+ * Is this job in the fast lane: no design stage unless a design trigger adds one (planJob), one reviewer (code), and no
+ * spec check unless planJob's front-page rule adds one? A bug that recurred (decideRecurrence) also gets the design stage.
+ * Decided from type, risk, pain and surfaces, and at the gate also from the changed paths (`files`): each must be
+ * trivial, that is under fastLane.paths, outside fastLane.exclude, approval.escalatePaths and the charter, and of no
  * surface but docs. Never throws; anything it cannot read keeps the job out of the lane.
  */
 export function decideFastLane(input, cfg = DEFAULT_CONFIG) {
@@ -711,6 +726,7 @@ export function surfacesFromPaths(files, cfg = DEFAULT_CONFIG) {
  * size rule added nothing).
  * A fast-lane job whose diff has a path that is not trivial gains the logic surface for those paths and leaves the lane
  * (added.leftLane), so route() brings back the reviewers the lane dropped.
+ * A diff that adds a surface listed in routing.redesign.surfaces (redesignSurfaces) also sets added.redesign, { rule: 'surprise-surface', surfaces }, and, when job.plan.stages is a list, adds the design, spec check (when cfg.specReview is on) and human plan review stages that list lacks; the gate then sends the job back to design (absent when nothing listed was added).
  */
 export function decideReroute({ job, files, lines } = {}, cfg = DEFAULT_CONFIG) {
   const surfaces = Array.isArray(job?.surfaces) ? [...job.surfaces] : [];
@@ -734,12 +750,37 @@ export function decideReroute({ job, files, lines } = {}, cfg = DEFAULT_CONFIG) 
   const model = Object.hasOwn(models, cls.risk) && typeof models[cls.risk] === 'string' ? models[cls.risk] : models.medium;
   const addedReviewers = size ? [...bySurface, { name: 'simplification', model, because: ['size'] }] : bySurface;
   const all = [...reviewers, ...addedReviewers.map((r) => ({ name: r.name, model: r.model }))];
+  const listed = redesignSurfaces(cfg);
+  const redesign = addedSurfaces.filter((s) => listed.has(s.name)).map(({ name, paths }) => ({ name, paths: [...paths] }));
   const stored = job?.plan?.stages;
   const at = addedReviewers.length && Array.isArray(stored) ? stored.findIndex((s) => typeof s === 'string' && s.startsWith('review (')) : -1;
   const names = all.map((r) => r?.name).filter((n) => typeof n === 'string');
-  const stages = at < 0 ? null : stored.map((s, i) => (i === at ? `review (${names.join(', ')})` : s));
-  const added = { surfaces: addedSurfaces, reviewers: addedReviewers, leftLane, ...(size && { size }) };
+  const reviewed = at < 0 ? null : stored.map((s, i) => (i === at ? `review (${names.join(', ')})` : s));
+  const stages = redesign.length && Array.isArray(stored) ? returnStages(reviewed || stored, cfg) : reviewed;
+  const added = {
+    surfaces: addedSurfaces, reviewers: addedReviewers, leftLane, ...(size && { size }),
+    ...(redesign.length && { redesign: { rule: 'surprise-surface', surfaces: redesign } }),
+  };
   return { surfaces: after, reviewers: all, stages, added };
+}
+
+/** The surfaces in routing.redesign.surfaces that are SURFACES names, compared exactly; empty for any other shape. */
+function redesignSurfaces(cfg) {
+  const section = isPlain(cfg.routing) && isPlain(cfg.routing.redesign) ? cfg.routing.redesign.surfaces : undefined;
+  return new Set(Array.isArray(section) ? section.filter((s) => typeof s === 'string' && SURFACES.includes(s)) : []);
+}
+
+/** A copy of a plan's stages with the ones a return to design runs before the rebuild, each added only when absent and its anchor is there. */
+function returnStages(stages, cfg) {
+  const out = [...stages];
+  const insert = (stage, anchor, offset) => {
+    const i = out.indexOf(anchor);
+    if (!out.includes(stage) && i >= 0) out.splice(i + offset, 0, stage);
+  };
+  insert('design', 'spec', 0);
+  if (cfg.specReview) insert('spec check', 'spec', 1);
+  insert('human plan review', 'build', 0);
+  return out;
 }
 
 /** The size reason of decideReroute: { lines, minLines } when `eligible` and the count reaches routing.simplification.minLines, else null. */
@@ -750,12 +791,17 @@ function sizeReason(lines, cfg, eligible) {
   return eligible && count(lines) && count(minLines) && lines >= minLines ? { lines, minLines } : null;
 }
 
-/** The body of a gate file's "## Re-route" section: what decideReroute added and why (a surface, or the diff's size), and whether the job left the fast lane. */
+/**
+ * The body of a gate file's "## Re-route" section: what decideReroute added and why (a surface, or the diff's size), whether the job left the fast lane, and whether it was sent back to design. Paths have LINE_BREAKERS replaced with a space.
+ */
 export function renderReroute(added) {
   const surfaces = added?.surfaces || [];
   const size = isPlain(added?.size) ? added.size : null;
   if (!surfaces.length && !size) return 'Nothing added: the diff touches no surface this job lacks.';
-  const paths = (p) => (p.length > 5 ? `${p.slice(0, 5).join(', ')}, and ${p.length - 5} more` : p.join(', '));
+  const paths = (p) => {
+    const clean = p.map((x) => String(x).replace(LINE_BREAKERS, ' '));
+    return clean.length > 5 ? `${clean.slice(0, 5).join(', ')}, and ${clean.length - 5} more` : clean.join(', ');
+  };
   const logic = added.leftLane === true ? surfaces.find((s) => s.name === 'logic') : undefined;
   const lane = logic ? [`The job leaves the fast lane: ${paths(logic.paths)} are not trivial docs.`] : [];
   const reviewers = (added.reviewers || []).filter((r) => !size || r.name !== 'simplification');
@@ -764,12 +810,17 @@ export function renderReroute(added) {
     : reviewers.length ? reviewers.map((r) => `Reviewer added: ${r.name}, because of ${r.because.join(', ')}.`)
       : [size ? `No reviewer is routed from ${from}.` : `No reviewer added: no reviewer is routed from ${from}.`];
   const bySize = size ? [`Reviewer added: simplification, because the diff has ${size.lines} changed lines (at least routing.simplification.minLines, ${size.minLines}).`] : [];
-  return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize].join('\n');
+  const returned = isPlain(added.redesign) && Array.isArray(added.redesign.surfaces)
+    ? added.redesign.surfaces.filter((s) => isPlain(s) && typeof s.name === 'string' && Array.isArray(s.paths)) : [];
+  const back = returned.length ? [`Sent back to design: the plan did not cover ${returned.map((s) => `${s.name} (${paths(s.paths.filter((p) => typeof p === 'string'))})`).join(', ')}.`
+    + ' The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'] : [];
+  return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize, ...back].join('\n');
 }
 
 /**
- * Does this job's risk and pain, under the planReview setting, stop it for a human to approve the plan before any code is
- * written? planJob also adds a plan review for an escalated recurrence (decideRecurrence).
+ * Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks
+ * for one when a design trigger fires, unless planReview is 'never'. It also adds one for an escalated recurrence
+ * (decideRecurrence), whatever planReview says.
  */
 export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
   if (cfg.planReview === 'always') return true;
@@ -778,14 +829,13 @@ export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
 }
 
 /**
- * Is a human plan review still ahead of this job: its plan (from intake or a pre-scoped ticket) has one (`job.planReview`) or the config now asks for one,
- * and nobody has approved the plan yet? A later config change can add a plan review but never cancel a planned one.
+ * Is a human plan review still ahead of this job: its plan (from intake or a pre-scoped ticket) has one, or the gate's return to design set one (job.planReview), or the config now asks for one, and nobody has approved the plan yet? A later config change can add a plan review but never cancel a planned one.
  */
 export function planReviewAhead(job, cfg = DEFAULT_CONFIG) {
   return (job.planReview || needsPlanReview(job, cfg)) && !job.planApproved;
 }
 
-const BEFORE_CODE = 'because a human reviews the plan before any code is written';
+const BEFORE_CODE = 'because a human reviews the plan before the job builds';
 /**
  * What the factory says about the protected-path reasons it did not hold for (afterGrill's `waived`): `comment` (public
  * issue) gives only their count, since a reason quotes grill text that can hold a local path; `report` (console) and
@@ -3322,6 +3372,13 @@ export const TRANSCRIPT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MODEL_ID = /^[a-z0-9.-]{1,64}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const isIsoTime = (v) => typeof v === 'string' && ISO_TIME.test(v);
+// Who ran an agent: names and a version from flags or a transcript, and the sha256 of the brief it read.
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/;
+const CLI_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+const CLI_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/;
+const BRIEF_HASH = /^[0-9a-f]{64}$/;
+const fits = (shape, v) => typeof v === 'string' && shape.test(v);
+const ownField = (holder, key) => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);
 
 // Keys of usage buckets are free text (a stage, a model id), so an entry is created only when the
 // object has no own key of that name, and defined rather than assigned: `constructor` must not find
@@ -3336,7 +3393,7 @@ function own(obj, key, init) {
  * with a message id and a usage object count, and only the fields named here are read, so no text
  * of the conversation can reach factory state. A line whose id, model or time is not of a safe shape
  * is skipped, as an unparsable line is. One message id is counted once, with the values of its last
- * line, at the position of its first.
+ * line, at the position of its first. Each message also keeps its line's version when it has the CLI-version shape, else null.
  */
 export function parseTranscriptUsage(lines) {
   const byId = new Map();
@@ -3357,6 +3414,7 @@ export function parseTranscriptUsage(lines) {
       input: tokenCount(u.input_tokens), output: tokenCount(u.output_tokens), cacheRead: tokenCount(u.cache_read_input_tokens), cacheWrite: tokenCount(u.cache_creation_input_tokens),
       cacheWrite1h: tokenCount(isPlainObject(u.cache_creation) ? u.cache_creation.ephemeral_1h_input_tokens : 0),
       fast: u.speed === 'fast', usGeo: u.inference_geo === 'us',
+      version: fits(CLI_VERSION, entry.version) ? entry.version : null,
     });
   }
   const counted = (m) => m.input + m.output + m.cacheRead + m.cacheWrite > 0;
@@ -3392,8 +3450,9 @@ export function sliceAfterMark(messages, mark) {
  * One usage record per model in the slice, models in first-seen order. Records are built key by key,
  * never by spreading a parsed object, so a new transcript field cannot leak into job.json.
  * The call's `ms` goes on its first record only, so a sum over `ms` counts the run once.
+ * Each record carries its own copy of the run's identity (identity), and the slice the time of its first message (firstAt).
  */
-export function usageRecords(messages, { stage, session, agent = null, ms = null, now = new Date().toISOString() }) {
+export function usageRecords(messages, { stage, session, agent = null, ms = null, identity = null, now = new Date().toISOString() }) {
   if (!messages?.length) return [];
   const first = messages[0];
   const last = messages.at(-1);
@@ -3411,7 +3470,8 @@ export function usageRecords(messages, { stage, session, agent = null, ms = null
     input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, cacheWrite1h: t.cacheWrite1h,
     ...(t.fast || t.usGeo ? { premium: { fast: t.fast, usGeo: t.usGeo } } : {}),
     messages: t.messages, run: `${session}:${agent ?? 'main'}:${last.id}`,
-    slice: { session, agent, firstMessageId: first.id, lastMessageId: last.id, lastAt: last.at, lastContext },
+    slice: { session, agent, firstMessageId: first.id, lastMessageId: last.id, firstAt: first.at, lastAt: last.at, lastContext },
+    identity: readIdentity(identity),
     ms: i === 0 ? ms : null, recordedAt: now,
   }));
 }
@@ -3451,16 +3511,101 @@ function addToBucket(b, r, pricing) {
   b.unpriced[model] = own(b.unpriced, model, () => 0) + tokenCount(r.input) + tokenCount(r.output) + tokenCount(r.cacheRead) + tokenCount(r.cacheWrite);
 }
 
-/** Usage records summed into one bucket overall, and one per stage and per model, each in first-recorded order. */
+/** Usage records summed into one bucket overall, and one per stage, per model and per CLI (runIdentity), each in first-recorded order. */
 export function summarizeUsage(records, pricing = {}) {
-  const out = { total: usageBucket(), byStage: {}, byModel: {} };
+  const out = { total: usageBucket(), byStage: {}, byModel: {}, byCli: {} };
   for (const r of records || []) {
     if (!isPlainObject(r)) continue;
     addToBucket(out.total, r, pricing);
     addToBucket(own(out.byStage, r.stage || 'unknown', usageBucket), r, pricing);
     addToBucket(own(out.byModel, r.model || 'unknown', usageBucket), r, pricing);
+    addToBucket(own(out.byCli, runIdentity(r).cli, usageBucket), r, pricing);
   }
   return out;
+}
+
+// The four identity fields of a stored or given identity object, each of its shape or unknown (null for the hash).
+function readIdentity(identity) {
+  const name = (shape, key) => (fits(shape, ownField(identity, key)) ? identity[key] : 'unknown');
+  return {
+    agent: name(AGENT_NAME, 'agent'), cli: name(CLI_NAME, 'cli'), cliVersion: name(CLI_VERSION, 'cliVersion'),
+    briefHash: fits(BRIEF_HASH, ownField(identity, 'briefHash')) ? identity.briefHash : null,
+  };
+}
+
+/**
+ * Who ran an agent, from the orchestrator's flags, then the transcript, then `unknown`: a value is used only
+ * when it is a string of its field's shape. `cli` has no transcript source. Warns about a flag that was given
+ * but not used, and about a valid --agent that differs from a valid transcript agent type. Never throws.
+ * input: { flags: { agent, cli, cliVersion }, transcript: { agentType, version } | null, briefHash }.
+ */
+export function resolveRunIdentity(input) {
+  const flags = ownField(input, 'flags');
+  const transcript = ownField(input, 'transcript');
+  const warnings = [];
+  const pick = (shape, key, flag, fromTranscript) => {
+    const given = ownField(flags, key);
+    if (fits(shape, given)) return given;
+    if (given !== undefined) warnings.push(`Warning: the --${flag} value is not of the expected shape; it was not recorded.`);
+    const found = fromTranscript === null ? undefined : ownField(transcript, fromTranscript);
+    return fits(shape, found) ? found : 'unknown';
+  };
+  const identity = {
+    agent: pick(AGENT_NAME, 'agent', 'agent', 'agentType'),
+    cli: pick(CLI_NAME, 'cli', 'cli', null),
+    cliVersion: pick(CLI_VERSION, 'cliVersion', 'cli-version', 'version'),
+    briefHash: fits(BRIEF_HASH, ownField(input, 'briefHash')) ? input.briefHash : null,
+  };
+  const flagAgent = ownField(flags, 'agent');
+  const agentType = ownField(transcript, 'agentType');
+  if (fits(AGENT_NAME, flagAgent) && fits(AGENT_NAME, agentType) && flagAgent !== agentType && flagAgent !== agentType.slice(agentType.lastIndexOf(':') + 1)) {
+    warnings.push(`Warning: --agent ${flagAgent} differs from the transcript's agent type ${agentType}; ${flagAgent} was recorded.`);
+  }
+  return { identity, warnings };
+}
+
+// The brief file in a job folder that the agent of each stage reads. Read only through Object.hasOwn.
+const STAGE_BRIEFS = {
+  intake: 'brief-intake.md', design: 'brief-design.md', spec: 'brief-spec.md', grill: 'brief-grill.md',
+  build: 'brief-builder.md', review: 'brief-reviewers.md', approve: 'brief.md', decompose: 'brief.md',
+};
+
+/** The brief file the agent of `stage` reads, or null for a stage without one and for any non-string. Never throws. */
+export function briefFileFor(stage) {
+  return typeof stage === 'string' && Object.hasOwn(STAGE_BRIEFS, stage) ? STAGE_BRIEFS[stage] : null;
+}
+
+/**
+ * The one reader of a usage record's identity: agent, cli, cliVersion and briefHash from `identity` (unknown,
+ * or null for the hash, when absent or not of their shape, as in records written before #104), and the run's
+ * start and end from `slice.firstAt` and `slice.lastAt` when they are ISO times, else null. Never throws.
+ */
+export function runIdentity(record) {
+  const slice = ownField(record, 'slice');
+  const time = (key) => (isIsoTime(ownField(slice, key)) ? slice[key] : null);
+  return { ...readIdentity(ownField(record, 'identity')), startedAt: time('firstAt'), endedAt: time('lastAt') };
+}
+
+/**
+ * One row per distinct (stage, agent, cli, cliVersion), in first-seen order: the distinct models, and the number
+ * of runs (distinct `run` strings of transcript records, plus one per other record). Never throws.
+ */
+export function runsByStage(records) {
+  const rows = new Map();
+  for (const r of Array.isArray(records) ? records : []) {
+    if (!isPlain(r)) continue;
+    const stage = typeof r.stage === 'string' && r.stage ? r.stage : 'unknown';
+    const { agent, cli, cliVersion } = runIdentity(r);
+    const key = JSON.stringify([stage, agent, cli, cliVersion]);
+    if (!rows.has(key)) rows.set(key, { row: { stage, agent, cli, cliVersion, models: [], runs: 0 }, runs: new Set() });
+    const { row, runs } = rows.get(key);
+    const model = typeof r.model === 'string' && r.model ? r.model : 'unknown';
+    if (!row.models.includes(model)) row.models.push(model);
+    if (r.source === 'transcript' && typeof r.run === 'string') {
+      if (!runs.has(r.run)) { runs.add(r.run); row.runs++; }
+    } else row.runs++;
+  }
+  return [...rows.values()].map(({ row }) => row);
 }
 
 // ---------------------------------------------------------------- job timeline
@@ -4702,36 +4847,121 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
 
 // ---------------------------------------------------------------- planning a job
 
+const DESIGN_TRIGGER_LISTS = ['paths', 'surfaces', 'keywords'];
+
+/** A keyword's or a text's words: its lower-cased maximal runs of Unicode letters and digits; every other character separates. */
+const triggerWords = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Is `x` a usable entry of the designTriggers list `key`? */
+function designTriggerEntry(key, x) {
+  if (typeof x !== 'string' || !x) return false;
+  if (key === 'surfaces') return SURFACES.includes(x);
+  if (key === 'keywords') return triggerWords(x).length > 0;
+  return true;
+}
+
+/** The effective designTriggers lists: each as given when every entry is usable ([] turns it off), else its default. */
+function designTriggerLists(raw) {
+  const lists = {};
+  for (const key of DESIGN_TRIGGER_LISTS) {
+    const list = isPlain(raw) ? raw[key] : undefined;
+    lists[key] = Array.isArray(list) && list.every((x) => designTriggerEntry(key, x)) ? list : DEFAULT_CONFIG.designTriggers[key];
+  }
+  return lists;
+}
+
+/**
+ * Which design triggers (cfg.designTriggers) a job hits when it is planned: a `paths` glob matching one of its expected
+ * `files` (case ignored), a `surfaces` entry its classification names or its files map to (surfacePaths), or a `keywords`
+ * phrase whose words appear in a row in its issue `text`. Gives `{ fired, triggers }`, paths then surfaces then keywords,
+ * each in config order and each configured string once. Never throws: anything it cannot read fires nothing.
+ */
+export function decideDesignTriggers(input, cfg = DEFAULT_CONFIG) {
+  try {
+    const plain = isPlain(input);
+    const rawSurfaces = plain ? input.surfaces : undefined;
+    const rawFiles = plain ? input.files : undefined;
+    const rawText = plain ? input.text : undefined;
+    const surfaces = Array.isArray(rawSurfaces) ? rawSurfaces.filter((x) => typeof x === 'string') : [];
+    const files = Array.isArray(rawFiles) ? rawFiles.filter((f) => typeof f === 'string' && f) : [];
+    const text = typeof rawText === 'string' ? rawText : '';
+    const lists = designTriggerLists(isPlain(cfg) ? cfg.designTriggers : undefined);
+    const sp = isPlain(cfg) ? cfg.surfacePaths : undefined;
+    const triggers = [];
+    for (const glob of new Set(lists.paths)) {
+      const re = globToRegExp(glob, { ignoreCase: true });
+      const by = files.find((f) => re.test(f.replace(/\\/g, '/')));
+      if (by !== undefined) triggers.push({ kind: 'path', match: glob, by });
+    }
+    const mapped = surfacesFromPaths(files, { surfacePaths: isPlain(sp) ? sp : DEFAULT_CONFIG.surfacePaths });
+    for (const surface of new Set(lists.surfaces)) {
+      const by = surfaces.includes(surface) ? 'classification' : mapped.find((m) => m.surface === surface)?.paths[0];
+      if (by !== undefined) triggers.push({ kind: 'surface', match: surface, by });
+    }
+    const words = ` ${triggerWords(text).join(' ')} `;
+    for (const keyword of new Set(lists.keywords)) {
+      if (words.includes(` ${triggerWords(keyword).join(' ')} `)) triggers.push({ kind: 'keyword', match: keyword, by: 'issue' });
+    }
+    return { fired: triggers.length > 0, triggers };
+  } catch {
+    return { fired: false, triggers: [] };
+  }
+}
+
+/** The design triggers that fired, as one line: `path <match> (<by>)`, `surface <match> (<by>)`, `keyword "<match>"`. '' when none is readable. Never throws. */
+export function designTriggerText(triggers) {
+  try {
+    if (!Array.isArray(triggers)) return '';
+    const flat = (s) => s.replace(LINE_BREAKERS, ' ');
+    const parts = [];
+    for (const t of triggers) {
+      if (!isPlain(t)) continue;
+      const { kind, match, by } = t;
+      if (typeof match !== 'string' || !match) continue;
+      if (kind === 'keyword') parts.push(`keyword "${flat(match)}"`);
+      else if ((kind === 'path' || kind === 'surface') && typeof by === 'string' && by) parts.push(`${kind} ${flat(match)} (${flat(by)})`);
+    }
+    return parts.join(', ');
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Turns a classification (intake's, or a pre-scoped ticket's) into the job's whole plan: which stages run, who reviews,
  * how the work should be approached, and which skills fit. Decided once, in code. A fast-lane job (decideFastLane) has
- * no design stage, whatever its playbook says, unless its bug recurred, and no spec check unless the front-page rule adds one: a docs job whose
- * `files` include a front-page file (frontPageFiles) gets the spec check whenever cfg.specReview is on, and `frontPage`
- * lists those files ([] otherwise). `lane` and `frontPage` are decisions; acceptedPlan stores `frontPage` only when it
- * is non-empty. A plan whose recurrence is escalated (decideRecurrence) has the design stage and a plan review whatever
- * the rest says, even under planReview 'never' and in the fast lane; a fast-lane job still has no spec check (unless
- * the front-page rule adds one) and keeps its one reviewer.
+ * no design stage, whatever its playbook says, unless a design trigger fires: when decideDesignTriggers finds one in
+ * `surfaces`, `files` or `text`, the plan has the design stage whatever the type, risk, pain or lane, and a plan review
+ * unless cfg.planReview is 'never'; `designTriggers` lists what fired ([] otherwise). A fast-lane job has no spec check
+ * unless the front-page rule adds one: a docs job whose `files` include a front-page file (frontPageFiles) gets the spec
+ * check whenever cfg.specReview is on, and `frontPage` lists those files ([] otherwise). `lane`, `designTriggers` and
+ * `frontPage` are decisions; acceptedPlan stores `frontPage` and `designTriggers` only when each is non-empty. A plan
+ * whose recurrence is escalated (decideRecurrence) has the design stage and a plan review whatever the rest says, even
+ * under planReview 'never' and in the fast lane; a fast-lane job still has no spec check (unless the front-page rule
+ * adds one) and keeps its one reviewer.
  */
-export function planJob({ type, risk, pain, surfaces = [], files = [], recurrence = null }, cfg = DEFAULT_CONFIG) {
+export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null }, cfg = DEFAULT_CONFIG) {
   const pb = cfg.playbooks[type] || cfg.playbooks.feature;
   const lane = decideFastLane({ type, risk, pain, surfaces }, cfg).lane;
   const escalated = isPlain(recurrence) && recurrence.escalated === true;
-  const design = escalated || (!lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design)));
+  const { fired, triggers: designTriggers } = decideDesignTriggers({ surfaces, files, text }, cfg);
+  const design = escalated || fired || (!lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design)));
   const frontPage = type === 'docs' && cfg.specReview ? frontPageFiles(files, cfg) : [];
   const specCheck = Boolean(cfg.specReview) && (frontPage.length > 0 || (!lane && pb.specCheck !== false));
   const reviewers = route({ type, risk, pain, surfaces }, cfg);
-  const planReview = escalated || needsPlanReview({ risk, pain }, cfg);
+  const planReview = escalated || needsPlanReview({ risk, pain }, cfg) || (fired && cfg.planReview !== 'never');
   const stages = ['intake', ...(design ? ['design'] : []), 'spec', ...(specCheck ? ['spec check'] : []), ...(planReview ? ['human plan review'] : []), 'build', 'gate', `review (${reviewers.map((r) => r.name).join(', ')})`, 'approve'];
-  return { design, specCheck, lane, planReview, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, frontPage };
+  return { design, specCheck, lane, planReview, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, designTriggers, frontPage };
 }
 
 /**
  * What an accepted classification assigns a job: the job fields, in the order commands.intake has always written them,
  * and the stage it moves to. Used by intake's accept and by a pre-scoped ticket's child. Assumes a valid classification.
  * `files` are the job's expected files (jobFiles); plan.frontPage is stored, after stages, only when planJob's frontPage is non-empty.
+ * `text` is the issue's title and body; plan.designTriggers is stored, after frontPage, only when planJob's designTriggers is non-empty.
  * With a history ({ self, jobs, at }), a bug's recurrence (decideRecurrence) is stored after plan and can force the design stage and the plan review.
  */
-export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], history = null) {
+export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], text = '', history = null) {
   const { type, risk, pain, surfaces } = classification;
   let recurrence = null;
   if (isPlain(history)) {
@@ -4739,13 +4969,13 @@ export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], h
     const subject = { id: self.id ?? null, issue: self.issue ?? null, sourceKey: self.sourceKey ?? null, type, files };
     recurrence = decideRecurrence(subject, history.jobs, cfg, history.at);
   }
-  const plan = planJob({ type, risk, pain, surfaces, files, recurrence }, cfg);
-  const { design, specCheck, autoMerge, approach, skills, stages, frontPage } = plan;
+  const plan = planJob({ type, risk, pain, surfaces, files, text, recurrence }, cfg);
+  const { design, specCheck, autoMerge, approach, skills, stages, frontPage, designTriggers } = plan;
   return {
     stage: design ? 'design' : 'spec',
     fields: {
       type, risk, pain, surfaces: [...surfaces], reviewers: plan.reviewers, planReview: plan.planReview,
-      plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}) },
+      plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}), ...(designTriggers.length ? { designTriggers } : {}) },
       ...(recurrence ? { recurrence } : {}),
     },
   };
@@ -4759,14 +4989,17 @@ const PLAN_FAILED = 'No plan could be made from this classification with the cur
  * then planned as an accepted intake would plan it (acceptedPlan), minus the intake stage, and marked classifiedBy
  * 'decompose'. Otherwise it runs intake: rule no-classification, invalid-classification (with the problems), or
  * plan-failed when the config cannot plan it. Its expected files are the paths its `body` names (pathsIn), so a docs
- * ticket naming a front-page file gets the spec check. history is passed to acceptedPlan. Never throws.
+ * ticket naming a front-page file gets the spec check. Its text, for the design triggers (decideDesignTriggers), is its `title` and `body`, joined by a line feed.
+ * history is passed to acceptedPlan. Never throws.
  */
 export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null) {
   try {
     if (!isPlain(ticket) || !Object.hasOwn(ticket, 'classification') || ticket.classification === undefined) return { skip: false, rule: 'no-classification' };
     const problems = classificationProblems(ticket.classification);
     if (problems.length) return { skip: false, rule: 'invalid-classification', problems };
-    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof ticket.body === 'string' ? pathsIn(ticket.body) : [], history);
+    const { title, body } = ticket;
+    const text = [title, body].filter((s) => typeof s === 'string').join('\n');
+    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof body === 'string' ? pathsIn(body) : [], text, history);
     const stages = fields.plan.stages.filter((s, i) => !(i === 0 && s === 'intake'));
     return { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages }, classifiedBy: 'decompose' } };
   } catch {
@@ -4779,8 +5012,9 @@ export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null)
  * records the issue as a child (`children[key] === issue`), no job has run for the issue yet, and the classification
  * that job recorded beside it (`childClassifications[key]`) passes decideTicketIntake. Otherwise it falls back to
  * intake: no-parent, ambiguous-parent, already-run, no-classification, decideTicketIntake's own refusals, or
- * lookup-failed when reading the jobs throws. It reads only the jobs and history, never the issue's text itself; history
- * (whose self.sourceKey is the body's Factory-Source key, sourceKeyOf) is passed to acceptedPlan. Never throws.
+ * lookup-failed when reading the jobs throws. It reads only the jobs, never the issue's text, so only the recorded
+ * surfaces can fire a design trigger. history (whose self.sourceKey is the body's Factory-Source key, sourceKeyOf) is
+ * passed to acceptedPlan. Never throws.
  */
 export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, history = null) {
   try {
@@ -5625,14 +5859,25 @@ export function recurrenceComment(recurrence) {
 
 const PLAN_REVIEW_REASON = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
 
-/** Why a job waits for a human to approve its plan; an escalated recurrence adds that its earlier fixes did not hold. Never throws. */
+/**
+ * The reason the spec acceptance blocks with for a plan review. After a return to design (the newest job.reroutes entry
+ * whose redesign names a surface) it names the surprise and says the code is on the branch; otherwise the first-pass text.
+ * An escalated recurrence adds that its earlier fixes did not hold. Never throws.
+ */
 export function planReviewReason(job) {
   try {
     if (!isPlain(job)) return PLAN_REVIEW_REASON;
+    const entries = Array.isArray(job.reroutes) ? job.reroutes : [];
+    const named = (e) => (isPlain(e) && Array.isArray(e.redesign) ? [...new Set(e.redesign.filter((s) => typeof s === 'string' && SURFACES.includes(s)))] : []);
+    const names = entries.map(named).findLast((n) => n.length);
+    const reason = names
+      ? `Plan review: the gate sent this job back to design because the build touched ${names.join(', ')}, which the plan did not cover.`
+        + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.'
+      : PLAN_REVIEW_REASON;
     const r = shownRecurrence(job.recurrence);
-    if (!r || r.escalated !== true || r.count < 1) return PLAN_REVIEW_REASON;
+    if (!r || r.escalated !== true || r.count < 1) return reason;
     const list = fixList(r.fixes);
-    return `${PLAN_REVIEW_REASON} This bug came back after ${r.count} earlier fix${r.count === 1 ? '' : 'es'}${list ? ` (${list})` : ''}: they did not hold.`;
+    return `${reason} This bug came back after ${r.count} earlier fix${r.count === 1 ? '' : 'es'}${list ? ` (${list})` : ''}: they did not hold.`;
   } catch {
     return PLAN_REVIEW_REASON;
   }
@@ -5658,7 +5903,10 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
   const listsWaiting = waiting.length ? ' It also lists every lesson waiting for a check, whoever it is for.' : '';
   if (role) lines.push(`This copy is for the ${AGENT_LABEL[role]}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.${listsWaiting}`, '');
   if (plan) {
-    lines.push(`- **Kind of job:** ${job.type}`, `- **Risk:** ${job.risk} | **Cost of reversing the design:** ${job.pain} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'}`, `- **Pipeline:** ${plan.stages.join(' → ')}`, '', '## How to approach this kind of job', '', plan.approach, '');
+    const forcedBy = Array.isArray(plan.designTriggers) ? designTriggerText(plan.designTriggers) : '';
+    lines.push(`- **Kind of job:** ${job.type}`, `- **Risk:** ${job.risk} | **Cost of reversing the design:** ${job.pain} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'}`, `- **Pipeline:** ${plan.stages.join(' → ')}`);
+    if (forcedBy) lines.push(`- **Design forced by:** ${forcedBy}`);
+    lines.push('', '## How to approach this kind of job', '', plan.approach, '');
     const skills = Object.entries(plan.skills).filter(([agent, list]) => !role || (agent === role && list.length));
     if (skills.length) lines.push('## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', ...skills.map(([agent, list]) => `- **${agent}:** ${list.map((s) => `\`${s}\``).join(', ')}`), '');
   } else lines.push('This job has not been through intake yet.', '');
@@ -10083,7 +10331,7 @@ export function autoAnswerCount(job) {
 
 /**
  * Why the factory may not accept this spec check's recommendations itself: `held`, empty when it may. A protected path
- * does not hold while a plan review is ahead (a human reads the plan before any code); it goes to `waived` instead.
+ * does not hold while a plan review is ahead (a human reads the plan before the job builds); it goes to `waived` instead.
  * A job whose stored plan.frontPage lists a front-page file always holds, even while a plan review is ahead.
  */
 function autoAnswerHeld(job, cfg, grill, files = null) {
