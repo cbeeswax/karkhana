@@ -89,6 +89,8 @@ Planted problems detected: 192 of 194; false positives: 0 of 143; replay finding
 
 It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
 
+The agents are measured apart from the code: [evals/RESULTS.md](evals/RESULTS.md) holds the agent eval runs, which score the spec check and the reviewers on cases cut from past jobs, and [docs/production.md](docs/production.md#the-agent-eval-set) says how to run one.
+
 ## Contributing and development
 
 Run `npm test` before you finish, and `npm run bench` when you change the gate, routing, approval rules or briefs. How the repository is laid out and the rules for working in it are in [CLAUDE.md](CLAUDE.md), and the same for Copilot and other agents in [AGENTS.md](AGENTS.md).
