@@ -134,7 +134,9 @@ export const DEFAULT_CONFIG = {
   },
   memory: { maxLessonsInBrief: 12, promoteAfter: 3, sampleCleanJobs: 0.1, retroBatch: 10, retireAfterJobs: 30 },
   // The ticket tracker is the human interface: a trusted person can answer a waiting job in a ticket comment.
-  tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'] },
+  tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' },
+  // Where pull requests are opened, read and merged; hostChoice checks both types.
+  codeHost: { type: 'github' },
   approval: {
     autoMerge: false,
     mergeMethod: 'squash',
@@ -428,6 +430,29 @@ export const DEFAULT_CONFIG = {
   // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
   growth: { overFactor: 2, minExcess: 150 },
 };
+
+/** The tracker and code host implementations a project may choose with `tracker.type` and `codeHost.type` (hostChoice). */
+export const TRACKER_TYPES = ['github', 'fake'];
+export const CODE_HOST_TYPES = ['github'];
+
+/**
+ * The tracker and code host a config chooses: `{ tracker, codeHost, problems }`. An absent type (or a block that is not a
+ * plain object) reads as `github`; a value outside its list gives null and one problem naming the key, the allowed
+ * values and the value as JSON on one line. Never throws for a JSON value.
+ */
+export function hostChoice(cfg) {
+  const problems = [];
+  const pick = (block, allowed) => {
+    const value = isPlain(cfg) && isPlain(cfg[block]) ? cfg[block].type : undefined;
+    if (value === undefined) return 'github';
+    if (typeof value === 'string' && allowed.includes(value)) return value;
+    problems.push(`${block}.type must be one of: ${allowed.join(', ')} (it is ${JSON.stringify(value).replace(LINE_BREAKERS, ' ')}).`);
+    return null;
+  };
+  const tracker = pick('tracker', TRACKER_TYPES);
+  const codeHost = pick('codeHost', CODE_HOST_TYPES);
+  return { tracker, codeHost, problems };
+}
 
 export function mergeConfig(base, over) {
   if (over === undefined) return base;

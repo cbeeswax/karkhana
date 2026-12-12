@@ -15,6 +15,7 @@ import {
   CHECK_OUTPUT_LINES,
   CITATION_LIMITS,
   CODE_DECISION_TITLE,
+  CODE_HOST_TYPES,
   COMMIT_LOG_FORMAT,
   DEFAULT_CONFIG,
   HOST_NEXT_STEP,
@@ -46,6 +47,7 @@ import {
   STALL_STAGES,
   SURFACES,
   TERMINAL,
+  TRACKER_TYPES,
   TRAILER_JOB,
   TRAILER_STAGE,
   acceptedPlan,
@@ -136,6 +138,7 @@ import {
   growthStats,
   growthStatus,
   headAndTail,
+  hostChoice,
   hostWaitDeadline,
   hostWaitSlice,
   inputTokenStats,
@@ -20055,4 +20058,53 @@ test('design triggers: boundary probes on planJob (Boundary probes)', () => {
     const p = planJob({ ...TRIG_LOW, files: [], text: '', ...change }, DEFAULT_CONFIG);
     assert.deepEqual([p.design, p.planReview, p.designTriggers], expected, JSON.stringify(change));
   }
+});
+
+// ---------------------------------------------------------------- the tracker and code host a config chooses (#129)
+
+test('the tracker and code host types and their defaults (#129 AC1)', () => {
+  assert.deepEqual(TRACKER_TYPES, ['github', 'fake']);
+  assert.deepEqual(CODE_HOST_TYPES, ['github']);
+  assert.deepEqual(DEFAULT_CONFIG.tracker, { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' });
+  assert.deepEqual(DEFAULT_CONFIG.codeHost, { type: 'github' });
+  const keys = Object.keys(DEFAULT_CONFIG);
+  assert.equal(keys[keys.indexOf('tracker') + 1], 'codeHost');
+  assert.equal(keys[keys.indexOf('codeHost') + 1], 'approval');
+  assert.equal(keys.at(-1), 'growth');
+});
+
+test('hostChoice reads each type, defaults an absent one to github and names a refused one (#129 AC2)', () => {
+  const both = { tracker: 'github', codeHost: 'github', problems: [] };
+  const badTracker = (shown) => ({ tracker: null, codeHost: 'github', problems: [`tracker.type must be one of: github, fake (it is ${shown}).`] });
+  const rows = [
+    [DEFAULT_CONFIG, both],
+    [{}, both],
+    [{ tracker: null, codeHost: 'github' }, both],
+    [{ tracker: {} }, both],
+    [{ tracker: { type: 'fake' } }, { tracker: 'fake', codeHost: 'github', problems: [] }],
+    [{ tracker: { type: 'jira' } }, badTracker('"jira"')],
+    [{ tracker: { type: 'GitHub' } }, badTracker('"GitHub"')],
+    [{ tracker: { type: 'constructor' } }, badTracker('"constructor"')],
+    [{ tracker: { type: null } }, badTracker('null')],
+    [{ codeHost: { type: 5 } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github (it is 5).'] }],
+    [{ codeHost: { type: 'fake' } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github (it is "fake").'] }],
+    [{ tracker: { type: ['github'] }, codeHost: { type: 'gitlab' } }, { tracker: null, codeHost: null, problems: ['tracker.type must be one of: github, fake (it is ["github"]).', 'codeHost.type must be one of: github (it is "gitlab").'] }],
+  ];
+  for (const [cfg, expected] of rows) assert.deepEqual(hostChoice(cfg), expected, JSON.stringify(cfg));
+});
+
+test('hostChoice never throws and reads a value that is not a plain object as github (#129 AC3)', () => {
+  const both = { tracker: 'github', codeHost: 'github', problems: [] };
+  for (const cfg of [null, [null], 'github', undefined, { tracker: [null] }, 0, true, [], { codeHost: 'gitlab' }]) {
+    assert.deepEqual(hostChoice(cfg), both, JSON.stringify(cfg));
+  }
+});
+
+test('hostChoice shows a type that holds a line breaker on one line (#129 AC4)', () => {
+  const separator = `git${String.fromCharCode(0x2028)}hub`;
+  assert.deepEqual(hostChoice({ tracker: { type: separator } }).problems, ['tracker.type must be one of: github, fake (it is "git hub").']);
+  const feed = `git${String.fromCharCode(10)}hub`;
+  const [problem] = hostChoice({ tracker: { type: feed } }).problems;
+  assert.ok(problem.includes(`git${String.fromCharCode(92)}nhub`), problem);
+  assert.equal(problem.search(LINE_BREAKERS), -1, problem);
 });
