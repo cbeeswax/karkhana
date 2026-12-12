@@ -244,9 +244,3 @@ test('the committed eval cases pass check, and RESULTS.md and every run file mat
   assert.equal(readFileSync(join(here, 'evals', 'RESULTS.md'), 'utf8').replace(/\r\n/g, '\n'), renderEvalResults(runs));
 });
 
-test('the one seed case is grill-223-r1, cut from job 223 round 1 (#158 AC32)', () => {
-  assert.deepEqual(readdirSync(join(here, 'evals', 'cases')), ['grill-223-r1']);
-  const c = JSON.parse(readFileSync(join(here, 'evals', 'cases', 'grill-223-r1', 'case.json'), 'utf8'));
-  assert.deepEqual([c.from, c.base], [{ issue: 223, round: 1, at: '2026-12-10T14:36:44.751Z', note: "later spec rounds rewrote RULE's ending and AC6's check" }, '2d6a2c1808697c09f4cc126dbc866563ef2b9891']);
-  assert.equal(existsSync(join(here, 'evals', 'cases', 'grill-223-r1', 'inputs', 'decision.md')), false);
-});

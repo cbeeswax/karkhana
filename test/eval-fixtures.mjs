@@ -2,14 +2,9 @@
 import { summarizeEvalRun } from '../factory/lib/core.mjs';
 
 export const CASE_G = {
-  format: 1,
-  id: 'grill-demo',
-  stage: 'grill',
-  agent: 'factory-grill',
-  kind: 'planted',
+  format: 1, id: 'grill-demo', stage: 'grill', agent: 'factory-grill', kind: 'planted',
   from: { issue: 7, round: 1, at: '2026-12-01T00:00:00.000Z', note: 'the round-2 spec closed both gaps' },
-  base: '1'.repeat(40),
-  job: { title: 'Demo', type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'] },
+  base: '1'.repeat(40), job: { title: 'Demo', type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'] },
   expected: [
     { key: 'missing-null-row', summary: 'AC2 gives no row for a null input.', terms: [['null'], ['ac2', 'row']], section: 'gap' },
     { key: 'order-unstated', summary: 'The order of the returned list is not stated.', terms: [['order'], ['list', 'rows']] },
@@ -25,22 +20,13 @@ export const GRILL_OUT = [
 ].join('\n');
 
 export const CASE_R = {
-  format: 1,
-  id: 'qa-demo',
-  stage: 'review',
-  agent: 'factory-reviewer-qa',
-  reviewer: 'qa',
-  kind: 'planted',
+  format: 1, id: 'qa-demo', stage: 'review', agent: 'factory-reviewer-qa', reviewer: 'qa', kind: 'planted',
   from: { issue: 9, round: 1, at: '2026-12-01T00:00:00.000Z', note: 'fixed in round 2' },
-  base: '2'.repeat(40),
-  tree: '3'.repeat(40),
-  job: { title: 'Demo', type: 'feature', risk: 'medium', pain: 'low', surfaces: ['logic'] },
-  expected: [
-    {
-      key: 'pending-untested', summary: 'The pending branch of the merge path has no test.', terms: [['pending'], ['test', 'tests', 'untested']],
-      where: [{ path: 'factory/bin/job.mjs', from: 100, to: 120 }],
-    },
-  ],
+  base: '2'.repeat(40), tree: '3'.repeat(40), job: { title: 'Demo', type: 'feature', risk: 'medium', pain: 'low', surfaces: ['logic'] },
+  expected: [{
+    key: 'pending-untested', summary: 'The pending branch of the merge path has no test.', terms: [['pending'], ['test', 'tests', 'untested']],
+    where: [{ path: 'factory/bin/job.mjs', from: 100, to: 120 }],
+  }],
 };
 
 export const CASE_RC = { ...CASE_R, id: 'qa-clean', kind: 'clean', expected: [] };
@@ -69,10 +55,8 @@ export const RUN_INPUT = {
   attempts: [
     { case: 'grill-demo', k: 1, status: 'scored', verdict: grillVerdict, caught: ['missing-null-row', 'order-unstated'], missed: [], findings: 2, unmatched: 0, falseAlarms: 0, formatProblems: 0, identity, tokens: null },
     { case: 'grill-demo', k: 2, status: 'unreadable', verdict: { ...grillVerdict, got: null, right: false }, caught: [], missed: ['missing-null-row', 'order-unstated'], findings: 0, unmatched: 0, falseAlarms: 0, identity, tokens: null },
-    {
-      case: 'qa-clean', k: 1, status: 'scored', verdict: { expected: 'pass', got: 'fail', right: false }, caught: [], missed: [], findings: 2, unmatched: 0, falseAlarms: 2, formatProblems: 0,
-      identity: { ...identity, agent: 'factory-reviewer-qa' }, tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 },
-    },
+    { case: 'qa-clean', k: 1, status: 'scored', verdict: { expected: 'pass', got: 'fail', right: false }, caught: [], missed: [], findings: 2, unmatched: 0, falseAlarms: 2, formatProblems: 0,
+      identity: { ...identity, agent: 'factory-reviewer-qa' }, tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 } },
     { case: 'qa-clean', k: 2, status: 'not-run', verdict: { expected: 'pass', got: null, right: false }, caught: [], missed: [], findings: 0, unmatched: 0, falseAlarms: 0, formatProblems: 0, identity: null, tokens: null },
   ],
 };

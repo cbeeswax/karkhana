@@ -49,11 +49,7 @@ const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8'))
 const firstLine = (err) => String(err?.stderr || err?.message || err).split(/\r?\n/).find((l) => l.trim())?.replace(LINE_BREAKERS, ' ') ?? '';
 
 /** Writes through `<file>.<pid>.tmp` and a rename, so no reader sees half a file. */
-function writeAtomic(path, text) {
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, path);
-}
+const writeAtomic = (path, text) => { writeFileSync(`${path}.${process.pid}.tmp`, text); renameSync(`${path}.${process.pid}.tmp`, path); };
 
 /** Every entry under `dir` that is not a directory, as `{ path, abs, file }`, in code-unit path order; an entry that cannot be read is not a file. */
 function listTree(dir, rel = '') {
@@ -278,7 +274,7 @@ function record(args) {
 
 /** Rewrites evals/RESULTS.md from every evals/runs/*.json. */
 function render() {
-  let names = [];
+  let names;
   try { names = readdirSync(RUNS).filter((n) => n.endsWith('.json')).sort(byCodeUnit); } catch { names = []; }
   writeAtomic(join(ROOT, 'evals', 'RESULTS.md'), renderEvalResults(names.map((n) => readJson(join(RUNS, n)))));
   return 0;

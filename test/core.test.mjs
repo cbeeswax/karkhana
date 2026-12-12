@@ -11548,7 +11548,7 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-3).map((l) => l.split('**')[1]), [
+  assert.deepEqual(gaps.slice(-11, -8).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -19292,7 +19292,7 @@ test('the comments, the builder instructions and the docs describe the attributi
   has('.claude/skills/factory/SKILL.md',
     'When the base branch moved since the build, it merges the base into the job\'s branch first, unless a commit the job added lacks this job\'s trailers, which fails the gate without a merge.');
   const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-9, -3).map((l) => l.split('**')[1]), [
+  assert.deepEqual(gaps.slice(-17, -11).map((l) => l.split('**')[1]), [
     'A commit trailer is a claim.',
     "The landed commit's message is not read back.",
     "Exempt commits carry no trailers, and a person's commit during a build round fails.",

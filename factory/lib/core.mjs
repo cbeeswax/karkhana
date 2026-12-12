@@ -9465,10 +9465,8 @@ export function renderEvidence({ problems, rows, anchors, specProbes }, round) {
   return ['## Acceptance criteria evidence', ...[body.join('\n'), probeLine, list].filter(Boolean).flatMap((part) => ['', part])].join('\n');
 }
 
-/**
- * The verdict word a review's first "# " line outside a fence ends in, lower-cased, or null: trailing white space and
- * `*` are dropped first, by a loop walking back from the line's end, so the time is linear in the line's length.
- */
+/** PASS or FAIL ending a review's first "# " line outside a fence, lower-cased, or null. Trailing white space and `*`
+ * are dropped by a loop walking back from the line's end, so the time is linear in the line's length. */
 function headingVerdict(lines) {
   const line = lines.find((l) => !l.inFence && l.line.startsWith('# '))?.line;
   let end = line?.length ?? 0;
@@ -9528,11 +9526,8 @@ export function reviewFindings(text) {
   return reviewWalk(text).map((f, i) => ({ n: i + 1, repeats: repeatsValue(f.values) }));
 }
 
-/**
- * Each finding of a review file (reviewWalk), with the same `n` as reviewFindings: `title` (the `### ` line without
- * `### `, trimmed), `text` (its lines up to the next finding or the end of the section, trailing blank lines dropped,
- * joined with LF) and `citations` (`{ path, from?, to? }` for each `Where:` line outside a fence). Never throws.
- */
+/** Each finding of a review file (reviewWalk), with reviewFindings' `n`: `title` (the `### ` line's text, trimmed), `text` (its
+ * lines, trailing blank ones dropped, joined with LF) and `citations` (from its `Where:` lines outside fences). Never throws. */
 export function reviewFindingDetails(text) {
   try {
     if (typeof text !== 'string') return [];
@@ -9619,12 +9614,9 @@ function evalOutput(stage, text) {
   };
 }
 
-/**
- * Scores one agent output against an eval case: `{ status, verdict: { expected, got, right }, caught, missed, findings,
- * unmatched, falseAlarms, formatProblems }`. An expected finding is caught when one finding holds a term of every group,
- * as a whole word (evalText, termAt), and meets one of its `where` entries. Status is `scored`, `unreadable` (no
- * output or no verdict) or `invalid-case`. Never throws.
- */
+/** Scores one agent output against an eval case. An expected finding is caught when one finding holds a term of every
+ * group as a whole word (evalText, termAt) and meets one of its `where` entries. Status is `scored`, `unreadable` (no
+ * output or no verdict) or `invalid-case`. Never throws. */
 export function scoreEvalAttempt(evalCase, output) {
   const zero = { findings: 0, unmatched: 0, falseAlarms: 0, formatProblems: 0 };
   const invalid = { status: 'invalid-case', verdict: { expected: null, got: null, right: false }, caught: [], missed: [], ...zero };
@@ -9712,12 +9704,9 @@ function expectedProblems(e, grill) {
   return wrong;
 }
 
-/**
- * What is wrong with one eval case folder: `input` is `{ id, files }`, the folder name and each path under it (forward
- * slashes) mapped to its UTF-8 text, or null when it could not be read. Returns `[{ rule, message }]`, in a fixed order:
- * file contents (secret, personal-data, unreadable-file), case-json (which stops the rest), field, unknown-file and
- * missing-file, kind-expected, expected, duplicate-key, weak-matcher, and last reference-stale. Never throws.
- */
+/** What is wrong with one eval case folder, `{ id, files }`: its name, and each path under it mapped to its UTF-8 text or
+ * null. `[{ rule, message }]` in a fixed order: file contents, case-json (which stops the rest), field, unknown-file,
+ * missing-file, kind-expected, expected, duplicate-key, weak-matcher, reference-stale. Never throws. */
 export function evalCaseProblems(input) {
   const problems = [];
   const add = (rule, message) => problems.push({ rule, message });
@@ -9782,14 +9771,14 @@ export function evalCaseProblems(input) {
   }
 }
 
+/** Adds each count of `counts` to the same field of `into`. */
+const addCounts = (into, counts) => { for (const key of Object.keys(counts)) into[key] += counts[key]; };
+
 /** An eval run file as compareEvalRuns and renderEvalResults read it: format 1, a run name, cases and attempts. */
 const isEvalRun = (r) => isPlain(r) && r.format === 1 && typeof r.run === 'string' && isPlain(r.cases) && Array.isArray(r.attempts);
 
-/**
- * An eval run's numbers from `{ cases, attempts }`: totals, `byAttempt` (per `k`, ascending), `byCase` and `byAgent`
- * (keys in code-unit order). An attempt counts when it is `scored` or `unreadable`; one for an unknown case, or a second
- * one with the same case and `k`, is skipped. Never throws.
- */
+/** An eval run's numbers from `{ cases, attempts }`: totals, `byAttempt`, `byCase` and `byAgent`. An attempt counts when
+ * `scored` or `unreadable`; one for an unknown case, or a repeat of a case and `k`, is skipped. Never throws. */
 export function summarizeEvalRun(input) {
   const totals = () => ({ caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, verdicts: 0, scored: 0, unreadable: 0, unprepared: 0, notRun: 0 });
   try {
@@ -9824,21 +9813,13 @@ export function summarizeEvalRun(input) {
       const alarms = Number.isSafeInteger(a.falseAlarms) && a.falseAlarms > 0 ? a.falseAlarms : 0;
       const clean = c.kind === 'clean' ? 1 : 0;
       const unread = a.status === 'unreadable' ? 1 : 0;
-      Object.assign(out, {
-        caught: out.caught + hits.length, expected: out.expected + keys.length, falseAlarms: out.falseAlarms + alarms, cleanAttempts: out.cleanAttempts + clean,
-        verdictsRight: out.verdictsRight + right, verdicts: out.verdicts + 1, scored: out.scored + 1 - unread, unreadable: out.unreadable + unread,
-      });
+      const found = { caught: hits.length, expected: keys.length, falseAlarms: alarms };
       if (!byK.has(a.k)) byK.set(a.k, { k: a.k, caught: 0, expected: 0, falseAlarms: 0 });
-      const row = byK.get(a.k);
-      Object.assign(row, { caught: row.caught + hits.length, expected: row.expected + keys.length, falseAlarms: row.falseAlarms + alarms });
-      const bc = byCase[a.case];
-      Object.assign(bc, { attempts: bc.attempts + 1, falseAlarms: bc.falseAlarms + alarms, verdictsRight: bc.verdictsRight + right, unreadable: bc.unreadable + unread });
-      for (const k of hits) bc.caught[k]++;
-      const ba = byAgent[String(c.agent)];
-      Object.assign(ba, {
-        attempts: ba.attempts + 1, caught: ba.caught + hits.length, expected: ba.expected + keys.length, falseAlarms: ba.falseAlarms + alarms,
-        cleanAttempts: ba.cleanAttempts + clean, verdictsRight: ba.verdictsRight + right, unreadable: ba.unreadable + unread,
-      });
+      addCounts(byK.get(a.k), found);
+      addCounts(out, { ...found, cleanAttempts: clean, verdictsRight: right, verdicts: 1, scored: 1 - unread, unreadable: unread });
+      addCounts(byCase[a.case], { attempts: 1, falseAlarms: alarms, verdictsRight: right, unreadable: unread });
+      for (const k of hits) byCase[a.case].caught[k]++;
+      addCounts(byAgent[String(c.agent)], { ...found, attempts: 1, cleanAttempts: clean, verdictsRight: right, unreadable: unread });
     }
     return { ...out, byAttempt: [...byK.values()].sort((x, y) => x.k - y.k), byCase, byAgent };
   } catch {
@@ -9846,11 +9827,8 @@ export function summarizeEvalRun(input) {
   }
 }
 
-/**
- * Two eval run files side by side: `{ comparable, reasons, rows, totals }`. Reasons name cases in one run only or
- * changed between them, and a run with 1 attempt per case. Numbers are recomputed with summarizeEvalRun; each side of
- * `totals` also carries its `run` name, for the heading renderEvalComparison writes. Never throws.
- */
+/** Two eval run files side by side, numbers recomputed with summarizeEvalRun. Each side of `totals` also carries its
+ * `run` name, for the heading renderEvalComparison writes. Never throws. */
 export function compareEvalRuns(before, after) {
   const unreadable = (side) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
   try {
