@@ -4665,15 +4665,13 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
       }
     }
     // How many of the subject and the linked records hold each issue and key, for the link words.
-    const held = new Map();
-    const hold = (v) => { if (v !== null) held.set(v, (held.get(v) ?? 0) + 1); };
-    hold(selfIssue === null ? null : `issue:${selfIssue}`);
-    hold(selfKey === null ? null : `key:${selfKey}`);
-    for (const r of linked) { hold(r.issue === null ? null : `issue:${r.issue}`); hold(r.key === null ? null : `key:${r.key}`); }
-    const shared = (v) => v !== null && held.get(v) >= 2;
+    const issueHolders = new Map();
+    const keyHolders = new Map();
+    const tally = (map, v) => { if (v !== null) map.set(v, (map.get(v) ?? 0) + 1); };
+    for (const r of [{ issue: selfIssue, key: selfKey }, ...linked]) { tally(issueHolders, r.issue); tally(keyHolders, r.key); }
     const linkOf = (r) => [
-      ...(shared(r.issue === null ? null : `issue:${r.issue}`) ? ['issue'] : []),
-      ...(shared(r.key === null ? null : `key:${r.key}`) ? ['source'] : []),
+      ...(issueHolders.get(r.issue) >= 2 ? ['issue'] : []),
+      ...(keyHolders.get(r.key) >= 2 ? ['source'] : []),
       ...(childIssues.has(r.issue) || splits.has(r.parent) ? ['parent'] : []),
     ];
     const entry = (r, link, paths) => ({ id: r.id, title: r.title, type: r.type, issue: r.issue, pr: r.pr, prUrl: r.prUrl, outcome: r.stage, at: r.at, link, paths });
