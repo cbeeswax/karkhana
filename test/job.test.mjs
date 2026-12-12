@@ -31,6 +31,7 @@ import {
   renderCodeDecision,
   renderPrescopedIntake,
   repoSizeFrom,
+  runIdentity,
   specSubstance,
   waitingLessonsFor,
 } from '../factory/lib/core.mjs';
@@ -4688,8 +4689,8 @@ test('a job rejected with no mistakes and no sloppy work owes no retro (#242 AC1
 
 // Synthetic transcript lines; nothing is copied from a real transcript.
 let clock = 0;
-const tline = (id, { model = 'claude-opus-5-5', input = 1000, output = 2000, cacheRead = 3000, cacheWrite = 4000, text = 'ok' } = {}) => JSON.stringify({
-  type: 'assistant', timestamp: new Date(Date.UTC(2026, 11, 1, 0, 0, ++clock)).toISOString(),
+const tline = (id, { model = 'claude-opus-5-5', input = 1000, output = 2000, cacheRead = 3000, cacheWrite = 4000, text = 'ok', version } = {}) => JSON.stringify({
+  type: 'assistant', timestamp: new Date(Date.UTC(2026, 11, 1, 0, 0, ++clock)).toISOString(), ...(version === undefined ? {} : { version }),
   message: { id, model, content: [{ type: 'text', text }], usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } },
 });
 function transcripts() {
@@ -4818,7 +4819,7 @@ test('usage --transcript reads the key from the path, and refuses paths, files a
     assert.equal(r.state(id).usage.length, count, 'no failure wrote anything');
     assert.equal(r.job('usage', id, '--stage', 'spec', '--model', 'opus', '--tokens', '500', '--ms', '9').code, 0);
     const legacy = r.state(id).usage.at(-1);
-    assert.deepEqual(Object.keys(legacy), ['stage', 'model', 'tokens', 'ms', 'source', 'recordedAt']);
+    assert.deepEqual(Object.keys(legacy), ['stage', 'model', 'tokens', 'ms', 'source', 'identity', 'recordedAt']);
     assert.deepEqual([legacy.stage, legacy.model, legacy.tokens, legacy.ms, legacy.source], ['spec', 'opus', 500, 9, 'legacy']);
   } finally { t.cleanup(); r.cleanup(); }
 });
@@ -4834,10 +4835,13 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.match(status, /^ {2}legacy, unsplit: 1\.2M tokens \(~\$18\.00 at the old flat rate\)$/m);
     assert.doesNotMatch(status, /^cost:|^tokens:|by stage:/m, 'a legacy-only job shows only the legacy line');
     const file = t.write('s/subagents/agent-q.jsonl', [
-      tline('a', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }),
-      tline('b', { model: 'claude-haiku-5-5', input: 30000, output: 0, cacheRead: 0, cacheWrite: 0 }),
+      tline('a', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0, version: '2.1.340' }),
+      tline('b', { model: 'claude-haiku-5-5', input: 30000, output: 0, cacheRead: 0, cacheWrite: 0, version: '2.1.340' }),
     ]);
-    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', file).code, 0);
+    status = r.job('status', id).out;
+    assert.match(status, /^ {2}runs:\r?\n {4}spec unknown on opus via unknown \(1 run\)$/m, 'a legacy-only job lists its run');
+    assert.doesNotMatch(status, /by stage:|by CLI:/);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--agent', 'factory-builder', '--cli', 'claude-code', '--transcript', file).code, 0);
     status = r.job('status', id).out;
     assert.match(status, /^cost: {3}~\$4\.00 \+ unpriced at standard rates \(pricing 2026-12-06\)$/m, 'a partly unpriced total is never shown as complete');
     assert.match(status, /^tokens: in 1\.0M · out 0 · cache read 0 · cache write 0$/m);
@@ -4845,7 +4849,15 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.match(status, /^ {2}by model: claude-opus-5-5 ~\$4\.00, claude-haiku-5-5 unpriced$/m);
     assert.match(status, /^ {2}unpriced: claude-haiku-5-5 30k tokens$/m);
     assert.match(status, /^ {2}legacy, unsplit: 1\.2M tokens/m);
+    const lines = status.split(/\r?\n/);
+    const order = ['  by CLI: claude-code ~$4.00 + unpriced', '  runs:', '    spec unknown on opus via unknown (1 run)', '    build factory-builder on claude-opus-5-5, claude-haiku-5-5 via claude-code 2.1.340 (1 run)'].map((l) => lines.indexOf(l));
+    assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `by CLI and runs lines in order: ${order}`);
+    assert.ok(lines.indexOf('  by CLI: claude-code ~$4.00 + unpriced') === lines.findIndex((l) => l.startsWith('  by model: ')) + 1, 'by CLI follows by model');
+    assert.ok(lines.findIndex((l) => l.startsWith('  legacy, unsplit:')) < order[1], 'runs come after the legacy line');
     const stats = JSON.parse(r.job('stats').out);
+    assert.deepEqual(Object.keys(stats.usage.byCli), ['unknown', 'claude-code']);
+    assert.equal(stats.usage.byCli.unknown.legacyTokens, 1200000);
+    assert.equal(stats.usage.byCli['claude-code'].cost, 4);
     assert.equal(stats.usage.total.cost, 4);
     assert.equal(stats.usage.total.legacyTokens, 1200000);
     assert.equal(stats.usage.byJob[id].cost, 4);
@@ -4853,6 +4865,176 @@ test('status shows cost, tokens by kind, stage and model, unpriced and legacy to
     assert.deepEqual(stats.pricingErrors, []);
     assert.equal(stats.tokens, undefined);
   } finally { t.cleanup(); r.cleanup(); }
+});
+
+// The sha256 the factory stores for a brief: over its bytes with CR LF folded to LF.
+const lfHash = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+const metaSentinel = () => ['META', 'SENT', String(process.pid)].join('-');
+const META = () => `{"agentType":"factory-builder","description":"${metaSentinel()} free text that must never be stored"}`;
+const transcriptJob = (sentinel) => [
+  JSON.stringify({ type: 'user', message: { content: `${sentinel} prompt` } }),
+  tline('m1', { text: sentinel, version: '2.1.340' }),
+  tline('m2', { model: 'claude-sonnet-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40, version: '2.1.340' }),
+];
+
+test('usage records who ran a subagent, from the flags, the meta file and the transcript, with the brief hash over LF bytes (#104 AC10)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Identity');
+    const brief = join(r.root, 'factory', 'jobs', id, 'brief-builder.md');
+    writeFileSync(brief, 'one\r\ntwo\r\n');
+    const H = createHash('sha256').update('one\ntwo\n').digest('hex');
+    assert.notEqual(H, createHash('sha256').update(readFileSync(brief)).digest('hex'), 'the raw bytes hash differently');
+    const sentinel = ['SENT', 'INEL', String(process.pid)].join('-');
+    const lines = transcriptJob(sentinel);
+    const file = t.write('sess-1/subagents/agent-a1.jsonl', lines);
+    t.write('sess-1/subagents/agent-a1.meta.json', [META()]);
+    const out = r.job('usage', id, '--stage', 'build', '--agent', 'factory-builder', '--cli', 'claude-code', '--transcript', file);
+    assert.equal(out.code, 0, out.out);
+    assert.doesNotMatch(out.out, /Warning:/);
+    const recs = transcriptRecords(r, id);
+    assert.deepEqual(recs.map((u) => u.model), ['claude-opus-5-5', 'claude-sonnet-5-5']);
+    const firstAt = JSON.parse(lines[1]).timestamp;
+    for (const u of recs) {
+      assert.deepEqual(u.identity, { agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340', briefHash: H });
+      assert.equal(u.slice.firstAt, firstAt);
+    }
+    const raw = readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8');
+    for (const text of [metaSentinel(), sentinel, t.dir, JSON.stringify(t.dir).slice(1, -1), 'factory-transcripts-']) assert.equal(raw.includes(text), false, 'no meta text, transcript text or path in job.json');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage takes the agent from a regular, small, JSON meta file of the right shape, and otherwise records unknown without a warning (#104 AC11)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Meta files');
+    const cases = [
+      ['none', () => {}],
+      ['big', (meta) => {
+        const [open, close] = ['{"agentType":"factory-builder","pad":"', '"}'];
+        writeFileSync(meta, `${open}${'x'.repeat(65537 - open.length - close.length)}${close}`);
+      }],
+      ['notjson', (meta) => writeFileSync(meta, '{not json')],
+      ['badname', (meta) => writeFileSync(meta, '{"agentType":"bad name"}')],
+      ['folder', (meta) => mkdirSync(meta)],
+    ];
+    for (const [name, make] of cases) {
+      for (const agent of [[], ['--agent', 'factory-qa']]) {
+        const session = `${name}${agent.length}`;
+        const file = t.write(`${session}/subagents/agent-a1.jsonl`, [tline(`${session}-m`, { version: '2.1.340' })]);
+        const meta = join(dirname(file), 'agent-a1.meta.json');
+        make(meta);
+        if (name === 'big') assert.equal(statSync(meta).size, 65537);
+        const out = r.job('usage', id, '--stage', 'build', ...agent, '--transcript', file);
+        assert.equal(out.code, 0, `${name} ${out.out}`);
+        assert.doesNotMatch(out.out, /Warning:/, name);
+        const rec = transcriptRecords(r, id).at(-1);
+        assert.equal(rec.slice.session, session);
+        assert.equal(rec.identity.agent, agent.length ? 'factory-qa' : 'unknown', name);
+      }
+    }
+    const file = t.write('good/subagents/agent-a1.jsonl', [tline('good-m')]);
+    t.write('good/subagents/agent-a1.meta.json', [META()]);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', file).code, 0);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'factory-builder');
+    const main = t.write('main-x.jsonl', [tline('main-m')]);
+    t.write('main-x.meta.json', [META()]);
+    assert.equal(r.job('usage', id, '--stage', 'build', '--transcript', main).code, 0);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'unknown', 'a main session reads no meta file');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage drops flag values of the wrong shape with a warning, warns on a disagreeing agent, and resolves nothing when nothing is recorded (#104 AC12)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Bad flags');
+    const H2 = lfHash(readFileSync(join(r.root, 'factory', 'jobs', id, 'brief-builder.md'), 'utf8'));
+    const file = t.write('bad-flags.jsonl', transcriptJob('x'));
+    const out = r.job('usage', id, '--stage', 'build', '--agent', 'bad name', '--cli-version', '2.1 340', '--transcript', file);
+    assert.equal(out.code, 0, out.out);
+    const lines = out.out.split(/\r?\n/);
+    const warnAgent = lines.indexOf('Warning: the --agent value is not of the expected shape; it was not recorded.');
+    const warnVersion = lines.indexOf('Warning: the --cli-version value is not of the expected shape; it was not recorded.');
+    const recorded = lines.findIndex((l) => l.startsWith('Recorded '));
+    assert.ok(warnAgent >= 0 && warnVersion > warnAgent && recorded > warnVersion, out.out);
+    const recs = transcriptRecords(r, id);
+    assert.equal(recs.length, 2, 'the tokens are recorded');
+    for (const u of recs) assert.deepEqual(u.identity, { agent: 'unknown', cli: 'unknown', cliVersion: '2.1.340', briefHash: H2 });
+    const raw = readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8');
+    for (const text of ['bad name', '2.1 340']) {
+      assert.equal(out.out.includes(text), false, text);
+      assert.equal(raw.includes(text), false, text);
+    }
+    const count = r.state(id).usage.length;
+    const again = r.job('usage', id, '--stage', 'build', '--agent', 'bad name', '--transcript', file);
+    assert.equal(again.code, 0);
+    assert.deepEqual(again.out.trim().split(/\r?\n/).length, 1, again.out);
+    assert.match(again.out, /^No new usage since /);
+    assert.doesNotMatch(again.out, /Warning:/);
+    assert.equal(r.state(id).usage.length, count);
+
+    const sub = t.write('dis/subagents/agent-a1.jsonl', [tline('dis-m')]);
+    t.write('dis/subagents/agent-a1.meta.json', [META()]);
+    const differs = r.job('usage', id, '--stage', 'build', '--agent', 'factory-spec', '--transcript', sub);
+    assert.equal(differs.code, 0);
+    assert.match(differs.out, /^Warning: --agent factory-spec differs from the transcript's agent type factory-builder; factory-spec was recorded\.$/m);
+    assert.equal(transcriptRecords(r, id).at(-1).identity.agent, 'factory-spec');
+
+    const trailing = r.job('usage', id, '--stage', 'spec', '--tokens', '5', '--cli');
+    assert.equal(trailing.code, 0, trailing.out);
+    const tl = trailing.out.split(/\r?\n/);
+    const warnCli = tl.indexOf('Warning: the --cli value is not of the expected shape; it was not recorded.');
+    assert.ok(warnCli >= 0 && tl.indexOf('Recorded 5 tokens for spec.') > warnCli, trailing.out);
+    assert.equal(r.state(id).usage.at(-1).identity.cli, 'unknown');
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
+test('usage --tokens records identity with the stage brief\'s hash, or null when the stage has none or it is not a readable regular file (#104 AC13)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Tokens identity');
+    const dir = join(r.root, 'factory', 'jobs', id);
+    const briefSpec = join(dir, 'brief-spec.md');
+    writeFileSync(briefSpec, '# spec brief\r\nline\r\n');
+    const hash = lfHash('# spec brief\nline\n');
+    const out = r.job('usage', id, '--stage', 'spec', '--model', 'opus', '--tokens', '500', '--ms', '9', '--agent', 'factory-spec', '--cli', 'copilot-cli', '--cli-version', '1.0.2');
+    assert.equal(out.code, 0, out.out);
+    const rec = r.state(id).usage.at(-1);
+    assert.deepEqual(Object.keys(rec), ['stage', 'model', 'tokens', 'ms', 'source', 'identity', 'recordedAt']);
+    const identity = { agent: 'factory-spec', cli: 'copilot-cli', cliVersion: '1.0.2', briefHash: hash };
+    assert.deepEqual(rec.identity, identity);
+    assert.deepEqual(runIdentity(rec), { ...identity, startedAt: null, endedAt: null });
+
+    assert.equal(r.job('usage', id, '--stage', 'orchestrator', '--tokens', '5').code, 0);
+    assert.deepEqual(r.state(id).usage.at(-1).identity, { agent: 'unknown', cli: 'unknown', cliVersion: 'unknown', briefHash: null });
+
+    rmSync(briefSpec);
+    assert.equal(r.job('usage', id, '--stage', 'spec', '--tokens', '5').code, 0);
+    assert.equal(r.state(id).usage.at(-1).identity.briefHash, null);
+
+    mkdirSync(briefSpec);
+    const folder = r.job('usage', id, '--stage', 'spec', '--tokens', '5');
+    assert.equal(folder.code, 0);
+    assert.equal(r.state(id).usage.at(-1).identity.briefHash, null);
+    assert.doesNotMatch(folder.out, /Warning:|brief-spec/);
+  } finally { r.cleanup(); }
+});
+
+test('usage help names the identity flags (#104 AC20)', () => {
+  const r = makeRepo();
+  try {
+    const lines = r.job('help').out.split(/\r?\n/);
+    const column = lines.find((l) => l.startsWith('  queue ')).indexOf('What is running');
+    assert.equal(column, 42);
+    const line = lines.find((l) => l.startsWith('  usage <job> '));
+    assert.equal(line, `${'  usage <job> --stage --transcript <f>'.padEnd(column)}Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)`);
+    const bare = r.job('usage', toBuild(r, 'Help'), '--stage', 'build');
+    assert.notEqual(bare.code, 0);
+    assert.match(bare.out, /Usage: usage <job> --stage <name> \(--transcript <file> \| --tokens <n> \[--model <model>\]\) \[--ms <n>\] \[--agent <name>\] \[--cli <name>\] \[--cli-version <v>\]$/m);
+  } finally { r.cleanup(); }
 });
 
 test('status and stats still work when pricing.models is not an object', () => {

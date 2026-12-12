@@ -3376,6 +3376,13 @@ export const TRANSCRIPT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MODEL_ID = /^[a-z0-9.-]{1,64}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const isIsoTime = (v) => typeof v === 'string' && ISO_TIME.test(v);
+// Who ran an agent: names and a version from flags or a transcript, and the sha256 of the brief it read.
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/;
+const CLI_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+const CLI_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/;
+const BRIEF_HASH = /^[0-9a-f]{64}$/;
+const fits = (shape, v) => typeof v === 'string' && shape.test(v);
+const ownField = (holder, key) => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);
 
 // Keys of usage buckets are free text (a stage, a model id), so an entry is created only when the
 // object has no own key of that name, and defined rather than assigned: `constructor` must not find
@@ -3390,7 +3397,7 @@ function own(obj, key, init) {
  * with a message id and a usage object count, and only the fields named here are read, so no text
  * of the conversation can reach factory state. A line whose id, model or time is not of a safe shape
  * is skipped, as an unparsable line is. One message id is counted once, with the values of its last
- * line, at the position of its first.
+ * line, at the position of its first. Each message also keeps its line's version when it has the CLI-version shape, else null.
  */
 export function parseTranscriptUsage(lines) {
   const byId = new Map();
@@ -3411,6 +3418,7 @@ export function parseTranscriptUsage(lines) {
       input: tokenCount(u.input_tokens), output: tokenCount(u.output_tokens), cacheRead: tokenCount(u.cache_read_input_tokens), cacheWrite: tokenCount(u.cache_creation_input_tokens),
       cacheWrite1h: tokenCount(isPlainObject(u.cache_creation) ? u.cache_creation.ephemeral_1h_input_tokens : 0),
       fast: u.speed === 'fast', usGeo: u.inference_geo === 'us',
+      version: fits(CLI_VERSION, entry.version) ? entry.version : null,
     });
   }
   const counted = (m) => m.input + m.output + m.cacheRead + m.cacheWrite > 0;
@@ -3446,8 +3454,9 @@ export function sliceAfterMark(messages, mark) {
  * One usage record per model in the slice, models in first-seen order. Records are built key by key,
  * never by spreading a parsed object, so a new transcript field cannot leak into job.json.
  * The call's `ms` goes on its first record only, so a sum over `ms` counts the run once.
+ * Each record carries its own copy of the run's identity (identity), and the slice the time of its first message (firstAt).
  */
-export function usageRecords(messages, { stage, session, agent = null, ms = null, now = new Date().toISOString() }) {
+export function usageRecords(messages, { stage, session, agent = null, ms = null, identity = null, now = new Date().toISOString() }) {
   if (!messages?.length) return [];
   const first = messages[0];
   const last = messages.at(-1);
@@ -3465,7 +3474,8 @@ export function usageRecords(messages, { stage, session, agent = null, ms = null
     input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, cacheWrite1h: t.cacheWrite1h,
     ...(t.fast || t.usGeo ? { premium: { fast: t.fast, usGeo: t.usGeo } } : {}),
     messages: t.messages, run: `${session}:${agent ?? 'main'}:${last.id}`,
-    slice: { session, agent, firstMessageId: first.id, lastMessageId: last.id, lastAt: last.at, lastContext },
+    slice: { session, agent, firstMessageId: first.id, lastMessageId: last.id, firstAt: first.at, lastAt: last.at, lastContext },
+    identity: readIdentity(identity),
     ms: i === 0 ? ms : null, recordedAt: now,
   }));
 }
@@ -3505,16 +3515,101 @@ function addToBucket(b, r, pricing) {
   b.unpriced[model] = own(b.unpriced, model, () => 0) + tokenCount(r.input) + tokenCount(r.output) + tokenCount(r.cacheRead) + tokenCount(r.cacheWrite);
 }
 
-/** Usage records summed into one bucket overall, and one per stage and per model, each in first-recorded order. */
+/** Usage records summed into one bucket overall, and one per stage, per model and per CLI (runIdentity), each in first-recorded order. */
 export function summarizeUsage(records, pricing = {}) {
-  const out = { total: usageBucket(), byStage: {}, byModel: {} };
+  const out = { total: usageBucket(), byStage: {}, byModel: {}, byCli: {} };
   for (const r of records || []) {
     if (!isPlainObject(r)) continue;
     addToBucket(out.total, r, pricing);
     addToBucket(own(out.byStage, r.stage || 'unknown', usageBucket), r, pricing);
     addToBucket(own(out.byModel, r.model || 'unknown', usageBucket), r, pricing);
+    addToBucket(own(out.byCli, runIdentity(r).cli, usageBucket), r, pricing);
   }
   return out;
+}
+
+// The four identity fields of a stored or given identity object, each of its shape or unknown (null for the hash).
+function readIdentity(identity) {
+  const name = (shape, key) => (fits(shape, ownField(identity, key)) ? identity[key] : 'unknown');
+  return {
+    agent: name(AGENT_NAME, 'agent'), cli: name(CLI_NAME, 'cli'), cliVersion: name(CLI_VERSION, 'cliVersion'),
+    briefHash: fits(BRIEF_HASH, ownField(identity, 'briefHash')) ? identity.briefHash : null,
+  };
+}
+
+/**
+ * Who ran an agent, from the orchestrator's flags, then the transcript, then `unknown`: a value is used only
+ * when it is a string of its field's shape. `cli` has no transcript source. Warns about a flag that was given
+ * but not used, and about a valid --agent that differs from a valid transcript agent type. Never throws.
+ * input: { flags: { agent, cli, cliVersion }, transcript: { agentType, version } | null, briefHash }.
+ */
+export function resolveRunIdentity(input) {
+  const flags = ownField(input, 'flags');
+  const transcript = ownField(input, 'transcript');
+  const warnings = [];
+  const pick = (shape, key, flag, fromTranscript) => {
+    const given = ownField(flags, key);
+    if (fits(shape, given)) return given;
+    if (given !== undefined) warnings.push(`Warning: the --${flag} value is not of the expected shape; it was not recorded.`);
+    const found = fromTranscript === null ? undefined : ownField(transcript, fromTranscript);
+    return fits(shape, found) ? found : 'unknown';
+  };
+  const identity = {
+    agent: pick(AGENT_NAME, 'agent', 'agent', 'agentType'),
+    cli: pick(CLI_NAME, 'cli', 'cli', null),
+    cliVersion: pick(CLI_VERSION, 'cliVersion', 'cli-version', 'version'),
+    briefHash: fits(BRIEF_HASH, ownField(input, 'briefHash')) ? input.briefHash : null,
+  };
+  const flagAgent = ownField(flags, 'agent');
+  const agentType = ownField(transcript, 'agentType');
+  if (fits(AGENT_NAME, flagAgent) && fits(AGENT_NAME, agentType) && flagAgent !== agentType && flagAgent !== agentType.slice(agentType.lastIndexOf(':') + 1)) {
+    warnings.push(`Warning: --agent ${flagAgent} differs from the transcript's agent type ${agentType}; ${flagAgent} was recorded.`);
+  }
+  return { identity, warnings };
+}
+
+// The brief file in a job folder that the agent of each stage reads. Read only through Object.hasOwn.
+const STAGE_BRIEFS = {
+  intake: 'brief-intake.md', design: 'brief-design.md', spec: 'brief-spec.md', grill: 'brief-grill.md',
+  build: 'brief-builder.md', review: 'brief-reviewers.md', approve: 'brief.md', decompose: 'brief.md',
+};
+
+/** The brief file the agent of `stage` reads, or null for a stage without one and for any non-string. Never throws. */
+export function briefFileFor(stage) {
+  return typeof stage === 'string' && Object.hasOwn(STAGE_BRIEFS, stage) ? STAGE_BRIEFS[stage] : null;
+}
+
+/**
+ * The one reader of a usage record's identity: agent, cli, cliVersion and briefHash from `identity` (unknown,
+ * or null for the hash, when absent or not of their shape, as in records written before #104), and the run's
+ * start and end from `slice.firstAt` and `slice.lastAt` when they are ISO times, else null. Never throws.
+ */
+export function runIdentity(record) {
+  const slice = ownField(record, 'slice');
+  const time = (key) => (isIsoTime(ownField(slice, key)) ? slice[key] : null);
+  return { ...readIdentity(ownField(record, 'identity')), startedAt: time('firstAt'), endedAt: time('lastAt') };
+}
+
+/**
+ * One row per distinct (stage, agent, cli, cliVersion), in first-seen order: the distinct models, and the number
+ * of runs (distinct `run` strings of transcript records, plus one per other record). Never throws.
+ */
+export function runsByStage(records) {
+  const rows = new Map();
+  for (const r of Array.isArray(records) ? records : []) {
+    if (!isPlain(r)) continue;
+    const stage = typeof r.stage === 'string' && r.stage ? r.stage : 'unknown';
+    const { agent, cli, cliVersion } = runIdentity(r);
+    const key = JSON.stringify([stage, agent, cli, cliVersion]);
+    if (!rows.has(key)) rows.set(key, { row: { stage, agent, cli, cliVersion, models: [], runs: 0 }, runs: new Set() });
+    const { row, runs } = rows.get(key);
+    const model = typeof r.model === 'string' && r.model ? r.model : 'unknown';
+    if (!row.models.includes(model)) row.models.push(model);
+    if (r.source === 'transcript' && typeof r.run === 'string') {
+      if (!runs.has(r.run)) { runs.add(r.run); row.runs++; }
+    } else row.runs++;
+  }
+  return [...rows.values()].map(({ row }) => row);
 }
 
 // ---------------------------------------------------------------- job timeline

@@ -41,6 +41,7 @@ import {
   atlasProseText,
   benchFailure,
   blankRoots,
+  briefFileFor,
   buildAtlas,
   callerSourcePaths,
   changePromotion,
@@ -173,6 +174,7 @@ import {
   renderResolvedConflicts,
   renderStall,
   repoSizeFrom,
+  resolveRunIdentity,
   restatedSettledItems,
   resumeDecision,
   retroBatch,
@@ -180,6 +182,7 @@ import {
   reviewFindings,
   reviewRange,
   roundReviewers,
+  runsByStage,
   scanDiff,
   setAtlasProse,
   skippedCheckRows,
@@ -2593,7 +2596,9 @@ commands.reject = ({ _, flags }) => {
   report(job, 'Rejected.');
 };
 
-const USAGE_HELP = 'Usage: usage <job> --stage <name> (--transcript <file> | --tokens <n> [--model <model>]) [--ms <n>]';
+const USAGE_HELP = 'Usage: usage <job> --stage <name> (--transcript <file> | --tokens <n> [--model <model>]) [--ms <n>] [--agent <name>] [--cli <name>] [--cli-version <v>]';
+// A subagent's meta file holds two short fields; anything larger or odd is treated as absent.
+const META_MAX_BYTES = 65536;
 
 // The transcript's key, from its path alone: `<session>/subagents/[...]/agent-<id>.jsonl` is a subagent
 // run, `<session>.jsonl` the main session. Read with basename/dirname so either separator works on Windows.
@@ -2612,6 +2617,39 @@ function transcriptKey(file) {
   return main && base !== 'journal.jsonl' ? ids({ session: main[1], agent: null }) : null;
 }
 
+// The bytes of `file` when it is a regular file (not a link, folder or device) of at most `max` bytes, else null.
+// Never throws, and says nothing: a missing or odd file only means a value is recorded as unknown.
+function regularFileBytes(file, max = Infinity) {
+  try {
+    const st = lstatSync(file);
+    return st.isFile() && st.size <= max ? readFileSync(file) : null;
+  } catch { return null; }
+}
+
+// The agent type a subagent transcript's `agent-<id>.meta.json` names, or undefined. Only that field is read.
+function metaAgentType(transcript, agent) {
+  const bytes = regularFileBytes(join(dirname(transcript), `agent-${agent}.meta.json`), META_MAX_BYTES);
+  if (!bytes) return undefined;
+  try {
+    const meta = JSON.parse(bytes.toString('utf8'));
+    return meta !== null && typeof meta === 'object' && !Array.isArray(meta) && Object.hasOwn(meta, 'agentType') ? meta.agentType : undefined;
+  } catch { return undefined; }
+}
+
+// Who ran the agent: resolveRunIdentity over the flags, the transcript's values and the hash of the stage's brief.
+// Each warning is printed; nothing else is.
+function runIdentityFor(job, flags, transcript) {
+  const brief = briefFileFor(flags.stage);
+  const bytes = brief && regularFileBytes(join(JOBS_DIR, job.id, brief));
+  const { identity, warnings } = resolveRunIdentity({
+    flags: { agent: flags.agent, cli: flags.cli, cliVersion: flags['cli-version'] },
+    transcript,
+    briefHash: bytes ? atlasHash(bytes) : null,
+  });
+  for (const w of warnings) say(w);
+  return identity;
+}
+
 const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 // A bucket's cost; one with unpriced tokens beside a priced part is marked, never shown as complete.
 const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${Object.keys(b.unpriced).length ? ' + unpriced' : ''}`);
@@ -2619,6 +2657,7 @@ const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${
 // Records what an agent run, or the orchestrator's own session, spent. With --transcript, only the
 // messages after the newest record of the same transcript are counted, so nothing is charged twice.
 // The path is never stored or printed to stdout: it holds the user's home folder name.
+// --agent, --cli and --cli-version name who ran it; resolveRunIdentity in core.mjs decides what is stored.
 commands.usage = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const hasTranscript = flags.transcript !== undefined;
@@ -2628,7 +2667,8 @@ commands.usage = ({ _, flags }) => {
   if (!hasTranscript) {
     const tokens = flags.tokens === true ? NaN : Number(flags.tokens);
     if (!Number.isFinite(tokens)) fail(USAGE_HELP);
-    job.usage.push({ stage: flags.stage, model: flags.model || 'unknown', tokens, ms, source: 'legacy', recordedAt: now });
+    const identity = runIdentityFor(job, flags, null);
+    job.usage.push({ stage: flags.stage, model: flags.model || 'unknown', tokens, ms, source: 'legacy', identity, recordedAt: now });
     saveJob(job);
     return say(`Recorded ${tokens} tokens for ${flags.stage}.`);
   }
@@ -2645,7 +2685,9 @@ commands.usage = ({ _, flags }) => {
   if (noTime) fail('The last recorded message of this transcript is no longer in it, and its time is unknown; nothing recorded.');
   if (fallback) say(`Warning: the last recorded message is no longer in the transcript; counting messages after ${mark.lastAt}.`);
   if (!messages.length) return say(mark ? `No new usage since ${mark.lastAt}.` : 'No new usage in the transcript.');
-  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, now });
+  const agentType = key.agent === null ? undefined : metaAgentType(flags.transcript, key.agent);
+  const identity = runIdentityFor(job, flags, { agentType, version: messages.at(-1).version });
+  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, identity, now });
   job.usage.push(...records);
   saveJob(job);
   const parts = records.map((r) => `${r.model} in ${fmtTokens(r.input)} out ${fmtTokens(r.output)} cache read ${fmtTokens(r.cacheRead)} cache write ${fmtTokens(r.cacheWrite)}`);
@@ -2664,7 +2706,7 @@ function passesLine(job) {
 
 // One job's spend, as `status` prints it: lines with nothing to show are left out.
 function usageLines(job) {
-  const { total, byStage, byModel } = summarizeUsage(job.usage, cfg.pricing);
+  const { total, byStage, byModel, byCli } = summarizeUsage(job.usage, cfg.pricing);
   const lines = changedLines(job);
   const spent = (buckets) => Object.entries(buckets).filter(([, b]) => b.messages > 0).map(([name, b]) => `${name} ${fmtCost(b)}`).join(', ');
   const out = [];
@@ -2676,11 +2718,19 @@ function usageLines(job) {
   if (total.messages) {
     out.push(`tokens: in ${fmtTokens(total.input)} · out ${fmtTokens(total.output)} · cache read ${fmtTokens(total.cacheRead)} · cache write ${fmtTokens(total.cacheWrite)}`);
     if (total.premiumMessages) out.push(`  premium: ${total.premiumMessages} messages at fast or US-only rates, priced at standard rates`);
-    out.push(`  by stage: ${spent(byStage)}`, `  by model: ${spent(byModel)}`);
+    out.push(`  by stage: ${spent(byStage)}`, `  by model: ${spent(byModel)}`, `  by CLI: ${spent(byCli)}`);
   }
   const unpriced = Object.entries(total.unpriced);
   if (unpriced.length) out.push(`  unpriced: ${unpriced.map(([model, n]) => `${model} ${fmtTokens(n)} tokens`).join(', ')}`);
   if (total.legacyTokens) out.push(`  legacy, unsplit: ${fmtTokens(total.legacyTokens)} tokens${total.legacyCost === null ? '' : ` (~$${total.legacyCost.toFixed(2)} at the old flat rate)`}`);
+  const runs = runsByStage(job.usage);
+  if (runs.length) {
+    out.push('  runs:');
+    for (const r of runs) {
+      const version = r.cliVersion === 'unknown' ? '' : ` ${r.cliVersion}`;
+      out.push(`    ${r.stage} ${r.agent} on ${r.models.join(', ')} via ${r.cli}${version} (${r.runs} run${r.runs === 1 ? '' : 's'})`);
+    }
+  }
   const passes = passesLine(job);
   if (passes) out.push(passes);
   return out.length ? out : ['usage: none recorded'];
@@ -3324,7 +3374,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job
   block <job> --reason "..."              Stop and wait for a human
   reject <job> --reason "..."             Drop the job
-  usage <job> --stage --transcript <f>    Record an agent run's or the session's spend (--tokens <n> [--model] if no transcript)
+  usage <job> --stage --transcript <f>    Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)
   lesson add|seen|edit|draft|landed|file|remove|list|unarchive  The factory's memory of its own mistakes
   learn                                   Offer the retro now over the oldest jobs waiting to be learned, at most max(memory.retroBatch, 15)
   learned <job> [<job> ...] | --pending   The retro over finished jobs is done; files lesson tickets once
