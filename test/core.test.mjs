@@ -11539,10 +11539,17 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-3).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, at the end.
+  assert.deepEqual(gaps.slice(-9).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
+    'A ticket id is a number.',
+    'The installer creates labels with gh itself.',
+    'The fake tracker serves one process at a time.',
+    'The code host and the messages speak GitHub.',
+    'A fake tracker with GitHub on names fake ticket numbers on GitHub.',
+    "The fake tracker's source search matches lines, GitHub's matches words.",
   ]);
 });
 
