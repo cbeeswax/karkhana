@@ -82,7 +82,7 @@ export const DEFAULT_CONFIG = {
       '**/*.svelte', '**/components/**', '**/templates/**'],
     docs: ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.adoc', '**/docs/**'],
   },
-  // The fast lane (decideFastLane): a job of one of these types, risk and pain low, docs only, gets no design stage, no spec
+  // The fast lane (decideFastLane): a job of one of these types, risk and pain low, docs only, gets no design stage (unless its bug recurred: decideRecurrence), no spec
   // check (unless frontPage adds it to a docs job) and one reviewer. At the gate each changed path must match `paths` and none
   // of `exclude` (behaviour-bearing prose).
   fastLane: {
@@ -102,7 +102,7 @@ export const DEFAULT_CONFIG = {
     bug: {
       design: false,
       approach: 'Reproduce it first. Write a failing test that captures the bug, find the root cause, and make the smallest fix that addresses the cause and not the symptom. The failing test stays as the regression test. The gate runs the test files you add or change on the base code, where they must fail, and on the branch, where they must pass. Do not refactor or add features along the way.',
-      skills: { spec: ['debugging-and-error-recovery', 'diagnosing-bugs'], builder: ['debugging-and-error-recovery', 'diagnosing-bugs', 'test-driven-development', 'tdd'] },
+      skills: { design: ['diagnosing-bugs', 'codebase-design'], spec: ['debugging-and-error-recovery', 'diagnosing-bugs'], builder: ['debugging-and-error-recovery', 'diagnosing-bugs', 'test-driven-development', 'tdd'] },
     },
     refactor: {
       design: 'auto',
@@ -130,6 +130,8 @@ export const DEFAULT_CONFIG = {
       skills: { builder: ['prototype', 'research'] },
     },
   },
+  // Recurring bugs (decideRecurrence): a bug already fixed escalateAt times gets a design stage and a plan review (0: never); a file at least commonFileJobs merged jobs changed is not a related-job link.
+  recurrence: { escalateAt: 2, commonFileJobs: 5 },
   memory: { maxLessonsInBrief: 12, promoteAfter: 3, sampleCleanJobs: 0.1, retroBatch: 10, retireAfterJobs: 30 },
   // The ticket tracker is the human interface: a trusted person can answer a waiting job in a ticket comment.
   tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'] },
@@ -330,6 +332,8 @@ export const DEFAULT_CONFIG = {
       'missingKnownGaps',
       'knownGapsPath',
       'missingRootCause',
+      'decideRecurrence',
+      'escalateAt',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -605,7 +609,7 @@ export function jobOnlyFindings(main, own) {
 }
 
 /**
- * Is this job in the fast lane: no design stage, one reviewer (code), and no spec check unless planJob's front-page rule
+ * Is this job in the fast lane: no design stage (unless its bug recurred: decideRecurrence), one reviewer (code), and no spec check unless planJob's front-page rule
  * adds one? Decided from type, risk, pain and surfaces, and at the gate also from the changed paths (`files`): each must
  * be trivial, that is under fastLane.paths, outside fastLane.exclude, approval.escalatePaths and the charter, and of no
  * surface but docs. Never throws; anything it cannot read keeps the job out of the lane.
@@ -763,7 +767,10 @@ export function renderReroute(added) {
   return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize].join('\n');
 }
 
-/** Does this job stop for a human to approve the plan before any code is written? */
+/**
+ * Does this job's risk and pain, under the planReview setting, stop it for a human to approve the plan before any code is
+ * written? planJob also adds a plan review for an escalated recurrence (decideRecurrence).
+ */
 export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
   if (cfg.planReview === 'always') return true;
   if (cfg.planReview === 'never') return false;
@@ -4485,24 +4492,237 @@ export function growthStats(jobs, rules) {
   }
 }
 
+// ---------------------------------------------------------------- recurring bugs (#112)
+
+const SOURCE_LABEL = 'Factory-Source:';
+// LINE_BREAKERS without its global flag, so test() keeps no lastIndex between calls.
+const LINE_BREAKER = new RegExp(LINE_BREAKERS.source);
+const RECURRENCE_KEY_MAX = 200;
+const RECURRENCE_PATHS_SHOWN = 20;
+const RECURRENCE_RELATED_MAX = 5;
+const MERGED_PATHS_KEPT = 300;
+// An issue number a recurrence reads: a safe integer from 1.
+const recurrenceIssue = (v) => (Number.isSafeInteger(v) && v >= 1 ? v : null);
+// A Factory-Source key a recurrence reads: what sourceKeyOf can return.
+const recurrenceKey = (v) => (typeof v === 'string' && v.length >= 1 && v.length <= RECURRENCE_KEY_MAX && !LINE_BREAKER.test(v) && trimSpaceTab(v) === v ? v : null);
+const stringsOf = (v) => v.filter((s) => typeof s === 'string');
+
+/**
+ * The Factory-Source key a collected issue carries (collect.mjs writes `Factory-Source: <key>` as the body's last line), or
+ * null. A line qualifies when it starts at its first character with exactly the label and its value, spaces and tabs
+ * removed at both ends, is 1 to 200 characters with no LINE_BREAKERS character; the last qualifying line wins. Lines
+ * are split at CRLF, LF and a lone CR only. Never throws.
+ */
+export function sourceKeyOf(issueText) {
+  if (typeof issueText !== 'string') return null;
+  let key = null;
+  for (const line of issueText.split(/\r\n|\n|\r/)) {
+    if (!line.startsWith(SOURCE_LABEL)) continue;
+    const value = recurrenceKey(trimSpaceTab(line.slice(SOURCE_LABEL.length)));
+    if (value !== null) key = value;
+  }
+  return key;
+}
+
+/**
+ * Usable recurrence rules: escalateAt a safe integer of 0 or more (0 never escalates), commonFileJobs one of 1 or more,
+ * each else its default. Each value is read in its own try, and the whole body in one, since isPlain throws on a
+ * revoked Proxy. Never throws.
+ */
+export function recurrenceRules(raw) {
+  const defaults = () => ({ escalateAt: 2, commonFileJobs: 5 });
+  try {
+    const rules = defaults();
+    if (!isPlain(raw)) return rules;
+    try {
+      const v = raw.escalateAt;
+      if (Number.isSafeInteger(v) && v >= 0) rules.escalateAt = v;
+    } catch { /* the default stays */ }
+    try {
+      const v = raw.commonFileJobs;
+      if (Number.isSafeInteger(v) && v >= 1) rules.commonFileJobs = v;
+    } catch { /* the default stays */ }
+    return rules;
+  } catch {
+    return defaults();
+  }
+}
+
+/** What a merge records about the files it changed: their count, and the first 300 paths (decideRecurrence reads them). */
+export function filesRecord(files) {
+  return { filesChanged: files.length, changedPaths: files.slice(0, MERGED_PATHS_KEPT) };
+}
+
+/** The `at` of the last history entry at `stage`, or null. May throw on a hostile getter; the caller catches. */
+function lastAtStage(history, stage) {
+  let at = null;
+  if (!Array.isArray(history)) return at;
+  for (const h of history) if (isPlain(h) && h.stage === stage && typeof h.at === 'string') at = h.at;
+  return at;
+}
+
+/** One job record read once into what decideRecurrence uses, or null when it is not a plain object or a read throws. */
+function recurrenceRecord(job) {
+  try {
+    if (!isPlain(job)) return null;
+    const { id, title, type, issue, sourceKey, stage, pr, changedPaths, history, children, parent } = job;
+    const plainPr = isPlain(pr);
+    const number = plainPr ? pr.number : null;
+    const url = plainPr ? pr.url : null;
+    return {
+      id, stage,
+      title: typeof title === 'string' ? title : '',
+      type: typeof type === 'string' ? type : null,
+      issue: recurrenceIssue(issue),
+      key: recurrenceKey(sourceKey),
+      pr: recurrenceIssue(number),
+      prUrl: typeof url === 'string' ? url : null,
+      changedPaths: Array.isArray(changedPaths) ? stringsOf(changedPaths) : null,
+      at: lastAtStage(history, stage),
+      children: isPlain(children) ? Object.values(children).filter((v) => recurrenceIssue(v) !== null) : [],
+      parent: typeof parent === 'string' ? parent : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Sorts by `at`, ascending or descending, with a null `at` last; the sort is stable, so equal values keep jobs order. */
+const byAt = (descending) => (a, b) => {
+  if (a.at === b.at) return 0;
+  if (a.at === null) return 1;
+  if (b.at === null) return -1;
+  return (a.at < b.at) === descending ? 1 : -1;
+};
+
+const unreadableRecurrence = (at) => ({ at, status: 'unreadable', count: 0, escalated: false, fixes: [], attempts: [], related: [] });
+
+/**
+ * Has this bug been fixed before? `subject` is { id, type, issue, sourceKey, files } of the job being planned; `jobs` are
+ * the job records of this machine. Null unless the subject is a bug. A record is linked when it shares a valid issue
+ * number or Factory-Source key with the subject or with another linked record (followed until nothing changes), or is a
+ * child of a linked split (its issue among the split's `children`, or its `parent` the split's id). Linked records at
+ * `merged` are fixes, at `rejected` or `split` attempts, oldest first; merged records that are not linked but share a
+ * file with the subject are related, newest first, at most 5, minus files at least commonFileJobs merged records
+ * changed. It escalates at recurrenceRules' escalateAt fixes (0 never). Every input is read once into a snapshot, each
+ * in its own try: a subject that cannot be read gives null, a cfg the defaults, a record is skipped, and a `jobs` that
+ * is not an array or cannot be copied gives the unreadable record. The first record of each id is the one read, and
+ * the subject's own id is left out. Never throws.
+ */
+export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null) {
+  const when = typeof at === 'string' ? at : null;
+  try {
+    let self;
+    try {
+      if (!isPlain(subject)) return null;
+      const { id, type, issue, sourceKey, files } = subject;
+      self = { id, type, issue, sourceKey, files: Array.isArray(files) ? stringsOf(files) : [] };
+    } catch {
+      return null;
+    }
+    if (self.type !== 'bug') return null;
+    let rules;
+    try {
+      rules = recurrenceRules(isPlain(cfg) ? cfg.recurrence : undefined);
+    } catch {
+      rules = recurrenceRules(undefined);
+    }
+    let list;
+    try {
+      if (!Array.isArray(jobs)) return unreadableRecurrence(when);
+      list = Array.from(jobs);
+    } catch {
+      return unreadableRecurrence(when);
+    }
+    const selfId = typeof self.id === 'string' ? self.id : null;
+    const ids = new Set();
+    const records = [];
+    for (const job of list) {
+      const r = recurrenceRecord(job);
+      if (!r || typeof r.id !== 'string' || r.id === selfId || ids.has(r.id)) continue;
+      ids.add(r.id);
+      records.push(r);
+    }
+    // The closure: issues, keys and linked split ids grow until no record links.
+    const selfIssue = recurrenceIssue(self.issue);
+    const selfKey = recurrenceKey(self.sourceKey);
+    const issues = new Set(selfIssue === null ? [] : [selfIssue]);
+    const keys = new Set(selfKey === null ? [] : [selfKey]);
+    const splits = new Set();
+    const childIssues = new Set();
+    const linked = new Set();
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const r of records) {
+        if (linked.has(r) || !(issues.has(r.issue) || keys.has(r.key) || splits.has(r.parent))) continue;
+        linked.add(r);
+        grew = true;
+        if (r.issue !== null) issues.add(r.issue);
+        if (r.key !== null) keys.add(r.key);
+        if (r.stage !== 'split') continue;
+        splits.add(r.id);
+        for (const c of r.children) { issues.add(c); childIssues.add(c); }
+      }
+    }
+    // How many of the subject and the linked records hold each issue and key, for the link words.
+    const held = new Map();
+    const hold = (v) => { if (v !== null) held.set(v, (held.get(v) ?? 0) + 1); };
+    hold(selfIssue === null ? null : `issue:${selfIssue}`);
+    hold(selfKey === null ? null : `key:${selfKey}`);
+    for (const r of linked) { hold(r.issue === null ? null : `issue:${r.issue}`); hold(r.key === null ? null : `key:${r.key}`); }
+    const shared = (v) => v !== null && held.get(v) >= 2;
+    const linkOf = (r) => [
+      ...(shared(r.issue === null ? null : `issue:${r.issue}`) ? ['issue'] : []),
+      ...(shared(r.key === null ? null : `key:${r.key}`) ? ['source'] : []),
+      ...(childIssues.has(r.issue) || splits.has(r.parent) ? ['parent'] : []),
+    ];
+    const entry = (r, link, paths) => ({ id: r.id, title: r.title, type: r.type, issue: r.issue, pr: r.pr, prUrl: r.prUrl, outcome: r.stage, at: r.at, link, paths });
+    const own = (r) => entry(r, linkOf(r), r.changedPaths ? r.changedPaths.slice(0, RECURRENCE_PATHS_SHOWN) : null);
+    const ordered = records.filter((r) => linked.has(r));
+    const fixes = ordered.filter((r) => r.stage === 'merged').map(own).sort(byAt(false));
+    const attempts = ordered.filter((r) => r.stage === 'rejected' || r.stage === 'split').map(own).sort(byAt(false));
+    // Related: merged records sharing a file that fewer than commonFileJobs merged records changed, compared lower-cased.
+    const merged = records.filter((r) => r.stage === 'merged' && r.changedPaths);
+    const lowered = new Map(merged.map((r) => [r, new Set(r.changedPaths.map((p) => p.toLowerCase()))]));
+    const counts = new Map();
+    for (const set of lowered.values()) for (const p of set) counts.set(p, (counts.get(p) ?? 0) + 1);
+    const related = [];
+    for (const r of merged) {
+      if (linked.has(r)) continue;
+      const paths = self.files.filter((p) => lowered.get(r).has(p.toLowerCase()) && counts.get(p.toLowerCase()) < rules.commonFileJobs);
+      if (paths.length) related.push(entry(r, ['files'], paths.slice(0, RECURRENCE_PATHS_SHOWN)));
+    }
+    const count = fixes.length;
+    return {
+      at: when, status: 'checked', count, escalated: rules.escalateAt > 0 && count >= rules.escalateAt,
+      fixes, attempts, related: related.sort(byAt(true)).slice(0, RECURRENCE_RELATED_MAX),
+    };
+  } catch {
+    return unreadableRecurrence(when);
+  }
+}
+
 // ---------------------------------------------------------------- planning a job
 
 /**
  * Turns a classification (intake's, or a pre-scoped ticket's) into the job's whole plan: which stages run, who reviews,
  * how the work should be approached, and which skills fit. Decided once, in code. A fast-lane job (decideFastLane) has
- * no design stage, whatever its playbook says, and no spec check unless the front-page rule adds one: a docs job whose
+ * no design stage, whatever its playbook says, unless its bug recurred, and no spec check unless the front-page rule adds one: a docs job whose
  * `files` include a front-page file (frontPageFiles) gets the spec check whenever cfg.specReview is on, and `frontPage`
  * lists those files ([] otherwise). `lane` and `frontPage` are decisions; acceptedPlan stores `frontPage` only when it
- * is non-empty.
+ * is non-empty. A plan whose recurrence is escalated (decideRecurrence) has the design stage and a plan review whatever
+ * the rest says, even under planReview 'never' and in the fast lane; a fast-lane job still has no spec check (unless
+ * the front-page rule adds one) and keeps its one reviewer.
  */
-export function planJob({ type, risk, pain, surfaces = [], files = [] }, cfg = DEFAULT_CONFIG) {
+export function planJob({ type, risk, pain, surfaces = [], files = [], recurrence = null }, cfg = DEFAULT_CONFIG) {
   const pb = cfg.playbooks[type] || cfg.playbooks.feature;
   const lane = decideFastLane({ type, risk, pain, surfaces }, cfg).lane;
-  const design = !lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design));
+  const escalated = isPlain(recurrence) && recurrence.escalated === true;
+  const design = escalated || (!lane && (pb.design === 'auto' ? pain === 'high' || risk !== 'low' : Boolean(pb.design)));
   const frontPage = type === 'docs' && cfg.specReview ? frontPageFiles(files, cfg) : [];
   const specCheck = Boolean(cfg.specReview) && (frontPage.length > 0 || (!lane && pb.specCheck !== false));
   const reviewers = route({ type, risk, pain, surfaces }, cfg);
-  const planReview = needsPlanReview({ risk, pain }, cfg);
+  const planReview = escalated || needsPlanReview({ risk, pain }, cfg);
   const stages = ['intake', ...(design ? ['design'] : []), 'spec', ...(specCheck ? ['spec check'] : []), ...(planReview ? ['human plan review'] : []), 'build', 'gate', `review (${reviewers.map((r) => r.name).join(', ')})`, 'approve'];
   return { design, specCheck, lane, planReview, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, frontPage };
 }
@@ -4511,16 +4731,24 @@ export function planJob({ type, risk, pain, surfaces = [], files = [] }, cfg = D
  * What an accepted classification assigns a job: the job fields, in the order commands.intake has always written them,
  * and the stage it moves to. Used by intake's accept and by a pre-scoped ticket's child. Assumes a valid classification.
  * `files` are the job's expected files (jobFiles); plan.frontPage is stored, after stages, only when planJob's frontPage is non-empty.
+ * With a history ({ self, jobs, at }), a bug's recurrence (decideRecurrence) is stored after plan and can force the design stage and the plan review.
  */
-export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = []) {
+export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], history = null) {
   const { type, risk, pain, surfaces } = classification;
-  const plan = planJob({ type, risk, pain, surfaces, files }, cfg);
+  let recurrence = null;
+  if (isPlain(history)) {
+    const self = isPlain(history.self) ? history.self : {};
+    const subject = { id: self.id ?? null, issue: self.issue ?? null, sourceKey: self.sourceKey ?? null, type, files };
+    recurrence = decideRecurrence(subject, history.jobs, cfg, history.at);
+  }
+  const plan = planJob({ type, risk, pain, surfaces, files, recurrence }, cfg);
   const { design, specCheck, autoMerge, approach, skills, stages, frontPage } = plan;
   return {
     stage: design ? 'design' : 'spec',
     fields: {
       type, risk, pain, surfaces: [...surfaces], reviewers: plan.reviewers, planReview: plan.planReview,
       plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}) },
+      ...(recurrence ? { recurrence } : {}),
     },
   };
 }
@@ -4533,14 +4761,14 @@ const PLAN_FAILED = 'No plan could be made from this classification with the cur
  * then planned as an accepted intake would plan it (acceptedPlan), minus the intake stage, and marked classifiedBy
  * 'decompose'. Otherwise it runs intake: rule no-classification, invalid-classification (with the problems), or
  * plan-failed when the config cannot plan it. Its expected files are the paths its `body` names (pathsIn), so a docs
- * ticket naming a front-page file gets the spec check. Never throws.
+ * ticket naming a front-page file gets the spec check. history is passed to acceptedPlan. Never throws.
  */
-export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG) {
+export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null) {
   try {
     if (!isPlain(ticket) || !Object.hasOwn(ticket, 'classification') || ticket.classification === undefined) return { skip: false, rule: 'no-classification' };
     const problems = classificationProblems(ticket.classification);
     if (problems.length) return { skip: false, rule: 'invalid-classification', problems };
-    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof ticket.body === 'string' ? pathsIn(ticket.body) : []);
+    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof ticket.body === 'string' ? pathsIn(ticket.body) : [], history);
     const stages = fields.plan.stages.filter((s, i) => !(i === 0 && s === 'intake'));
     return { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages }, classifiedBy: 'decompose' } };
   } catch {
@@ -4553,9 +4781,10 @@ export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG) {
  * records the issue as a child (`children[key] === issue`), no job has run for the issue yet, and the classification
  * that job recorded beside it (`childClassifications[key]`) passes decideTicketIntake. Otherwise it falls back to
  * intake: no-parent, ambiguous-parent, already-run, no-classification, decideTicketIntake's own refusals, or
- * lookup-failed when reading the jobs throws. It reads only the jobs, never the issue's text. Never throws.
+ * lookup-failed when reading the jobs throws. It reads only the jobs and history, never the issue's text itself; history
+ * (whose self.sourceKey is the body's Factory-Source key, sourceKeyOf) is passed to acceptedPlan. Never throws.
  */
-export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG) {
+export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, history = null) {
   try {
     if (!Number.isSafeInteger(issue) || issue <= 0 || !Array.isArray(jobs)) return { skip: false, rule: 'no-parent' };
     const plain = jobs.filter(isPlain);
@@ -4574,7 +4803,7 @@ export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG) {
     const [{ job, key }] = claims;
     const rated = Object.hasOwn(job, 'childClassifications') && isPlain(job.childClassifications) && Object.hasOwn(job.childClassifications, key) ? job.childClassifications[key] : undefined;
     if (rated === undefined) return { skip: false, rule: 'no-classification', problems: [`Job ${job.id} recorded no classification for ticket "${key}".`] };
-    const decided = decideTicketIntake({ classification: rated }, cfg);
+    const decided = decideTicketIntake({ classification: rated }, cfg, history);
     if (!decided.skip) return decided;
     return { skip: true, stage: decided.stage, fields: decided.fields, parent: { id: job.id, title: job.title, issue: job.issue }, key, classification: rated };
   } catch {
@@ -5308,6 +5537,109 @@ function scopeLines(scope) {
   ];
 }
 
+// ---------------------------------------------------------------- what people and agents see of a recurrence (#112)
+
+const RECURRENCE_OUTCOMES = ['merged', 'rejected', 'split'];
+const RECURRENCE_LINKS = new Map([['issue', 'the same issue'], ['source', 'the same Factory-Source key'], ['parent', 'a split of the same bug'], ['files', 'shared files']]);
+const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
+const timesWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
+
+/** One stored recurrence entry as the brief and the comment show it, or null when it is not a plain object with a string id. */
+function shownRecurrenceEntry(e) {
+  if (!isPlain(e) || typeof e.id !== 'string') return null;
+  const pr = countable(e.pr) ? e.pr : null;
+  return {
+    id: e.id,
+    title: typeof e.title === 'string' ? e.title : '',
+    issue: countable(e.issue) ? e.issue : null,
+    pr,
+    prUrl: pr !== null && typeof e.prUrl === 'string' ? e.prUrl : null,
+    outcome: RECURRENCE_OUTCOMES.includes(e.outcome) ? e.outcome : null,
+    day: typeof e.at === 'string' && DAY.test(e.at) ? e.at.slice(0, 10) : null,
+    link: Array.isArray(e.link) ? e.link.filter((w) => RECURRENCE_LINKS.has(w)) : [],
+    paths: Array.isArray(e.paths) ? stringsOf(e.paths) : null,
+  };
+}
+
+/**
+ * The one reading of a stored job.recurrence that the brief, the intake comment and the plan-review reason share: null
+ * unless it is well formed (a plain object, status checked or unreadable, count a count, escalated a boolean, and the
+ * three lists arrays), else the record with only its shown entries. May throw on a hostile getter; callers that can
+ * meet one catch.
+ */
+function shownRecurrence(r) {
+  if (!isPlain(r)) return null;
+  const { status, count, escalated, fixes, attempts, related } = r;
+  if (!['checked', 'unreadable'].includes(status) || !isCount(count) || typeof escalated !== 'boolean') return null;
+  if (![fixes, attempts, related].every(Array.isArray)) return null;
+  const shown = (list) => list.map(shownRecurrenceEntry).filter(Boolean);
+  return { status, count, escalated, fixes: shown(fixes), attempts: shown(attempts), related: shown(related) };
+}
+
+/** The shown fixes named for the public comment and the plan-review reason: issue and pull request numbers only. */
+const fixList = (fixes) => fixes.map((f) => (f.issue !== null && f.pr !== null ? `#${f.issue} (PR #${f.pr})` : f.issue !== null ? `#${f.issue}` : f.pr !== null ? `PR #${f.pr}` : 'a local job')).join(', ');
+
+/** One brief line for a shown entry; `changed` is the label of its paths (`Changed` or `Shared files`). */
+function recurrenceEntryLine(e, changed) {
+  const when = [e.outcome, e.day].filter((x) => x !== null).map((x) => ` ${x}`).join('');
+  const pr = e.pr === null ? '' : `, PR #${e.pr}${e.prUrl === null ? '' : ` ${inlineCode(e.prUrl)}`}`;
+  const link = e.link.length ? `, linked by ${e.link.map((w) => RECURRENCE_LINKS.get(w)).join(' and ')}` : '';
+  const title = e.title === '' ? '' : ` Title: ${inlineCode(e.title)}.`;
+  const paths = e.paths === null ? ' Its changed files were not recorded.' : ` ${changed}: ${e.paths.length ? `${e.paths.map(inlineCode).join(', ')}.` : 'none.'}`;
+  return `- ${inlineCode(e.id)}:${when}${e.issue === null ? '' : `, issue #${e.issue}`}${pr}${link}.${title}${paths}`;
+}
+
+/** The brief's "## Earlier fixes of this bug" section from job.recurrence, or [] when it is not well formed or shows nothing. */
+function recurrenceLines(recurrence) {
+  const r = shownRecurrence(recurrence);
+  if (!r) return [];
+  const head = ['## Earlier fixes of this bug', ''];
+  if (r.status === 'unreadable') return [...head, 'The factory could not read the earlier jobs, so it does not know whether this bug was fixed before.', ''];
+  let lead;
+  if (r.escalated && r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. The earlier fixes did not hold. Find out why each one did not hold, from its pull request and the files it changed, before you design or build a new one.`;
+  else if (r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. Read what each earlier fix changed, and why it did not hold, before you start.`;
+  else if (r.attempts.length) lead = `No earlier job fixed this bug, but ${r.attempts.length} earlier job${r.attempts.length === 1 ? '' : 's'} on it ended without a merge. Read why before you start.`;
+  else if (r.related.length) lead = 'No earlier job on this bug was found.';
+  else return [];
+  const own = [...r.fixes, ...r.attempts].map((e) => recurrenceEntryLine(e, 'Changed'));
+  const related = r.related.map((e) => recurrenceEntryLine(e, 'Shared files'));
+  return [
+    ...head, lead, '',
+    ...(own.length ? [...own, ''] : []),
+    ...(related.length ? ['### Earlier jobs that changed the same files (not counted as this bug)', '', ...related, ''] : []),
+  ];
+}
+
+/** What intake's accept comment adds about a bug's recurrence: '' unless it was fixed before or could not be checked. Names no title, path or job id. Never throws. */
+export function recurrenceComment(recurrence) {
+  try {
+    const r = shownRecurrence(recurrence);
+    if (!r) return '';
+    if (r.status === 'unreadable') return ' The factory could not read its earlier jobs, so it could not check whether this bug was fixed before.';
+    if (r.count < 1) return '';
+    const list = fixList(r.fixes);
+    const fixed = list ? ` This bug was fixed before in ${list}.` : ` This bug was fixed ${timesWord(r.count)} before.`;
+    return r.escalated ? `${fixed} Those fixes did not hold, so the plan has a design stage and a human plan review.` : fixed;
+  } catch {
+    return '';
+  }
+}
+
+const PLAN_REVIEW_REASON = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+
+/** Why a job waits for a human to approve its plan; an escalated recurrence adds that its earlier fixes did not hold. Never throws. */
+export function planReviewReason(job) {
+  try {
+    if (!isPlain(job)) return PLAN_REVIEW_REASON;
+    const r = shownRecurrence(job.recurrence);
+    if (!r || r.escalated !== true || r.count < 1) return PLAN_REVIEW_REASON;
+    const list = fixList(r.fixes);
+    return `${PLAN_REVIEW_REASON} This bug came back after ${r.count} earlier fix${r.count === 1 ? '' : 'es'}${list ? ` (${list})` : ''}: they did not hold.`;
+  } catch {
+    return PLAN_REVIEW_REASON;
+  }
+}
+
 /**
  * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
  * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
@@ -5317,6 +5649,7 @@ function scopeLines(scope) {
  * atlas: true when the job folder holds atlas.md, which adds the fixed "## Repo atlas" section to every brief; any other value adds nothing.
  * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
  * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
+ * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
  */
 export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], role = null, earlier = null, scope = null, atlas = false, notes = false) {
   if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
@@ -5334,6 +5667,7 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
   lines.push(...charterLines(charter, cfg));
   if (atlas === true) lines.push(...ATLAS_POINTER);
   if (notes === true && (!role || NOTE_ROLES.includes(role))) lines.push(...NOTES_POINTER);
+  lines.push(...recurrenceLines(job.recurrence));
   const readable = (role ? lessons.filter((l) => l.agents.includes(role) || l.agents.includes('all')) : lessons).filter((l) => !waiting.includes(l) && !isArchived(l, cfg));
   const picked = selectLessons(readable, { type: job.type, surfaces: job.surfaces }, cfg.memory.maxLessonsInBrief);
   lines.push('## Lessons from earlier jobs', '');
