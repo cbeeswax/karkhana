@@ -92,3 +92,13 @@ test('the mermaid oracle, a tool of this repository only, is not installed into 
     assert.equal(existsSync(join(dir, 'test')), false);
   });
 });
+
+test('a new install gets no gardener source, though this repository scans itself (#113)', () => {
+  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
+  assert.deepEqual(own.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }, { type: 'gardener', keep: ['bench/cases/**'] }]);
+  withRepo((dir) => {
+    install(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(cfg.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }]);
+  });
+});

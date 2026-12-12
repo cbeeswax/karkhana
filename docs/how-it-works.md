@@ -99,7 +99,7 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
 9. **Merge.** Once the base check passes, the pull request is merged, the worktree is removed, and the issue is closed with the full history in its comments. If the host's required checks are still running, the factory waits for them (up to `hostWaitMinutes`, default 30) and merges once they pass; a failed check, or checks still running after that, goes to a person.
 10. **Learn.** If anything went wrong on the way, the job waits to be learned from. Once `memory.retroBatch` jobs are waiting (10 by default), a retro agent works out the causes across them and records lessons. See [How it learns](learning.md).
 
-`/factory collect` turns production errors and inbox notes into new issues, which closes the loop.
+`/factory collect` turns production errors, inbox notes and the other configured sources (commands, a ratchet list, the gardener) into new issues, which closes the loop.
 
 ### Work that is too big
 
