@@ -472,6 +472,230 @@ export function mergeConfig(base, over) {
   return over;
 }
 
+// Stack presets (#117). A preset is ordinary config a new install adds when it recognises the project's stack.
+// `detect(facts)` and `config(facts)` read StackFacts, { files: { <probe path>: <text> }, dirs: [<probe path>] }, which
+// install.mjs reads at the project root for the probe paths in STACK_PROBES; stackPreset passes them only those paths.
+
+/** The gems that count as evidence of each tool a Rails project may use, read from Gemfile.lock or else the Gemfile. */
+const RAILS_GEMS = {
+  rails: ['rails', 'railties'],
+  rubocop: ['rubocop', 'rubocop-rails', 'rubocop-rails-omakase'],
+  rspec: ['rspec-core', 'rspec-rails'],
+  packwerk: ['packwerk'],
+  strongMigrations: ['strong_migrations'],
+};
+/** One uncommented `gem "name"` line of a Gemfile, per gem name. Built from the fixed names above, never from input. */
+const GEMFILE_LINES = new Map(Object.values(RAILS_GEMS).flat().map((name) => [name, new RegExp(`^[ \\t]*gem[ \\t]+["']${name}["']`)]));
+
+/**
+ * Does the project use one of `names`? When Gemfile.lock is a string only the lock counts: a line of exactly four
+ * spaces, the name, a space and `(` is a resolved gem. Otherwise a Gemfile line `gem "name"` counts. Lines split at LF.
+ */
+function gemUsed(files, names) {
+  const lock = files['Gemfile.lock'];
+  if (typeof lock === 'string') return lock.split('\n').some((line) => names.some((name) => line.startsWith(`    ${name} (`)));
+  const gemfile = files.Gemfile;
+  if (typeof gemfile !== 'string') return false;
+  return gemfile.split('\n').some((line) => names.some((name) => GEMFILE_LINES.get(name).test(line)));
+}
+
+const MIGRATION_DIRS = ['db/migrate/**', 'db/*_migrate/**'];
+
+function railsConfig({ files, dirs }) {
+  const has = (path) => typeof files[path] === 'string';
+  const uses = (tool) => gemUsed(files, RAILS_GEMS[tool]);
+  const checks = [];
+  if (uses('rubocop') && has('.rubocop.yml')) checks.push({ name: 'rubocop', cmd: 'bundle exec rubocop' });
+  if (uses('packwerk') && has('packwerk.yml')) checks.push({ name: 'packwerk', cmd: 'bundle exec packwerk check' });
+  let regression = null;
+  if (uses('rspec')) {
+    checks.push({ name: 'rspec', cmd: 'bundle exec rspec' });
+    regression = { cmd: 'bundle exec rspec {files}', paths: ['spec/**/*_spec.rb'] };
+  } else if (dirs.includes('test')) {
+    checks.push({ name: 'test', cmd: 'bundle exec rails test' });
+    regression = { cmd: 'bundle exec rails test {files}', paths: ['test/**/*_test.rb'] };
+  }
+  const out = {
+    approval: { escalatePaths: [...MIGRATION_DIRS, 'db/schema.rb', 'db/*_schema.rb', 'db/structure.sql', 'db/*_structure.sql'] },
+    setup: ['bundle install'],
+  };
+  if (regression && has('config/database.yml')) out.setup.push('bundle exec rails db:test:prepare');
+  if (checks.length) out.checks = checks;
+  if (regression) out.regression = regression;
+  if (uses('strongMigrations')) {
+    out.slop = { rules: [{ name: 'strong-migrations-bypass', pattern: 'safety_assured', paths: [...MIGRATION_DIRS], message: 'safety_assured turns strong_migrations off for this migration; say why in the pull request', severity: 'flag' }] };
+  }
+  return out;
+}
+
+/** The stack presets a new install chooses from: { id, name, note, probes, detect(facts), config(facts) }. */
+export const STACK_PRESETS = Object.freeze([
+  Object.freeze({
+    id: 'rails',
+    name: 'Ruby on Rails',
+    note: "Its commands run through bundle exec, so each job's worktree needs Ruby and Bundler, and the test checks need the database config/database.yml names to be reachable from it.",
+    probes: Object.freeze(['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']),
+    detect: ({ files }) => typeof files['config/application.rb'] === 'string' && gemUsed(files, RAILS_GEMS.rails),
+    config: railsConfig,
+  }),
+]);
+/** Every path a preset reads at the project root, in first-seen order: what install.mjs puts in StackFacts. */
+export const STACK_PROBES = Object.freeze([...new Set(STACK_PRESETS.flatMap((p) => p.probes))]);
+
+/** A preset entry read once into a plain snapshot, or null when the entry is not a usable preset or a read throws. */
+function presetSnapshot(entry) {
+  try {
+    if (!isPlain(entry)) return null;
+    const { id, name, note, probes, detect, config } = entry;
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof detect !== 'function') return null;
+    return { id, name, note: typeof note === 'string' ? note : '', probes: Array.isArray(probes) ? probes.filter((p) => typeof p === 'string') : [], detect, config };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The stack preset `facts` (StackFacts) match: `{ stack: { id, name, note }, matched: [id], config }` when exactly
+ * one preset's `detect` returns true and its `config` gives a plain, cloneable object; otherwise `stack` and `config`
+ * are null and `matched` lists every matching id in `presets` order. Pure; never throws.
+ */
+export function stackPreset(facts, presets = STACK_PRESETS) {
+  const none = { stack: null, matched: [], config: null };
+  try {
+    const snapshots = (Array.isArray(presets) ? presets : []).map(presetSnapshot).filter(Boolean);
+    const probes = [...new Set(snapshots.flatMap((s) => s.probes))];
+    const read = { files: {}, dirs: [] };
+    if (isPlain(facts)) {
+      const { files, dirs } = facts;
+      if (isPlain(files)) for (const p of probes) if (Object.hasOwn(files, p) && typeof files[p] === 'string') read.files[p] = files[p];
+      if (Array.isArray(dirs)) read.dirs = dirs.filter((d) => typeof d === 'string' && probes.includes(d));
+    }
+    const matches = snapshots.filter((s) => {
+      try {
+        return s.detect(read) === true;
+      } catch {
+        return false;
+      }
+    });
+    const matched = matches.map((s) => s.id);
+    if (matches.length !== 1) return { ...none, matched };
+    const [{ id, name, note, config }] = matches;
+    try {
+      if (typeof config !== 'function') return { ...none, matched };
+      const out = config(read);
+      if (!isPlain(out)) return { ...none, matched };
+      return { stack: { id, name, note }, matched, config: structuredClone(out) };
+    } catch {
+      return { ...none, matched };
+    }
+  } catch {
+    return none;
+  }
+}
+
+/**
+ * Merges a preset's `config` into `cfg` without losing anything: an array keeps its base (cfg's value, else the same
+ * path in `defaults`) and gains the items not already in it, a plain object merges key by key, anything else is
+ * replaced. Returns a new object and is idempotent.
+ */
+export function applyPreset(cfg, config, defaults = DEFAULT_CONFIG) {
+  const base = isPlain(cfg) ? cfg : {};
+  return isPlain(config) ? mergePreset(base, config, defaults) : structuredClone(base);
+}
+
+function mergePreset(base, add, defaults) {
+  const out = structuredClone(base);
+  const own = (obj, key) => (isPlain(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined);
+  for (const key of Object.keys(add)) {
+    const value = add[key];
+    const has = Object.hasOwn(base, key);
+    let next;
+    if (Array.isArray(value)) {
+      const from = has ? base[key] : own(defaults, key);
+      next = Array.isArray(from) ? structuredClone(from) : [];
+      const seen = new Set(next.map((item) => JSON.stringify(item)));
+      for (const item of value) {
+        const text = JSON.stringify(item);
+        if (!seen.has(text)) { seen.add(text); next.push(structuredClone(item)); }
+      }
+    } else if (isPlain(value)) {
+      next = mergePreset(has && isPlain(base[key]) ? base[key] : {}, value, own(defaults, key));
+    } else next = structuredClone(value);
+    Object.defineProperty(out, key, { value: next, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
+
+const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
+const stringsOf = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []);
+/** The stack a stackPreset result applied, with its string name, or null. */
+function appliedStack(result) {
+  const stack = isPlain(result) ? result.stack : null;
+  if (!isPlain(stack)) return null;
+  const { name } = stack;
+  return typeof name === 'string' ? { name, stack } : null;
+}
+
+/** The lines the installer prints for a preset's config, without their two-space indent. */
+function presetConfigLines(config) {
+  const lines = [];
+  const { approval, setup, checks, regression, slop } = config;
+  const paths = stringsOf(isPlain(approval) ? approval.escalatePaths : null);
+  if (paths.length) lines.push(`escalate to a human: ${paths.map(oneLine).join(', ')}`);
+  for (const cmd of stringsOf(setup)) lines.push(`setup: ${oneLine(cmd)}`);
+  for (const check of Array.isArray(checks) ? checks : []) {
+    if (!isPlain(check)) continue;
+    const { name, cmd } = check;
+    if (typeof name === 'string' && typeof cmd === 'string') lines.push(`check ${oneLine(name)}: ${oneLine(cmd)}`);
+  }
+  if (isPlain(regression) && typeof regression.cmd === 'string') {
+    const on = stringsOf(regression.paths);
+    lines.push(`regression: ${oneLine(regression.cmd)}${on.length ? ` on ${on.map(oneLine).join(', ')}` : ''}`);
+  }
+  for (const rule of isPlain(slop) && Array.isArray(slop.rules) ? slop.rules : []) {
+    if (!isPlain(rule)) continue;
+    const { name, severity } = rule;
+    if (typeof name === 'string') lines.push(`slop rule ${oneLine(name)}${typeof severity === 'string' ? ` (${oneLine(severity)})` : ''}`);
+  }
+  return lines;
+}
+
+/** The `Stack:` lines the installer prints for a stackPreset result: applied, found (several matched) or none. Never throws. */
+export function describePreset(result) {
+  try {
+    const applied = appliedStack(result);
+    if (applied) {
+      const { config } = result;
+      return [`Stack: ${oneLine(applied.name)} (preset applied)`, ...(isPlain(config) ? presetConfigLines(config).map((l) => `  ${l}`) : [])];
+    }
+    const found = stringsOf(isPlain(result) ? result.matched : null);
+    return [found.length ? `Stack: found ${found.map(oneLine).join(', ')}; no preset applied` : 'Stack: none detected'];
+  } catch {
+    return ['Stack: none detected'];
+  }
+}
+
+/** The installer's "Next" step 1 when no preset was applied. */
+const TODAY_STEP = Object.freeze([
+  '  1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good',
+  '     (lint, typecheck, tests, build). With none set, the factory guesses from package.json and similar.',
+]);
+
+/** The installer's "Next" step 1 for a stackPreset result (or null when the config existed), as a new array. Never throws. */
+export function presetNextStep(result) {
+  try {
+    const applied = appliedStack(result);
+    if (!applied) return [...TODAY_STEP];
+    const { note } = applied.stack;
+    const lines = [`  1. Review what the ${oneLine(applied.name)} preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.`];
+    const text = typeof note === 'string' ? oneLine(note) : '';
+    if (text.trim()) lines.push(`     ${text}`);
+    return lines;
+  } catch {
+    return [...TODAY_STEP];
+  }
+}
+
 export function slugify(title, max = 40) {
   const s = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return (s.slice(0, max).replace(/-+$/, '')) || 'job';

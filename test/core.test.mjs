@@ -43,6 +43,8 @@ import {
   SCAN_PATTERNS,
   SLOPPY_MONTHS_MAX,
   SLOPPY_WORK_KINDS,
+  STACK_PRESETS,
+  STACK_PROBES,
   STAGES,
   STALL_FACTOR,
   STALL_FLOOR_MS,
@@ -59,6 +61,7 @@ import {
   addedDependencies,
   afterGrill,
   afterReviews,
+  applyPreset,
   archiveLessons,
   atlasHash,
   atlasLimit,
@@ -118,6 +121,7 @@ import {
   decideTicketIntake,
   decideTrackerChildIntake,
   defersLessonTickets,
+  describePreset,
   designTriggerText,
   detectedSloppy,
   diffCeiling,
@@ -212,6 +216,7 @@ import {
   planReviewAhead,
   planReviewReason,
   planStarts,
+  presetNextStep,
   priceRecord,
   promotionOf,
   promotionTicket,
@@ -284,6 +289,7 @@ import {
   specSectionDiff,
   specSubstance,
   splitTime,
+  stackPreset,
   stageDurations,
   stalledJobs,
   suggestCheckKind,
@@ -20788,3 +20794,299 @@ test('agent eval set: scoring grows linearly with the output (#158 AC24)', () =>
     assertLinear(label, (n) => { const text = make(n); return () => scoreEvalAttempt(evalCase, text); }, { small: 1_000, big: 8_000 });
   }
 });
+
+// ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
+{
+const lines = (...ls) => ls.join(LF) + LF;
+const APP_RB = 'require_relative "boot"' + LF;
+const DB_YML = lines('test:', '  adapter: sqlite3', '  database: storage/test.sqlite3');
+const PACKWERK_YML = lines('include:', '  - "**/*.rb"');
+const RUBOCOP_YML = lines('inherit_gem:', '  rubocop-rails-omakase: rubocop.yml');
+const RAILS_LOCK = lines('GEM', '  remote: https://rubygems.org/', '  specs:', '    packwerk (3.2.0)', '      activesupport (>= 6.0)',
+  '    rails (7.1.3)', '      railties (= 7.1.3)', '    railties (7.1.3)', '    rspec-core (3.13.0)', '    rspec-rails (6.1.1)',
+  '      rspec-core (~> 3.13)', '    rubocop (1.60.0)', '    rubocop-rails-omakase (1.0.0)', '      rubocop', '    strong_migrations (1.7.0)',
+  '', 'PLATFORMS', '  ruby', '', 'DEPENDENCIES', '  packwerk', '  rails (~> 7.1.3)', '  rspec-rails', '  rubocop-rails-omakase', '  strong_migrations',
+  '', 'BUNDLED WITH', '   2.5.4');
+const RAILS_GEMFILE = lines('source "https://rubygems.org"', '', 'gem "rails", "~> 7.1.3"', 'gem "strong_migrations"', 'gem "packwerk"', '',
+  'group :development, :test do', '  gem "rspec-rails"', '  gem "rubocop-rails-omakase", require: false', 'end');
+const MINI_LINES = ['GEM', '  remote: https://rubygems.org/', '  specs:', '    rails (7.1.3)', '    railties (7.1.3)', '', 'DEPENDENCIES', '  rails (~> 7.1.3)'];
+const MINI_LOCK = lines(...MINI_LINES);
+const PROBE_LINES = ['GEM', '  remote: https://rubygems.org/', '  specs:', '    rails (7.1.3)', '', 'DEPENDENCIES', '  rails'];
+const PROBE_LOCK = lines(...PROBE_LINES);
+const PROBE_GEMFILE = lines('source "https://rubygems.org"', 'gem "rails", "~> 7.1"');
+const RAILS_FULL = { files: { 'Gemfile': RAILS_GEMFILE, 'Gemfile.lock': RAILS_LOCK, 'config/application.rb': APP_RB, 'config/database.yml': DB_YML, '.rubocop.yml': RUBOCOP_YML, 'packwerk.yml': PACKWERK_YML }, dirs: ['test'] };
+const RAILS_MINITEST = { files: { 'Gemfile': 'source "https://rubygems.org"' + LF + 'gem "rails", "~> 7.1.3"' + LF, 'Gemfile.lock': MINI_LOCK, 'config/application.rb': APP_RB, 'config/database.yml': DB_YML }, dirs: ['test'] };
+const RAILS_BARE = { files: { 'Gemfile.lock': MINI_LOCK, 'config/application.rb': APP_RB }, dirs: [] };
+const PROBE_FACTS = { files: { 'config/application.rb': APP_RB, 'Gemfile.lock': PROBE_LOCK }, dirs: [] };
+const GEMFILE_FACTS = { files: { 'config/application.rb': APP_RB, 'Gemfile': PROBE_GEMFILE }, dirs: [] };
+const RAILS_ESCALATE = ['db/migrate/**', 'db/*_migrate/**', 'db/schema.rb', 'db/*_schema.rb', 'db/structure.sql', 'db/*_structure.sql'];
+const RAILS_NOTE = "Its commands run through bundle exec, so each job's worktree needs Ruby and Bundler, and the test checks need the database config/database.yml names to be reachable from it.";
+const SAFETY_RULE = { name: 'strong-migrations-bypass', pattern: 'safety_assured', paths: ['db/migrate/**', 'db/*_migrate/**'], message: 'safety_assured turns strong_migrations off for this migration; say why in the pull request', severity: 'flag' };
+const RAILS_FULL_CONFIG = {
+  approval: { escalatePaths: RAILS_ESCALATE },
+  setup: ['bundle install', 'bundle exec rails db:test:prepare'],
+  checks: [{ name: 'rubocop', cmd: 'bundle exec rubocop' }, { name: 'packwerk', cmd: 'bundle exec packwerk check' }, { name: 'rspec', cmd: 'bundle exec rspec' }],
+  regression: { cmd: 'bundle exec rspec {files}', paths: ['spec/**/*_spec.rb'] },
+  slop: { rules: [SAFETY_RULE] },
+};
+const RAILS_STACK_LINES = [
+  'Stack: Ruby on Rails (preset applied)',
+  '  escalate to a human: db/migrate/**, db/*_migrate/**, db/schema.rb, db/*_schema.rb, db/structure.sql, db/*_structure.sql',
+  '  setup: bundle install',
+  '  setup: bundle exec rails db:test:prepare',
+  '  check rubocop: bundle exec rubocop',
+  '  check packwerk: bundle exec packwerk check',
+  '  check rspec: bundle exec rspec',
+  '  regression: bundle exec rspec {files} on spec/**/*_spec.rb',
+  '  slop rule strong-migrations-bypass (flag)',
+];
+const RAILS_STEP = [
+  '  1. Review what the Ruby on Rails preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
+  '     ' + RAILS_NOTE,
+];
+const TODAY_STEP = [
+  '  1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good',
+  '     (lint, typecheck, tests, build). With none set, the factory guesses from package.json and similar.',
+];
+const NONE = { stack: null, matched: [], config: null };
+const yes = (id) => ({ id, name: id, note: '', probes: ['x'], detect: () => true, config: () => ({ setup: [id] }) });
+const withFiles = (facts, files, dirs = facts.dirs) => ({ files: { ...facts.files, ...files }, dirs });
+const without = (facts, key) => { const files = { ...facts.files }; delete files[key]; return { files, dirs: facts.dirs }; };
+const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
+const hasBreaker = (s) => new RegExp(LINE_BREAKERS.source).test(s);
+
+test('stack presets: the Rails entry, its probes and the probe union are frozen (#117 AC1)', () => {
+  assert.equal(STACK_PRESETS.length, 1);
+  const [rails] = STACK_PRESETS;
+  assert.deepEqual([rails.id, rails.name, rails.note], ['rails', 'Ruby on Rails', RAILS_NOTE]);
+  assert.deepEqual(rails.probes, ['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']);
+  assert.deepEqual([typeof rails.detect, typeof rails.config], ['function', 'function']);
+  assert.deepEqual(STACK_PROBES, rails.probes);
+  for (const v of [STACK_PRESETS, rails, rails.probes, STACK_PROBES]) assert.ok(Object.isFrozen(v));
+});
+
+test('stack presets: Rails detection holds every Boundary probes row (#117 AC2)', () => {
+  const lock = (edit) => { const ls = [...PROBE_LINES]; edit(ls); return { ...PROBE_FACTS, files: { ...PROBE_FACTS.files, 'Gemfile.lock': lines(...ls) } }; };
+  const at4 = (text) => lock((ls) => { ls[3] = '    ' + text; });
+  const gemfile = (edit) => { const ls = ['source "https://rubygems.org"', 'gem "rails", "~> 7.1"']; edit(ls); return withFiles(GEMFILE_FACTS, { 'Gemfile': lines(...ls) }); };
+  const line2 = (text) => gemfile((ls) => { ls[1] = text; });
+  const minusLine4 = lines(...PROBE_LINES.filter((_, i) => i !== 3));
+  const rows = [
+    ['S1 missing', lock((ls) => ls.splice(3, 1)), false],
+    ['S1 twice', lock((ls) => ls.splice(3, 0, ls[3])), true],
+    ['S1 stray', lock((ls) => { ls[3] = '      rails (7.1.3)'; }), false],
+    ['gem moved', lock((ls) => ls.push(...ls.splice(3, 1))), true],
+    ['gem any', at4('railties (7.1.3)'), true],
+    ['gem prefix', at4('rails-html-sanitizer (1.6.0)'), false],
+    ['gem case', at4('Rails (7.1.3)'), false],
+    ['gem no-space', at4('rails(7.1.3)'), false],
+    ['version any', at4('rails (8.0.0.beta1)'), true],
+    ['version platform', at4('rails (7.1.3-x86_64-linux)'), true],
+    ['version crlf', withFiles(PROBE_FACTS, { 'Gemfile.lock': PROBE_LOCK.split(LF).join(CR + LF) }), true],
+    ['version lone-cr', withFiles(PROBE_FACTS, { 'Gemfile.lock': PROBE_LOCK.split(LF).join(CR) }), false],
+    ['S2 missing', gemfile((ls) => ls.splice(1, 1)), false],
+    ['S2 twice', gemfile((ls) => ls.push(ls[1])), true],
+    ['S2 stray', line2('# gem "rails", "~> 7.1"'), false],
+    ['name any', line2("gem 'railties'"), true],
+    ['name prefix', line2('gem "rails-controller-testing"'), false],
+    ['name lock-wins', withFiles(GEMFILE_FACTS, { 'Gemfile.lock': minusLine4 }), false],
+    ['name indented', line2(TAB + '  gem "rails"'), true],
+    ['name paren', line2('gem("rails")'), false],
+    ['name nbsp', line2('gem' + NBSP + '"rails"'), false],
+    ['rest any', line2('gem "rails", github: "rails/rails"'), true],
+    ['rest empty', line2('gem "rails"'), true],
+    ['S3 missing', without(PROBE_FACTS, 'config/application.rb'), false],
+    ['S3 twice', { files: PROBE_FACTS.files, dirs: ['config/application.rb'] }, true],
+    ['S3 stray rename', { files: { 'test/dummy/config/application.rb': APP_RB, 'Gemfile.lock': PROBE_LOCK }, dirs: [] }, false],
+    ['S3 stray dirs only', { files: { 'Gemfile.lock': PROBE_LOCK }, dirs: ['config/application.rb'] }, false],
+  ];
+  for (const [probe, facts, pass] of rows) {
+    const r = stackPreset(facts);
+    if (pass) assert.deepEqual([r.stack?.id, r.matched], ['rails', ['rails']], probe);
+    else assert.deepEqual(r, NONE, probe);
+  }
+});
+
+test('stack presets: the lock decides over the Gemfile, and rubocop needs .rubocop.yml (#117 AC3)', () => {
+  const pinA = withFiles(GEMFILE_FACTS, { 'Gemfile.lock': lines(...PROBE_LINES.filter((_, i) => i !== 3)) });
+  assert.deepEqual(stackPreset(pinA), NONE);
+  const lockB = (...extra) => lines(...MINI_LINES.slice(0, 5), '    rubocop (1.60.0)', ...extra, ...MINI_LINES.slice(5));
+  const pinB = withFiles(RAILS_BARE, { 'Gemfile': 'gem "rails"' + LF + 'gem "rubocop-shopify"' + LF, 'Gemfile.lock': lockB(), '.rubocop.yml': RUBOCOP_YML });
+  assert.deepEqual(stackPreset(pinB).config.checks, [{ name: 'rubocop', cmd: 'bundle exec rubocop' }]);
+  const pinC = withFiles(without(RAILS_MINITEST, 'Gemfile.lock'), { 'Gemfile': RAILS_MINITEST.files.Gemfile + '  gem "rubocop-rails-omakase", require: false' + LF, '.rubocop.yml': RUBOCOP_YML });
+  assert.deepEqual(stackPreset(pinC).config.checks, [{ name: 'rubocop', cmd: 'bundle exec rubocop' }, { name: 'test', cmd: 'bundle exec rails test' }]);
+  const bare = { approval: { escalatePaths: RAILS_ESCALATE }, setup: ['bundle install'] };
+  assert.deepEqual(stackPreset(without(pinB, '.rubocop.yml')).config, bare);
+  assert.deepEqual(stackPreset(withFiles(without(pinB, '.rubocop.yml'), { 'Gemfile.lock': lockB('    standard (1.33.0)') })).config, bare);
+});
+
+test('stack presets: the Rails config for a full app, a minitest app and a bare app (#117 AC4 to AC6)', () => {
+  assert.deepEqual(stackPreset(RAILS_FULL).config, RAILS_FULL_CONFIG);
+  assert.deepEqual(stackPreset(without(RAILS_FULL, '.rubocop.yml')).config.checks, RAILS_FULL_CONFIG.checks.slice(1));
+  assert.deepEqual(stackPreset(RAILS_MINITEST).config, {
+    approval: { escalatePaths: RAILS_ESCALATE },
+    setup: ['bundle install', 'bundle exec rails db:test:prepare'],
+    checks: [{ name: 'test', cmd: 'bundle exec rails test' }],
+    regression: { cmd: 'bundle exec rails test {files}', paths: ['test/**/*_test.rb'] },
+  });
+  assert.deepEqual(stackPreset(RAILS_BARE).config, { approval: { escalatePaths: RAILS_ESCALATE }, setup: ['bundle install'] });
+  assert.deepEqual(stackPreset(without(RAILS_FULL, 'packwerk.yml')).config.checks.map((c) => c.name), ['rubocop', 'rspec']);
+  assert.deepEqual(stackPreset(without(RAILS_MINITEST, 'config/database.yml')).config.setup, ['bundle install']);
+});
+
+test('stack presets: stackPreset returns the stack, the matched ids and a copy of the config (#117 AC7)', () => {
+  const r = stackPreset(RAILS_FULL);
+  assert.deepEqual(r, { stack: { id: 'rails', name: 'Ruby on Rails', note: RAILS_NOTE }, matched: ['rails'], config: RAILS_FULL_CONFIG });
+  r.config.checks.push({ name: 'x', cmd: 'y' });
+  assert.deepEqual(stackPreset(RAILS_FULL).config, RAILS_FULL_CONFIG);
+});
+
+test('stack presets: several matches apply none, and a broken entry is skipped (#117 AC8)', () => {
+  const rails = STACK_PRESETS[0];
+  assert.deepEqual(stackPreset({}, [yes('a'), yes('b')]), { stack: null, matched: ['a', 'b'], config: null });
+  assert.deepEqual(stackPreset({}, [yes('a'), yes('a')]), { stack: null, matched: ['a', 'a'], config: null });
+  for (const odd of [{ ...yes('t'), detect: () => 1 }, { get id() { throw new Error('x'); } }, { ...yes('boom'), detect() { throw new Error('boom'); } }, null, 'x', [], { ...yes('n'), id: 5 }, { ...yes('n'), name: null }, { ...yes('n'), detect: true }]) {
+    const r = stackPreset(RAILS_FULL, [odd, rails]);
+    assert.deepEqual([r.stack?.id, r.matched], ['rails', ['rails']]);
+  }
+  for (const [id, config] of [['c', () => ({ setup: [() => 1] })], ['d', 'x'], ['t', () => { throw new Error('t'); }], ['n', () => null], ['l', () => []]]) {
+    assert.deepEqual(stackPreset({}, [{ ...yes(id), config }]), { stack: null, matched: [id], config: null }, id);
+  }
+  const e = { stack: { id: 'e', name: 'e', note: '' }, matched: ['e'], config: { setup: ['e'] } };
+  assert.deepEqual(stackPreset({}, [{ ...yes('e'), probes: 'x' }]), e);
+  assert.deepEqual(stackPreset({}, [{ ...yes('e'), probes: ['x', 5] }]), e);
+  assert.deepEqual(stackPreset({}, [{ ...yes('e'), note: 7 }]), e);
+});
+
+test('stack presets: stackPreset never throws (#117 AC9)', () => {
+  for (const facts of [null, [null], Symbol(), { get files() { throw new Error('x'); } }, undefined, 5, 'x']) assert.deepEqual(stackPreset(facts), NONE);
+  for (const presets of [null, [null], 'x', {}, [Symbol()]]) assert.deepEqual(stackPreset(RAILS_FULL, presets), NONE);
+});
+
+test('stack presets: only probe paths are read from the facts (#117 AC10)', () => {
+  const seen = [];
+  const spy = { ...yes('s'), probes: ['a', 'b'], detect: (facts) => { seen.push(facts); return true; } };
+  stackPreset({ files: { a: 'A', b: 5, c: 'C', 'test/dummy/config/application.rb': 'x' }, dirs: ['b', 'c', 7, 'a'] }, [spy]);
+  assert.deepEqual(seen, [{ files: { a: 'A' }, dirs: ['b', 'a'] }]);
+  seen.length = 0;
+  stackPreset({ files: { a: 'A' }, dirs: 'a' }, [spy]);
+  assert.deepEqual(seen, [{ files: { a: 'A' }, dirs: [] }]);
+  assert.deepEqual(stackPreset(withFiles(without(RAILS_FULL, 'config/application.rb'), { 'test/dummy/config/application.rb': APP_RB })), NONE);
+  assert.deepEqual(stackPreset(withFiles(RAILS_FULL, { 'config/application.rb': 1 })), NONE);
+});
+
+test('stack presets: detection grows linearly with the Gemfile and the lock (#117 AC11)', () => {
+  const gemfile = (text) => ({ files: { 'config/application.rb': APP_RB, 'Gemfile': text }, dirs: [] });
+  const shapes = [
+    ['one long white-space run', (size) => gemfile(Array.from({ length: size }, (_, i) => (i % 2 ? TAB : ' ')).join('') + 'gem' + TAB + LF)],
+    ['many short gem lines', (size) => gemfile(Array.from({ length: Math.floor(size / 4) }, () => '  ' + TAB + 'gem' + TAB).join(LF) + LF)],
+    ['many four-space lock lines', (size) => ({ files: { 'config/application.rb': APP_RB, 'Gemfile.lock': ('    ' + LF).repeat(size) }, dirs: [] })],
+  ];
+  for (const [label, make] of shapes) {
+    assert.ok(Object.values(make(1000).files).join('').length <= 8 * 1000, label);
+    assertLinear(label, (size) => { const facts = make(size); return () => stackPreset(facts); });
+  }
+});
+
+test('stack presets: applyPreset appends to lists, merges objects and replaces the rest (#117 AC12)', () => {
+  assert.deepEqual(applyPreset({ setup: null }, { setup: ['a'] }), { setup: ['a'] });
+  assert.deepEqual(applyPreset({}, { regression: { cmd: 'c {files}', paths: ['p'] } }), { regression: { cmd: 'c {files}', paths: ['p'] } });
+  assert.deepEqual(applyPreset({}, { approval: { escalatePaths: ['x/**'] } }, { approval: { autoMerge: false, escalatePaths: ['d/**'] } }), { approval: { escalatePaths: ['d/**', 'x/**'] } });
+  assert.deepEqual(applyPreset({ checks: { a: 1 } }, { checks: ['x'] }).checks, ['x']);
+  assert.deepEqual(applyPreset({ checks: [{ cmd: 'c', name: 'n' }] }, { checks: [{ name: 'n', cmd: 'c' }, { cmd: 'c', name: 'n' }] }).checks, [{ cmd: 'c', name: 'n' }, { name: 'n', cmd: 'c' }]);
+  assert.deepEqual(applyPreset({ a: 1, b: [1] }, { a: 2, c: 3 }), { a: 2, b: [1], c: 3 });
+  assert.deepEqual(applyPreset('x', { a: 1 }), { a: 1 });
+  const template = readTemplate();
+  const config = stackPreset(RAILS_FULL).config;
+  assert.deepEqual(applyPreset(template, config).approval.escalatePaths, [...template.approval.escalatePaths, ...RAILS_ESCALATE]);
+  assert.equal(template.approval.escalatePaths.length, 6);
+  assert.deepEqual(mergeConfig(template, config).approval.escalatePaths, RAILS_ESCALATE);
+});
+
+test('stack presets: applyPreset is idempotent, never mutates and keeps a __proto__ key own (#117 AC13)', () => {
+  const template = readTemplate();
+  for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE]) {
+    const config = stackPreset(facts).config;
+    const [t, c] = [JSON.stringify(template), JSON.stringify(config)];
+    const once = applyPreset(template, config);
+    assert.deepEqual(applyPreset(once, config), once);
+    const pushAll = (v) => { if (Array.isArray(v)) { v.push('z'); v.forEach(pushAll); } else if (v && typeof v === 'object') Object.values(v).forEach(pushAll); };
+    pushAll(once);
+    assert.deepEqual([JSON.stringify(template), JSON.stringify(config)], [t, c]);
+  }
+  const copy = applyPreset(template, null);
+  assert.deepEqual(copy, template);
+  copy.checks.push('z');
+  assert.notDeepEqual(copy.checks, template.checks);
+  const r = applyPreset({}, JSON.parse('{"__proto__": {"x": 1}}'));
+  assert.ok(Object.hasOwn(r, '__proto__'));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(r, '__proto__').value, { x: 1 });
+  assert.equal(Object.getPrototypeOf(r), Object.prototype);
+});
+
+test('stack presets: describePreset prints the applied, found and none forms (#117 AC14)', () => {
+  assert.deepEqual(describePreset(stackPreset(RAILS_FULL)), RAILS_STACK_LINES);
+  assert.deepEqual(describePreset({ stack: null, matched: ['a', 'b'], config: null }), ['Stack: found a, b; no preset applied']);
+  assert.deepEqual(describePreset(stackPreset({}, [yes('a'), yes('a')])), ['Stack: found a, a; no preset applied']);
+  assert.deepEqual(describePreset({ stack: { name: 'n' }, matched: ['n'], config: { setup: ['s', 's'] } }), ['Stack: n (preset applied)', '  setup: s', '  setup: s']);
+  assert.deepEqual(describePreset({ stack: { name: 'n' }, matched: ['a', 'b'], config: null }), ['Stack: n (preset applied)']);
+  for (const v of [null, [null], { get stack() { throw new Error('x'); } }, undefined, Symbol(), { stack: null, matched: [] }, { matched: [5] }]) {
+    assert.deepEqual(describePreset(v), ['Stack: none detected']);
+  }
+  const config = { checks: [{ name: 'x', cmd: 'a' + String.fromCharCode(10) + 'b' }, null, { name: 'y' }], regression: { cmd: 'r', paths: [] }, slop: { rules: [{ name: 'q' }, { severity: 'flag' }] }, approval: { escalatePaths: [] } };
+  assert.deepEqual(describePreset({ stack: { name: 'n' }, config }), ['Stack: n (preset applied)', '  check x: a b', '  regression: r', '  slop rule q']);
+});
+
+test('stack presets: every preset only adds plain config the factory can read (#117 AC15)', () => {
+  const template = readTemplate();
+  const ids = STACK_PRESETS.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const prefixes = (before, after, path) => {
+    for (const [k, v] of Object.entries(before)) {
+      if (Array.isArray(v)) assert.deepEqual(after[k].slice(0, v.length), v, `${path}.${k}`);
+      else if (v && typeof v === 'object') prefixes(v, after[k], `${path}.${k}`);
+    }
+  };
+  for (const preset of STACK_PRESETS) {
+    assert.match(preset.id, /^[a-z][a-z0-9-]*$/);
+    for (const s of [preset.name, preset.note]) assert.ok(typeof s === 'string' && !hasBreaker(s));
+    for (const p of preset.probes) assert.ok(!p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !p.split('/').includes('..') && !p.split('/').includes(''), p);
+    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }]) {
+      const config = preset.config(facts);
+      assert.deepEqual(JSON.parse(JSON.stringify(config)), config);
+      assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
+      assert.deepEqual(compileSlopRules(config.slop?.rules).problems, []);
+      if (config.regression) {
+        assert.equal(config.regression.cmd.split('{files}').length, 2);
+        assert.ok(config.regression.paths.length > 0 && config.regression.paths.every((p) => typeof p === 'string' && p));
+      }
+      for (const check of config.checks ?? []) {
+        assert.deepEqual(Object.keys(check), ['name', 'cmd']);
+        assert.ok(check.name && check.cmd && typeof check.name === 'string' && typeof check.cmd === 'string');
+      }
+      prefixes(template, applyPreset(template, config), 'template');
+    }
+  }
+  const migration = (p) => matchesAny(p, RAILS_ESCALATE);
+  assert.ok(['db/migrate/x.rb', 'db/animals_migrate/x.rb', 'db/schema.rb', 'db/animals_schema.rb'].every(migration));
+});
+
+test('stack presets: presetNextStep prints the review step for an applied preset, else today\'s step (#117 AC36)', () => {
+  assert.deepEqual(presetNextStep(stackPreset(RAILS_FULL)), RAILS_STEP);
+  const one = ['  1. Review what the e preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.'];
+  assert.deepEqual(presetNextStep({ stack: { id: 'e', name: 'e', note: '' }, matched: ['e'], config: {} }), one);
+  assert.deepEqual(presetNextStep({ stack: { id: 'e', name: 'e', note: '  ' }, matched: ['e'], config: {} }), one);
+  const split = presetNextStep({ stack: { name: 'n', note: 'a' + String.fromCharCode(10) + 'b' }, matched: ['a', 'b'], config: null });
+  assert.deepEqual(split.length, 2);
+  assert.equal(split[1], '     a b');
+  for (const v of [null, [null], Symbol(), undefined, { stack: null, matched: ['a', 'b'], config: null }, { get stack() { throw new Error('x'); } }, { stack: { get name() { throw new Error('x'); } } }, { stack: { name: Symbol() }, matched: [], config: null }]) {
+    assert.deepEqual(presetNextStep(v), TODAY_STEP);
+  }
+  assert.equal(presetNextStep({ stack: { name: 'n', note: LF + CR }, matched: ['n'], config: null }).length, 1);
+  presetNextStep(null).push('x');
+  assert.deepEqual(presetNextStep(null), TODAY_STEP);
+  const thrown = presetNextStep({ get stack() { throw new Error('x'); } });
+  thrown.push('x');
+  assert.deepEqual(presetNextStep({ get stack() { throw new Error('x'); } }), TODAY_STEP);
+});
+}
