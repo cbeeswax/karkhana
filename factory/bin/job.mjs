@@ -1854,7 +1854,7 @@ function applyReroute(job, file, files) {
 }
 
 /**
- * The gate's return to design: a human plan review made due whatever planReview says, the design and spec check stages on the
+ * The gate's return to design: a human plan review made due whatever the config says, the design and spec check stages on the
  * plan, the spec round moved on when its spec check already ran, the gate's failure counters cleared, and the move to design.
  * The review round, verdicts and lastGate stay: no review was spent. In memory only; the caller saves.
  */
