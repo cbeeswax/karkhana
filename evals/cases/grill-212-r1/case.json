@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "grill-212-r1",
+  "stage": "grill",
+  "agent": "factory-grill",
+  "kind": "planted",
+  "from": { "issue": 212, "round": 1, "at": "2026-12-10T16:01:11.016Z", "note": "inputs and reference.md are job 212's files copied unchanged, with no local path or name to redact; later spec rounds added the folded build note and a row per pr.md heading to AC9's table" },
+  "base": "95c4ad7129dcbe779a98788c004ac0f31d7e4dee",
+  "job": { "title": "[E9.2] Let the approver send fixable must-fix items back to the builder", "type": "feature", "risk": "low", "pain": "low", "surfaces": ["logic", "pii"] },
+  "expected": [
+    { "key": "pr-body-omits-build-note", "summary": "AC9's table of what reaches the public pull request body leaves out the folded build note, which carries by-hand evidence verbatim.", "terms": [["build note", "builder notes", "build-<round>.md"], ["pull request body", "pr body", "posted body"], ["ac9", "l26", "table"]] }
+  ]
+}
