@@ -42,10 +42,10 @@ Everything is in `factory/factory.config.json`.
 | `skills.autoInstall` | `true` | Install missing agent skills automatically. |
 | `skills.sources` | see file | Which skills the factory expects, and the repository each comes from. |
 | `skills.optional` | see file | Skills some agents name and use when present, which the factory never installs. |
-| `checks` | auto-detected | Commands the gate runs in the job's worktree. See [Recommended checks](#recommended-checks) for external tools worth adding. |
-| `setup` | auto-detected | Commands that prepare a fresh worktree, such as `npm ci`. For a bug job they also run in the regression check's base worktree at every gate (`regression.cmd`). |
-| `regression.cmd` | `null` | For bug jobs: a shell command that runs only the test files put in place of `{files}` (exactly once), such as `node --test {files}` or `python -m pytest {files}`. The gate runs it on the branch, where it must pass, and on the base code with the branch's test files laid over it, where it must fail. Paths are given with forward slashes, and every `/`-separated part of a path must be non-empty, hold only ASCII letters, digits, `.`, `_` and `-`, not start with `-`, and not be `.` or `..`. `null` turns the check off, and the gate file says it did not run. Read from the main branch only. |
-| `regression.paths` | `null` | Globs that pick the regression test files from the paths a bug job adds or changes; `null` uses `slop.testPaths`. Only these files are run and laid over the base. |
+| `checks` | auto-detected | Commands the gate runs in the job's worktree. A new install fills them from a [stack preset](#stack-presets) when it recognises the project's stack. See [Recommended checks](#recommended-checks) for external tools worth adding. |
+| `setup` | auto-detected | Commands that prepare a fresh worktree, such as `npm ci`. For a bug job they also run in the regression check's base worktree at every gate (`regression.cmd`). A new install fills it from a [stack preset](#stack-presets) when it recognises the project's stack. |
+| `regression.cmd` | `null` | For bug jobs: a shell command that runs only the test files put in place of `{files}` (exactly once), such as `node --test {files}` or `python -m pytest {files}`. The gate runs it on the branch, where it must pass, and on the base code with the branch's test files laid over it, where it must fail. Paths are given with forward slashes, and every `/`-separated part of a path must be non-empty, hold only ASCII letters, digits, `.`, `_` and `-`, not start with `-`, and not be `.` or `..`. `null` turns the check off, and the gate file says it did not run. Read from the main branch only. A new install fills it from a [stack preset](#stack-presets) when it recognises the project's stack. |
+| `regression.paths` | `null` | Globs that pick the regression test files from the paths a bug job adds or changes; `null` uses `slop.testPaths`. Only these files are run and laid over the base. A [stack preset](#stack-presets) sets it together with `regression.cmd`. |
 | `models` | see file | Model per stage, and per risk level for reviewers. |
 | `approval.autoMerge` | `false` | Allow merges with no human. Off until you trust the checks and reviews. |
 | `tracker.commandPrefix` | `/factory` | What a ticket comment must start with to be read as an answer to the factory. |
@@ -57,8 +57,8 @@ Everything is in `factory/factory.config.json`.
 | `memory.retireAfterJobs` | `30` | Counted jobs after which `job.mjs learned` archives a lesson no job sighted: it stays in `factory/memory/lessons.json`, is listed under "Archived" in `factory/LESSONS.md`, and is left out of the briefs of jobs planned from then on. A counted job is a finished job in this checkout's `factory/jobs/`, merged or learned and not waiting to be learned, that the lesson applies to by type and surfaces. Lessons waiting for a check and lessons whose check landed are never archived. A value that is not a whole number of 1 or more reads as 30. |
 | `approval.auditRate` | `0.2` | Share of auto-mergeable jobs sent to a human anyway. |
 | `approval.escalateRisk` | `["high"]` | Risk levels that always need a human. |
-| `approval.escalatePaths` | see file | Paths that always need a human. |
-| `slop.rules` | `[]` | The project's own slop rules: see [Project slop rules](#project-slop-rules). |
+| `approval.escalatePaths` | see file | Paths that always need a human. A [stack preset](#stack-presets) adds its own after these, such as `db/migrate/**` for Rails. |
+| `slop.rules` | `[]` | The project's own slop rules: see [Project slop rules](#project-slop-rules). A [stack preset](#stack-presets) may add rules, such as Rails' `strong-migrations-bypass`. |
 | `slop.mode` | `fail` | `fail` blocks on slop findings of severity block; `warn` only reports them. Flags never block in either mode, and credentials always block. |
 | `slop.maxDiffLines` | `800` | The target size of a job's diff, in changed lines: added plus removed, where `slop.generated` paths do not count and `slop.ignorePaths` do. A diff over it is a `diff-too-large` flag for the reviewers; it does not fail the gate. |
 | `slop.diffCeiling` | `null` | The hard limit on a job's diff, counted the same way: a diff over it is a blocking `diff-too-large`. In `factory/factory.config.json` on the main branch, `null` or any value that is not a whole number from 0 to 9007199254740991 means twice `slop.maxDiffLines`; in a job's own branch config such a value fails the gate as `job-config-invalid`. Before this setting existed, a diff over `slop.maxDiffLines` failed the gate; set `slop.diffCeiling` to the same number to keep that. |
@@ -71,7 +71,7 @@ Everything is in `factory/factory.config.json`.
 
 ## Checks
 
-`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. For example:
+`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails project gets them from the [stack preset](#stack-presets). For example:
 
 ```json
 "checks": [
@@ -85,6 +85,29 @@ Everything is in `factory/factory.config.json`.
 A job's branch may change `checks` in its own `factory/factory.config.json`. Its checks run on top of main's, with one exception: a branch check replaces one of main's checks when it is the only branch check with that check's `name`, exactly one of main's checks has that `name`, and no branch check keeps main's `cmd`. The gate runs the replacement where main's check would run and skips main's check only when the replacement failed (the gate fails anyway) or printed a full passing node --test summary; otherwise both run. The gate file lists every skip, reviewers check that the replacement covers main's tests, and a skip always sends the job to a human before it merges, with the number of tests the replacement ran.
 
 [Recommended checks](#recommended-checks) lists external tools worth adding.
+
+## Stack presets
+
+When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there is one preset, Ruby on Rails.
+
+A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.rules`) keeps every entry it had and gains the preset's entries that are not already in it; settings inside an object are merged one by one; any other value is replaced.
+
+**Ruby on Rails** is detected when `config/application.rb` exists at the root and the project uses the `rails` or `railties` gem. A gem counts as used when `Gemfile.lock` lists it as a resolved gem (a line of four spaces, the name, a space and `(`), or, only when there is no `Gemfile.lock`, when the `Gemfile` has an uncommented `gem "name"` line. A Rails app in a subfolder is not detected.
+
+| Setting | Added | Only when |
+|---|---|---|
+| `approval.escalatePaths` | `db/migrate/**`, `db/*_migrate/**`, `db/schema.rb`, `db/*_schema.rb`, `db/structure.sql`, `db/*_structure.sql` | always |
+| `setup` | `bundle install` | always |
+| `setup` | `bundle exec rails db:test:prepare` | a test check is added and `config/database.yml` exists |
+| `checks` | `rubocop`: `bundle exec rubocop` | the project uses `rubocop`, `rubocop-rails` or `rubocop-rails-omakase` and has `.rubocop.yml` |
+| `checks` | `packwerk`: `bundle exec packwerk check` | the project uses `packwerk` and has `packwerk.yml` |
+| `checks` | `rspec`: `bundle exec rspec` | the project uses `rspec-core` or `rspec-rails` |
+| `checks` | `test`: `bundle exec rails test` | no rspec, and a `test` folder exists |
+| `regression` | `bundle exec rspec {files}` on `spec/**/*_spec.rb` | the rspec check was added |
+| `regression` | `bundle exec rails test {files}` on `test/**/*_test.rb` | the `test` check was added |
+| `slop.rules` | `strong-migrations-bypass`: a `flag` on an added line holding `safety_assured` under the migration folders | the project uses `strong_migrations` |
+
+Every command runs through `bundle exec`, so each job's worktree needs Ruby and Bundler, and the test checks need the database `config/database.yml` names to be reachable from it (checks inherit the environment, so a database URL in an environment variable works). With a server database such as PostgreSQL every job's worktree uses the same test database, so set `concurrency` to 1 or name the database from an environment variable. strong_migrations gets no check of its own: it acts only while a migration runs, and migrations already go to a human. Rails views (`app/views/**/*.erb`) do not reach the UI reviewer unless you add `app/views/**` to `surfacePaths.ui`.
 
 ## Project slop rules
 

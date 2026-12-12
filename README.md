@@ -43,9 +43,11 @@ You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CL
 
 The installer copies the skill, the agents for both harnesses and the `factory/` folder, adds a section to `CLAUDE.md` and `AGENTS.md`, adds ignore rules, downloads missing agent skills over the network, adds a Claude Code hook on Write and Edit that blocks credentials, and creates the GitHub labels `factory`, `factory:triage`, `factory:running` and `factory:needs-human` ([details](docs/copilot.md#installing-and-upgrading)).
 
+When the project has no config yet, the installer also recognises a Ruby on Rails project and fills its config from a stack preset: migrations and the schema go to a human, and rubocop, packwerk and the test suite become checks when the project uses them ([details](docs/configuration.md#stack-presets)).
+
 Then:
 
-1. Set `checks` in `factory/factory.config.json` to the commands that prove a build is good ([Checks](docs/configuration.md#checks)).
+1. Set `checks` in `factory/factory.config.json` to the commands that prove a build is good ([Checks](docs/configuration.md#checks)). A project a [stack preset](docs/configuration.md#stack-presets) recognises starts with them filled: review them instead.
 2. Commit the new files.
 3. Add the `factory` label to an issue. Only labelled issues are ever picked up.
 4. Start Claude Code or GitHub Copilot in the project and type `/factory run`.

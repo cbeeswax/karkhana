@@ -58,7 +58,7 @@ Do this first on every command. It matters only when this skill was loaded from 
 4. Run the installer with its default flags:
    `node "${CLAUDE_PLUGIN_ROOT}/install.mjs" "<root>"`
 5. If the installer command above exits non-zero or prints `Cannot find module`, stop. Show the error and the alternative: `git clone https://github.com/cbeeswax/software-factory.git`, then `node software-factory/install.mjs <root>`. For `upgrade`, also tell them to type `/software-factory:factory upgrade`, which runs the installer from the plugin.
-6. On success, relay the installer's `GitHub labels:` and `Agent skills:` lines and its next steps. Then stop, and tell the user to start a new Claude Code session in the project and type `/factory` again: the agents it copied load only in a new session.
+6. On success, relay the installer's `GitHub labels:`, `Agent skills:` and `Stack:` lines, the lines indented under `Stack:`, and its next steps. Then stop, and tell the user to start a new Claude Code session in the project and type `/factory` again: the agents it copied load only in a new session.
 
 ## Before the first job: skills
 
