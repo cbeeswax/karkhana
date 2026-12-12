@@ -11357,6 +11357,20 @@ test("decideReroute: the redesign rule's boundary probes (#116)", () => {
   }
 });
 
+test('decideReroute and renderReroute: the return to design, probes beyond the spec table (#116)', () => {
+  const held = (c, files = [MIGRATION], over = {}) => redesignOf(decideReroute({ job: rerouteJob(over), files }, c));
+  assert.deepEqual(held(redesignAt({ surfaces: ['constructor', 'data'] })), DATA_BACK, 'an inherited name in the list is ignored');
+  assert.equal(held(redesignAt({ surfaces: ['__proto__', 'toString'] })), null);
+  assert.equal(held(redesignAt({ surfaces: [' data', 'data '] })), null, 'names are compared exactly');
+  assert.deepEqual(held(cfg, [MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }), DATA_BACK);
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }).stages, [null, 7, 'design', 'spec', 'spec check', 'human plan review', 'build']);
+  const sep = 'db/migrations/a' + String.fromCharCode(0x2028) + 'b' + String.fromCharCode(13) + 'c.sql';
+  const text = renderReroute(reroute([sep]).added);
+  assert.equal(text.split('\n').length, 4);
+  assert.ok(!text.includes(String.fromCharCode(0x2028)) && !text.includes(String.fromCharCode(13)), text);
+  assert.ok(text.endsWith('the plan did not cover data (db/migrations/a b c.sql). The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'), text);
+});
+
 test('planReviewReason: the return text after a return to design, the first-pass text otherwise (#116 AC23)', () => {
   const OLD = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
   const NEW = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`

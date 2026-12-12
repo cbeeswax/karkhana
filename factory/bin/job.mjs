@@ -1254,7 +1254,6 @@ function knownGapsText(job) {
   }
 }
 
-
 /** Moves an accepted spec on to build, or to a plan review. `sizeLine`, when a non-empty string, is printed on its own line after the headline. */
 function specAccepted(job, headline, sizeLine) {
   const size = typeof sizeLine === 'string' && sizeLine ? `\n${sizeLine}` : '';
