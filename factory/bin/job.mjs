@@ -145,6 +145,7 @@ import {
   parseTranscriptUsage,
   pathsIn,
   planReviewAhead,
+  planReviewReason,
   planStarts,
   promotionOf,
   promotionTicket,
@@ -1262,13 +1263,11 @@ function knownGapsText(job) {
   }
 }
 
-const PLAN_REASON = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
-
 /** Moves an accepted spec on to build, or to a plan review. `sizeLine`, when a non-empty string, is printed on its own line after the headline. */
 function specAccepted(job, headline, sizeLine) {
   const size = typeof sizeLine === 'string' && sizeLine ? `\n${sizeLine}` : '';
   if (planReviewAhead(job, cfg)) {
-    blockJob(job, PLAN_REASON, 'plan');
+    blockJob(job, planReviewReason(job), 'plan');
     return report(job, `${headline} Waiting for a human to approve the plan.${size}`);
   }
   transition(job, 'build');
@@ -1832,14 +1831,18 @@ function reworkScopeFacts(job) {
  * diff brings (decideReroute, add-only), records them in job.reroutes (with size when the size rule fired), and, for an entry
  * that added surfaces and a job with a lesson set, adds the lessons for the new surfaces (extendLessonSet) and saves job.json at once;
  * a problem is stored as the entry's lessonsProblem. Says what was added under "## Re-route" in the gate file. Returns what was added.
+ * When decideReroute sets added.redesign, the entry records the surface names as redesign and the job is sent back to design (sendBackToDesign) before the lesson-set save, so any save that keeps the new surfaces keeps the return.
  */
 function applyReroute(job, file, files) {
   const stats = job.lastGate.stats;
   const lines = stats && typeof stats === 'object' ? stats.added + stats.removed : NaN;
   const d = decideReroute({ job, files, lines }, cfg);
-  const { surfaces, reviewers, size } = d.added;
+  const { surfaces, reviewers, size, redesign } = d.added;
   const entry = surfaces.length || reviewers.length
-    ? { round: job.round, at: new Date().toISOString(), gated: job.lastGate.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers, ...(size && { size }) }
+    ? {
+      round: job.round, at: new Date().toISOString(), gated: job.lastGate.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers,
+      ...(size && { size }), ...(redesign && { redesign: redesign.surfaces.map((s) => s.name) }),
+    }
     : null;
   if (surfaces.length) job.surfaces = d.surfaces;
   if (entry) {
@@ -1848,13 +1851,32 @@ function applyReroute(job, file, files) {
   }
   if (reviewers.length) job.reviewers = d.reviewers;
   if (d.stages) job.plan.stages = d.stages;
+  const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
+  writeJobFile(job, file, `${text}\n\n## Re-route\n\n${renderReroute(d.added)}`);
+  if (redesign) sendBackToDesign(job, entry.redesign);
   if (surfaces.length && hasLessonSet(job)) {
     const problem = extendLessons(job, entry);
     if (problem) entry.lessonsProblem = problem;
   }
-  const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
-  writeJobFile(job, file, `${text}\n\n## Re-route\n\n${renderReroute(d.added)}`);
   return d.added;
+}
+
+/**
+ * The gate's return to design: a human plan review made due whatever the config says, the design and spec check stages on the
+ * plan, the spec round moved on when its spec check already ran, the gate's failure counters cleared, and the move to design.
+ * The review round, verdicts and lastGate stay: no review was spent. In memory only; the caller saves.
+ */
+function sendBackToDesign(job, names) {
+  job.planReview = true;
+  job.planApproved = false;
+  if (job.plan && typeof job.plan === 'object' && !Array.isArray(job.plan)) {
+    job.plan.design = true;
+    job.plan.specCheck = job.plan.specCheck === true || Boolean(cfg.specReview);
+  }
+  if (existsSync(join(jobDir(job.id), 'grill-' + job.specRound + '.md'))) job.specRound += 1;
+  job.gateFailures = 0;
+  job.gateSignatures = [];
+  transition(job, 'design', `re-route: ${names.join(', ')}`);
 }
 
 /**
@@ -1881,11 +1903,13 @@ function extendLessons(job, entry) {
   }
 }
 
-/** The ticket comment for reviewers added at the gate: those the touched surfaces brought, and the one a large diff brought. */
-function rerouteComment(job, { surfaces, reviewers, size }) {
-  const touched = surfaces.map((s) => `${s.name} (${s.paths[0]})`).join(', ');
+/** The ticket comment for a gate re-route: the return to design, the reviewers the touched surfaces brought, and the one a large diff brought. */
+function rerouteComment(job, { surfaces, reviewers, size, redesign }) {
+  const named = (list) => list.map((s) => `${s.name} (${String(s.paths[0]).replace(LINE_BREAKERS, ' ')})`).join(', ');
+  const touched = named(surfaces);
   const bySurface = reviewers.filter((r) => !size || r.name !== 'simplification').map((r) => r.name);
   const why = [
+    ...(redesign ? [`the plan did not cover ${named(redesign.surfaces)}, so the job goes back to design and spec, and a human reviews the plan before it builds again`] : []),
     ...(bySurface.length ? [`the build touches ${touched}, so ${bySurface.join(', ')} now review it`] : []),
     ...(size ? [`the diff has ${size.lines} changed lines, so simplification now reviews it`] : []),
   ];
@@ -1958,19 +1982,25 @@ commands.gate = ({ _ }) => {
   recordSloppy(job, detectedSloppy('citations', { document: 'build-note', contradicted: citations }));
   if (pass) {
     const added = applyReroute(job, file, files);
-    recordPanel(job, file, target);
-    recordSloppy(job, detectedSloppy('rework-scope', decideReworkScope(reworkScopeFacts(job))), { oncePerRound: true });
-    job.verdicts[job.round] = {};
-    job.gateSignatures = [];
-    transition(job, 'review');
     const names = added.reviewers.map((r) => r.name).join(', ');
-    if (names) comment(job, rerouteComment(job, added));
     const lists = resolved?.filter((f) => f.how === 'text').length;
     const regen = resolved?.filter((f) => f.how !== 'text').map((f) => f.path).join(', ');
     const itself = !resolved ? ''
       : regenerated ? ` Resolved base conflicts itself: ${lists ? `${lists} import list(s); ` : ''}regenerated ${regen}.`
         : ` Resolved base conflicts in ${resolved.length} import list(s) itself.`;
-    return report(job, `Gate PASSED.${itself}${names ? ` Re-routed: added ${names}.` : ''}`);
+    const rerouted = names ? ` Re-routed: added ${names}.` : '';
+    if (added.redesign) {
+      comment(job, rerouteComment(job, added));
+      const back = added.redesign.surfaces.map((s) => s.name).join(', ');
+      return report(job, `Gate PASSED, but the build touched ${back}, which the plan did not cover: sent back to design.${itself}${rerouted}`);
+    }
+    recordPanel(job, file, target);
+    recordSloppy(job, detectedSloppy('rework-scope', decideReworkScope(reworkScopeFacts(job))), { oncePerRound: true });
+    job.verdicts[job.round] = {};
+    job.gateSignatures = [];
+    transition(job, 'review');
+    if (names) comment(job, rerouteComment(job, added));
+    return report(job, `Gate PASSED.${itself}${rerouted}`);
   }
   if (specProblem) {
     // The builder cannot fix a missing spec, so this is not a gate failure: a person sends it back to the spec writer.

@@ -2016,6 +2016,162 @@ test('re-route: a diff of routing.simplification.minLines changed lines brings t
   } finally { r.cleanup(); }
 });
 
+// The return to design (#116): a gate pass whose diff adds a surface in routing.redesign.surfaces the job lacked.
+const RETURN_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve'];
+const RETURN_REASON = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
+  + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
+const SENT_BACK = (list) => `Sent back to design: the plan did not cover ${list}. The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.`;
+const INIT_SQL = 'CREATE TABLE t (id int);\n';
+
+test('re-route: a migration the plan lacked sends the job back to design, and the next gate goes to review (#116)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    h.host({ issue: { number: 7, title: 'Add 7' } });
+    const id = toBuild(r, 7);
+    assert.equal(r.job('lesson', 'add', '--agents', 'design', '--surfaces', 'data', '--text', FORMAT_LESSON).code, 0);
+    specDone(r, id);
+    assert.equal(r.state(id).stage, 'build');
+    r.commit(id, '0001_init.sql', INIT_SQL);
+    const before = h.log().length;
+    const gate = r.job('gate', id);
+    // AC8: the report, the state and the history.
+    assert.equal(gate.code, 0, gate.out);
+    assert.ok(gate.out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design. Re-routed: added security, privacy.'), gate.out);
+    assert.ok(gate.out.includes('stage=design round=1'), gate.out);
+    assert.ok(gate.out.includes('NEXT: delegate to agent "factory-design"'), gate.out);
+    assert.ok(!gate.out.includes('Gate PASSED.'), gate.out);
+    let s = r.state(id);
+    assert.deepEqual(
+      [s.stage, s.prevStage, s.round, s.specRound, s.planReview, s.planApproved, s.plan.design, s.plan.specCheck, s.gateFailures, s.gateSignatures, s.surfaces],
+      ['design', 'gate', 1, 1, true, false, true, true, 0, [], ['logic', 'data']]);
+    assert.equal(existsSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md')), false);
+    assert.deepEqual(s.reviewers.map((x) => x.name), ['code', 'qa', 'security', 'privacy']);
+    assert.deepEqual(s.plan.stages, RETURN_STAGES);
+    assert.equal(Object.hasOwn(s.verdicts, '1'), false);
+    assert.equal(s.panels?.['1'], undefined);
+    assert.deepEqual([s.history.at(-1).stage, s.history.at(-1).note], ['design', 're-route: data']);
+    // AC9: the gate file, the re-route entry, the comment and the brief.
+    const gateFile = jobText(r, id, 'gate-1.md').replace(/\r\n/g, '\n');
+    assert.ok(gateFile.includes(['', '## Re-route', '', 'Surface added: data (0001_init.sql).', 'Reviewer added: security, because of data.',
+      'Reviewer added: privacy, because of data.', SENT_BACK('data (0001_init.sql)')].join('\n')), gateFile);
+    assert.ok(!gateFile.includes('## Review panel'), gateFile);
+    assert.deepEqual(Object.keys(s.reroutes[0]), ['round', 'at', 'gated', 'surfaces', 'reviewers', 'redesign', 'lessons']);
+    const { at, ...entry } = s.reroutes[0];
+    assert.ok(at);
+    assert.deepEqual(entry, {
+      round: 1, gated: s.lastGate.head, surfaces: [{ name: 'data', paths: ['0001_init.sql'] }],
+      reviewers: [{ name: 'security', model: 'sonnet', because: ['data'] }, { name: 'privacy', model: 'sonnet', because: ['data'] }], redesign: ['data'], lessons: ['L1'],
+    });
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 7 --body '));
+    assert.equal(comments.length, 1, comments.join('\n'));
+    assert.ok(comments[0].includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, '
+      + 'and the build touches data (0001_init.sql), so security, privacy now review it, from round 1. Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);
+    assert.ok(jobText(r, id, 'brief.md').includes('- **Pipeline:** intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve'));
+
+    // AC10: design, spec, the spec check and the plan review come before the rebuild; the next gate goes to review.
+    r.jobFile(id, 'design.md', '# Design\n');
+    assert.equal(r.job('design-done', id).code, 0);
+    assert.equal(r.state(id).stage, 'spec');
+    specDone(r, id);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', RETURN_REASON('data')]);
+    assert.equal(r.job('approve-human', id).code, 0);
+    assert.deepEqual([r.state(id).stage, r.state(id).planApproved], ['build', true]);
+    r.commit(id, 'b.js', 'export const b = 1;\n');
+    const again = r.job('gate', id).out;
+    assert.ok(again.includes('Gate PASSED.'), again);
+    assert.ok(!again.includes('sent back to design'), again);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.round, s.reroutes.length], ['review', 1, 1]);
+    const rewritten = jobText(r, id, 'gate-1.md').replace(/\r\n/g, '\n');
+    assert.ok(rewritten.includes('## Re-route\n\nNothing added: the diff touches no surface this job lacks.'), rewritten);
+    assert.ok(rewritten.includes('Reviewers: code, qa, security, privacy.'), rewritten);
+  } finally { r.cleanup(); }
+});
+
+test('re-route: an approved plan is sent back too, and the spec round moves on (#116)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Add a report', ['--risk', 'medium', '--pain', 'high', '--surfaces', 'logic'], 'feature');
+    specDone(r, id);
+    let s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', 'Plan review: read spec.md and approve it, or give feedback, before any code is written.']);
+    assert.equal(r.job('approve-human', id).code, 0);
+    assert.deepEqual([r.state(id).stage, r.state(id).planApproved], ['build', true]);
+    r.commit(id, 'schema.prisma', 'model Report { id Int @id }\n');
+    const grill1 = readFileSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md'));
+    const spec1 = readFileSync(join(r.root, 'factory', 'jobs', id, 'spec-1.md'));
+    const out = r.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design. Re-routed: added privacy.'), out);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.specRound, s.planApproved, s.planReview], ['design', 2, false, true]);
+    assert.deepEqual(s.plan.stages, ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, architecture, privacy)', 'approve']);
+    assert.equal(r.job('design-done', id).code, 0);
+    specDone(r, id);
+    s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.blockedReason], ['needs-human', 'plan', RETURN_REASON('data')]);
+    assert.deepEqual(readFileSync(join(r.root, 'factory', 'jobs', id, 'grill-1.md')), grill1);
+    assert.deepEqual(readFileSync(join(r.root, 'factory', 'jobs', id, 'spec-1.md')), spec1);
+    assert.ok(existsSync(join(r.root, 'factory', 'jobs', id, 'spec-2.md')));
+  } finally { r.cleanup(); }
+});
+
+test('re-route: nothing is sent back when the rule is off or the surface was foreseen, and a job without a plan is still held (#116)', () => {
+  const off = makeRepo({ routing: { redesign: { surfaces: [] } } });
+  try {
+    const id = toBuild(off, 'Add a table');
+    specDone(off, id);
+    off.commit(id, '0001_init.sql', INIT_SQL);
+    const out = off.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED. Re-routed: added security, privacy.'), out);
+    const s = off.state(id);
+    assert.deepEqual([s.stage, Object.hasOwn(s.reroutes[0], 'redesign'), s.planReview], ['review', false, false]);
+  } finally { off.cleanup(); }
+  const r = makeRepo();
+  try {
+    const foreseen = toBuild(r, 'Add a table', ['--risk', 'low', '--surfaces', 'logic,data']);
+    specDone(r, foreseen);
+    // Planning for data fires the design trigger (#115), so the plan review comes before the build.
+    assert.deepEqual([r.state(foreseen).stage, r.state(foreseen).waitingFor], ['needs-human', 'plan']);
+    assert.equal(r.job('approve-human', foreseen).code, 0);
+    r.commit(foreseen, '0001_init.sql', INIT_SQL);
+    r.job('gate', foreseen);
+    const s = r.state(foreseen);
+    assert.deepEqual([s.stage, s.reroutes], ['review', undefined]);
+    assert.ok(jobText(r, foreseen, 'gate-1.md').replace(/\r\n/g, '\n').includes('## Re-route\n\nNothing added: the diff touches no surface this job lacks.'));
+
+    const planless = toBuild(r, 'Add another table');
+    specDone(r, planless);
+    editJob(r, planless, (job) => { job.plan = null; });
+    r.commit(planless, '0001_init.sql', INIT_SQL);
+    r.job('gate', planless);
+    const p = r.state(planless);
+    assert.deepEqual([p.stage, p.planReview, p.planApproved, p.plan], ['design', true, false, null]);
+  } finally { r.cleanup(); }
+});
+
+test('re-route: a return that adds no reviewer still reports and comments it (#116)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    h.host({ issue: { number: 8, title: 'Add 8' } });
+    const id = toBuild(r, 8, ['--risk', 'medium', '--surfaces', 'logic,pii']);
+    specDone(r, id);
+    r.commit(id, '0001_init.sql', INIT_SQL);
+    const before = h.log().length;
+    const out = r.job('gate', id).out;
+    assert.ok(out.includes('Gate PASSED, but the build touched data, which the plan did not cover: sent back to design.'), out);
+    assert.ok(!out.includes('Re-routed'), out);
+    const s = r.state(id);
+    assert.deepEqual([s.stage, s.reroutes[0].reviewers, s.reroutes[0].redesign], ['design', [], ['data']]);
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 8 --body '));
+    assert.equal(comments.length, 1, comments.join('\n'));
+    assert.ok(comments[0].includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, from round 1. '
+      + 'Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);
+  } finally { r.cleanup(); }
+});
+
 test('fast lane: a docs-only chore skips the spec check, and the gate brings qa back when it touches CLAUDE.md (#276)', () => {
   const r = makeRepo();
   try {
@@ -3529,7 +3685,7 @@ test('spec check: a protected path does not hold while a plan review is ahead, a
     const id = toBuild(r, 'Pending plan', ['--risk', 'low', '--pain', 'high', '--surfaces', 'logic'], 'feature');
     const out = grillWith(r, id, markedGrill('Edit `factory/lib/core.mjs`.'));
     assert.match(out, /The factory accepted/);
-    assert.match(out, /Not held for these, because a human reviews the plan before any code is written:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mjs/);
+    assert.match(out, /Not held for these, because a human reviews the plan before the job builds:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mjs/);
     const feedback = jobText(r, id, 'feedback-1.md');
     assert.ok(feedback.startsWith('# Factory feedback 1\n\nThe factory accepted every recommended answer in grill-2.md, because no item needed a human. Write them into the spec as decisions.'));
     assert.match(feedback, /^- gap 1 names a protected path: factory\/lib\/core\.mjs$/m);

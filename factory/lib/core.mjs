@@ -61,6 +61,8 @@ export const DEFAULT_CONFIG = {
     performance: { surfaces: ['perf'] },
     // The gate adds the simplification reviewer when the diff has at least this many changed lines (the gate's count: added plus removed, slop.generated left out). null turns it off.
     simplification: { minLines: 600 },
+    // The gate sends a job back to design, spec and a human plan review when its diff adds one of these surfaces the job did not have (decideReroute's added.redesign). [] turns it off.
+    redesign: { surfaces: ['data'] },
     // Who reviews a round that only resolved a conflict with a moved base (see decidePanel).
     conflictOnly: ['code'],
   },
@@ -718,6 +720,7 @@ export function surfacesFromPaths(files, cfg = DEFAULT_CONFIG) {
  * size rule added nothing).
  * A fast-lane job whose diff has a path that is not trivial gains the logic surface for those paths and leaves the lane
  * (added.leftLane), so route() brings back the reviewers the lane dropped.
+ * A diff that adds a surface listed in routing.redesign.surfaces (redesignSurfaces) also sets added.redesign, { rule: 'surprise-surface', surfaces }, and, when job.plan.stages is a list, adds the design, spec check (when cfg.specReview is on) and human plan review stages that list lacks; the gate then sends the job back to design (absent when nothing listed was added).
  */
 export function decideReroute({ job, files, lines } = {}, cfg = DEFAULT_CONFIG) {
   const surfaces = Array.isArray(job?.surfaces) ? [...job.surfaces] : [];
@@ -741,12 +744,37 @@ export function decideReroute({ job, files, lines } = {}, cfg = DEFAULT_CONFIG) 
   const model = Object.hasOwn(models, cls.risk) && typeof models[cls.risk] === 'string' ? models[cls.risk] : models.medium;
   const addedReviewers = size ? [...bySurface, { name: 'simplification', model, because: ['size'] }] : bySurface;
   const all = [...reviewers, ...addedReviewers.map((r) => ({ name: r.name, model: r.model }))];
+  const listed = redesignSurfaces(cfg);
+  const redesign = addedSurfaces.filter((s) => listed.has(s.name)).map(({ name, paths }) => ({ name, paths: [...paths] }));
   const stored = job?.plan?.stages;
   const at = addedReviewers.length && Array.isArray(stored) ? stored.findIndex((s) => typeof s === 'string' && s.startsWith('review (')) : -1;
   const names = all.map((r) => r?.name).filter((n) => typeof n === 'string');
-  const stages = at < 0 ? null : stored.map((s, i) => (i === at ? `review (${names.join(', ')})` : s));
-  const added = { surfaces: addedSurfaces, reviewers: addedReviewers, leftLane, ...(size && { size }) };
+  const reviewed = at < 0 ? null : stored.map((s, i) => (i === at ? `review (${names.join(', ')})` : s));
+  const stages = redesign.length && Array.isArray(stored) ? returnStages(reviewed || stored, cfg) : reviewed;
+  const added = {
+    surfaces: addedSurfaces, reviewers: addedReviewers, leftLane, ...(size && { size }),
+    ...(redesign.length && { redesign: { rule: 'surprise-surface', surfaces: redesign } }),
+  };
   return { surfaces: after, reviewers: all, stages, added };
+}
+
+/** The surfaces in routing.redesign.surfaces that are SURFACES names, compared exactly; empty for any other shape. */
+function redesignSurfaces(cfg) {
+  const section = isPlain(cfg.routing) && isPlain(cfg.routing.redesign) ? cfg.routing.redesign.surfaces : undefined;
+  return new Set(Array.isArray(section) ? section.filter((s) => typeof s === 'string' && SURFACES.includes(s)) : []);
+}
+
+/** A copy of a plan's stages with the ones a return to design runs before the rebuild, each added only when absent and its anchor is there. */
+function returnStages(stages, cfg) {
+  const out = [...stages];
+  const insert = (stage, anchor, offset) => {
+    const i = out.indexOf(anchor);
+    if (!out.includes(stage) && i >= 0) out.splice(i + offset, 0, stage);
+  };
+  insert('design', 'spec', 0);
+  if (cfg.specReview) insert('spec check', 'spec', 1);
+  insert('human plan review', 'build', 0);
+  return out;
 }
 
 /** The size reason of decideReroute: { lines, minLines } when `eligible` and the count reaches routing.simplification.minLines, else null. */
@@ -757,12 +785,17 @@ function sizeReason(lines, cfg, eligible) {
   return eligible && count(lines) && count(minLines) && lines >= minLines ? { lines, minLines } : null;
 }
 
-/** The body of a gate file's "## Re-route" section: what decideReroute added and why (a surface, or the diff's size), and whether the job left the fast lane. */
+/**
+ * The body of a gate file's "## Re-route" section: what decideReroute added and why (a surface, or the diff's size), whether the job left the fast lane, and whether it was sent back to design. Paths have LINE_BREAKERS replaced with a space.
+ */
 export function renderReroute(added) {
   const surfaces = added?.surfaces || [];
   const size = isPlain(added?.size) ? added.size : null;
   if (!surfaces.length && !size) return 'Nothing added: the diff touches no surface this job lacks.';
-  const paths = (p) => (p.length > 5 ? `${p.slice(0, 5).join(', ')}, and ${p.length - 5} more` : p.join(', '));
+  const paths = (p) => {
+    const clean = p.map((x) => String(x).replace(LINE_BREAKERS, ' '));
+    return clean.length > 5 ? `${clean.slice(0, 5).join(', ')}, and ${clean.length - 5} more` : clean.join(', ');
+  };
   const logic = added.leftLane === true ? surfaces.find((s) => s.name === 'logic') : undefined;
   const lane = logic ? [`The job leaves the fast lane: ${paths(logic.paths)} are not trivial docs.`] : [];
   const reviewers = (added.reviewers || []).filter((r) => !size || r.name !== 'simplification');
@@ -771,7 +804,11 @@ export function renderReroute(added) {
     : reviewers.length ? reviewers.map((r) => `Reviewer added: ${r.name}, because of ${r.because.join(', ')}.`)
       : [size ? `No reviewer is routed from ${from}.` : `No reviewer added: no reviewer is routed from ${from}.`];
   const bySize = size ? [`Reviewer added: simplification, because the diff has ${size.lines} changed lines (at least routing.simplification.minLines, ${size.minLines}).`] : [];
-  return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize].join('\n');
+  const returned = isPlain(added.redesign) && Array.isArray(added.redesign.surfaces)
+    ? added.redesign.surfaces.filter((s) => isPlain(s) && typeof s.name === 'string' && Array.isArray(s.paths)) : [];
+  const back = returned.length ? [`Sent back to design: the plan did not cover ${returned.map((s) => `${s.name} (${paths(s.paths.filter((p) => typeof p === 'string'))})`).join(', ')}.`
+    + ' The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'] : [];
+  return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize, ...back].join('\n');
 }
 
 /** Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks for one when a design trigger fires, unless planReview is 'never'. */
@@ -782,14 +819,27 @@ export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
 }
 
 /**
- * Is a human plan review still ahead of this job: its plan (from intake or a pre-scoped ticket) has one (`job.planReview`) or the config now asks for one,
- * and nobody has approved the plan yet? A later config change can add a plan review but never cancel a planned one.
+ * Is a human plan review still ahead of this job: its plan (from intake or a pre-scoped ticket) has one, or the gate's return to design set one (job.planReview), or the config now asks for one, and nobody has approved the plan yet? A later config change can add a plan review but never cancel a planned one.
  */
 export function planReviewAhead(job, cfg = DEFAULT_CONFIG) {
   return (job.planReview || needsPlanReview(job, cfg)) && !job.planApproved;
 }
 
-const BEFORE_CODE = 'because a human reviews the plan before any code is written';
+/**
+ * The reason the spec acceptance blocks with for a plan review. After a return to design (the newest job.reroutes entry
+ * whose redesign names a surface) it names the surprise and says the code is on the branch; otherwise the first-pass text.
+ * Never throws.
+ */
+export function planReviewReason(job) {
+  const entries = isPlain(job) && Array.isArray(job.reroutes) ? job.reroutes : [];
+  const named = (e) => (isPlain(e) && Array.isArray(e.redesign) ? [...new Set(e.redesign.filter((s) => typeof s === 'string' && SURFACES.includes(s)))] : []);
+  const names = entries.map(named).findLast((n) => n.length);
+  if (!names) return 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+  return `Plan review: the gate sent this job back to design because the build touched ${names.join(', ')}, which the plan did not cover.`
+    + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
+}
+
+const BEFORE_CODE = 'because a human reviews the plan before the job builds';
 /**
  * What the factory says about the protected-path reasons it did not hold for (afterGrill's `waived`): `comment` (public
  * issue) gives only their count, since a reason quotes grill text that can hold a local path; `report` (console) and
@@ -10173,7 +10223,7 @@ export function autoAnswerCount(job) {
 
 /**
  * Why the factory may not accept this spec check's recommendations itself: `held`, empty when it may. A protected path
- * does not hold while a plan review is ahead (a human reads the plan before any code); it goes to `waived` instead.
+ * does not hold while a plan review is ahead (a human reads the plan before the job builds); it goes to `waived` instead.
  * A job whose stored plan.frontPage lists a front-page file always holds, even while a plan review is ahead.
  */
 function autoAnswerHeld(job, cfg, grill, files = null) {

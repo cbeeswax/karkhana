@@ -230,6 +230,8 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     for (const r of added.reviewers) {
       signals.push({ probe: 'routing', outcome: `reviewer:${r.name}`, rule: added.size && r.name === 'simplification' ? 'reroute-size' : 'reroute' });
     }
+    // The gate's return to design (#116): the diff adds a surface in routing.redesign.surfaces the job did not have.
+    if (added.redesign) signals.push({ probe: 'routing', outcome: 'redesign', rule: 'reroute-redesign' });
     if (fixture.base) {
       const d = decideBaseCheck(fixture.base, { round: 1, ...job }, cfg);
       if (d.next !== 'merge' && d.next !== 'recheck') signals.push({ probe: 'base', outcome: d.next === 'human' ? 'human' : 'block', rule: d.rule });

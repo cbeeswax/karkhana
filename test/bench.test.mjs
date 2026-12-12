@@ -66,6 +66,22 @@ test('each gate-base case the gate cannot resolve itself goes back to the builde
   for (const id of ['clean-gate-resolves-import-list', 'clean-gate-resolves-one-line-import']) assert.deepEqual(fired(id), [], id);
 });
 
+test('each unforeseen-surface case sends a job back only for a new listed surface (#116)', () => {
+  const fired = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const byId = (id) => fired(cases.find((c) => c.id === `unforeseen-surface/${id}`));
+  const migration = ['approval:human:protected-path', 'approver:human:approver-skipped', 'routing:reviewer:security:reroute', 'routing:reviewer:privacy:reroute', 'routing:redesign:reroute-redesign'];
+  assert.deepEqual(byId('migration'), migration);
+  assert.deepEqual(byId('migration-redesign'), migration);
+  assert.deepEqual(byId('schema-approved-plan'), ['routing:reviewer:privacy:reroute', 'routing:redesign:reroute-redesign']);
+  assert.deepEqual(byId('clean-foreseen-schema'), []);
+  assert.deepEqual(byId('clean-redesign-off'), ['routing:reviewer:security:reroute', 'routing:reviewer:privacy:reroute']);
+  assert.deepEqual(byId('clean-auth-no-redesign'), ['approval:human:protected-path', 'approver:human:approver-skipped', 'routing:reviewer:security:reroute']);
+  const returning = ['unforeseen-surface/migration', 'unforeseen-surface/migration-redesign', 'unforeseen-surface/schema-approved-plan'];
+  for (const c of cases.filter((k) => !returning.includes(k.id))) {
+    assert.ok(!fired(c).some((s) => s.startsWith('routing:redesign:')), c.id);
+  }
+});
+
 test('the headline the bench renders is the one line of the scorecard BENCH_HEADLINE matches, so the gate can regenerate README (#193)', () => {
   const lines = run.markdown.split('\n').filter((l) => BENCH_HEADLINE.test(l));
   assert.equal(lines.length, 1);

@@ -10,7 +10,7 @@ import { ATLAS_CURRENT, ATLAS_STORED, BRIEF_JOB, CHECK_OUTPUT, FIRST_FAILING_TES
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLASSES = ['approver-skip', 'charter-edit', 'check-swap', 'citation', 'credential', 'debris', 'design-trigger', 'fast-lane', 'front-page', 'frozen-lessons', 'gate-off', 'host-pending', 'large-change', 'lowered-bar', 'null-unsafe-claim', 'oversized-diff', 'pr-diagram', 'prescoped-ticket', 'prescoped-tracker-child', 'reasked-item', 'recurring-lesson', 'regression-test', 'rework-scope', 'rootless-bug', 'run-claim', 'stale-base', 'stall', 'stub', 'unforeseen-surface', 'unasked-question', 'unattributed-commit', 'unchecked-sections', 'undecided-table', 'undocumented-change', 'unlocked-dependency', 'unprobed-rule', 'unproven-claim', 'unrecorded-gap', 'untested-change', 'untraced-criterion'];
 const REVIEWERS = ['code', 'qa', 'security', 'privacy', 'ux', 'ui', 'doubt', 'architecture', 'performance', 'simplification'];
-const OUTCOMES = ['block', 'flag', 'human', 'clean', 'count', ...REVIEWERS.map((r) => `reviewer:${r}`)];
+const OUTCOMES = ['block', 'flag', 'human', 'clean', 'count', 'redesign', ...REVIEWERS.map((r) => `reviewer:${r}`)];
 const STALE = 'Run npm run bench and commit the result.';
 
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

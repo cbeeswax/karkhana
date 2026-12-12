@@ -200,6 +200,7 @@ import {
   planCallers,
   planJob,
   planReviewAhead,
+  planReviewReason,
   planStarts,
   priceRecord,
   promotionOf,
@@ -9328,10 +9329,10 @@ test('waivedNote: a count on the public issue, the reasons only in the local rep
   const waived = ['gap 1 names a protected path: auth/', 'gap 1 names a protected path: home/me/repo/src/auth/x.js'];
   assert.deepEqual(grillOn(PENDING, posix, null), { ...AUTO, waived });
   const note = waivedNote(waived, 'grill-1.md', 'feedback-1.md');
-  assert.equal(note.comment, '\n2 protected-path reason(s) were not held, because a human reviews the plan before any code is written. They are listed in grill-1.md and feedback-1.md.');
+  assert.equal(note.comment, '\n2 protected-path reason(s) were not held, because a human reviews the plan before the job builds. They are listed in grill-1.md and feedback-1.md.');
   const list = waived.map((h) => `- ${h}`).join('\n');
-  assert.equal(note.report, `\nNot held for these, because a human reviews the plan before any code is written:\n${list}`);
-  assert.equal(note.feedback, `\n\nThese recommendations name protected paths. The factory did not hold for them, because a human reviews the plan before any code is written:\n${list}\n\nName each change to these paths in the spec's "Decisions that are hard to reverse" table.`);
+  assert.equal(note.report, `\nNot held for these, because a human reviews the plan before the job builds:\n${list}`);
+  assert.equal(note.feedback, `\n\nThese recommendations name protected paths. The factory did not hold for them, because a human reviews the plan before the job builds:\n${list}\n\nName each change to these paths in the spec's "Decisions that are hard to reverse" table.`);
 });
 
 // The spec's Boundary probes for job 87: [label, cfg change, job, grill, files, 'pass' (auto-answered with waived) or the held list].
@@ -11352,6 +11353,194 @@ test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22
   ];
   for (const [probe, raw, opts] of pass) assert.equal(jobFails(raw, opts), false, probe);
   for (const [probe, raw, opts] of hold) assert.equal(jobFails(raw, opts), true, probe);
+});
+
+// ---------------------------------------------------------------- the return to design (#116)
+
+const MIGRATION = 'db/migrations/0042_add_index.sql';
+const redesignAt = (value) => mergeConfig(cfg, { routing: { redesign: value } });
+const redesignOf = (d) => (Object.hasOwn(d.added, 'redesign') ? d.added.redesign : null);
+const sonnet = (name) => ({ name, model: 'sonnet' });
+const backFor = (...surfaces) => ({ rule: 'surprise-surface', surfaces });
+const DATA_BACK = backFor({ name: 'data', paths: [MIGRATION] });
+const FULL_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve'];
+
+test('decideReroute: a migration the plan lacked sets added.redesign and adds the return stages (#116 AC1, AC2)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.routing.redesign, { surfaces: ['data'] });
+  const keys = Object.keys(DEFAULT_CONFIG.routing);
+  assert.equal(keys.indexOf('redesign'), keys.indexOf('simplification') + 1);
+  const job = rerouteJob();
+  const before = structuredClone(job);
+  const d = decideReroute({ job, files: [MIGRATION] }, cfg);
+  assert.deepEqual(d, {
+    surfaces: ['logic', 'data'],
+    reviewers: [sonnet('code'), sonnet('qa'), sonnet('security'), sonnet('privacy')],
+    stages: FULL_STAGES,
+    added: {
+      surfaces: [{ name: 'data', paths: [MIGRATION] }],
+      reviewers: [{ name: 'security', model: 'sonnet', because: ['data'] }, { name: 'privacy', model: 'sonnet', because: ['data'] }],
+      leftLane: false,
+      redesign: DATA_BACK,
+    },
+  });
+  assert.deepEqual(Object.keys(d.added), ['surfaces', 'reviewers', 'leftLane', 'redesign']);
+  assert.deepEqual(Object.keys(decideReroute({ job, files: [MIGRATION], lines: 700 }, cfg).added), ['surfaces', 'reviewers', 'leftLane', 'size', 'redesign']);
+  assert.deepEqual(job, before, 'the input job is not mutated');
+});
+
+test('decideReroute: the redesign rule reads only which added surfaces are listed (#116 AC3)', () => {
+  const foreseen = reroute([MIGRATION], { surfaces: ['logic', 'data'] });
+  assert.deepEqual([redesignOf(foreseen), foreseen.added, foreseen.stages], [null, { surfaces: [], reviewers: [], leftLane: false }, null]);
+  const approved = reroute([MIGRATION], { planReview: true, planApproved: true, plan: { design: true, stages: rerouteJob().plan.stages } });
+  assert.deepEqual(redesignOf(approved), DATA_BACK);
+  const perSurface = decideReroute({ job: rerouteJob({ surfaces: ['logic', 'data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['src/auth/session.js'] },
+    redesignAt({ surfaces: ['data', 'auth'] }));
+  assert.deepEqual(redesignOf(perSurface), backFor({ name: 'auth', paths: ['src/auth/session.js'] }));
+  for (const files of [['package.json'], ['src/auth/session.js'], ['src/app.css']]) {
+    const d = reroute(files);
+    assert.equal(redesignOf(d), null, files[0]);
+    assert.deepEqual(d, reroute(files, {}, redesignAt({ surfaces: [] })), files[0]);
+  }
+  const d = reroute([MIGRATION]);
+  assert.notEqual(d.added.redesign.surfaces[0].paths, d.added.surfaces[0].paths, 'paths are a copy');
+});
+
+test('decideReroute: the listed set comes from routing.redesign.surfaces, in added.surfaces order (#116 AC4)', () => {
+  const d = decideReroute({ job: rerouteJob(), files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['auth', 'data'] }));
+  assert.deepEqual(redesignOf(d), backFor({ name: 'data', paths: [MIGRATION] }, { name: 'auth', paths: ['src/auth/s.js'] }));
+  const off = reroute([MIGRATION], {}, redesignAt({ surfaces: [] }));
+  assert.deepEqual([redesignOf(off), off.stages], [null, ['intake', 'design', 'spec', 'spec check', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve']]);
+});
+
+test('decideReroute: a return adds the design, spec check and plan review stages the plan lacks (#116 AC5)', () => {
+  const short = { plan: { stages: ['intake', 'spec', 'build', 'gate', 'review (code, qa)', 'approve'] } };
+  assert.deepEqual(reroute([MIGRATION], short).stages, FULL_STAGES);
+  assert.deepEqual(reroute([MIGRATION], short, mergeConfig(cfg, { specReview: false })).stages,
+    ['intake', 'design', 'spec', 'human plan review', 'build', 'gate', 'review (code, qa, security, privacy)', 'approve']);
+  const all = reroute([MIGRATION], { reviewers: [sonnet('code'), sonnet('qa'), sonnet('security'), sonnet('privacy')] });
+  assert.deepEqual(all.added.reviewers, []);
+  assert.notEqual(redesignOf(all), null);
+  assert.deepEqual(all.stages, ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve']);
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: ['gate', 'review (code, qa)'] } }).stages, ['gate', 'review (code, qa, security, privacy)']);
+  const done = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve'];
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: done } }).stages, FULL_STAGES);
+  const none = reroute([MIGRATION], { plan: undefined });
+  assert.deepEqual([none.stages, redesignOf(none)], [null, DATA_BACK]);
+});
+
+test('renderReroute: the Sent back to design line (#116 AC6)', () => {
+  const SENT = ' The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.';
+  assert.equal(renderReroute(decideReroute({ job: rerouteJob(), files: [MIGRATION] }, cfg).added), [
+    `Surface added: data (${MIGRATION}).`,
+    'Reviewer added: security, because of data.',
+    'Reviewer added: privacy, because of data.',
+    `Sent back to design: the plan did not cover data (${MIGRATION}).${SENT}`,
+  ].join('\n'));
+  const two = decideReroute({ job: rerouteJob(), files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['data', 'auth'] }));
+  assert.deepEqual(renderReroute(two.added).split('\n'), [
+    `Surface added: data (${MIGRATION}).`,
+    'Surface added: auth (src/auth/s.js).',
+    'Reviewer added: security, because of data, auth.',
+    'Reviewer added: privacy, because of data.',
+    `Sent back to design: the plan did not cover data (${MIGRATION}), auth (src/auth/s.js).${SENT}`,
+  ]);
+  const seven = [1, 2, 3, 4, 5, 6, 7].map((n) => `db/migrations/${n}.sql`);
+  const shown = 'db/migrations/1.sql, db/migrations/2.sql, db/migrations/3.sql, db/migrations/4.sql, db/migrations/5.sql, and 2 more';
+  const many = renderReroute(reroute(seven).added).split('\n');
+  assert.equal(many[0], `Surface added: data (${shown}).`);
+  assert.equal(many.at(-1), `Sent back to design: the plan did not cover data (${shown}).${SENT}`);
+  const broken = renderReroute(reroute(['db/migrations/a' + String.fromCharCode(10) + 'b.sql']).added).split('\n');
+  assert.equal(broken[0], 'Surface added: data (db/migrations/a b.sql).');
+  assert.equal(broken.at(-1), `Sent back to design: the plan did not cover data (db/migrations/a b.sql).${SENT}`);
+  assert.equal(broken.length, 4);
+  const back = backFor({ name: 'data', paths: ['x.sql'] });
+  assert.equal(renderReroute({ surfaces: [], reviewers: [], leftLane: false, redesign: back }), 'Nothing added: the diff touches no surface this job lacks.');
+  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: { surfaces: [null, { name: 7, paths: [] }] } }),
+    'Surface added: data (x.sql).\nNo reviewer added: no reviewer is routed from data.');
+  for (const redesign of [undefined, null, [back], {}]) {
+    assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign }),
+      'Surface added: data (x.sql).\nNo reviewer added: no reviewer is routed from data.', JSON.stringify(redesign));
+  }
+  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: backFor({ name: 'data', paths: ['x.sql', 7, null] }) }).split('\n').at(-1),
+    `Sent back to design: the plan did not cover data (x.sql).${SENT}`);
+});
+
+// [probe, decideReroute's input, config, the redesign surfaces when it holds or null when it passes]
+const REDESIGN_PROBES = [
+  ['S1 missing', { files: undefined }, cfg, null],
+  ['S1 twice', { files: [MIGRATION, MIGRATION] }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['S1 stray', { job: rerouteJob({ planReview: true, planApproved: true, reroutes: [{ round: 1, redesign: ['auth'] }] }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['have any foreseen', { job: rerouteJob({ surfaces: ['logic', 'data'] }) }, cfg, null],
+  ['have any brake', { job: rerouteJob({ surfaces: ['data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['db/migrations/0043_more.sql'] }, cfg, null],
+  ['have any DATA', { job: rerouteJob({ surfaces: ['logic', 'DATA'] }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['have any non-list', { job: rerouteJob({ surfaces: 'data' }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['paths any src', { files: ['src/a.js'] }, cfg, null],
+  ['paths any deps', { files: ['package.json'] }, cfg, null],
+  ['paths any auth', { files: ['src/auth/session.js'] }, cfg, null],
+  ['paths any junk', { files: [null, 42, ''] }, cfg, null],
+  ['paths any string', { files: MIGRATION }, cfg, null],
+  ['paths any upper case', { files: ['DB/MIGRATIONS/1.SQL'] }, cfg, [{ name: 'data', paths: ['DB/MIGRATIONS/1.SQL'] }]],
+  ['paths any data with auth', { files: [MIGRATION, 'src/auth/s.js'] }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
+  ['paths any schema.prisma', { files: ['schema.prisma'] }, cfg, [{ name: 'data', paths: ['schema.prisma'] }]],
+  ['listed any empty', {}, redesignAt({ surfaces: [] }), null],
+  ['listed any null', {}, redesignAt(null), null],
+  ['listed any list', {}, redesignAt(['data']), null],
+  ['listed any string', {}, redesignAt({ surfaces: 'data' }), null],
+  ['listed any no surface', {}, redesignAt({ surfaces: ['Data', null, 7, 'migrations'] }), null],
+  ['listed any no key', {}, { ...cfg, routing: Object.fromEntries(Object.entries(cfg.routing).filter(([k]) => k !== 'redesign')) }, null],
+  ['listed any repeated', {}, redesignAt({ surfaces: ['data', 'data'] }), [{ name: 'data', paths: [MIGRATION] }]],
+  ['listed any two surfaces', { files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['auth', 'data'] }),
+    [{ name: 'data', paths: [MIGRATION] }, { name: 'auth', paths: ['src/auth/s.js'] }]],
+  ['listed any per-surface return', { job: rerouteJob({ surfaces: ['logic', 'data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['src/auth/session.js'] },
+    redesignAt({ surfaces: ['data', 'auth'] }), [{ name: 'auth', paths: ['src/auth/session.js'] }]],
+  ['listed any logic lane', { job: LANE_JOB, files: ['src/index.js'] }, redesignAt({ surfaces: ['logic'] }), [{ name: 'logic', paths: ['src/index.js'] }]],
+];
+
+test("decideReroute: the redesign rule's boundary probes (#116)", () => {
+  for (const [probe, input, c, held] of REDESIGN_PROBES) {
+    const d = decideReroute({ job: rerouteJob(), files: [MIGRATION], ...input }, c);
+    assert.deepEqual(redesignOf(d), held && backFor(...held), probe);
+  }
+});
+
+test('decideReroute and renderReroute: the return to design, probes beyond the spec table (#116)', () => {
+  const held = (c, files = [MIGRATION], over = {}) => redesignOf(decideReroute({ job: rerouteJob(over), files }, c));
+  assert.deepEqual(held(redesignAt({ surfaces: ['constructor', 'data'] })), DATA_BACK, 'an inherited name in the list is ignored');
+  assert.equal(held(redesignAt({ surfaces: ['__proto__', 'toString'] })), null);
+  assert.equal(held(redesignAt({ surfaces: [' data', 'data '] })), null, 'names are compared exactly');
+  assert.deepEqual(held(cfg, [MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }), DATA_BACK);
+  assert.deepEqual(reroute([MIGRATION], { plan: { stages: [null, 7, 'spec', 'build'] } }).stages, [null, 7, 'design', 'spec', 'spec check', 'human plan review', 'build']);
+  const sep = 'db/migrations/a' + String.fromCharCode(0x2028) + 'b' + String.fromCharCode(13) + 'c.sql';
+  const text = renderReroute(reroute([sep]).added);
+  assert.equal(text.split('\n').length, 4);
+  assert.ok(!text.includes(String.fromCharCode(0x2028)) && !text.includes(String.fromCharCode(13)), text);
+  assert.ok(text.endsWith('the plan did not cover data (db/migrations/a b c.sql). The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'), text);
+});
+
+test('planReviewReason: the return text after a return to design, the first-pass text otherwise (#116 AC23)', () => {
+  const OLD = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+  const NEW = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
+    + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
+  for (const job of [null, [null], {}, { reroutes: null }, { reroutes: 'data' }, { reroutes: [] }, { reroutes: [{ round: 1, surfaces: [], reviewers: [] }] }]) {
+    assert.equal(planReviewReason(job), OLD, JSON.stringify(job));
+  }
+  for (const job of [undefined, 0, 'x', true, [], { reroutes: {} }, { reroutes: [[], 'data', 7] }, { reroutes: [{ redesign: 'data' }] }, { reroutes: [{ redesign: { 0: 'data' } }] }]) {
+    assert.equal(planReviewReason(job), OLD, JSON.stringify(job));
+  }
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data'] }] }), NEW('data'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data', 'auth', 'data'] }] }), NEW('data, auth'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['data'] }, { round: 2, reviewers: [] }, { redesign: ['auth'] }] }), NEW('auth'));
+  assert.equal(planReviewReason({ reroutes: [{ redesign: ['auth'] }, { redesign: [] }, null, { redesign: ['Data', 7, 'migrations'] }] }), NEW('auth'));
+});
+
+test('the design describes the return to design and its limits (#116)', () => {
+  const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(gaps.slice(-3).map((l) => l.split('**')[1]), [
+    'Only the listed surfaces send a job back to design.',
+    'A gate file says a job was sent back to design only until the next gate.',
+    'A return to design does not check that the design changed.',
+  ]);
 });
 
 // ---------------------------------------------------------------- local splits
