@@ -11,6 +11,9 @@
 //   { "type": "ratchet", "name": "strict-null-checks", "listFile": "lint-exceptions.txt", "check": "npm run lint:strict" }
 //       migrating to a stricter check one file at a time: each run takes the first path off the
 //       exception list and files one ticket for it, and files nothing while one is still open
+//   { "type": "gardener", "keep": ["factory/bin/**", "factory/lib/**", "factory/dashboard/**"] }
+//       proposes deleting dead code: a file nothing imports or names, or the unused top-level names of
+//       one file; one ticket at a time, and never again once its ticket is closed
 //
 // A problem that is reported again after its ticket was closed reopens that ticket.
 //
@@ -21,11 +24,16 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
+  gardenerPaths,
+  gardenerProposals,
+} from '../lib/core.mjs';
+import {
   ROOT,
   gh,
   ghTry,
   loadConfig,
   sh,
+  trackedFileBytes,
 } from '../lib/env.mjs';
 
 const cfg = loadConfig();
@@ -82,7 +90,27 @@ function fromRatchet(src) {
   }];
 }
 
-const readers = { sentry: fromSentry, inbox: fromInbox, command: fromCommand, ratchet: fromRatchet };
+function withheldMessage(n, paths) {
+  const hidden = n - paths.length;
+  return [`The gardener withheld ${n} ${n === 1 ? 'proposal' : 'proposals'} whose text matched the secrets scan.`,
+    ...(paths.length ? [`Paths: ${paths.join(', ')}.`] : []),
+    ...(hidden ? [`${hidden} ${hidden === 1 ? 'path holds the match and is' : 'paths hold the match and are'} not shown.`] : []),
+    "Add the path to the gardener's keep list, or remove the secret."].join(' ');
+}
+
+function fromGardener(src) {
+  const { proposals, withheld, withheldPaths, reason } = gardenerProposals(trackedFileBytes(ROOT, gardenerPaths), cfg, src);
+  if (reason) throw new Error('The gardener could not scan the repository.');
+  if (withheld) errors.push({ source: 'gardener', error: withheldMessage(withheld, withheldPaths) });
+  if (dryRun) return proposals;
+  // An open gardener ticket holds every other proposal back, as with the ratchet.
+  if (!proposals.length || find('gardener:', 'open')) return [];
+  // A closed key is never filed again: pass over every proposal already filed, open or closed.
+  const next = proposals.find((p) => !find(p.key));
+  return next ? [next] : [];
+}
+
+const readers = { sentry: fromSentry, inbox: fromInbox, command: fromCommand, ratchet: fromRatchet, gardener: fromGardener };
 
 /** The ticket already filed for this key, if any. This is what stops a source filing the same ticket twice. */
 function find(key, state = 'all') {

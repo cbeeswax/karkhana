@@ -19291,8 +19291,11 @@ test('the comments, the builder instructions and the docs describe the attributi
     ' The landed commit\'s body is `mergeMessage` in `core.mjs` (the branch\'s commit subjects, then `Factory-Job`, `Factory-Stage: approve` and each `Co-authored-by`), passed with `--body-file -` for `squash` and `merge`, never for `rebase`, and used as the local merge commit\'s message.');
   has('.claude/skills/factory/SKILL.md',
     'When the base branch moved since the build, it merges the base into the job\'s branch first, unless a commit the job added lacks this job\'s trailers, which fails the gate without a merge.');
-  const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-17, -11).map((l) => l.split('**')[1]), [
+  const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- ')).map((l) => l.split('**')[1]);
+  // The six attribution gaps, in order and together; later jobs append their own gaps after them.
+  const first = gaps.indexOf('A commit trailer is a claim.');
+  assert.ok(first >= 0, 'the attribution gaps are in ## Known gaps');
+  assert.deepEqual(gaps.slice(first, first + 6), [
     'A commit trailer is a claim.',
     "The landed commit's message is not read back.",
     "Exempt commits carry no trailers, and a person's commit during a build round fails.",
