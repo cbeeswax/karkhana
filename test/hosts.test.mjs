@@ -1,0 +1,270 @@
+// The tracker and code host interfaces (#129): HostError and attempt, the choice of implementation, the GitHub adapters
+// run in a child process against a Node script standing in for gh (FACTORY_GH), and the fake tracker on a temp file.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
+import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
+
+const href = (path) => new URL(path, import.meta.url).href;
+const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'findBySource'];
+const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull'];
+const LF = String.fromCharCode(10);
+const CR = String.fromCharCode(13);
+
+function withDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-hosts-'));
+  try { return fn(dir); } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+}
+
+// The stub gh: logs each call's arguments and stdin, then answers from `answers[<first two args>]`, a list used in
+// turn (the last answer repeats): `{ out }` is printed, `{ code, stderr }` fails.
+function ghStub() {
+  const fs = require('fs');
+  const file = process.env.STUB_STATE;
+  const args = process.argv.slice(2);
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const input = args.includes('--body-file') ? fs.readFileSync(0, 'utf8') : null;
+  st.log.push({ args, input });
+  const queue = st.answers[args.slice(0, 2).join(' ')] ?? [];
+  const a = (queue.length > 1 ? queue.shift() : queue[0]) ?? {};
+  fs.writeFileSync(file, JSON.stringify(st));
+  if (a.out !== undefined) process.stdout.write(a.out);
+  if (a.code) { process.stderr.write(a.stderr ?? 'failed'); process.exit(a.code); }
+}
+
+/**
+ * Runs `body` (statements ending in a return) in a child node with `tracker` and `host` the GitHub adapters, `attempt`
+ * and `openTracker` in scope, and gh played by ghStub. Returns `{ value, log }`; a throw comes back as `{ threw }`.
+ */
+function inChild(body, { answers = {}, noGh = false } = {}) {
+  return withDir((dir) => {
+    const stub = join(dir, 'gh.cjs');
+    const state = join(dir, 'state.json');
+    writeFileSync(stub, `(${ghStub})();\n`);
+    writeFileSync(state, JSON.stringify({ log: [], answers }));
+    const code = [
+      `import { githubCodeHost, githubTracker } from ${JSON.stringify(href('../factory/lib/github.mjs'))};`,
+      `import { attempt, openTracker } from ${JSON.stringify(href('../factory/lib/hosts.mjs'))};`,
+      "const tracker = githubTracker({ label: 'factory' });",
+      'const host = githubCodeHost({});',
+      'let value;',
+      `try { value = (() => { ${body} })(); } catch (e) { value = { threw: { name: e.name, message: e.message, err: e.err } }; }`,
+      'console.log(JSON.stringify(value === undefined ? null : value));',
+    ].join('\n');
+    const env = { ...process.env, FACTORY_ROOT: dir, FACTORY_GH: stub, STUB_STATE: state };
+    delete env.NODE_TEST_CONTEXT;
+    if (noGh) env.FACTORY_NO_GH = '1';
+    else delete env.FACTORY_NO_GH;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, encoding: 'utf8', env });
+    assert.equal(r.status, 0, r.stderr);
+    return { value: JSON.parse(r.stdout.trim().split(/\r?\n/).pop()), log: JSON.parse(readFileSync(state, 'utf8')).log };
+  });
+}
+
+test('HostError keeps its message, short text and stderr, and attempt catches only it (#129 AC5)', () => {
+  const e = new HostError('m', 'e', 'raw');
+  assert.ok(e instanceof Error);
+  assert.deepEqual([e.name, e.message, e.err, e.stderr], ['HostError', 'm', 'e', 'raw']);
+  const bare = new HostError('only');
+  assert.deepEqual([bare.err, bare.stderr], ['only', undefined]);
+  assert.deepEqual(attempt(() => 5), { ok: true, value: 5 });
+  assert.deepEqual(attempt(() => { throw new HostError('m', 'e'); }), { ok: false, err: 'e' });
+  for (const thrown of [new SyntaxError('x'), new Error('plain')]) {
+    assert.throws(() => attempt(() => { throw thrown; }), (caught) => caught === thrown);
+  }
+});
+
+test('openTracker and openCodeHost give the chosen implementation with exactly the interface methods (#129 AC6)', () => {
+  const members = (o) => Object.keys(o).sort();
+  const github = openTracker({ label: 'factory' });
+  assert.deepEqual(members(github), ['enabled', 'name', ...TRACKER_METHODS].sort());
+  assert.deepEqual([github.name, github.enabled], ['github', !process.env.FACTORY_NO_GH]);
+  const fake = openTracker({ label: 'factory', tracker: { type: 'fake' } });
+  assert.deepEqual(members(fake), ['enabled', 'name', ...TRACKER_METHODS].sort());
+  assert.deepEqual([fake.name, fake.enabled], ['fake', true]);
+  const host = openCodeHost({});
+  assert.deepEqual(members(host), ['enabled', 'name', ...CODE_HOST_METHODS].sort());
+  assert.deepEqual([host.name, host.enabled], ['github', !process.env.FACTORY_NO_GH]);
+  const jira = { tracker: { type: 'jira' } };
+  for (const open of [openTracker, openCodeHost]) {
+    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake (it is "jira").');
+  }
+  assert.throws(() => openCodeHost({ codeHost: { type: 'gitlab' } }), { message: 'codeHost.type must be one of: github (it is "gitlab").' });
+});
+
+test('the GitHub tracker maps gh answers to tickets, and its search reads a list (#129 AC7)', () => {
+  const list = (out) => ({ 'issue list': [{ out: JSON.stringify(out) }] });
+  const search = "return tracker.findBySource('k1', 'all');";
+  assert.deepEqual(inChild(search, { answers: list({}) }).value, { threw: { name: 'Error', message: 'the search did not return a list' } });
+  const empty = inChild(search, { answers: list([]) });
+  assert.equal(empty.value, null);
+  assert.deepEqual(empty.log, [{ args: ['issue', 'list', '--state', 'all', '--search', '"Factory-Source: k1" in:body', '--json', 'number,state', '--limit', '1'], input: null }]);
+  assert.deepEqual(inChild(search, { answers: list([{ number: 55, state: 'OPEN' }]) }).value, { id: 55, open: true });
+
+  const ready = inChild('return tracker.readyTickets();', { answers: list([{ number: 3, title: 'T', body: 'B', labels: [{ name: 'factory' }, { name: 'x' }] }]) });
+  assert.deepEqual(ready.value, [{ id: 3, title: 'T', body: 'B', labels: ['factory', 'x'] }]);
+  assert.deepEqual(ready.log[0].args, ['issue', 'list', '--label', 'factory', '--state', 'open', '--limit', '200', '--json', 'number,title,body,labels']);
+  const view = (out) => ({ 'issue view': [{ out: JSON.stringify(out) }] });
+  assert.deepEqual(inChild('return tracker.ticketStatus(7);', { answers: view({ state: 'OPEN', labels: [{ name: 'factory' }] }) }).value, { open: true, labels: ['factory'] });
+  const comment = { id: 'IC_1', body: '/factory approve', createdAt: '2026-01-01T00:00:00Z', author: { login: 'ann' }, authorAssociation: 'OWNER' };
+  assert.deepEqual(inChild('return tracker.comments(7);', { answers: view({ comments: [comment] }) }).value,
+    [{ id: 'IC_1', body: '/factory approve', createdAt: '2026-01-01T00:00:00Z', author: 'ann', role: 'OWNER' }]);
+  const bad = inChild('return tracker.ticket(7);', { answers: { 'issue view': [{ out: 'not json' }] } }).value;
+  assert.equal(bad.threw.name, 'SyntaxError');
+  const failed = inChild('return tracker.ticket(7);', { answers: { 'issue view': [{ code: 1, stderr: 'no such issue' }] } }).value;
+  assert.deepEqual([failed.threw.name, failed.threw.err], ['HostError', 'no such issue']);
+});
+
+test('the GitHub tracker creates a missing label in its colour and adds it again (#129 AC7)', () => {
+  const r = inChild("tracker.addLabel(7, 'factory:needs-human'); return null;", { answers: { 'issue edit': [{ code: 1 }, {}] } });
+  assert.deepEqual(r.log.map((c) => c.args.join(' ')), [
+    'issue edit 7 --add-label factory:needs-human',
+    'label create factory:needs-human --color D93F0B',
+    'issue edit 7 --add-label factory:needs-human',
+  ]);
+  const running = inChild("tracker.addLabel(7, 'factory:running'); return null;", { answers: { 'issue edit': [{ code: 1 }, {}] } });
+  assert.equal(running.log[1].args.join(' '), 'label create factory:running --color FBCA04');
+});
+
+test('with FACTORY_NO_GH set, the GitHub adapters run no gh and answer as gh and ghTry did (#129 AC9)', () => {
+  const r = inChild([
+    'const throws = [() => tracker.readyTickets(), () => tracker.ticket(7), () => host.openPull({ head: \'h\', base: \'b\', title: \'t\', body: \'x\' })].map((f) => { try { f(); return null; } catch (e) { return [e.name, e.message, e.err]; } });',
+    "const ignored = [tracker.comment(7, 'x'), tracker.addLabel(7, 'l'), tracker.removeLabel(7, 'l'), tracker.ensureLabel('l'), host.watchChecks(1, { intervalSeconds: 1, timeoutMs: 5 }), host.closePull(1)];",
+    "return { enabled: [tracker.enabled, host.enabled, openTracker({ tracker: { type: 'fake' } }).enabled], throws, attempted: attempt(() => tracker.openTicketIds()), ignored: ignored.map((v) => v === undefined), pull: host.pull(1) };",
+  ].join(' '), { noGh: true });
+  assert.deepEqual(r.log, []);
+  const disabled = ['HostError', 'GitHub is disabled (FACTORY_NO_GH is set)', 'GitHub disabled'];
+  assert.deepEqual(r.value, { enabled: [false, false, true], throws: [disabled, disabled, disabled], attempted: { ok: false, err: 'GitHub disabled' }, ignored: [true, true, true, true, true, true], pull: null });
+});
+
+test('the GitHub tracker reads a created ticket id only from an all-digit last segment (#129 AC10)', () => {
+  const create = (out) => inChild("return tracker.create({ title: 'T', body: 'B', labels: ['a', 'b'] });", { answers: { 'issue create': [{ out }] } });
+  const first = create('https://example.invalid/o/r/issues/101');
+  assert.deepEqual(first.value, { id: 101, url: 'https://example.invalid/o/r/issues/101' });
+  assert.deepEqual(first.log, [{ args: ['issue', 'create', '--title', 'T', '--label', 'a,b', '--body-file', '-'], input: 'B' }]);
+  assert.deepEqual(create(`note${LF}https://example.invalid/o/r/issues/102`).value, { id: 102, url: 'https://example.invalid/o/r/issues/102' });
+  assert.deepEqual(create('https://example.invalid/o/r/issues/1e3').value, { id: null, url: 'https://example.invalid/o/r/issues/1e3' });
+  assert.deepEqual(create('https://example.invalid/o/r/issues/').value, { id: null, url: 'https://example.invalid/o/r/issues/' });
+});
+
+// ---------------------------------------------------------------- the fake tracker
+
+const withFake = (fn, state) => withDir((dir) => {
+  const file = join(dir, 'sub', 'fake-tracker.json');
+  if (state !== undefined) { mkdirSync(join(dir, 'sub')); writeFileSync(file, typeof state === 'string' ? state : JSON.stringify(state)); }
+  return fn(fakeTracker({ label: 'factory' }, file), file);
+});
+const ticketOf = (id, body, open = true, more = {}) => ({ id, title: `T${id}`, body, url: null, open, labels: ['factory'], comments: [], ...more });
+
+test('the fake tracker files, reads, lists and finds its tickets, and records every call (#129 AC17, AC19)', () => withFake((t, file) => {
+  const body = `B${LF}Factory-Source: k1`;
+  assert.deepEqual(t.create({ title: 'T', body, labels: ['factory'] }), { id: 101, url: null });
+  assert.deepEqual(t.ticket(101), { id: 101, title: 'T', body, url: null });
+  assert.deepEqual(t.readyTickets(), [{ id: 101, title: 'T', body, labels: ['factory'] }]);
+  assert.deepEqual(t.findBySource('k1', 'all'), { id: 101, open: true });
+  assert.equal(t.findBySource('k', 'all'), null);
+  assert.deepEqual(t.create({ title: 'U', body: '', labels: [] }), { id: 102, url: null });
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.next, 102);
+  assert.deepEqual(saved.calls, [
+    { method: 'create', args: [{ title: 'T', body, labels: ['factory'] }] },
+    { method: 'ticket', args: [101] },
+    { method: 'readyTickets', args: [] },
+    { method: 'findBySource', args: ['k1', 'all'] },
+    { method: 'findBySource', args: ['k', 'all'] },
+    { method: 'create', args: [{ title: 'U', body: '', labels: [] }] },
+  ]);
+  saved.tickets[0].open = false;
+  writeFileSync(file, JSON.stringify(saved));
+  assert.equal(t.findBySource('k1', 'open'), null);
+  assert.deepEqual(t.findBySource('k1', 'all'), { id: 101, open: false });
+}));
+
+test('the fake tracker labels, comments, edits and reopens, and fails only on a ticket it must read (#129 AC17)', () => withFake((t, file) => {
+  t.addLabel(7, 'a');
+  t.addLabel(7, 'a');
+  t.addLabel(7, 'b');
+  t.removeLabel(7, 'factory');
+  assert.deepEqual(t.ticketStatus(7), { open: true, labels: ['a', 'b'] });
+  t.comment(7, 'hello');
+  const [c] = t.comments(7);
+  assert.deepEqual({ ...c, createdAt: typeof c.createdAt }, { id: 'c1', body: 'hello', createdAt: 'string', author: null, role: 'NONE' });
+  assert.ok(!Number.isNaN(Date.parse(c.createdAt)));
+  t.edit(7, { title: 'New', body: 'nb' });
+  assert.deepEqual(t.ticket(7), { id: 7, title: 'New', body: 'nb', url: null });
+  t.reopen(8, 'again');
+  assert.deepEqual([t.ticketStatus(8).open, t.comments(8).map((x) => [x.id, x.body])], [true, [['c1', 'again']]]);
+  assert.deepEqual(t.openTicketIds(), [7, 8]);
+  assert.deepEqual(t.readyTickets(), [], 'ticket 7 lost the factory label and ticket 8 never had it');
+  t.ensureLabel('triage');
+  for (const f of [() => t.ticket(99), () => t.ticketStatus(99), () => t.comments(99), () => t.edit(99, { title: 'x', body: 'y' }), () => t.reopen(99, 'c')]) {
+    assert.throws(f, (e) => e instanceof HostError && e.message === 'No ticket 99 in the fake tracker.');
+  }
+  const before = JSON.parse(readFileSync(file, 'utf8')).tickets;
+  assert.equal(t.comment(99, 'x'), undefined);
+  assert.equal(t.addLabel(99, 'x'), undefined);
+  assert.equal(t.removeLabel(99, 'x'), undefined);
+  const after = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(after.tickets, before);
+  assert.deepEqual(after.calls.slice(-3).map((x) => x.method), ['comment', 'addLabel', 'removeLabel']);
+}, { tickets: [ticketOf(7, ''), { id: 8, title: 'T8', body: '', url: null, open: false }] }));
+
+test('the fake tracker finds a source line exactly, by prefix only for a key ending in a colon, and splits only on line feeds (#129 AC19)', () => {
+  const ratchet = [ticketOf(5, `x${LF}Factory-Source: ratchet:lint:src/a.js`), ticketOf(6, `x${LF}Factory-Source: ratchet:lint:src/b.js`)];
+  withFake((t) => {
+    assert.deepEqual(t.findBySource('ratchet:lint:', 'open'), { id: 5, open: true });
+    assert.equal(t.findBySource('ratchet:lint', 'all'), null);
+    assert.deepEqual(t.findBySource('ratchet:lint:src/b.js', 'all'), { id: 6, open: true });
+  }, { tickets: ratchet });
+  withFake((t) => assert.equal(t.findBySource('k1', 'all'), null), { tickets: [ticketOf(5, `B${CR}Factory-Source: k1`)] });
+  withFake((t) => assert.deepEqual(t.findBySource('k1', 'all'), { id: 5, open: true }), { tickets: [ticketOf(5, `B${CR}${LF}Factory-Source: k1`)] });
+  withFake((t) => assert.equal(t.findBySource('k1', 'all'), null), { tickets: [ticketOf(5, null)] });
+  withFake((t) => assert.equal(t.ticket(5).title, 'first'), { tickets: [{ ...ticketOf(5, ''), title: 'first' }, { ...ticketOf(5, ''), title: 'second' }] });
+});
+
+test('the fake tracker refuses a file it cannot use, and its ignoring methods leave the file alone (#129 AC18)', () => {
+  const message = (file, why) => `The fake tracker's file ${file} cannot be read: ${why}`;
+  const shape = 'it is not { next, tickets, calls }';
+  withFake((t, file) => {
+    assert.throws(() => t.ticket(7), { message: message(file, shape) });
+    assert.throws(() => t.readyTickets(), { message: message(file, shape) });
+    const bytes = readFileSync(file, 'utf8');
+    assert.equal(t.comment(7, 'x'), undefined);
+    assert.equal(readFileSync(file, 'utf8'), bytes);
+  }, '{ "next": 100, "tickets": [null], "calls": [] }');
+  for (const state of [{ tickets: [{ id: 7, labels: 'factory' }] }, { tickets: [{ id: 7, comments: null }] }, [], { calls: {} }]) {
+    withFake((t, file) => assert.throws(() => t.ticket(7), (e) => e.constructor === Error && e.message === message(file, shape)), state);
+  }
+  withFake((t, file) => assert.throws(() => t.create({ title: 'x', body: '', labels: [] }), { message: message(file, shape) }), { next: 'x' });
+  withFake((t, file) => assert.throws(() => t.openTicketIds(), (e) => e.message.startsWith(message(file, '')) && e.message.length > message(file, '').length), 'not json');
+  withDir((dir) => {
+    const t = fakeTracker({ label: 'factory' }, dir);
+    assert.throws(() => t.readyTickets(), (e) => e.message.startsWith(message(dir, '')) && e.message.includes('EISDIR'));
+    assert.equal(t.ensureLabel('x'), undefined);
+  });
+  withFake((t) => assert.deepEqual(t.openTicketIds(), []));
+});
+
+// ---------------------------------------------------------------- the collector stops on a type it does not know
+
+test('the collector stops at start when the config names an unknown tracker or code host (#129 AC12)', () => {
+  const collector = fileURLToPath(new URL('../factory/bin/collect.mjs', import.meta.url));
+  for (const [config, line] of [
+    [{ tracker: { type: 'jira' } }, 'ERROR: tracker.type must be one of: github, fake (it is "jira").'],
+    [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
+  ]) {
+    withDir((dir) => {
+      mkdirSync(join(dir, 'factory'));
+      writeFileSync(join(dir, 'factory', 'factory.config.json'), JSON.stringify(config));
+      const env = { ...process.env, FACTORY_ROOT: dir, FACTORY_NO_GH: '1' };
+      delete env.NODE_TEST_CONTEXT;
+      const r = spawnSync(process.execPath, [collector], { cwd: dir, encoding: 'utf8', env });
+      assert.deepEqual([r.status, r.stdout, r.stderr.trim()], [1, '', line]);
+    });
+  }
+});

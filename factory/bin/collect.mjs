@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Forward pressure: turns signals from production and from people into GitHub issues, so the
+// Forward pressure: turns signals from production and from people into tracker tickets, so the
 // factory finds its own work. Sources are configured under `collect.sources`:
 //
 //   { "type": "sentry", "org": "acme", "project": "web", "query": "is:unresolved", "minEvents": 5 }
@@ -26,17 +26,23 @@ import { join, resolve } from 'node:path';
 import {
   gardenerPaths,
   gardenerProposals,
+  hostChoice,
 } from '../lib/core.mjs';
 import {
   ROOT,
-  gh,
-  ghTry,
   loadConfig,
   sh,
   trackedFileBytes,
 } from '../lib/env.mjs';
+import { attempt, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
+const { problems } = hostChoice(cfg);
+if (problems.length) {
+  console.error(`ERROR: ${problems.join(' ')}`);
+  process.exit(1);
+}
+const tracker = openTracker(cfg);
 const dryRun = process.argv.includes('--dry-run');
 
 async function fromSentry(src) {
@@ -114,9 +120,9 @@ const readers = { sentry: fromSentry, inbox: fromInbox, command: fromCommand, ra
 
 /** The ticket already filed for this key, if any. This is what stops a source filing the same ticket twice. */
 function find(key, state = 'all') {
-  const r = ghTry(['issue', 'list', '--state', state, '--search', `"Factory-Source: ${key}" in:body`, '--json', 'number,state', '--limit', '1']);
+  const r = attempt(() => tracker.findBySource(key, state));
   if (!r.ok) throw new Error(`Could not search existing issues: ${r.err}`);
-  return JSON.parse(r.out)[0] || null;
+  return r.value;
 }
 
 const created = [];
@@ -133,16 +139,17 @@ for (const src of cfg.collect.sources) {
       if (existing) {
         // The fix merged and the problem is still being reported: the ticket goes back in the queue.
         const recurring = item.recurring ?? (src.type === 'sentry' || src.type === 'command');
-        if (existing.state === 'CLOSED' && recurring && src.reopen !== false) {
-          gh(['issue', 'reopen', String(existing.number), '--comment', `Still being reported after this ticket was closed.\n\n${item.body}`]);
-          reopened.push({ key: item.key, number: existing.number });
+        if (!existing.open && recurring && src.reopen !== false) {
+          tracker.reopen(existing.id, `Still being reported after this ticket was closed.\n\n${item.body}`);
+          reopened.push({ key: item.key, number: existing.id });
         } else skipped.push(item.key);
         continue;
       }
       if (dryRun) { created.push({ key: item.key, title: item.title, dryRun: true }); continue; }
       const labels = [cfg.collect.label, ...(cfg.collect.autoQueue ? [cfg.label] : [])];
-      for (const l of labels) ghTry(['label', 'create', l, '--color', 'BFD4F2']);
-      const url = gh(['issue', 'create', '--title', item.title, '--label', labels.join(','), '--body-file', '-'], { input: `${item.body}\n\n---\nFiled automatically by the software factory collector.\nFactory-Source: ${item.key}` }).split(/\r?\n/).pop();
+      for (const l of labels) tracker.ensureLabel(l);
+      const body = `${item.body}\n\n---\nFiled automatically by the software factory collector.\nFactory-Source: ${item.key}`;
+      const { url } = tracker.create({ title: item.title, body, labels });
       if (item.done) item.done();
       created.push({ key: item.key, title: item.title, url });
     }
