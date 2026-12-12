@@ -242,7 +242,9 @@ test('eval runner: check reports each problem with a case (#158 AC25)', () => {
 test('the committed eval cases pass check, and RESULTS.md and every run file match their renderer (#158 AC33)', () => {
   const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mjs'), 'check'], { cwd: here, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout);
-  assert.ok(['1 case(s) checked, no problems.', 'Git checks skipped: the clone is shallow.'].some((l) => r.stdout.includes(l)), r.stdout);
+  const count = readdirSync(join(here, 'evals', 'cases'), { withFileTypes: true }).filter((e) => e.isDirectory()).length;
+  const out = r.stdout.split(/\r?\n/);
+  assert.ok([`${count} case(s) checked, no problems.`, 'Git checks skipped: the clone is shallow.'].some((l) => out.includes(l)), r.stdout);
   const names = existsSync(join(here, 'evals', 'runs')) ? readdirSync(join(here, 'evals', 'runs')).filter((n) => n.endsWith('.json')).sort() : [];
   const runs = names
     .map((n) => JSON.parse(readFileSync(join(here, 'evals', 'runs', n), 'utf8')));
