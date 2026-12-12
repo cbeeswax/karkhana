@@ -149,10 +149,15 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     for (const r of fixture.reviews ?? []) evidence.push(...checkReview(r.text, r.verdict));
     for (const p of evidence) signals.push({ probe: 'evidence', outcome: 'block', rule: p.rule });
     // A fixture without a gate record is about something else, so its gate counts as one that ran checks.
-    // The front-page rule (#224): a fixture with an intake is planned as intake's accept plans it, from the intake's files.
+    // The front-page rule (#224) and the design triggers (#115): a fixture with an intake or an issue is planned as intake's accept plans it, from its expected files and its issue text.
     const { type, risk, pain, surfaces } = fixture.job;
-    const frontPage = typeof fixture.intake === 'string' ? acceptedPlan({ type, risk, pain, surfaces }, cfg, jobFiles({ intake: fixture.intake })).fields.plan.frontPage : undefined;
+    const issue = typeof fixture.issue === 'string' ? fixture.issue : '';
+    const planned = typeof fixture.intake === 'string' || typeof fixture.issue === 'string'
+      ? acceptedPlan({ type, risk, pain, surfaces }, cfg, jobFiles({ intake: fixture.intake, issue: fixture.issue }), issue).fields.plan
+      : undefined;
+    const frontPage = planned?.frontPage;
     if (frontPage) signals.push({ probe: 'plan', outcome: 'human', rule: 'front-page-spec-check' });
+    if (planned?.designTriggers) signals.push({ probe: 'plan', outcome: 'human', rule: 'design-trigger' });
     // The regression check (#109), as the gate decides it: the fixture carries the two runs' results as data.
     if (fixture.regression) {
       const plan = regressionPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd: fixture.regression.cmd ?? 'node --test {files}' } }));

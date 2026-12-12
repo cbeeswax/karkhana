@@ -237,6 +237,12 @@ test('each front-page case waits for a human only through the front-page rule, a
   for (const id of ['clean-guide', 'clean-nested-readme', 'clean-chore', 'clean-summary-only', 'clean-answered']) assert.deepEqual(fired(id), [], id);
 });
 
+test('each design-trigger case waits for a human only through the design trigger, and the clean twins fire nothing (#115, AC13)', () => {
+  const fired = (id) => [...new Set(evaluate(cases.find((c) => c.id === `design-trigger/${id}`).fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`))];
+  for (const id of ['keyword', 'migration-path', 'fast-lane-chore']) assert.deepEqual(fired(id), ['plan:human:design-trigger'], id);
+  for (const id of ['clean-json-schema', 'clean-changelog', 'clean-plain-path']) assert.deepEqual(fired(id), [], id);
+});
+
 test('each unasked-question case keeps the job for a human, and the clean twin fires nothing', () => {
   const fired = (id) => [...new Set(evaluate(cases.find((c) => c.id === `unasked-question/${id}`).fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`))];
   for (const id of ['bare-protected-name', 'windows-path', 'loose-marker']) assert.deepEqual(fired(id), ['grill:human:auto-answer-held'], id);

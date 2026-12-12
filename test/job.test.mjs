@@ -2131,6 +2131,9 @@ test('re-route: nothing is sent back when the rule is off or the surface was for
   try {
     const foreseen = toBuild(r, 'Add a table', ['--risk', 'low', '--surfaces', 'logic,data']);
     specDone(r, foreseen);
+    // Planning for data fires the design trigger (#115), so the plan review comes before the build.
+    assert.deepEqual([r.state(foreseen).stage, r.state(foreseen).waitingFor], ['needs-human', 'plan']);
+    assert.equal(r.job('approve-human', foreseen).code, 0);
     r.commit(foreseen, '0001_init.sql', INIT_SQL);
     r.job('gate', foreseen);
     const s = r.state(foreseen);
@@ -2515,6 +2518,55 @@ test('high-pain work stops for human plan review before any code is written', ()
     specDone(r, id);
     assert.equal(r.job('approve-human', id).code, 0);
     assert.equal(r.state(id).stage, 'build');
+  } finally { r.cleanup(); }
+});
+
+test('design triggers: intake accept forces the design stage from the issue title and body, never its URL (#115 AC11)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  const SCHEMA = { title: 'Add a schema change', body: 'Orders need a status.' };
+  const PLAIN = { title: 'Rename the orders page', body: 'Plain copy change.' };
+  const url = (repo, n) => `https://example.invalid/${repo}/issues/${n}`;
+  const accept = (n, issue, surfaces = 'logic', before = () => {}) => {
+    h.host({ issue: { number: n, url: url('o/r', n), ...issue } });
+    assert.equal(r.job('create', String(n), '--no-setup').code, 0);
+    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    before(id);
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const out = r.job('intake', id, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', surfaces, '--reason', 'fine');
+    assert.equal(out.code, 0, out.out);
+    return { id, s: r.state(id), comment: h.log().split('\n').filter((l) => l.startsWith(`issue comment ${n} --body `) && l.includes('accepted as')).at(-1) ?? '' };
+  };
+  const issueMd = (id) => join(r.root, 'factory', 'jobs', id, 'issue.md');
+  try {
+    const seven = accept(7, SCHEMA);
+    assert.deepEqual([seven.s.stage, seven.s.planReview, seven.s.plan.designTriggers], ['design', true, [{ kind: 'keyword', match: 'schema change', by: 'issue' }]]);
+    assert.ok(seven.comment.includes('Design forced by rule: keyword "schema change".'), seven.comment);
+    assert.ok(jobText(r, seven.id, 'brief.md').split(/\r?\n/).includes('- **Design forced by:** keyword "schema change"'));
+
+    const eight = accept(8, PLAIN);
+    assert.ok(eight.comment.endsWith('→ approve.'), eight.comment);
+    assert.ok(!eight.comment.includes('Design forced by'), eight.comment);
+
+    // The URL line names a repository called schema-change: it is removed before the keywords are matched.
+    const eleven = accept(11, { ...PLAIN, url: url('acme/schema-change', 11) });
+    assert.match(jobText(r, eleven.id, 'issue.md'), /acme\/schema-change/);
+    assert.deepEqual([Object.hasOwn(eleven.s.plan, 'designTriggers'), eleven.s.stage], [false, 'spec']);
+    assert.ok(!eleven.comment.includes('Design forced by'), eleven.comment);
+
+    // issue.md missing (null) or a directory (false): no keyword is read, and the rated surface still fires.
+    const nine = accept(9, SCHEMA, 'data', (id) => rmSync(issueMd(id)));
+    const ten = accept(10, SCHEMA, 'data', (id) => { rmSync(issueMd(id)); mkdirSync(issueMd(id)); });
+    for (const { s } of [nine, ten]) assert.deepEqual(s.plan.designTriggers, [{ kind: 'surface', match: 'data', by: 'classification' }], s.id);
+
+    // A local job has no URL, so nothing is removed and its title is read.
+    assert.equal(r.job('create', '--title', SCHEMA.title, '--body', SCHEMA.body, '--no-setup').code, 0);
+    const local = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    assert.equal(r.state(local).url, null);
+    r.jobFile(local, 'intake.md', '# Intake\n');
+    assert.equal(r.job('intake', local, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', 'logic', '--reason', 'fine').code, 0);
+    const s = r.state(local);
+    assert.deepEqual([s.stage, s.planReview, s.plan.designTriggers], ['design', true, [{ kind: 'keyword', match: 'schema change', by: 'issue' }]]);
   } finally { r.cleanup(); }
 });
 

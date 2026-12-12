@@ -1,6 +1,6 @@
 ---
 name: factory-design
-description: Software factory designer. Works out how a change should fit into the existing system - boundaries, interfaces, data model and the alternatives considered - before a spec is written. Delegated to by the factory orchestrator only, for jobs that are not low risk or are expensive to reverse.
+description: Software factory designer. Works out how a change should fit into the existing system - boundaries, interfaces, data model and the alternatives considered - before a spec is written. Delegated to by the factory orchestrator only, for jobs that are not low risk, are expensive to reverse, or hit a design trigger (`designTriggers`).
 model: opus
 tools: Read, Glob, Grep, Bash, Write, Skill
 ---

@@ -80,6 +80,7 @@ import {
   decideTicketIntake,
   decideTrackerChildIntake,
   defersLessonTickets,
+  designTriggerText,
   detectedSloppy,
   earlierGapAnswers,
   earlierGrillItems,
@@ -1092,13 +1093,18 @@ commands.intake = ({ _, flags }) => {
   // The plan is set now, so the lessons the job reads are fixed now; any earlier set is replaced.
   const unwritten = writeLessonSet(job, freezeLessons({ type, surfaces }));
   if (unwritten) fail(unwritten);
-  const files = filesJobNames({ intake: jobText(job, 'intake.md'), issue: jobText(job, 'issue.md') });
-  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files);
+  const issue = jobText(job, 'issue.md');
+  const files = filesJobNames({ intake: jobText(job, 'intake.md'), issue });
+  // The design triggers' keywords read the issue's title and body, never its URL line (a repository named schema-change).
+  const url = typeof job.url === 'string' && job.url ? job.url : null;
+  const issueText = typeof issue === 'string' ? issue.split('\n').filter((line) => line.trim() !== url).join('\n') : '';
+  const { stage, fields } = acceptedPlan({ type, risk, pain, surfaces }, cfg, files, issueText);
   Object.assign(job, fields);
   // Re-planned by intake now, so no longer the decompose agent's rating.
   delete job.classifiedBy;
   transition(job, stage, reason);
-  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.`);
+  const forcedBy = designTriggerText(fields.plan.designTriggers);
+  comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${forcedBy ? ` Design forced by rule: ${forcedBy}.` : ''}`);
   report(job, 'Accepted.');
 };
 
