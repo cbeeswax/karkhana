@@ -4,9 +4,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG } from '../factory/lib/core.mjs';
+import {
+  DEFAULT_CONFIG,
+  decideApproval,
+  mergeConfig,
+} from '../factory/lib/core.mjs';
+import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
@@ -108,4 +113,110 @@ test('a new install gets no gardener source, though this repository scans itself
     const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }]);
   });
+});
+
+// ------------------------------------------------ stack presets (#117)
+/** A Rails repo: the fixture's files at their paths, and a `test` folder holding an empty .keep when its dirs list one. */
+function writeFacts(dir, facts) {
+  for (const [rel, text] of Object.entries(facts.files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  if (facts.dirs.includes('test')) { mkdirSync(join(dir, 'test'), { recursive: true }); writeFileSync(join(dir, 'test', '.keep'), ''); }
+}
+const installText = (dir) => install(dir).toString('utf8');
+const outputLines = (text) => text.split(/\r?\n/);
+/** The lines after `Agent skills:`, up to the blank line that ends the block. */
+const afterSkills = (text) => {
+  const ls = outputLines(text);
+  const from = ls.findIndex((l) => l.startsWith('Agent skills:')) + 1;
+  return ls.slice(from, ls.indexOf('', from));
+};
+const emptyConfig = () => {
+  let cfg;
+  withRepo((dir) => { install(dir); cfg = JSON.parse(readFileSync(configPath(dir), 'utf8')); });
+  return cfg;
+};
+const template = () => JSON.parse(readFileSync(configPath(root), 'utf8'));
+const protectedReasons = (written) => decideApproval({ job: { id: 'job-1', risk: 'low', type: 'feature' }, recommendation: 'merge', files: ['db/migrate/20240101000000_create_users.rb'] },
+  mergeConfig(DEFAULT_CONFIG, written)).reasons.filter((r) => r.startsWith('Touches protected paths'));
+
+test('a new install of a Rails app gets the Rails preset and prints what it added (#117 AC16, AC17)', () => {
+  const empty = emptyConfig();
+  withRepo((dir) => {
+    writeFacts(dir, RAILS_FULL);
+    const out = installText(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(cfg.checks, RAILS_FULL_CONFIG.checks);
+    assert.deepEqual(cfg.setup, RAILS_FULL_CONFIG.setup);
+    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, ...RAILS_ESCALATE]);
+    assert.deepEqual(cfg.regression, { cmd: 'bundle exec rspec {files}', paths: ['spec/**/*_spec.rb'] });
+    assert.deepEqual(cfg.slop.rules, [SAFETY_RULE]);
+    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...c.approval, escalatePaths: null }, slop: { ...c.slop, rules: null } });
+    assert.deepEqual(rest(cfg), rest(empty));
+    assert.deepEqual(afterSkills(out), RAILS_STACK_LINES);
+    const ls = outputLines(out);
+    assert.deepEqual(ls.slice(ls.indexOf('Next:') + 1, ls.indexOf('Next:') + 3), RAILS_STEP);
+    assert.ok(!out.includes('set "checks"'));
+    assert.deepEqual(protectedReasons(cfg), ['Touches protected paths: db/migrate/20240101000000_create_users.rb']);
+  });
+  assert.deepEqual(protectedReasons(empty), []);
+});
+
+test('a new install of a minitest Rails app gets the test check and its regression command (#117 AC18)', () => {
+  withRepo((dir) => {
+    writeFacts(dir, RAILS_MINITEST);
+    install(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(cfg.checks, [{ name: 'test', cmd: 'bundle exec rails test' }]);
+    assert.deepEqual(cfg.regression, { cmd: 'bundle exec rails test {files}', paths: ['test/**/*_test.rb'] });
+    assert.equal(Object.hasOwn(cfg.slop, 'rules'), false);
+  });
+});
+
+test('an existing config in a Rails app is left alone and no Stack line is printed (#117 AC19)', () => {
+  withRepo((dir) => {
+    writeFacts(dir, RAILS_FULL);
+    mkdirSync(join(dir, 'factory'), { recursive: true });
+    const before = `${JSON.stringify({ checks: [] }, null, 2)}\n`;
+    writeFileSync(configPath(dir), before);
+    const out = installText(dir);
+    assert.equal(readFileSync(configPath(dir), 'utf8'), before);
+    assert.ok(!outputLines(out).some((l) => l.startsWith('Stack:')));
+    assert.ok(out.includes('1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good'));
+  });
+});
+
+test('an empty repo and a Ruby gem with a dummy app get today\'s config (#117 AC20)', () => {
+  const empty = emptyConfig();
+  assert.deepEqual([empty.checks, empty.setup, empty.regression, empty.slop.rules], [[], null, undefined, undefined]);
+  assert.deepEqual(empty.approval.escalatePaths, template().approval.escalatePaths);
+  withRepo((dir) => {
+    const out = installText(dir);
+    assert.deepEqual(afterSkills(out), ['Stack: none detected']);
+    assert.ok(out.includes('  1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good'));
+  });
+  withRepo((dir) => {
+    writeFacts(dir, { files: { 'Gemfile': 'gem "rails"\n', 'Gemfile.lock': RAILS_LOCK, 'test/dummy/config/application.rb': APP_RB }, dirs: [] });
+    assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+  });
+});
+
+test('the installer reads only regular files at the root, and only their first MiB (#117 AC21)', () => {
+  withRepo((dir) => {
+    writeFacts(dir, { files: { 'config/application.rb': APP_RB, 'Gemfile': 'gem "rails"\n' }, dirs: [] });
+    mkdirSync(join(dir, 'Gemfile.lock'));
+    assert.equal(afterSkills(installText(dir))[0], 'Stack: Ruby on Rails (preset applied)');
+  });
+  withRepo((dir) => {
+    const filler = '    zzz (1.0.0)\n'.repeat(Math.ceil(1048576 / 16));
+    writeFacts(dir, { files: { 'config/application.rb': APP_RB, 'Gemfile.lock': `${filler}    rails (7.1.3)\n` }, dirs: [] });
+    assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
+  });
+});
+
+test('install.mjs says why a new project may start with a regression command (#117 AC22)', () => {
+  const text = readFileSync(installer, 'utf8').split(/\r?\n/);
+  assert.ok(text.includes('  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)'));
 });

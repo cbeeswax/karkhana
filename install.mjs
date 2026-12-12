@@ -4,10 +4,17 @@
 // Sets the project up for both Claude Code and GitHub Copilot.
 // Safe to run again to upgrade: it never overwrites your factory.config.json or LESSONS.md.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG } from './factory/lib/core.mjs';
+import {
+  DEFAULT_CONFIG,
+  STACK_PROBES,
+  applyPreset,
+  describePreset,
+  presetNextStep,
+  stackPreset,
+} from './factory/lib/core.mjs';
 
 const src = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -28,18 +35,57 @@ mkdirSync(join(target, '.github/agents'), { recursive: true });
 for (const f of readdirSync(join(src, '.github/agents')).filter((n) => n.startsWith('factory-'))) copy(`.github/agents/${f}`);
 for (const rel of ['factory/bin', 'factory/lib', 'factory/dashboard', 'factory/REVIEW_CONTRACT.md', 'factory/DESIGN.md']) copy(rel);
 
+/** The most a stack probe file is read: the first MiB is enough to find a gem, and a huge file cannot stall the install. */
+const PROBE_BYTES = 1048576;
+/**
+ * StackFacts for core's stackPreset: each probe path at the project root that is a directory joins `dirs`, and each
+ * regular file joins `files` with at most its first PROBE_BYTES bytes as UTF-8. A link, a FIFO or a failing call is absent.
+ */
+function readStackFacts(root, probes) {
+  const facts = { files: {}, dirs: [] };
+  for (const probe of probes) {
+    try {
+      const path = join(root, probe);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) facts.dirs.push(probe);
+      else if (stat.isFile()) facts.files[probe] = readHead(path, Math.min(stat.size, PROBE_BYTES));
+    } catch {
+      // unreadable: the probe is absent
+    }
+  }
+  return facts;
+}
+/** The first `max` bytes of a file as UTF-8 (fewer when it is shorter). */
+function readHead(path, max) {
+  const buf = Buffer.alloc(max);
+  const fd = openSync(path, 'r');
+  try {
+    let size = 0;
+    while (size < max) {
+      const n = readSync(fd, buf, size, max - size, size);
+      if (n === 0) break;
+      size += n;
+    }
+    return buf.subarray(0, size).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 // Files the project owns once installed: create them, never overwrite them.
+let preset = null; // what stackPreset found, when this run creates the config
 if (!existsSync(join(target, 'factory/factory.config.json'))) {
   const cfg = JSON.parse(readFileSync(join(src, 'factory/factory.config.json'), 'utf8'));
   cfg.checks = [];
   cfg.slop.ignorePaths = [];
   cfg.memory.maxLessonsInBrief = DEFAULT_CONFIG.memory.maxLessonsInBrief; // this repository raises its own cap; a new project starts at the default
-  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off
+  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)
   delete cfg.probes; // this repository opts into the JavaScript-only Never throws check (lesson L78), the Docs that change check (lesson L51) and the Known gaps check (lesson L119); a new project starts with all three off
   // This repository's gardener scans itself with its own keep list; a new project would scan the factory's copied code
   // too, so it starts without one and opts in with the keep list docs/configuration.md gives.
   if (Array.isArray(cfg.collect?.sources)) cfg.collect.sources = cfg.collect.sources.filter((s) => s?.type !== 'gardener');
-  writeFileSync(join(target, 'factory/factory.config.json'), `${JSON.stringify(cfg, null, 2)}\n`);
+  preset = stackPreset(readStackFacts(target, STACK_PROBES));
+  writeFileSync(join(target, 'factory/factory.config.json'), `${JSON.stringify(preset.config ? applyPreset(cfg, preset.config) : cfg, null, 2)}\n`);
   done.push('factory/factory.config.json (new)');
 }
 if (!existsSync(join(target, 'factory/memory/lessons.json'))) { mkdirSync(join(target, 'factory/memory'), { recursive: true }); writeFileSync(join(target, 'factory/memory/lessons.json'), '[]\n'); copy('factory/LESSONS.md'); done.push('factory/memory/lessons.json (new)'); }
@@ -107,11 +153,10 @@ console.log(`Installed the software factory into ${target}
 Wrote:
 ${done.map((d) => `  ${d}`).join('\n')}
 GitHub labels: ${labels}
-Agent skills: ${skills}
+Agent skills: ${skills}${preset ? `\n${describePreset(preset).join('\n')}` : ''}
 
 Next:
-  1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good
-     (lint, typecheck, tests, build). With none set, the factory guesses from package.json and similar.
+${presetNextStep(preset).join('\n')}
   2. Commit the new files.
   3. Add the "factory" label to an issue, start Claude Code or GitHub Copilot in the project, and type: /factory run
 `);

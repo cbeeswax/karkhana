@@ -313,6 +313,7 @@ import {
 import { CASE_G, CASE_R, CASE_RC, FILES_G, FILES_R, GRILL_OUT, REVIEW_LINES, REVIEW_OUT, RUN_A, RUN_B, RUN_INPUT } from './eval-fixtures.mjs';
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
 import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
+import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 const cfg = DEFAULT_CONFIG;
@@ -20798,52 +20799,6 @@ test('agent eval set: scoring grows linearly with the output (#158 AC24)', () =>
 // ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
 {
 const lines = (...ls) => ls.join(LF) + LF;
-const APP_RB = 'require_relative "boot"' + LF;
-const DB_YML = lines('test:', '  adapter: sqlite3', '  database: storage/test.sqlite3');
-const PACKWERK_YML = lines('include:', '  - "**/*.rb"');
-const RUBOCOP_YML = lines('inherit_gem:', '  rubocop-rails-omakase: rubocop.yml');
-const RAILS_LOCK = lines('GEM', '  remote: https://rubygems.org/', '  specs:', '    packwerk (3.2.0)', '      activesupport (>= 6.0)',
-  '    rails (7.1.3)', '      railties (= 7.1.3)', '    railties (7.1.3)', '    rspec-core (3.13.0)', '    rspec-rails (6.1.1)',
-  '      rspec-core (~> 3.13)', '    rubocop (1.60.0)', '    rubocop-rails-omakase (1.0.0)', '      rubocop', '    strong_migrations (1.7.0)',
-  '', 'PLATFORMS', '  ruby', '', 'DEPENDENCIES', '  packwerk', '  rails (~> 7.1.3)', '  rspec-rails', '  rubocop-rails-omakase', '  strong_migrations',
-  '', 'BUNDLED WITH', '   2.5.4');
-const RAILS_GEMFILE = lines('source "https://rubygems.org"', '', 'gem "rails", "~> 7.1.3"', 'gem "strong_migrations"', 'gem "packwerk"', '',
-  'group :development, :test do', '  gem "rspec-rails"', '  gem "rubocop-rails-omakase", require: false', 'end');
-const MINI_LINES = ['GEM', '  remote: https://rubygems.org/', '  specs:', '    rails (7.1.3)', '    railties (7.1.3)', '', 'DEPENDENCIES', '  rails (~> 7.1.3)'];
-const MINI_LOCK = lines(...MINI_LINES);
-const PROBE_LINES = ['GEM', '  remote: https://rubygems.org/', '  specs:', '    rails (7.1.3)', '', 'DEPENDENCIES', '  rails'];
-const PROBE_LOCK = lines(...PROBE_LINES);
-const PROBE_GEMFILE = lines('source "https://rubygems.org"', 'gem "rails", "~> 7.1"');
-const RAILS_FULL = { files: { 'Gemfile': RAILS_GEMFILE, 'Gemfile.lock': RAILS_LOCK, 'config/application.rb': APP_RB, 'config/database.yml': DB_YML, '.rubocop.yml': RUBOCOP_YML, 'packwerk.yml': PACKWERK_YML }, dirs: ['test'] };
-const RAILS_MINITEST = { files: { 'Gemfile': 'source "https://rubygems.org"' + LF + 'gem "rails", "~> 7.1.3"' + LF, 'Gemfile.lock': MINI_LOCK, 'config/application.rb': APP_RB, 'config/database.yml': DB_YML }, dirs: ['test'] };
-const RAILS_BARE = { files: { 'Gemfile.lock': MINI_LOCK, 'config/application.rb': APP_RB }, dirs: [] };
-const PROBE_FACTS = { files: { 'config/application.rb': APP_RB, 'Gemfile.lock': PROBE_LOCK }, dirs: [] };
-const GEMFILE_FACTS = { files: { 'config/application.rb': APP_RB, 'Gemfile': PROBE_GEMFILE }, dirs: [] };
-const RAILS_ESCALATE = ['db/migrate/**', 'db/*_migrate/**', 'db/schema.rb', 'db/*_schema.rb', 'db/structure.sql', 'db/*_structure.sql'];
-const RAILS_NOTE = "Its commands run through bundle exec, so each job's worktree needs Ruby and Bundler, and the test checks need the database config/database.yml names to be reachable from it.";
-const SAFETY_RULE = { name: 'strong-migrations-bypass', pattern: 'safety_assured', paths: ['db/migrate/**', 'db/*_migrate/**'], message: 'safety_assured turns strong_migrations off for this migration; say why in the pull request', severity: 'flag' };
-const RAILS_FULL_CONFIG = {
-  approval: { escalatePaths: RAILS_ESCALATE },
-  setup: ['bundle install', 'bundle exec rails db:test:prepare'],
-  checks: [{ name: 'rubocop', cmd: 'bundle exec rubocop' }, { name: 'packwerk', cmd: 'bundle exec packwerk check' }, { name: 'rspec', cmd: 'bundle exec rspec' }],
-  regression: { cmd: 'bundle exec rspec {files}', paths: ['spec/**/*_spec.rb'] },
-  slop: { rules: [SAFETY_RULE] },
-};
-const RAILS_STACK_LINES = [
-  'Stack: Ruby on Rails (preset applied)',
-  '  escalate to a human: db/migrate/**, db/*_migrate/**, db/schema.rb, db/*_schema.rb, db/structure.sql, db/*_structure.sql',
-  '  setup: bundle install',
-  '  setup: bundle exec rails db:test:prepare',
-  '  check rubocop: bundle exec rubocop',
-  '  check packwerk: bundle exec packwerk check',
-  '  check rspec: bundle exec rspec',
-  '  regression: bundle exec rspec {files} on spec/**/*_spec.rb',
-  '  slop rule strong-migrations-bypass (flag)',
-];
-const RAILS_STEP = [
-  '  1. Review what the Ruby on Rails preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
-  '     ' + RAILS_NOTE,
-];
 const TODAY_STEP = [
   '  1. Open factory/factory.config.json and set "checks" to the commands that prove a build is good',
   '     (lint, typecheck, tests, build). With none set, the factory guesses from package.json and similar.',
