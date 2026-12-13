@@ -314,6 +314,7 @@ import { CASE_G, CASE_R, CASE_RC, FILES_G, FILES_R, GRILL_OUT, REVIEW_LINES, REV
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
 import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
 import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
+import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 const cfg = DEFAULT_CONFIG;
@@ -11565,8 +11566,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368).
-  assert.deepEqual(gaps.slice(-23, -14).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369).
+  assert.deepEqual(gaps.slice(-29, -20).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -20796,6 +20797,12 @@ test('agent eval set: scoring grows linearly with the output (#158 AC24)', () =>
   }
 });
 
+// Every StackFacts fixture each preset must match alone, by preset id; a sibling preset adds its own list (#369 AC8).
+const PRESET_FIXTURES = {
+  rails: [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, PROBE_FACTS, GEMFILE_FACTS],
+  django: [DJANGO_REQ_FACTS, DJANGO_PYPROJECT_FACTS, DJANGO_PIPFILE_FACTS, DJANGO_LOCK_FACTS, DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE],
+};
+
 // ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
 {
 const lines = (...ls) => ls.join(LF) + LF;
@@ -20811,13 +20818,16 @@ const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.c
 const hasBreaker = (s) => new RegExp(LINE_BREAKERS.source).test(s);
 
 test('stack presets: the Rails entry, its probes and the probe union are frozen (#117 AC1)', () => {
-  assert.equal(STACK_PRESETS.length, 1);
-  const [rails] = STACK_PRESETS;
+  assert.equal(STACK_PRESETS.length, 2);
+  const [rails, django] = STACK_PRESETS;
   assert.deepEqual([rails.id, rails.name, rails.note], ['rails', 'Ruby on Rails', RAILS_NOTE]);
   assert.deepEqual(rails.probes, ['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']);
   assert.deepEqual([typeof rails.detect, typeof rails.config], ['function', 'function']);
-  assert.deepEqual(STACK_PROBES, rails.probes);
-  for (const v of [STACK_PRESETS, rails, rails.probes, STACK_PROBES]) assert.ok(Object.isFrozen(v));
+  assert.deepEqual([django.id, django.name, django.note], ['django', 'Django', DJANGO_NOTE]);
+  assert.deepEqual(django.probes, ['manage.py', 'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'Pipfile', 'poetry.lock', 'uv.lock', 'ruff.toml', '.ruff.toml']);
+  assert.deepEqual([typeof django.detect, typeof django.config], ['function', 'function']);
+  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes]);
+  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, STACK_PROBES]) assert.ok(Object.isFrozen(v));
 });
 
 test('stack presets: Rails detection holds every Boundary probes row (#117 AC2)', () => {
@@ -21006,7 +21016,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
     assert.match(preset.id, /^[a-z][a-z0-9-]*$/);
     for (const s of [preset.name, preset.note]) assert.ok(typeof s === 'string' && !hasBreaker(s));
     for (const p of preset.probes) assert.ok(!p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !p.split('/').includes('..') && !p.split('/').includes(''), p);
-    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }]) {
+    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON]) {
       const config = preset.config(facts);
       assert.deepEqual(JSON.parse(JSON.stringify(config)), config);
       assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
@@ -21043,5 +21053,182 @@ test('stack presets: presetNextStep prints the review step for an applied preset
   const thrown = presetNextStep({ get stack() { throw new Error('x'); } });
   thrown.push('x');
   assert.deepEqual(presetNextStep({ get stack() { throw new Error('x'); } }), TODAY_STEP);
+});
+}
+
+// ------------------------------------------------ stack presets (#369): a new install recognises a Django project
+{
+const lines = (...ls) => ls.join(LF) + LF;
+const NONE = { stack: null, matched: [], config: null };
+const withFiles = (facts, files, dirs = facts.dirs) => ({ files: { ...facts.files, ...files }, dirs });
+const without = (facts, key) => { const files = { ...facts.files }; delete files[key]; return { files, dirs: facts.dirs }; };
+const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
+const MANAGE_TEST = 'python manage.py test --noinput';
+const RUFF_BASE = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': lines('[project]', 'dependencies = [', '    "django",', ']') }, dirs: [] };
+
+test('stack presets: Django detection holds every Boundary probes row (#369 AC2)', () => {
+  const edited = (facts, path, base, edit) => { const ls = [...base]; edit(ls); return withFiles(facts, { [path]: lines(...ls) }); };
+  const req = (edit) => edited(DJANGO_REQ_FACTS, 'requirements.txt', DJANGO_REQ_LINES, edit);
+  const py = (edit) => edited(DJANGO_PYPROJECT_FACTS, 'pyproject.toml', DJANGO_PYPROJECT_LINES, edit);
+  const pip = (edit) => edited(DJANGO_PIPFILE_FACTS, 'Pipfile', DJANGO_PIPFILE_LINES, edit);
+  const lock = (edit) => edited(DJANGO_LOCK_FACTS, 'uv.lock', DJANGO_LOCK_LINES, edit);
+  const line2 = (text) => req((ls) => { ls[1] = text; });
+  const entry = (text) => py((ls) => { ls[3] = text; });
+  const key = (text) => pip((ls) => { ls[4] = text; });
+  const locked = (text) => lock((ls) => { ls[3] = text; });
+  const reqText = DJANGO_REQ_FACTS.files['requirements.txt'];
+  const lockText = DJANGO_LOCK_FACTS.files['uv.lock'];
+  const manageOnly = (files) => ({ files: { 'manage.py': DJANGO_MANAGE, ...files }, dirs: [] });
+  const rows = [
+    ['S1 missing', without(DJANGO_REQ_FACTS, 'manage.py'), false],
+    ['S1 twice', { files: DJANGO_REQ_FACTS.files, dirs: ['manage.py'] }, true],
+    ['S1 stray rename', { files: { 'src/manage.py': DJANGO_MANAGE, 'requirements.txt': reqText }, dirs: [] }, false],
+    ['S1 stray dirs only', { files: { 'requirements.txt': reqText }, dirs: ['manage.py'] }, false],
+    ['S2 missing', req((ls) => ls.splice(1, 1)), false],
+    ['S2 twice', req((ls) => ls.push(ls[1])), true],
+    ['S2 stray', line2('# Django==5.1.4'), false],
+    ['req any', line2('django==5.1.4'), true],
+    ['req extras', line2('Django[argon2]>=5.1'), true],
+    ['req prefix', line2('django-environ==0.11.2'), false],
+    ['req trailing', line2('django_'), false],
+    ['req indented', line2('  Django==5.1.4'), true],
+    ['req nbsp', line2(NBSP + 'Django==5.1.4'), true],
+    ['req devfile', manageOnly({ 'requirements-dev.txt': reqText }), true],
+    ['req otherfile', manageOnly({ 'requirements/base.txt': reqText }), false],
+    ['req crlf', withFiles(DJANGO_REQ_FACTS, { 'requirements.txt': reqText.split(LF).join(CR + LF) }), true],
+    ['req lonecr', withFiles(DJANGO_REQ_FACTS, { 'requirements.txt': reqText.split(LF).join(CR) }), false],
+    ['req option', line2('-r django.txt'), false],
+    ['spec any', line2('Django>=5.1,<6'), true],
+    ['spec empty', line2('Django'), true],
+    ['spec url', line2('Django @ https://example.invalid/django.tar.gz'), true],
+    ['S3 missing', py((ls) => ls.splice(3, 1)), false],
+    ['S3 twice', py((ls) => ls.splice(3, 0, ls[3])), true],
+    ['S3 stray', py((ls) => { ls[0] = '[tool.isort]'; }), false],
+    ['entry any', entry('    "Django[argon2]>=5.1",'), true],
+    ['entry single', entry("    'django>=5.1',"), true],
+    ['entry prefix', entry('    "django-ninja>=1.3",'), false],
+    ['entry oneline', py((ls) => ls.splice(2, 4, 'dependencies = ["django>=5.1", "requests"]')), false],
+    ['entry poetry', withFiles(DJANGO_PYPROJECT_FACTS, { 'pyproject.toml': lines('[tool.poetry.dependencies]', 'python = "^3.12"', 'Django = "^5.1"') }), true],
+    ['entry group', withFiles(DJANGO_PYPROJECT_FACTS, { 'pyproject.toml': lines('[project]', 'name = "shop"', '', '[dependency-groups]', 'web = [', '    "django>=5.1",', ']') }), false],
+    ['tail any', entry('    "django"'), true],
+    ['S4 missing', pip((ls) => ls.splice(4, 1)), false],
+    ['S4 twice', pip((ls) => ls.push(ls[4])), true],
+    ['S4 stray', pip((ls) => { ls[3] = '[requires]'; }), false],
+    ['key any', key('Django = ">=5.1"'), true],
+    ['key quoted', key('"django" = "*"'), false],
+    ['key prefix', key('django-cors-headers = "*"'), false],
+    ['key dev', pip((ls) => { ls.splice(4, 1); ls.push('django = "*"'); }), true],
+    ['key comment', key('# django = "*"'), false],
+    ['value any', key('django = {version = ">=5.1", extras = ["argon2"]}'), true],
+    ['S5 missing', lock((ls) => ls.splice(3, 1)), false],
+    ['S5 twice', lock((ls) => ls.push(ls[3])), true],
+    ['S5 stray', lock((ls) => { ls[3] = 'name = "shop"'; ls[6] = '    { name = "django" },'; }), false],
+    ['locked any', locked('name = "Django"'), true],
+    ['locked prefix', locked('name = "django-stubs"'), false],
+    ['locked indented', locked('  name = "django"'), false],
+    ['locked tight', locked('name="django"'), false],
+    ['locked poetry', manageOnly({ 'poetry.lock': lockText }), true],
+    ['locked crlf', withFiles(DJANGO_LOCK_FACTS, { 'uv.lock': lockText.split(LF).join(CR + LF) }), true],
+  ];
+  assert.equal(rows.length, 49);
+  for (const [probe, facts, pass] of rows) {
+    const r = stackPreset(facts);
+    if (pass) assert.deepEqual([r.stack?.id, r.matched], ['django', ['django']], probe);
+    else assert.deepEqual(r, NONE, probe);
+  }
+  assert.equal(stackPreset(withFiles(DJANGO_REQ_FACTS, { 'manage.py': '' })).stack?.id, 'django');
+  assert.deepEqual(stackPreset(PLAIN_PYTHON), NONE);
+  assert.deepEqual(stackPreset(withFiles(PLAIN_PYTHON, { 'manage.py': DJANGO_MANAGE })), NONE);
+});
+
+test('stack presets: any probed file is evidence of a Django dependency, the lock included (#369 AC3)', () => {
+  assert.deepEqual(stackPreset(DJANGO_UV).config.checks, DJANGO_UV_CONFIG.checks);
+  assert.deepEqual(stackPreset(without(DJANGO_UV, 'uv.lock')).config.checks, [{ name: 'ruff', cmd: 'ruff check' }, { name: 'test', cmd: MANAGE_TEST }]);
+  const lockWithoutDjango = lines('version = 1', '', '[[package]]', 'name = "asgiref"', 'version = "3.8.1"');
+  assert.deepEqual(stackPreset(withFiles(DJANGO_PYPROJECT_FACTS, { 'uv.lock': lockWithoutDjango })).matched, ['django']);
+});
+
+test('stack presets: the Django installer is the first the files show (#369 AC4)', () => {
+  assert.deepEqual(stackPreset(withFiles(DJANGO_UV, { 'requirements.txt': lines('Django') })).config.setup, ['uv sync --locked']);
+  assert.deepEqual(stackPreset({ files: { 'manage.py': DJANGO_MANAGE, 'requirements-dev.txt': lines('Django') }, dirs: [] }).config.setup, ['python -m pip install -r requirements-dev.txt']);
+  assert.ok(!Object.hasOwn(stackPreset(DJANGO_BARE).config, 'setup'));
+});
+
+test('the Django ruff check follows ruff.toml and [tool.ruff] tables, not [tool.ruffle] (#369 AC5)', () => {
+  const testOnly = [{ name: 'test', cmd: MANAGE_TEST }];
+  const withRuff = [{ name: 'ruff', cmd: 'ruff check' }, ...testOnly];
+  const appended = (line) => withFiles(RUFF_BASE, { 'pyproject.toml': RUFF_BASE.files['pyproject.toml'] + line + LF });
+  assert.deepEqual(stackPreset(RUFF_BASE).config.checks, testOnly);
+  assert.deepEqual(stackPreset(withFiles(RUFF_BASE, { 'ruff.toml': '' })).config.checks, withRuff);
+  assert.deepEqual(stackPreset(appended('[tool.ruff.lint]')).config.checks, withRuff);
+  assert.deepEqual(stackPreset(appended('[tool.ruffle]')).config.checks, testOnly);
+});
+
+test('stack presets: the Django config for each installer (#369 AC5, AC6)', () => {
+  const slop = { rules: DJANGO_RULES };
+  assert.deepEqual(stackPreset(DJANGO_UV).config, DJANGO_UV_CONFIG);
+  assert.deepEqual(stackPreset(DJANGO_POETRY).config, { setup: ['poetry install --no-root'], checks: [{ name: 'pytest', cmd: 'poetry run pytest' }], regression: { cmd: 'poetry run pytest {files}', paths: DJANGO_TEST_PATHS }, slop });
+  assert.deepEqual(stackPreset(DJANGO_PIPENV).config, { setup: ['pipenv sync --dev'], checks: [{ name: 'ruff', cmd: 'pipenv run ruff check' }, { name: 'test', cmd: 'pipenv run python manage.py test --noinput' }], slop });
+  assert.deepEqual(stackPreset(DJANGO_PIP).config, { setup: ['python -m pip install -r requirements.txt -r requirements-dev.txt'], checks: [{ name: 'ruff', cmd: 'python -m ruff check' }, { name: 'pytest', cmd: 'python -m pytest' }], regression: { cmd: 'python -m pytest {files}', paths: DJANGO_TEST_PATHS }, slop });
+  assert.deepEqual(stackPreset(DJANGO_BARE).config, { checks: [{ name: 'ruff', cmd: 'ruff check' }, { name: 'test', cmd: MANAGE_TEST }], slop });
+  assert.deepEqual(stackPreset(DJANGO_UV), { stack: { id: 'django', name: 'Django', note: DJANGO_NOTE }, matched: ['django'], config: DJANGO_UV_CONFIG });
+  for (const facts of [DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE]) assert.ok(!Object.hasOwn(stackPreset(facts).config, 'approval'));
+});
+
+test('stack presets: the Django migration rules flag raw SQL, no transaction and a state split (#369 AC7)', () => {
+  assert.deepEqual(compileSlopRules(DJANGO_RULES).problems, []);
+  const config = mergeConfig(DEFAULT_CONFIG, { slop: { rules: DJANGO_RULES } });
+  const fired = (line, path = 'shop/migrations/0002_x.py') => scanDiff(diffOf(path, [line], { isNew: true }), '', config).findings
+    .filter((f) => f.rule.startsWith('django-')).map((f) => [f.rule, f.severity, f.blocking]);
+  const flag = (...names) => names.map((name) => [`django-migration-${name}`, 'flag', false]);
+  assert.deepEqual(fired('migrations.RunSQL("x")'), flag('raw-sql'));
+  for (const line of ['atomic = False', 'atomic=False', '    atomic  =  False,']) assert.deepEqual(fired(line), flag('non-atomic'), line);
+  assert.deepEqual(fired('migrations.SeparateDatabaseAndState('), flag('state-split'));
+  assert.deepEqual(fired('        migrations.SeparateDatabaseAndState(database_operations=[migrations.RunSQL("DROP TABLE shop_legacy")]),'), flag('raw-sql', 'state-split'));
+  for (const line of ['RunSQL ("x")', 'XRunSQL(', 'atomic = Falsey', 'nonatomic = False', 'atomic = false']) assert.deepEqual(fired(line), [], line);
+  assert.deepEqual(fired('migrations.RunSQL("x")', 'shop/management/commands/backfill.py'), []);
+  assert.deepEqual(fired('migrations.RunSQL("x")', 'shop/migrations/sub/x.py'), []);
+});
+
+test('stack presets: detection stays strict across presets (#369 AC8)', () => {
+  for (const [id, fixtures] of Object.entries(PRESET_FIXTURES)) {
+    for (const facts of fixtures) assert.deepEqual(stackPreset(facts).matched, [id], JSON.stringify(Object.keys(facts.files)));
+  }
+  assert.deepEqual(stackPreset(PLAIN_PYTHON), NONE);
+  const both = stackPreset({ files: { ...RAILS_BARE.files, ...DJANGO_REQ_FACTS.files }, dirs: [] });
+  assert.deepEqual(both, { stack: null, matched: ['rails', 'django'], config: null });
+  assert.deepEqual(describePreset(both), ['Stack: found rails, django; no preset applied']);
+});
+
+test('stack presets: the installer lines for a Django project name no escalation (#369 AC9)', () => {
+  assert.deepEqual(describePreset(stackPreset(DJANGO_UV)), DJANGO_STACK_LINES);
+  assert.deepEqual(presetNextStep(stackPreset(DJANGO_UV)), DJANGO_STEP);
+  assert.ok(DJANGO_STACK_LINES.every((l) => !l.includes('escalate')));
+});
+
+test('stack presets: the default escalation already covers Django migrations (#369 AC10)', () => {
+  const template = readTemplate();
+  assert.deepEqual(applyPreset(template, DJANGO_UV_CONFIG).approval.escalatePaths, template.approval.escalatePaths);
+  assert.equal(template.approval.escalatePaths.length, 6);
+  assert.equal(template.approval.escalatePaths[0], '**/migrations/**');
+  assert.ok(matchesAny('shop/migrations/0002_backfill_order_totals.py', template.approval.escalatePaths));
+});
+
+test('stack presets: Django detection and config grow linearly with each probed file (#369 AC11)', () => {
+  const half = (size) => Math.floor(size / 2);
+  const shapes = [
+    ['a long requirement name', 'requirements.txt', (size) => 'a'.repeat(size) + LF],
+    ['many packages headers', 'Pipfile', (size) => ('[packages]' + LF).repeat(Math.floor(size / 11))],
+    ['one long white-space run in a Pipfile', 'Pipfile', (size) => '[packages]' + LF + (' ' + TAB).repeat(half(size)) + 'x' + LF],
+    ['a long dashed poetry key', 'pyproject.toml', (size) => '[tool.poetry.dependencies]' + LF + 'a-'.repeat(half(size)) + LF],
+    ['many open lock names', 'uv.lock', (size) => ('name = "x' + LF).repeat(Math.floor(size / 10))],
+    ['many open ruff tables', 'pyproject.toml', (size) => ('[tool.ruf' + LF).repeat(Math.floor(size / 10))],
+  ];
+  for (const [label, path, make] of shapes) {
+    assert.ok(make(1000).length <= 8 * 1000, label);
+    assertLinear(label, (size) => { const facts = { files: { 'manage.py': DJANGO_MANAGE, [path]: make(size) }, dirs: [] }; return () => stackPreset(facts); });
+    // With Django required, config runs too, so the ruff table pattern reads the hostile text as well.
+    assertLinear(`${label}, detected`, (size) => { const facts = { files: { 'manage.py': DJANGO_MANAGE, 'requirements-dev.txt': lines('Django'), [path]: make(size) }, dirs: [] }; return () => stackPreset(facts); });
+  }
 });
 }

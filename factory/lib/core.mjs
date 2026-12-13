@@ -473,6 +473,7 @@ export function mergeConfig(base, over) {
 }
 
 // Stack presets (#117). A preset is ordinary config a new install adds when it recognises the project's stack.
+// Django (#369) is the second.
 // `detect(facts)` and `config(facts)` read StackFacts, { files: { <probe path>: <text> }, dirs: [<probe path>] }, which
 // install.mjs reads at the project root for the probe paths in STACK_PROBES; stackPreset passes them only those paths.
 
@@ -528,6 +529,96 @@ function railsConfig({ files, dirs }) {
   return out;
 }
 
+// The Django preset reads TOML and lock files with these, at install time only (never on diff text, so they are not in
+// SCAN_PATTERNS). The manifest patterns it reuses (TOML_TABLE, TOML_KEY, addedDependencies) are declared further down;
+// they are read only when detect or config runs, after the module has loaded.
+const PY_PACKAGES = /^\s*\[\s*(?:dev-)?packages\s*\]/;
+const LOCKED_PACKAGE = /^name = "([^"]*)"$/;
+const RUFF_TABLE = /^\s*\[\s*tool\.ruff\s*[.\]]/;
+const PY_LIST_FILES = ['requirements.txt', 'requirements-dev.txt', 'pyproject.toml'];
+const PY_LOCKS = ['poetry.lock', 'uv.lock'];
+
+/**
+ * The PEP 503 names of every package a Python project's probed root files declare: the gate's manifest reader on the
+ * requirements files and pyproject.toml, bare keys of a Pipfile's [packages] and [dev-packages], and `name = "..."` lines
+ * of poetry.lock and uv.lock. Any file counts. A Set, so a package named like an Object member is an ordinary name.
+ */
+function pythonDependencies(files) {
+  const names = new Set();
+  const textOf = (path) => (typeof files[path] === 'string' ? files[path].split(/\r?\n/) : null);
+  for (const path of PY_LIST_FILES) {
+    const lines = textOf(path);
+    if (!lines) continue;
+    const added = lines.map((text, i) => ({ n: i + 1, text }));
+    for (const { name } of addedDependencies({ path, added, removed: [], context: [] }, files[path])) names.add(pep503(name));
+  }
+  let inPackages = false;
+  for (const line of textOf('Pipfile') ?? []) {
+    if (TOML_TABLE.test(line)) inPackages = PY_PACKAGES.test(line);
+    else if (inPackages) {
+      const key = line.match(TOML_KEY);
+      if (key) names.add(pep503(key[1]));
+    }
+  }
+  for (const path of PY_LOCKS) {
+    for (const line of textOf(path) ?? []) {
+      const locked = line.match(LOCKED_PACKAGE);
+      if (locked) names.add(pep503(locked[1]));
+    }
+  }
+  return names;
+}
+
+/** The installer a Python project's root files show, the first that applies: uv, poetry, pipenv, pip, else null. */
+function pythonTool(files) {
+  const has = (path) => typeof files[path] === 'string';
+  if (has('uv.lock')) return 'uv';
+  if (has('poetry.lock')) return 'poetry';
+  if (has('Pipfile')) return 'pipenv';
+  if (has('requirements.txt') || has('requirements-dev.txt')) return 'pip';
+  return null;
+}
+
+/** Per installer: its setup line (pip's is built from the requirements files there are), its prefix and Django's runner. */
+const MANAGE_TEST = 'python manage.py test --noinput';
+const PY_TOOLS = Object.freeze({
+  uv: { setup: () => 'uv sync --locked', run: 'uv run --locked ', manage: `uv run --locked ${MANAGE_TEST}` },
+  poetry: { setup: () => 'poetry install --no-root', run: 'poetry run ', manage: `poetry run ${MANAGE_TEST}` },
+  pipenv: { setup: () => 'pipenv sync --dev', run: 'pipenv run ', manage: `pipenv run ${MANAGE_TEST}` },
+  pip: {
+    setup: (files) => ['python -m pip install', ...['requirements.txt', 'requirements-dev.txt'].filter((p) => typeof files[p] === 'string').map((p) => `-r ${p}`)].join(' '),
+    run: 'python -m ',
+    manage: MANAGE_TEST,
+  },
+});
+const NO_PY_TOOL = { run: 'python -m ', manage: MANAGE_TEST };
+
+const DJANGO_MIGRATIONS = ['**/migrations/*.py'];
+const DJANGO_RULES = [
+  { name: 'django-migration-raw-sql', pattern: '\\bRunSQL\\(', message: "RunSQL runs raw SQL that Django's migration state does not see and cannot reverse without reverse_sql; say in the pull request why the ORM operations would not do" },
+  { name: 'django-migration-non-atomic', pattern: '\\batomic\\s*=\\s*False\\b', message: 'atomic = False runs this migration or step outside a transaction, so a failure part-way leaves the database half-migrated; say in the pull request why it needs to' },
+  { name: 'django-migration-state-split', pattern: '\\bSeparateDatabaseAndState\\(', message: "SeparateDatabaseAndState changes the database and Django's model state separately, so the two can drift apart; say in the pull request how they were checked to match" },
+];
+
+function djangoConfig({ files }) {
+  const deps = pythonDependencies(files);
+  const tool = pythonTool(files);
+  const { run, manage } = tool ? PY_TOOLS[tool] : NO_PY_TOOL;
+  const ruffConfigured = typeof files['ruff.toml'] === 'string' || typeof files['.ruff.toml'] === 'string'
+    || (typeof files['pyproject.toml'] === 'string' && files['pyproject.toml'].split(/\r?\n/).some((line) => RUFF_TABLE.test(line)));
+  const pytest = deps.has('pytest') || deps.has('pytest-django');
+  const checks = [];
+  if (deps.has('ruff')) checks.push({ name: 'ruff', cmd: `${run}ruff check` });
+  else if (ruffConfigured) checks.push({ name: 'ruff', cmd: 'ruff check' });
+  checks.push(pytest ? { name: 'pytest', cmd: `${run}pytest` } : { name: 'test', cmd: manage });
+  const out = {};
+  if (tool) out.setup = [PY_TOOLS[tool].setup(files)];
+  out.checks = checks;
+  if (pytest) out.regression = { cmd: `${run}pytest {files}`, paths: ['**/test_*.py', '**/*_test.py', '**/tests.py'] };
+  out.slop = { rules: DJANGO_RULES.map((rule) => ({ name: rule.name, pattern: rule.pattern, paths: [...DJANGO_MIGRATIONS], message: rule.message, severity: 'flag' })) };
+  return out;
+}
+
 /** The stack presets a new install chooses from: { id, name, note, probes, detect(facts), config(facts) }. */
 export const STACK_PRESETS = Object.freeze([
   Object.freeze({
@@ -537,6 +628,14 @@ export const STACK_PRESETS = Object.freeze([
     probes: Object.freeze(['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']),
     detect: ({ files }) => typeof files['config/application.rb'] === 'string' && gemUsed(files, RAILS_GEMS.rails),
     config: railsConfig,
+  }),
+  Object.freeze({
+    id: 'django',
+    name: 'Django',
+    note: "Its commands run through the project's installer (uv, Poetry, Pipenv or pip), so each job's worktree needs Python and that installer, and the test checks need the database the Django settings name to be reachable from it, where the test runner creates its test database. With pip the setup installs into whichever Python is active, so run the factory inside a virtual environment.",
+    probes: Object.freeze(['manage.py', 'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'Pipfile', 'poetry.lock', 'uv.lock', 'ruff.toml', '.ruff.toml']),
+    detect: ({ files }) => typeof files['manage.py'] === 'string' && pythonDependencies(files).has('django'),
+    config: djangoConfig,
   }),
 ]);
 /** Every path a preset reads at the project root, in first-seen order: what install.mjs puts in StackFacts. */

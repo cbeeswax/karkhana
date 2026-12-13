@@ -1,5 +1,4 @@
-// Fixtures for the stack preset tests (#117): a Rails app's files at the project root, as StackFacts and as the
-// config, stack lines and next step the Rails preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
+// Fixtures for the stack preset tests (#117, #369): a Rails app's and a Django project's files at the project root, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
 const LF = String.fromCharCode(10);
 const lines = (...ls) => ls.join(LF) + LF;
 export const APP_RB = 'require_relative "boot"' + LF;
@@ -47,4 +46,52 @@ export const RAILS_STACK_LINES = [
 export const RAILS_STEP = [
   '  1. Review what the Ruby on Rails preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + RAILS_NOTE,
+];
+export const DJANGO_MANAGE = lines('#!/usr/bin/env python', 'import sys', '', 'if __name__ == "__main__":', '    from django.core.management import execute_from_command_line', '', '    execute_from_command_line(sys.argv)');
+// The probe fixtures: one dependency file each, edited line by line by the Boundary probes rows.
+export const DJANGO_REQ_LINES = ['# web', 'Django==5.1.4', 'requests==2.32.3'];
+export const DJANGO_PYPROJECT_LINES = ['[project]', 'name = "shop"', 'dependencies = [', '    "django>=5.1",', '    "requests",', ']'];
+export const DJANGO_PIPFILE_LINES = ['[[source]]', 'url = "https://pypi.org/simple"', '', '[packages]', 'django = "*"', '', '[dev-packages]', 'pytest = "*"'];
+export const DJANGO_LOCK_LINES = ['version = 1', '', '[[package]]', 'name = "django"', 'version = "5.1.4"', 'dependencies = [', '    { name = "asgiref" },', ']'];
+export const DJANGO_REQ_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'requirements.txt': lines(...DJANGO_REQ_LINES) }, dirs: [] };
+export const DJANGO_PYPROJECT_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': lines(...DJANGO_PYPROJECT_LINES) }, dirs: [] };
+export const DJANGO_PIPFILE_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'Pipfile': lines(...DJANGO_PIPFILE_LINES) }, dirs: [] };
+export const DJANGO_LOCK_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'uv.lock': lines(...DJANGO_LOCK_LINES) }, dirs: [] };
+// The config fixtures: one per installer, and one with none.
+const pkg = (name, version) => ['[[package]]', `name = "${name}"`, `version = "${version}"`, ''];
+export const DJANGO_UV_PYPROJECT = lines('[project]', 'name = "shop"', 'requires-python = ">=3.12"', 'dependencies = [', '    "django>=5.1",', '    "psycopg[binary]>=3.2",', ']', '', '[dependency-groups]', 'dev = [', '    "pytest-django>=4.9",', '    "ruff>=0.8",', ']', '', '[tool.ruff]', 'line-length = 100');
+export const DJANGO_UV_LOCK = lines('version = 1', 'requires-python = ">=3.12"', '', ...pkg('django', '5.1.4'), ...pkg('psycopg', '3.2.3'), ...pkg('pytest', '8.3.4'), ...pkg('pytest-django', '4.9.0'), ...pkg('ruff', '0.8.4'));
+export const DJANGO_UV = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': DJANGO_UV_PYPROJECT, 'uv.lock': DJANGO_UV_LOCK }, dirs: [] };
+export const DJANGO_POETRY = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': lines('[tool.poetry]', 'name = "shop"', 'version = "0.1.0"', '', '[tool.poetry.dependencies]', 'python = "^3.12"', 'Django = "^5.1"', '', '[tool.poetry.group.dev.dependencies]', 'pytest-django = "^4.9"'), 'poetry.lock': lines(...pkg('django', '5.1.4'), ...pkg('pytest', '8.3.4'), ...pkg('pytest-django', '4.9.0')) }, dirs: [] };
+export const DJANGO_PIPENV = { files: { 'manage.py': DJANGO_MANAGE, 'Pipfile': lines('[[source]]', 'url = "https://pypi.org/simple"', 'verify_ssl = true', 'name = "pypi"', '', '[packages]', 'django = "~=5.1"', '', '[dev-packages]', 'ruff = "*"', '', '[requires]', 'python_version = "3.12"') }, dirs: [] };
+export const DJANGO_PIP = { files: { 'manage.py': DJANGO_MANAGE, 'requirements.txt': lines('Django==5.1.4', 'psycopg[binary]==3.2.3'), 'requirements-dev.txt': lines('-r requirements.txt', 'pytest-django==4.9.0', 'ruff==0.8.4') }, dirs: [] };
+export const DJANGO_BARE = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': lines('[project]', 'name = "shop"', 'dependencies = [', '    "django>=5.1",', ']'), '.ruff.toml': lines('line-length = 100') }, dirs: [] };
+export const PLAIN_PYTHON = { files: { 'pyproject.toml': lines('[project]', 'name = "tool"', 'dependencies = [', '    "requests>=2.32",', ']'), 'requirements-dev.txt': lines('pytest==8.3.4', 'ruff==0.8.4') }, dirs: [] };
+export const DJANGO_NOTE = "Its commands run through the project's installer (uv, Poetry, Pipenv or pip), so each job's worktree needs Python and that installer, and the test checks need the database the Django settings name to be reachable from it, where the test runner creates its test database. With pip the setup installs into whichever Python is active, so run the factory inside a virtual environment.";
+const MIGRATIONS = ['**/migrations/*.py'];
+export const DJANGO_RULES = [
+  { name: 'django-migration-raw-sql', pattern: '\\bRunSQL\\(', paths: MIGRATIONS, message: "RunSQL runs raw SQL that Django's migration state does not see and cannot reverse without reverse_sql; say in the pull request why the ORM operations would not do", severity: 'flag' },
+  { name: 'django-migration-non-atomic', pattern: '\\batomic\\s*=\\s*False\\b', paths: MIGRATIONS, message: 'atomic = False runs this migration or step outside a transaction, so a failure part-way leaves the database half-migrated; say in the pull request why it needs to', severity: 'flag' },
+  { name: 'django-migration-state-split', pattern: '\\bSeparateDatabaseAndState\\(', paths: MIGRATIONS, message: "SeparateDatabaseAndState changes the database and Django's model state separately, so the two can drift apart; say in the pull request how they were checked to match", severity: 'flag' },
+];
+export const DJANGO_TEST_PATHS = ['**/test_*.py', '**/*_test.py', '**/tests.py'];
+export const DJANGO_UV_CONFIG = {
+  setup: ['uv sync --locked'],
+  checks: [{ name: 'ruff', cmd: 'uv run --locked ruff check' }, { name: 'pytest', cmd: 'uv run --locked pytest' }],
+  regression: { cmd: 'uv run --locked pytest {files}', paths: DJANGO_TEST_PATHS },
+  slop: { rules: DJANGO_RULES },
+};
+export const DJANGO_STACK_LINES = [
+  'Stack: Django (preset applied)',
+  '  setup: uv sync --locked',
+  '  check ruff: uv run --locked ruff check',
+  '  check pytest: uv run --locked pytest',
+  '  regression: uv run --locked pytest {files} on **/test_*.py, **/*_test.py, **/tests.py',
+  '  slop rule django-migration-raw-sql (flag)',
+  '  slop rule django-migration-non-atomic (flag)',
+  '  slop rule django-migration-state-split (flag)',
+];
+export const DJANGO_STEP = [
+  '  1. Review what the Django preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
+  '     ' + DJANGO_NOTE,
 ];

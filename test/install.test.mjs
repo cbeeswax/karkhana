@@ -12,6 +12,7 @@ import {
   mergeConfig,
 } from '../factory/lib/core.mjs';
 import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
+import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
@@ -118,7 +119,7 @@ test('a new install gets no gardener source, though this repository scans itself
 });
 
 // ------------------------------------------------ stack presets (#117)
-/** A Rails repo: the fixture's files at their paths, and a `test` folder holding an empty .keep when its dirs list one. */
+/** A stack's repo: the fixture's files at their paths, and a `test` folder holding an empty .keep when its dirs list one. */
 function writeFacts(dir, facts) {
   for (const [rel, text] of Object.entries(facts.files)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -140,7 +141,7 @@ const emptyConfig = () => {
   return cfg;
 };
 const template = () => JSON.parse(readFileSync(configPath(root), 'utf8'));
-const protectedReasons = (written) => decideApproval({ job: { id: 'job-1', risk: 'low', type: 'feature' }, recommendation: 'merge', files: ['db/migrate/20240101000000_create_users.rb'] },
+const protectedReasons = (written, file = 'db/migrate/20240101000000_create_users.rb') => decideApproval({ job: { id: 'job-1', risk: 'low', type: 'feature' }, recommendation: 'merge', files: [file] },
   mergeConfig(DEFAULT_CONFIG, written)).reasons.filter((r) => r.startsWith('Touches protected paths'));
 
 test('a new install of a Rails app gets the Rails preset and prints what it added (#117 AC16, AC17)', () => {
@@ -215,6 +216,29 @@ test('the installer reads only regular files at the root, and only their first M
     const filler = '    zzz (1.0.0)\n'.repeat(Math.ceil(1048576 / 16));
     writeFacts(dir, { files: { 'config/application.rb': APP_RB, 'Gemfile.lock': `${filler}    rails (7.1.3)\n` }, dirs: [] });
     assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
+  });
+});
+
+test('a new install of a Django project gets the Django preset, and a plain Python project the default config (#369 AC12)', () => {
+  const empty = emptyConfig();
+  withRepo((dir) => {
+    writeFacts(dir, DJANGO_UV);
+    const out = installText(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual([cfg.checks, cfg.setup, cfg.regression, cfg.slop.rules], [DJANGO_UV_CONFIG.checks, DJANGO_UV_CONFIG.setup, DJANGO_UV_CONFIG.regression, DJANGO_UV_CONFIG.slop.rules]);
+    assert.deepEqual(cfg.approval.escalatePaths, template().approval.escalatePaths);
+    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, slop: { ...c.slop, rules: null } });
+    assert.deepEqual(rest(cfg), rest(empty));
+    assert.deepEqual(afterSkills(out), DJANGO_STACK_LINES);
+    const ls = outputLines(out);
+    assert.deepEqual(ls.slice(ls.indexOf('Next:') + 1, ls.indexOf('Next:') + 3), DJANGO_STEP);
+    const migration = 'shop/migrations/0002_backfill_order_totals.py';
+    assert.deepEqual(protectedReasons(cfg, migration), [`Touches protected paths: ${migration}`]);
+  });
+  withRepo((dir) => {
+    writeFacts(dir, PLAIN_PYTHON);
+    assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
   });
 });
 
