@@ -9727,7 +9727,7 @@ test('headless run: a CLI that cannot run stops the run without touching jobs (#
     const s = runSetup(r, { version: { hang: true } });
     try {
       const before2 = readFileSync(jobJson, 'utf8');
-      const res = await runFactory(runOpts(r, s, { only: id, versionTimeoutMs: 500 }));
+      const res = await runFactory(runOpts(r, s, { only: id, versionTimeoutMs: 5000 }));
       assert.deepEqual(res.stopped, { reason: 'cli-error', detail: outsideLine(`the CLI "${process.execPath}" version command timed out`, roots) });
       assert.equal(readFileSync(jobJson, 'utf8'), before2);
       assert.deepEqual(s.calls().filter((x) => !x.argv.includes('--version')), []);

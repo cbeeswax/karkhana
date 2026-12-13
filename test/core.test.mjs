@@ -22306,7 +22306,7 @@ test('the Claude Code adapter reads how a run went, row by row (#120 AC18)', () 
   assert.equal(run(0, json({ session_id: '../x' })).sessionId, null);
 });
 
-test('the Claude Code adapter finds a run\'s transcripts under the config folder (#120 AC19)', () => {
+test('the Claude Code adapter finds the transcripts of a run under the config folder (#120 AC19)', () => {
   const { transcripts } = openAdapter('claude-code', {});
   const dir = mkdtempSync(join(tmpdir(), 'factory-claude-config-'));
   try {
