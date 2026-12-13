@@ -53,8 +53,13 @@ export function readNotesFile() {
   try { return readFileSync(NOTES_FILE, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
+/** The headless orchestrator's lock, .factory/runner.lock under `root`: its text, or null on any read error. */
+export function readRunnerLock(root = ROOT) {
+  try { return readFileSync(join(root, '.factory', 'runner.lock'), 'utf8'); } catch { return null; }
+}
+
 /** Is process pid running? This process's own pid is not: a lock naming it was left by an earlier process the pid was reused from. */
-function alive(pid) {
+export function alive(pid) {
   if (pid === process.pid) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }

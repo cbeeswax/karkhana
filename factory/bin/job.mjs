@@ -16,11 +16,9 @@ import {
   COMMIT_LOG_FORMAT,
   HOST_NEXT_STEP,
   HOST_POLL_MS,
-  HOST_WATCH_SLICE_MS,
   LESSON_AGENTS,
   LINE_BREAKERS,
   PR_SECTIONS,
-  RESUME_REASON_TEXT,
   RESUME_STAGES,
   RISKS,
   SHA,
@@ -95,12 +93,12 @@ import {
   findMark,
   findNotes,
   finishPrDescription,
+  fmtTokens,
   formatDuration,
   grillFormatProblems,
   growthRules,
   growthStatus,
   hostChoice,
-  hostWaitDeadline,
   hostWaitSlice,
   inputTokenStats,
   isArchived,
@@ -139,6 +137,7 @@ import {
   missingTestImpact,
   needsRegeneration,
   nextLocalId,
+  nextStep,
   noteFreshness,
   notesLimit,
   notesText,
@@ -172,21 +171,22 @@ import {
   renderEvidence,
   renderFindings,
   renderLessons,
+  renderNextStep,
   renderNote,
   renderNoteList,
   renderPrescopedIntake,
   renderReroute,
   renderResolvedConflicts,
+  renderRetroHandoff,
   renderStall,
   repoSizeFrom,
   resolveRunIdentity,
   restatedSettledItems,
-  resumeDecision,
   retroBatch,
-  retroReason,
   reviewFindings,
   reviewRange,
   roundReviewers,
+  runnerLockState,
   runsByStage,
   scanDiff,
   setAtlasProse,
@@ -218,6 +218,7 @@ import {
   JOBS_DIR,
   PROSE_FILE,
   ROOT,
+  alive,
   errorCode,
   git,
   gitRaw,
@@ -233,6 +234,7 @@ import {
   readAtlasProseFile,
   readConfigAt,
   readNotesFile,
+  readRunnerLock,
   saveAtlas,
   saveAtlasProse,
   saveJob,
@@ -486,19 +488,15 @@ function blockJob(job, reason, waitingFor = null) {
   comment(job, `needs a human. ${reason}`);
 }
 
-const jobContext = (job) => `Job dir: ${jobDir(job.id)} | Worktree: ${job.worktree} | Round: ${job.round}`;
+const NEXT_CTX = { self: SELF, jobsDir: JOBS_DIR };
 
 /**
  * The retro hand-off for jobs waiting to be learned: for one job, its own lines as before batches existed; for more,
  * one retro over the batch, whose RESULT line names the jobs it covered. `jobs` holds the one job's record.
  */
 function retroHandoff(ids, jobs) {
-  const agent = `NEXT: delegate to agent "factory-retro" (model ${cfg.models.approver})`;
-  if (ids.length === 1) {
-    const job = jobs.find((j) => j.id === ids[0]);
-    return `${agent}. ${jobContext(job)}\n      then: ${SELF} learned ${job.id}`;
-  }
-  return `${agent} for a batch of ${ids.length} jobs. Jobs dir: ${JOBS_DIR} | Jobs: ${ids.join(' ')}\n      then: ${SELF} learned <each id after jobs= in the retro's RESULT line, separated by spaces>`;
+  const job = ids.length === 1 ? jobs.find((j) => j.id === ids[0]) : null;
+  return renderRetroHandoff({ ids, model: cfg.models.approver, ...(job && { jobDir: jobDir(job.id), worktree: job.worktree, round: job.round }) }, NEXT_CTX);
 }
 
 /**
@@ -513,73 +511,20 @@ function currentBatch(job) {
   }
 }
 
-/** What a finished job waiting to be learned shows: that it waits for a batch, or the hand-off once one is due. */
-function retroHint(job, batch = currentBatch(job)) {
-  const done = `DONE: job is ${job.stage}, and ${retroReason(job)}.`;
-  if (!batch.due) return `${done} It waits for a retro batch (${batch.pending} of ${batch.size} pending; /factory learn runs one now).`;
-  return `${done}\n      ${batch.size === 1 ? retroHandoff([job.id], [job]) : retroHandoff(batch.ids, [])}`;
+/** What the orchestrator should do next for this job, as data (nextStep). `batch` is retroBatch's, if known. */
+function stepOf(job, batch) {
+  return nextStep(job, {
+    config: cfg,
+    jobDir: jobDir(job.id),
+    now: Date.now(),
+    batch: job.learn === 'pending' ? batch ?? currentBatch(job) : null,
+    // Only a local split parent reads every job, to say how far its children got.
+    localSplit: job.stage === 'split' && Array.isArray(job.tickets) ? localSplitStatus(job, listJobs()) : null,
+  });
 }
 
-/**
- * The NEXT: line for a stage whose earlier run may be continued (RESUME_STAGES): the run to continue when
- * resumeDecision allows it, with the fresh delegation in the same line for a harness that cannot; else the fresh
- * delegation, with the reason when there is one to give.
- */
-function delegateOrContinue(job, agent, model, ctx) {
-  const fresh = `delegate to agent "${agent}" (model ${model}). ${ctx}`;
-  const d = resumeDecision(job, job.stage, { now: Date.now(), config: cfg.resume });
-  if (d.resume) return `NEXT: continue agent run ${d.agent} of "${agent}" if your harness can, else ${fresh} (last run ${Math.floor(d.idleMs / 60_000)} min ago, context ${fmtTokens(d.contextTokens)} tokens)`;
-  const why = RESUME_REASON_TEXT[d.reason];
-  return `NEXT: ${fresh}${why ? ` (fresh: ${why})` : ''}`;
-}
-
-/** What the orchestrator should do next for this job. This is what makes the factory resumable. `batch` is retroBatch's, if known. */
-function nextHint(job, batch) {
-  const ctx = jobContext(job);
-  switch (job.stage) {
-    case 'intake':
-      return `NEXT: delegate to agent "factory-intake" (model ${cfg.models.intake}). ${ctx}\n      then: ${SELF} intake ${job.id} --decision <accept|reject|needs-info|split> --risk <low|medium|high> --type <${TYPES.join('|')}> --pain <low|high> --surfaces <csv of ${SURFACES.join(',')}> --reason "<one line>"`;
-    case 'decompose':
-      return `NEXT: delegate to agent "factory-decompose" (model ${cfg.models.decompose}). ${ctx}\n      then: ${SELF} split ${job.id}`;
-    case 'design':
-      return `NEXT: delegate to agent "factory-design" (model ${cfg.models.design}). ${ctx}\n      then: ${SELF} design-done ${job.id}`;
-    case 'spec':
-      return `${delegateOrContinue(job, 'factory-spec', cfg.models.spec, `${ctx} | Spec round: ${job.specRound}`)}\n      then: ${SELF} spec-done ${job.id}`;
-    case 'grill':
-      return `NEXT: delegate to agent "factory-grill" (model ${cfg.models.grill}). ${ctx} | Spec round: ${job.specRound}\n      then: ${SELF} grill ${job.id} --result <clear|revise|ask> --summary "<one line>"`;
-    case 'build':
-      return `${delegateOrContinue(job, 'factory-builder', cfg.models.builder, ctx)}\n      then: ${SELF} gate ${job.id}`;
-    case 'gate':
-      if (job.reopened?.round === job.round && job.reopened.rule === 'head-moved') return `NEXT: ${SELF} gate ${job.id}   (the branch moved after review, so the new head is gated again)`;
-      return `NEXT: ${SELF} gate ${job.id}   (a previous gate run was interrupted)`;
-    case 'review': {
-      const pending = afterReviews(job, cfg).pending || [];
-      const ranges = job.panels?.[job.round]?.ranges;
-      const reads = (name) => { const range = reviewRange(ranges, name); return range ? `range ${range}` : 'whole diff'; };
-      const list = roundReviewers(job).filter((r) => pending.includes(r.name)).map((r) => `"factory-reviewer-${r.name}" (model ${r.model}, ${reads(r.name)})`).join(', ');
-      return `NEXT: delegate to these reviewer agents, in parallel if your harness can: ${list}. ${ctx}\n      after each: ${SELF} verdict ${job.id} <reviewer> <pass|fail> --summary "<one line>"`;
-    }
-    case 'approve':
-      if (waitingOnChecks(job)) {
-        const b = job.hostCheck?.blockers;
-        const names = Array.isArray(b) && b.length && b.every((x) => typeof x === 'string') ? b.join(', ') : 'checks the host has not reported yet';
-        const end = hostWaitDeadline(job.checksWait.since, cfg);
-        return `NEXT: ${SELF} merge ${job.id}   (the host's checks are still running: ${names}; each run waits up to ${HOST_WATCH_SLICE_MS / 60_000} minutes${end ? `, until ${end} at the latest` : ''})`;
-      }
-      return `NEXT: delegate to agent "factory-approver" (model ${cfg.models.approver}). ${ctx}\n      then: ${SELF} approve ${job.id} --decision <merge|escalate> --reason "<one line>"`;
-    case 'needs-human':
-      return `WAITING ON HUMAN (${job.waitingFor || 'guidance'}): ${job.blockedReason || 'no reason recorded'}\n      human says go:      ${SELF} approve-human ${job.id}\n      human wants changes: ${SELF} feedback ${job.id} "<what they said>"\n      human says drop it:  ${SELF} reject ${job.id} --reason "<why>"`;
-    default: {
-      const retro = job.learn === 'pending' ? retroHint(job, batch) : null;
-      // Only a local split parent reads every job, to say how far its children got.
-      const local = job.stage === 'split' && Array.isArray(job.tickets) ? localSplitStatus(job, listJobs()) : null;
-      if (!local) return retro || `DONE: job is ${job.stage}.`;
-      const n = job.tickets.length;
-      const line = local.open ? `TRACKING: split into ${n} local jobs. ${local.summary}. Children start through queue.` : `DONE: split into ${n} local jobs, all settled: ${local.summary}.`;
-      return retro ? `${retro}\n${line}` : line;
-    }
-  }
-}
+/** What the orchestrator should do next for this job, as NEXT: prose. This is what makes the factory resumable. */
+function nextHint(job, batch) { return renderNextStep(stepOf(job, batch), NEXT_CTX); }
 
 /**
  * The earlier spec check items every rendered brief lists: grill-<r>.md of each round that still counts, read here
@@ -903,12 +848,14 @@ commands.queue = () => {
   const stalled = stalledJobs(jobs);
   const unfiled = lessonsWithoutTicket();
   const batch = retroBatch(jobs, cfg);
+  // A live headless orchestrator owns the queue; the skill reads this key and leaves the jobs alone.
+  const runner = runnerLockState(readRunnerLock(), alive);
   // At size 1 each job keeps its own hand-off, so the batch's next is the oldest job's.
   const learnBatch = { pending: batch.pending, size: batch.size, cap: batch.cap, due: batch.due, next: batch.due ? retroHandoff(batch.size === 1 ? batch.ids.slice(0, 1) : batch.ids, jobs) : null };
   say(JSON.stringify({
     concurrency: cfg.concurrency,
     freeSlots: slots,
-    running: running.map((j) => ({ id: j.id, stage: j.stage, round: j.round, next: nextHint(j), stalled: Object.hasOwn(stalled, j.id) })),
+    running: running.map((j) => { const step = stepOf(j); return { id: j.id, stage: j.stage, round: j.round, next: renderNextStep(step, NEXT_CTX), step, stalled: Object.hasOwn(stalled, j.id) }; }),
     ...(batch.pending ? { learnBatch } : {}),
     toLearn: jobs.filter((j) => j.learn === 'pending').map((j) => ({ id: j.id, mistakes: j.mistakes.length, sloppy: sloppyTally(j).reduce((n, row) => n + row.count, 0), next: nextHint(j, batch) })),
     ...(unfiled.length ? { lessonsWithoutTicket: unfiled } : {}),
@@ -922,6 +869,7 @@ commands.queue = () => {
     ...(plan.heldBack.length ? { heldBack: plan.heldBack } : {}),
     startNow: plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
     ...(warning ? { warning } : {}),
+    ...(runner.state === 'held' ? { runner: { pid: runner.pid, since: runner.since } } : {}),
   }, null, 2));
 };
 
@@ -2668,7 +2616,6 @@ function runIdentityFor(job, flags, transcript) {
   return identity;
 }
 
-const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 // A bucket's cost; one with unpriced tokens beside a priced part is marked, never shown as complete.
 const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${Object.keys(b.unpriced).length ? ' + unpriced' : ''}`);
 
@@ -2819,7 +2766,11 @@ function spendLines(verdict, rules) {
   ];
 }
 
-commands.next = ({ _ }) => { const job = loadJob(_[0]); say(`[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`); };
+commands.next = ({ _, flags }) => {
+  const job = loadJob(_[0]);
+  if (flags.json === true) return say(JSON.stringify({ id: job.id, stage: job.stage, round: job.round, step: stepOf(job) }));
+  say(`[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`);
+};
 
 commands.status = ({ _, flags }) => {
   if (_[0]) {
@@ -3402,7 +3353,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   prose set|remove                        Module prose: a purpose line and conventions for one atlas module, stamped with its file's hash
   stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it
   status <job>                            One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes
-  next <job> | status [job] | list`);
+  next <job> [--json] | status [job] | list`);
 
 const [cmd = 'help', ...rest] = process.argv.slice(2);
 if (!commands[cmd]) fail(`Unknown command "${cmd}". Run: ${SELF} help`);

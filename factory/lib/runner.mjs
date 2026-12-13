@@ -1,0 +1,389 @@
+// The headless orchestrator: drives every job the way the /factory skill does, with no chat session. It reads each
+// job's next step from `job.mjs next --json`, starts every agent as a fresh CLI process through a CLI adapter, records
+// its usage, runs the follow-up job.mjs command, and stops when every job is merged, rejected, split or waiting for a
+// person. The decisions it follows are pure functions in core.mjs (core/next.mjs); this file only runs processes.
+import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  afterCommand,
+  allowedRunnerCommand,
+  cliStartProblem,
+  decideAgentRetry,
+  failureText,
+  followUpArgs,
+  outsideLine,
+  outsideTail,
+  parseResultLine,
+  runnerLockState,
+  spawnErrorDetail,
+  startArgs,
+  stepHoldsTask,
+  usageArgs,
+  withFailure,
+} from './core.mjs';
+import { alive } from './env.mjs';
+
+const SELF = 'node factory/bin/job.mjs';
+const OUTPUT_CAP = 16 * 1024 * 1024;
+const MERGE_WAIT_MS = 60_000;
+const isPlain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+/** Ends `pid` and every process it started, at once. Failures are ignored: the tree may already be gone. */
+function killTree(pid) {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGKILL');
+  } catch { /* already gone */ }
+}
+
+/** One JSON object from a command's stdout, or null. */
+function jsonObject(text) {
+  try { const v = JSON.parse(text); return isPlain(v) ? v : null; } catch { return null; }
+}
+
+/** The first line of `text` that starts with ERROR:, or null. */
+const errorLine = (text) => text.split(/\r?\n/).find((l) => l.startsWith('ERROR:')) ?? null;
+
+/** What a job.mjs call that exited non-zero says: its ERROR: line, else its first non-blank stderr line, else its exit. */
+const scriptDetail = (name, r) => errorLine(r.stderr) ?? r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? `${name} exited ${r.code}`;
+
+/**
+ * Runs the whole queue, or one job (`only`) or one issue (`issue`), and resolves with `{ ended, blocked, stopped, log }`.
+ * `options`: `{ root, jobScript, runner, adapter, only, issue, env, signal, force, versionTimeoutMs }`; `signal` stops
+ * the run gently (running job.mjs calls end on their own), `force` at once.
+ */
+export async function runFactory(options) {
+  const { root, jobScript, runner, adapter, signal, force, versionTimeoutMs = 60_000 } = options;
+  const roots = [root, tmpdir(), homedir()];
+  const env = { ...options.env, FACTORY_ROOT: root };
+  const lockFile = join(root, '.factory', 'runner.lock');
+  const ended = [];
+  const blocked = [];
+  let stopped = null;
+  let halted = false;
+  const children = new Map(); // pid -> 'cli' | 'job'
+  const running = new Set(); // job.mjs calls in flight
+  const wakers = new Set();
+
+  // ------------------------------------------------ the lock: one live headless run per checkout
+  const writeLock = (target) => {
+    const tmp = `${lockFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ pid: process.pid, at: startedAt, children: [...children.keys()] }));
+    if (target === 'rename') return renameSync(tmp, lockFile);
+    try { linkSync(tmp, lockFile); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { unlinkSync(tmp); }
+  };
+  const readLock = () => { try { return readFileSync(lockFile, 'utf8'); } catch { return null; } };
+  const startedAt = new Date().toISOString();
+  mkdirSync(join(root, '.factory', 'runs'), { recursive: true });
+  for (let tries = 0; !writeLock('link'); tries++) {
+    const held = runnerLockState(readLock(), alive);
+    const detail = held.state === 'held' ? `Another headless run (pid ${held.pid}, since ${held.since}) holds .factory/runner.lock.`
+      : held.state === 'orphans' ? `Agents of an earlier headless run are still running: ${held.children.join(', ')}. Stop them or wait, then run again.` : null;
+    if (detail || tries > 0) return { ended, blocked, stopped: { reason: 'lock-held', detail: detail ?? 'Could not take .factory/runner.lock.' }, log: null };
+    try { unlinkSync(lockFile); } catch { /* another run removed it */ }
+  }
+
+  // ------------------------------------------------ the run log: one JSON object per line, never a prompt
+  const logName = `${startedAt.replace(/[:.]/g, '-')}-${process.pid}.jsonl`;
+  const logFd = openSync(join(root, '.factory', 'runs', logName), 'wx');
+  const log = (event, fields = {}) => writeSync(logFd, `${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
+  const line = (v) => outsideLine(v, roots);
+  log('run-start', { pid: process.pid, cli: adapter.name });
+
+  // ------------------------------------------------ stops
+  const wakeAll = () => { for (const w of wakers) w(); wakers.clear(); };
+  const killAll = (kinds) => { for (const [pid, kind] of children) if (kinds.includes(kind)) killTree(pid); };
+  const stop = (reason, detail) => {
+    if (!stopped) stopped = { reason, detail: detail === null ? null : line(detail) };
+    halted = true;
+    killAll(['cli']);
+    wakeAll();
+  };
+  const onAbort = () => stop('aborted', null);
+  const onForce = () => { stop('aborted', null); killAll(['cli', 'job']); };
+  signal?.addEventListener('abort', onAbort);
+  force?.addEventListener('abort', onForce);
+  if (signal?.aborted) onAbort();
+  if (force?.aborted) onForce();
+  const sleep = (ms) => new Promise((done) => { const t = setTimeout(done, ms); wakers.add(() => { clearTimeout(t); done(); }); });
+
+  // ------------------------------------------------ processes
+  /** Spawns one process with an argument array and no shell; resolves with what it did, never rejects. */
+  const runProcess = ({ file, args, stdin, timeoutMs, kind }) => new Promise((resolve) => {
+    const startMs = Date.now();
+    let child;
+    try {
+      child = spawn(file, args, { cwd: root, env, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      resolve({ error: e.code ?? e.message });
+      return;
+    }
+    const out = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) child[name].on('data', (d) => { if (out[name].length < OUTPUT_CAP) out[name] += d; });
+    let timedOut = false;
+    let done = false;
+    const timer = timeoutMs ? setTimeout(() => { timedOut = true; killTree(child.pid); }, timeoutMs) : null;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (children.delete(child.pid)) writeLock('rename');
+      resolve({ ...result, ...out, timedOut, ms: Date.now() - startMs });
+    };
+    child.on('error', (e) => finish({ error: e.code ?? e.message }));
+    child.on('close', (code, sig) => finish({ code, signal: sig }));
+    if (child.pid !== undefined) {
+      children.set(child.pid, kind);
+      writeLock('rename');
+    }
+    if (stdin !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(stdin);
+    }
+  });
+
+  // job.mjs calls other than gate and merge run one at a time, first in, first out; a stop drops the waiting ones.
+  let queue = Promise.resolve();
+  /** Runs `job.mjs <argv>`; resolves with `{ code, stdout, stderr }`, or null once the run is stopping. */
+  const jobCall = (argv, job = null) => {
+    if (!allowedRunnerCommand(argv)) {
+      stop('refused-command', `the runner may not run ${argv[0]}`);
+      return Promise.resolve(null);
+    }
+    const call = async () => {
+      if (halted) return null;
+      const p = runProcess({ file: process.execPath, args: [jobScript, ...argv], kind: 'job' });
+      running.add(p);
+      const r = await p;
+      running.delete(p);
+      if (r.error !== undefined) throw new Error(`could not start the job script (${r.error})`);
+      log('command', { ...(job && { job }), argv: argv.map(line), code: r.code, ms: r.ms });
+      return halted ? null : r;
+    };
+    if (argv[0] === 'gate' || argv[0] === 'merge') return call();
+    const result = queue.then(call);
+    queue = result.catch(() => {});
+    return result;
+  };
+
+  /** `queue` or `next` read as one JSON object, or null after a job-script stop. */
+  const readJson = async (argv, job) => {
+    const r = await jobCall(argv, job);
+    if (!r) return null;
+    if (r.code !== 0) return stop('job-script', scriptDetail(argv[0], r)), null;
+    const v = jsonObject(r.stdout);
+    return v ?? (stop('job-script', `${argv[0]} printed no JSON`), null);
+  };
+  const readStep = async (id) => {
+    const v = await readJson(['next', id, '--json'], id);
+    if (v && !isPlain(v.step)) return stop('job-script', 'next printed no JSON'), null;
+    if (v) log('step', { job: id, stage: line(v.step.stage), kind: line(v.step.kind) });
+    return v && v.step;
+  };
+
+  // ------------------------------------------------ the CLI
+  let cliVersion = null;
+  const startCli = (inv, timeoutMs) => {
+    const problem = cliStartProblem(inv.file, process.platform);
+    if (problem) return stop('cli-error', problem), null;
+    return runProcess({ file: inv.file, args: inv.args, stdin: inv.stdin, timeoutMs, kind: 'cli' });
+  };
+
+  // ------------------------------------------------ workers: one per job
+  const failures = new Map();
+  /** Counts one failure of `who` in the step and says what to do: 'retry' or 'block'. */
+  const fail = (job, step, who) => {
+    const key = JSON.stringify([job, step.stage, step.round, step.specRound, who]);
+    const n = (failures.get(key) ?? 0) + 1;
+    failures.set(key, n);
+    return { n, decision: decideAgentRetry(n) };
+  };
+
+  async function worker(id) {
+    let blockTaken = false;
+    /** Blocks the job once per worker; a later block decision is skipped and logged. */
+    const block = async (reason, who) => {
+      if (blockTaken) return void log('skip', { job: id, who, why: 'the job is already blocked' });
+      blockTaken = true;
+      const r = await jobCall(['block', id, `--reason=${reason}`], id);
+      if (!r) return;
+      if (r.code !== 0) return void stop('block-failed', scriptDetail('block', r));
+      blocked.push({ job: id, reason });
+      log('block', { job: id, who, reason });
+    };
+    const blockFor = (who, failure) => block(line(`${who} failed twice: ${failureText(failure)}`), who);
+
+    /** One task of an agents step, run until it ends: fresh runs, retries and restarts included. */
+    async function runTask(step, task) {
+      let current = { ...task, stage: step.stage, round: step.round, specRound: step.specRound };
+      let prompt = task.prompt;
+      while (!halted) {
+        const minutes = Object.hasOwn(runner.timeoutMinutes, current.usageStage) ? runner.timeoutMinutes[current.usageStage] : runner.timeoutMinutes.default;
+        const session = randomUUID();
+        const inv = adapter.invocation({ agent: current.agent, agentFile: join(root, '.claude', 'agents', `${current.agent}.md`), model: current.model, prompt, sessionId: session, permissionMode: runner.permissionMode, maxBudgetUsd: runner.maxBudgetUsd });
+        log('agent-start', { job: id, who: current.agent, model: line(current.model), session });
+        const proc = await startCli(inv, minutes * 60_000);
+        if (!proc || halted) return;
+        if (proc.error !== undefined) return void stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
+        const outcome = proc.timedOut ? { status: 'timeout', finalText: null, models: null, sessionId: null, detail: null } : adapter.readOutcome(proc);
+        for (const argv of usageArgs(current, outcome, adapter.transcripts(outcome, env), { job: id, cli: adapter.name, cliVersion, ms: proc.ms })) {
+          if (!await jobCall(argv, id)) return;
+        }
+        let failure = null;
+        let follow = null;
+        if (outcome.status === 'timeout') failure = { kind: 'timeout', minutes };
+        else if (outcome.status !== 'ok' && outcome.status !== 'cli-error') failure = { kind: 'agent-error', detail: outcome.detail };
+        else if (outcome.status === 'ok') {
+          const parsed = parseResultLine(outcome.finalText);
+          const f = parsed.ok ? followUpArgs(current, parsed, roots) : null;
+          if (!parsed.ok) failure = { kind: 'no-result', problem: parsed.problem };
+          else if (f.problem) failure = { kind: 'bad-result', problem: f.problem };
+          else follow = f;
+        }
+        const tail = outcome.status !== 'ok' || failure ? { tail: outsideTail(outcome.finalText ?? proc.stderr, roots) } : {};
+        log('agent-end', { job: id, who: current.agent, status: outcome.status, ms: proc.ms, detail: outcome.detail === null ? null : line(outcome.detail), ...tail });
+        if (outcome.status === 'cli-error') return void stop('cli-error', outcome.detail);
+        if (follow?.blocked !== undefined) return void await block(line(follow.blocked), current.agent);
+        let retryText = null;
+        if (follow) {
+          const r = await jobCall(follow.argv, id);
+          if (!r) return;
+          const now = await readStep(id);
+          if (!now || !stepHoldsTask(now, current)) return;
+          if (r.code === 0) {
+            // A follow-up that succeeds is never a failure: a failed gate sent the job back to this agent, so it starts again.
+            const again = now.tasks.find((t) => t.agent === current.agent && t.usageStage === current.usageStage);
+            current = { ...again, stage: now.stage, round: now.round, specRound: now.specRound };
+            prompt = again.prompt;
+            continue;
+          }
+          failure = { kind: 'refused', command: follow.argv[0], error: errorLine(r.stderr) ?? errorLine(r.stdout), code: r.code };
+          // The retry carries what the job script said, from its first ERROR: line on.
+          const said = errorLine(r.stderr) === null ? r.stdout : r.stderr;
+          const at = said.search(/^ERROR:/m);
+          retryText = at === -1 ? null : said.slice(at);
+        } else {
+          const now = await readStep(id);
+          if (!now || !stepHoldsTask(now, current)) return;
+        }
+        const { n, decision } = fail(id, current, current.agent);
+        if (decision === 'block') return void await blockFor(current.agent, failure);
+        log('retry', { job: id, who: current.agent, failures: n, detail: line(failureText(failure)) });
+        prompt = withFailure(current.prompt, retryText ?? failureText(failure));
+      }
+    }
+
+    let step = await readStep(id);
+    while (step && !halted) {
+      if (step.kind === 'human' || step.kind === 'done') {
+        const human = step.kind === 'human';
+        ended.push({ job: id, stage: step.stage, waitingFor: human ? step.waitingFor ?? null : null, reason: human && typeof step.reason === 'string' ? line(step.reason) : null });
+        return;
+      }
+      if (step.kind === 'command') {
+        const name = step.command?.name;
+        const r = await jobCall([name, ...(step.command.args ?? [])], id);
+        if (!r) return;
+        const next = await readStep(id);
+        if (!next) return;
+        const what = afterCommand(step, next, r.code, `${r.stdout}${r.stderr}`);
+        if (what === 'wait') {
+          log('skip', { job: id, who: name, why: 'another merge run is already waiting' });
+          await sleep(MERGE_WAIT_MS);
+          step = await readStep(id);
+          continue;
+        }
+        if (what === 'fail') {
+          const failure = r.code === 0 ? { kind: 'same-step', command: name } : { kind: 'refused', command: name, error: errorLine(r.stderr) ?? errorLine(r.stdout), code: r.code };
+          const { n, decision } = fail(id, step, name);
+          if (decision === 'block') return void await blockFor(name, failure);
+          log('retry', { job: id, who: name, failures: n, detail: line(failureText(failure)) });
+        }
+        step = next;
+        continue;
+      }
+      const tasks = Array.isArray(step.tasks) ? step.tasks : [];
+      if (!tasks.length) {
+        const who = `the ${step.stage} step`;
+        const { n, decision } = fail(id, step, who);
+        if (decision === 'block') return void await blockFor(who, { kind: 'no-tasks' });
+        log('retry', { job: id, who, failures: n, detail: failureText({ kind: 'no-tasks' }) });
+      } else await Promise.all(tasks.map((t) => runTask(step, t)));
+      if (blockTaken) return;
+      step = await readStep(id);
+    }
+  }
+
+  // ------------------------------------------------ the run
+  const live = new Set();
+  const startWorker = (id) => {
+    const p = worker(id).catch((e) => stop('internal', e?.message ?? String(e))).finally(() => live.delete(p));
+    live.add(p);
+  };
+  try {
+    if (!halted) {
+      const inv = adapter.version();
+      const proc = await startCli(inv, versionTimeoutMs);
+      if (proc && !halted) {
+        if (proc.error !== undefined) stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
+        else if (proc.timedOut) stop('cli-error', `the CLI "${inv.file}" version command timed out`);
+        else if (proc.code !== 0) stop('cli-error', `the CLI "${inv.file}" version command exited ${proc.code}`);
+        else cliVersion = adapter.readVersion(proc.stdout);
+      }
+    }
+    let only = options.only ?? null;
+    if (!halted && options.issue !== undefined && options.issue !== null) {
+      const r = await jobCall(['create', String(options.issue)]);
+      if (r && r.code !== 0) stop('job-script', scriptDetail('create', r));
+      else if (r) {
+        const id = /^\[([^\]\s]+)\] stage=/m.exec(r.stdout)?.[1];
+        if (id) only = id;
+        else stop('job-script', 'create printed no job id');
+      }
+    }
+    if (halted) { /* stopped before any job */ } else if (only !== null) startWorker(only);
+    else {
+      const seen = new Set();
+      const tried = new Set();
+      for (;;) {
+        const q = await readJson(['queue']);
+        if (!q) break;
+        let fresh = false;
+        for (const entry of Array.isArray(q.running) ? q.running : []) {
+          if (isPlain(entry) && typeof entry.id === 'string' && !seen.has(entry.id)) { seen.add(entry.id); fresh = true; startWorker(entry.id); }
+        }
+        const entry = (Array.isArray(q.startNow) ? q.startNow : []).find((e) => !tried.has(e));
+        if (entry !== undefined) {
+          tried.add(entry);
+          const argv = startArgs(entry, SELF);
+          if (!argv) log('skip', { who: 'queue', entry: line(String(entry)), why: 'not a create command the runner reads' });
+          else {
+            const r = await jobCall(argv);
+            if (r && r.code !== 0) stop('job-script', scriptDetail('create', r));
+          }
+          if (halted) break;
+          continue;
+        }
+        if (!live.size && !fresh) break;
+        await Promise.race(live);
+        if (halted) break;
+      }
+    }
+    await Promise.all(live);
+  } catch (e) {
+    stop('internal', e?.message ?? String(e));
+    await Promise.all(live);
+  } finally {
+    await Promise.all(running);
+    signal?.removeEventListener('abort', onAbort);
+    force?.removeEventListener('abort', onForce);
+    if (stopped) log('stop', stopped);
+    log('run-end', { cliVersion, ended: ended.length, blocked: blocked.length });
+    closeSync(logFd);
+    if (runnerLockState(readLock(), (pid) => pid === process.pid).state === 'held') unlinkSync(lockFile);
+  }
+  return { ended, blocked, stopped, log: `.factory/runs/${logName}` };
+}

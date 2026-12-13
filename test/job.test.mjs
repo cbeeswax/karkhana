@@ -4,8 +4,8 @@
 // shard of the job tests; to run them all, name this file and every test/job-shard-*.test.mjs file.
 import nodeTest, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -15,17 +15,20 @@ import {
   CODE_DECISION_TITLE,
   COMMIT_LOG_FORMAT,
   DEFAULT_CONFIG,
+  RUNNER_COMMANDS,
   afterGrill,
   atlasHash,
   atlasProseText,
   buildAtlas,
   commitRecords,
+  failureText,
   growthRules,
   growthStats,
   isCodeDecision,
   lessonSet,
   matchesAny,
   mergeConfig,
+  outsideLine,
   parseGrill,
   planReviewReason,
   renderBriefs,
@@ -33,10 +36,17 @@ import {
   renderPrescopedIntake,
   repoSizeFrom,
   runIdentity,
+  runnerChoice,
+  runnerLockState,
+  spawnErrorDetail,
   specSubstance,
   waitingLessonsFor,
+  withFailure,
 } from '../factory/lib/core.mjs';
 import { readCommitted, staleProblems } from '../bench/bench.mjs';
+import { openAdapter } from '../factory/lib/adapters.mjs';
+import { alive } from '../factory/lib/env.mjs';
+import { runFactory } from '../factory/lib/runner.mjs';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
 
 /**
@@ -2801,11 +2811,40 @@ test('list and queue flag a job whose current build visit has run past three typ
 
     const { running } = JSON.parse(r.job('queue').out);
     const entryOf = (id) => running.find((j) => j.id === id);
-    assert.deepEqual(Object.keys(entryOf(a)), ['id', 'stage', 'round', 'next', 'stalled']);
-    assert.deepEqual(entryOf(a), { id: a, stage: 'build', round: stuck.round, next: entryOf(a).next, stalled: true });
+    assert.deepEqual(Object.keys(entryOf(a)), ['id', 'stage', 'round', 'next', 'step', 'stalled']);
+    assert.deepEqual(entryOf(a), { id: a, stage: 'build', round: stuck.round, next: entryOf(a).next, step: entryOf(a).step, stalled: true });
     assert.equal(typeof entryOf(a).next, 'string');
     assert.equal(entryOf(b).stalled, false);
   } finally { r.cleanup(); }
+});
+
+test('next --json prints the step as data, and queue carries it and a live headless run (#120 AC6, AC7)', () => {
+  const r = makeRepo();
+  const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    const { id } = createJob(r, '--title', 'Data step', '--no-setup');
+    const printed = r.job('next', id, '--json');
+    assert.equal(printed.code, 0, printed.out);
+    const next = JSON.parse(printed.out);
+    assert.deepEqual(Object.keys(next), ['id', 'stage', 'round', 'step']);
+    assert.deepEqual([next.id, next.stage, next.step.kind, next.step.tasks[0].agent, next.step.jobDir], [id, 'intake', 'agents', 'factory-intake', join(r.root, 'factory', 'jobs', id)]);
+    assert.match(r.job('next', id).out, /^\[\S+\] stage=intake round=1\r?\nNEXT: delegate to agent "factory-intake"/);
+    assert.equal(r.job('next', 'no-such-job', '--json').code, 1);
+    const lock = (text) => { mkdirSync(join(r.root, '.factory'), { recursive: true }); writeFileSync(join(r.root, '.factory', 'runner.lock'), text); };
+    const queue = () => JSON.parse(r.job('queue').out);
+    const q = queue();
+    assert.deepEqual(Object.keys(q.running[0]), ['id', 'stage', 'round', 'next', 'step', 'stalled']);
+    assert.deepEqual(q.running[0].step, next.step);
+    assert.ok(!Object.hasOwn(q, 'runner'));
+    lock(JSON.stringify({ pid: sleeper.pid, at: '2026-12-13T10:00:00.000Z', children: [] }));
+    const held = queue();
+    assert.deepEqual(held.runner, { pid: sleeper.pid, since: '2026-12-13T10:00:00.000Z' });
+    assert.equal(Object.keys(held).at(-1), 'runner');
+    for (const text of ['{', JSON.stringify({ pid: 2 ** 30, children: [] }), JSON.stringify({ pid: 2 ** 30, children: [sleeper.pid] })]) {
+      lock(text);
+      assert.ok(!Object.hasOwn(queue(), 'runner'), text);
+    }
+  } finally { sleeper.kill(); r.cleanup(); }
 });
 
 test('spec check: gaps go back to the spec writer, then to a human when they persist', () => {
@@ -5151,7 +5190,7 @@ test('help lists stats and its --split flag on a line of its own, and status <jo
     assert.equal(column, 42);
     assert.equal(stats.slice(column), "Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it");
     assert.equal(stats.slice(0, column).trimEnd(), '  stats [--split <date>]');
-    assert.equal(lines.filter(Boolean).at(-1), '  next <job> | status [job] | list');
+    assert.equal(lines.filter(Boolean).at(-1), '  next <job> [--json] | status [job] | list');
     assert.equal(lines.filter(Boolean).at(-2), `${'  status <job>'.padEnd(column)}One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes`);
   } finally { r.cleanup(); }
 });
@@ -8211,7 +8250,7 @@ test('help lists the note command after atlas (#320 AC29)', () => {
     const at = lines.findIndex((l) => l.startsWith('  atlas '));
     assert.equal(lines[at + 1], `${'  note add|update|verify|remove|list|show'.padEnd(42)}Research notes: facts from outside sources, with their source and when they were last verified`);
     assert.ok(lines.at(-2).startsWith('  status <job> '));
-    assert.equal(lines.at(-1), '  next <job> | status [job] | list');
+    assert.equal(lines.at(-1), '  next <job> [--json] | status [job] | list');
   } finally { r.cleanup(); }
 });
 
@@ -9496,4 +9535,424 @@ test('pre-scoped tickets: a bug ticket\'s Factory-Source key links its recurrenc
     assert.deepEqual([s.stage, s.sourceKey, s.recurrence.status, s.recurrence.count, s.recurrence.escalated], ['spec', 'sentry:42', 'checked', 1, false]);
     assert.deepEqual(s.recurrence.fixes.map((f) => [f.id, f.link]), [['old-src', ['source']]]);
   } finally { r.cleanup(); }
+});
+
+// ---------------------------------------------------------------- the headless orchestrator (#120)
+
+const RUN_FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const RUN_FAKE = join(RUN_FIXTURES, 'fake-cli.mjs');
+const RUN_WRAPPER = join(RUN_FIXTURES, 'job-wrapper.mjs');
+const RUN_REPO = { approval: { auditRate: 0, autoMerge: false } };
+const RUN_PLAN = {
+  'factory-intake': [{ files: { '{jobDir}/intake.md': '# Intake\n' }, final: 'Read the issue.\nRESULT: decision=accept type=chore risk=low pain=low surfaces=docs reason="small note"' }],
+  'factory-spec': [{ files: { '{jobDir}/spec.md': '<SPEC>' }, final: 'RESULT: spec-written' }],
+  'factory-builder': [{ files: { '{worktree}/notes/demo.md': '# Demo\n', '{jobDir}/pr.md': '<PR>', '{jobDir}/build-{round}.md': '<BUILD>' }, commit: true, final: 'RESULT: built' }],
+  'factory-reviewer-code': [{ files: { '{jobDir}/review-{round}-code.md': '<REVIEW>' }, final: 'RESULT: verdict=pass summary="fine"' }],
+  'factory-approver': [{ files: { '{jobDir}/decision.md': '# Decision\n' }, final: 'RESULT: decision=escalate reason="a person merges"' }],
+};
+const RUN_SWAPS = { '<SPEC>': `# Spec\n${CRITERIA}`, '<PR>': PR_DESCRIPTION, '<BUILD>': BUILD_NOTE, '<REVIEW>': review('pass', 'Looks right.') };
+
+/** The test's adapter: the Claude Code adapter's readers, with the fake CLI as its process. */
+function runFakeAdapter(planFile, found) {
+  const claude = openAdapter('claude-code', { command: null });
+  return {
+    name: 'fake-cli',
+    invocation: (req) => ({ file: process.execPath, args: [RUN_FAKE, '--plan', planFile, '--agent', req.agent, '--model', req.model, '--session-id', req.sessionId], stdin: req.prompt }),
+    version: () => ({ file: process.execPath, args: [RUN_FAKE, '--plan', planFile, '--version'] }),
+    readOutcome: claude.readOutcome,
+    readVersion: claude.readVersion,
+    transcripts: () => (Array.isArray(found) ? found : []),
+  };
+}
+
+/**
+ * A temp folder holding `plan.json` (RUN_PLAN with `change` merged over it, placeholders replaced), with readers for
+ * what the fake CLI, the wrapper and the run log leave there.
+ */
+function runSetup(r, change = {}, wrapper = null) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-run-'));
+  const plan = join(dir, 'plan.json');
+  let text = JSON.stringify({ ...RUN_PLAN, ...change });
+  for (const [from, to] of Object.entries(RUN_SWAPS)) text = text.replaceAll(JSON.stringify(from).slice(1, -1), JSON.stringify(to).slice(1, -1));
+  writeFileSync(plan, text);
+  if (wrapper) writeFileSync(join(dir, 'wrapper.json'), JSON.stringify(wrapper));
+  const lines = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return {
+    dir,
+    plan,
+    calls: () => lines('calls.jsonl'),
+    wrapped: () => lines('wrapper.jsonl'),
+    log: (res) => readFileSync(join(r.root, res.log), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }),
+  };
+}
+
+/** runFactory's options for a test: the fake adapter, the default runner settings and a decoy FACTORY_ROOT. */
+function runOpts(r, s, extra = {}) {
+  const env = { ...process.env, FACTORY_NO_GH: '1', FACTORY_ROOT: join(s.dir, 'decoy-root'), FAKE_WRAPPER_DIR: s.dir };
+  delete env.NODE_TEST_CONTEXT;
+  return { root: r.root, jobScript: JOB, runner: runnerChoice({}).runner, adapter: runFakeAdapter(s.plan), env, ...extra };
+}
+const runWrapped = (r, s, extra = {}) => runOpts(r, s, { jobScript: RUN_WRAPPER, ...extra });
+const runRoots = (r) => [r.root, tmpdir(), homedir()];
+const runLock = (r) => join(r.root, '.factory', 'runner.lock');
+const runGone = async (pidFile) => {
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  return false;
+};
+const runWaitFor = async (file) => { while (!existsSync(file)) await new Promise((done) => setTimeout(done, 20)); };
+
+test('headless run: one job from intake to the merge question with no chat window (#120 AC21, AC37)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r);
+  try {
+    const { id } = createJob(r, '--title', 'Runner demo', '--body', 'Add a note', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    const job = r.state(id);
+    assert.deepEqual({ ...res, log: null }, { ended: [{ job: id, stage: 'needs-human', waitingFor: 'approval', reason: outsideLine(job.blockedReason, runRoots(r)) }], blocked: [], stopped: null, log: null });
+    assert.match(res.log, /^\.factory\/runs\/.+\.jsonl$/);
+    assert.deepEqual([job.stage, job.waitingFor], ['needs-human', 'approval']);
+    const usage = job.usage.map((u) => [u.stage, u.tokens, u.model, u.identity.cli, u.identity.agent]);
+    assert.deepEqual(usage, [['intake', 100, 'claude-sonnet-5-5', 'fake-cli', 'factory-intake'], ['spec', 100, 'claude-sonnet-5-5', 'fake-cli', 'factory-spec'], ['build', 100, 'claude-sonnet-5-5', 'fake-cli', 'factory-builder'], ['review', 100, 'claude-sonnet-5-5', 'fake-cli', 'factory-reviewer-code']]);
+    const [first, ...rest] = s.calls().filter((c) => !c.argv.includes('--version'));
+    assert.equal(first.stdin, `Job ${id}. Job dir: ${join(r.root, 'factory', 'jobs', id)}. Worktree: ${job.worktree}. Round: 1. Spec round: 1. Follow your agent instructions.`);
+    assert.deepEqual(first.argv.slice(first.argv.indexOf('--agent'), first.argv.indexOf('--agent') + 4), ['--agent', 'factory-intake', '--model', 'fable']);
+    assert.equal(rest.length, 3);
+    const real = (p) => realpathSync(p);
+    for (const c of s.calls()) assert.deepEqual([real(c.cwd), real(c.factoryRoot)], [real(r.root), real(r.root)]);
+    assert.ok(!existsSync(join(s.dir, 'decoy-root')));
+    const log = s.log(res);
+    const commands = log.filter((e) => e.event === 'command');
+    assert.ok(commands.length > 0);
+    for (const e of commands) assert.ok(RUNNER_COMMANDS.includes(e.argv[0]) && !['approve-human', 'feedback', 'reject', 'answer'].includes(e.argv[0]), e.argv[0]);
+    assert.ok(!readFileSync(join(r.root, res.log), 'utf8').includes('Follow your agent instructions'));
+    assert.ok(!existsSync(runLock(r)));
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a refused follow-up is retried fresh with the refusal (#120 AC22)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const original = RUN_PLAN['factory-intake'][0];
+  const s = runSetup(r, { 'factory-intake': [{ final: original.final }, { ...original, needPrompt: 'intake.md is missing' }], 'factory-spec': [{ final: 'RESULT: blocked reason="stop here"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Refused', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    assert.equal(res.stopped, null);
+    const intake = s.calls().filter((c) => c.argv.includes('factory-intake'));
+    assert.equal(intake.length, 2);
+    const session = (c) => c.argv[c.argv.indexOf('--session-id') + 1];
+    assert.notEqual(session(intake[0]), session(intake[1]));
+    const refusal = intake[1].stdin.slice(intake[1].stdin.indexOf('What went wrong:\n') + 'What went wrong:\n'.length);
+    assert.equal(intake[1].stdin, withFailure(intake[0].stdin, refusal));
+    assert.ok(refusal.startsWith(`ERROR: intake.md is missing from ${join(r.root, 'factory', 'jobs', id)}`), refusal);
+    assert.notEqual(r.state(id).stage, 'intake');
+    const retries = s.log(res).filter((e) => e.event === 'retry');
+    assert.equal(retries.length, 1);
+    assert.deepEqual([retries[0].who, retries[0].failures], ['factory-intake', 1]);
+    assert.ok(retries[0].detail.startsWith('the job script refused intake: ERROR: intake.md is missing from <root>'), retries[0].detail);
+    assert.equal(retries[0].detail, outsideLine(failureText({ kind: 'refused', command: 'intake', error: refusal.split(/\r?\n/)[0], code: 1 }), runRoots(r)));
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: two failures, a blocked result and no JSON block the job (#120 AC23)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const cases = [
+    [[{ final: `Thinking about ${r.root}\ndone` }], 'factory-intake failed twice: no usable RESULT: line (the last line is not a RESULT: line)', 2],
+    [[{ final: 'RESULT: blocked reason="the issue asks for two products"' }], 'the issue asks for two products', 1],
+    [[{ stdout: 'not json', stderr: 'first\nsecond' }], 'factory-intake failed twice: the CLI printed no JSON result', 2],
+  ];
+  try {
+    for (const [attempts, reason, runs] of cases) {
+      const s = runSetup(r, { 'factory-intake': attempts });
+      try {
+        const { id } = createJob(r, '--title', `Blocked ${runs}`, '--no-setup');
+        const res = await runFactory(runOpts(r, s, { only: id }));
+        assert.deepEqual([res.blocked, res.ended, res.stopped], [[{ job: id, reason }], [], null], reason);
+        assert.deepEqual([r.state(id).stage, r.state(id).blockedReason], ['needs-human', reason]);
+        const calls = s.calls().filter((c) => c.argv.includes('factory-intake'));
+        assert.equal(calls.length, runs);
+        if (runs === 2 && reason.includes('RESULT')) assert.ok(calls[1].stdin.endsWith('What went wrong:\nno usable RESULT: line (the last line is not a RESULT: line)'));
+        const blocks = s.log(res).filter((e) => e.event === 'command' && e.argv[0] === 'block');
+        assert.equal(blocks.length, 1);
+        if (runs === 1) assert.equal(blocks[0].argv[2], '--reason=the issue asks for two products');
+        assert.equal(s.log(res).filter((e) => e.event === 'retry').length, runs - 1);
+      } finally { s.cleanup(); }
+    }
+  } finally { r.cleanup(); }
+});
+
+test('headless run: a run past its timeout is killed with its process tree (#120 AC24)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ hang: true }] });
+  try {
+    const { id } = createJob(r, '--title', 'Hangs', '--no-setup');
+    const runner = { ...runnerChoice({}).runner, timeoutMinutes: { default: 45, build: 120, intake: 0.02 } };
+    const res = await runFactory(runOpts(r, s, { only: id, runner }));
+    assert.deepEqual(res.blocked, [{ job: id, reason: 'factory-intake failed twice: timed out after 0.02 minutes' }]);
+    assert.ok(await runGone(join(s.dir, 'grandchild.pid')), 'the timed-out tree is gone');
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a CLI that cannot run stops the run without touching jobs (#120 AC25)', async () => {
+  const r = makeRepo(RUN_REPO);
+  try {
+    const { id } = createJob(r, '--title', 'No CLI', '--no-setup');
+    const jobJson = join(r.root, 'factory', 'jobs', id, 'job.json');
+    const before = readFileSync(jobJson, 'utf8');
+    const roots = runRoots(r);
+    const run = async (change, extra, adapt = (a) => a) => {
+      const s = runSetup(r, change);
+      try {
+        const opts = runOpts(r, s, { only: id, ...extra });
+        const res = await runFactory({ ...opts, adapter: adapt(opts.adapter) });
+        assert.ok(!existsSync(runLock(r)));
+        return { res, s, calls: s.calls(), log: s.log(res) };
+      } finally { s.cleanup(); }
+    };
+    const a = await run({}, {}, (adapter) => ({ ...adapter, version: () => ({ file: 'factory-no-such-cli-xyz', args: [] }) }));
+    assert.deepEqual(a.res.stopped, { reason: 'cli-error', detail: spawnErrorDetail('factory-no-such-cli-xyz', 'ENOENT', process.platform) });
+    assert.deepEqual(a.log.filter((e) => e.event === 'command'), []);
+    const b = await run({ version: { exit: 4 } });
+    assert.equal(b.res.stopped.reason, 'cli-error');
+    assert.ok(b.res.stopped.detail.endsWith('version command exited 4'), b.res.stopped.detail);
+    assert.equal(readFileSync(jobJson, 'utf8'), before);
+    const c = await run({ 'factory-intake': [{ exit: 3, stderr: `not signed in: ${r.root}/cfg` }] });
+    assert.deepEqual([c.res.stopped, c.res.blocked], [{ reason: 'cli-error', detail: 'not signed in: <root>/cfg' }, []]);
+    assert.equal(readFileSync(jobJson, 'utf8'), before, 'the job is still at intake with its blockedReason unchanged');
+    assert.ok(!c.log.some((e) => e.event === 'command' && e.argv[0] === 'block'));
+    const s = runSetup(r, { version: { hang: true } });
+    try {
+      const before2 = readFileSync(jobJson, 'utf8');
+      const res = await runFactory(runOpts(r, s, { only: id, versionTimeoutMs: 500 }));
+      assert.deepEqual(res.stopped, { reason: 'cli-error', detail: outsideLine(`the CLI "${process.execPath}" version command timed out`, roots) });
+      assert.equal(readFileSync(jobJson, 'utf8'), before2);
+      assert.deepEqual(s.calls().filter((x) => !x.argv.includes('--version')), []);
+      assert.ok(await runGone(join(s.dir, 'grandchild.pid')));
+    } finally { s.cleanup(); }
+  } finally { r.cleanup(); }
+});
+
+test('headless run: one live headless run per checkout, and queue reports it (#120 AC26)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  const s = runSetup(r, { 'factory-intake': [{ ...RUN_PLAN['factory-intake'][0], copyLock: true, final: 'RESULT: blocked reason="enough"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Locked', '--no-setup');
+    mkdirSync(join(r.root, '.factory'), { recursive: true });
+    const held = JSON.stringify({ pid: sleeper.pid, at: '2026-12-13T10:00:00.000Z', children: [] });
+    writeFileSync(runLock(r), held);
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    assert.deepEqual(res, { ended: [], blocked: [], stopped: { reason: 'lock-held', detail: `Another headless run (pid ${sleeper.pid}, since 2026-12-13T10:00:00.000Z) holds .factory/runner.lock.` }, log: null });
+    assert.equal(readFileSync(runLock(r), 'utf8'), held);
+    assert.deepEqual(s.calls(), []);
+    assert.deepEqual(JSON.parse(r.job('queue').out).runner, { pid: sleeper.pid, since: '2026-12-13T10:00:00.000Z' });
+    writeFileSync(runLock(r), JSON.stringify({ pid: 2 ** 30, at: 'x', children: [sleeper.pid] }));
+    assert.equal((await runFactory(runOpts(r, s, { only: id }))).stopped.detail, `Agents of an earlier headless run are still running: ${sleeper.pid}. Stop them or wait, then run again.`);
+    writeFileSync(runLock(r), '{');
+    const ran = await runFactory(runOpts(r, s, { only: id }));
+    assert.equal(ran.stopped, null);
+    const seen = readFileSync(join(s.dir, 'lock-seen.json'), 'utf8');
+    const agentPid = s.calls().find((c) => c.argv.includes('factory-intake')).pid;
+    assert.deepEqual(runnerLockState(seen, (pid) => pid === process.pid || alive(pid)), { state: 'held', pid: process.pid, since: JSON.parse(seen).at, children: [agentPid] });
+    assert.ok(!existsSync(runLock(r)));
+    assert.ok(!Object.hasOwn(JSON.parse(r.job('queue').out), 'runner'));
+  } finally { sleeper.kill(); s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a stop waits for running job script calls, and force does not (#120 AC27)', async () => {
+  const r = makeRepo(RUN_REPO);
+  try {
+    const hung = runSetup(r, { 'factory-intake': [{ hang: true }] });
+    try {
+      const { id } = createJob(r, '--title', 'Aborted', '--no-setup');
+      const signal = new AbortController();
+      const done = runFactory(runOpts(r, hung, { only: id, signal: signal.signal }));
+      await runWaitFor(join(hung.dir, 'grandchild.pid'));
+      signal.abort();
+      assert.deepEqual((await done).stopped, { reason: 'aborted', detail: null });
+      assert.ok(await runGone(join(hung.dir, 'grandchild.pid')));
+      assert.deepEqual([r.state(id).stage, existsSync(runLock(r))], ['intake', false]);
+    } finally { hung.cleanup(); }
+    for (const forced of [false, true]) {
+      const s = runSetup(r, {}, { usage: { started: 'usage-started', sleepMs: 1500, done: 'usage-done' } });
+      try {
+        const { id } = createJob(r, '--title', `Stopped ${forced}`, '--no-setup');
+        const [signal, force] = [new AbortController(), new AbortController()];
+        const done = runFactory(runWrapped(r, s, { only: id, signal: signal.signal, force: force.signal }));
+        await runWaitFor(join(s.dir, 'usage-started'));
+        signal.abort();
+        if (forced) force.abort();
+        const res = await done;
+        assert.equal(res.stopped.reason, 'aborted');
+        assert.ok(!existsSync(runLock(r)));
+        if (forced) {
+          await new Promise((wait) => setTimeout(wait, 3000));
+          assert.ok(!existsSync(join(s.dir, 'usage-done')), 'force kills the running usage call');
+        } else {
+          assert.ok(existsSync(join(s.dir, 'usage-done')), 'a stop waits for the running usage call');
+          assert.equal(s.wrapped().at(-1)[0], 'usage');
+          assert.equal(r.state(id).stage, 'intake');
+        }
+      } finally { s.cleanup(); }
+    }
+  } finally { r.cleanup(); }
+});
+
+test('headless run: the run log blanks roots and keeps a tail of a failed run (#120 AC28)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ final: `${'x'.repeat(5000)}\n${r.root}` }] });
+  try {
+    const { id } = createJob(r, '--title', 'Tails', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    const ends = s.log(res).filter((e) => e.event === 'agent-end');
+    assert.equal(ends.length, 2);
+    for (const e of ends) assert.ok([...e.tail].length === 2000 && e.tail.endsWith('<root>'), e.tail.slice(-20));
+    const text = readFileSync(join(r.root, res.log), 'utf8');
+    for (const form of [r.root, r.root.replaceAll('\\', '/'), JSON.stringify(r.root).slice(1, -1)]) assert.ok(!text.includes(form), form);
+    assert.ok(s.log(res).every((e) => typeof e.at === 'string' && typeof e.event === 'string'));
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: run.mjs refuses bad settings and arguments, and the issue path (#120 AC29)', async () => {
+  const r = makeRepo({ ...RUN_REPO, runner: { permissionMode: 'bypassPermissions' } });
+  const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  const RUN = resolve(dirname(JOB), 'run.mjs');
+  const env = { ...process.env, FACTORY_ROOT: r.root, FACTORY_NO_GH: '1' };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (...args) => spawnSync(process.execPath, [RUN, ...args], { cwd: r.root, encoding: 'utf8', env });
+  const usage = 'Usage: node factory/bin/run.mjs [<job id> | <issue number>]';
+  const s = runSetup(r);
+  try {
+    const refused = run();
+    assert.equal(refused.status, 1);
+    assert.ok(refused.stderr.includes('ERROR: runner.permissionMode cannot be bypassPermissions'), refused.stderr);
+    for (const args of [['--bogus'], ['a', 'b']]) {
+      const out = run(...args);
+      assert.deepEqual([out.status, out.stdout.includes(usage) || out.stderr.includes(usage)], [2, true], args.join(' '));
+    }
+    const help = run('--help');
+    assert.deepEqual([help.status, help.stdout.trim()], [0, usage]);
+    writeFileSync(join(r.root, 'factory', 'factory.config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(r.root, 'factory', 'factory.config.json'), 'utf8')), runner: {} }));
+    mkdirSync(join(r.root, '.factory'), { recursive: true });
+    writeFileSync(runLock(r), JSON.stringify({ pid: sleeper.pid, at: 'then', children: [] }));
+    const locked = run();
+    assert.equal(locked.status, 2);
+    assert.ok(locked.stderr.includes('Stopped: lock-held: Another headless run (pid'), locked.stderr);
+    rmSync(runLock(r));
+    const res = await runFactory(runOpts(r, s, { issue: 7 }));
+    assert.equal(res.stopped.reason, 'job-script');
+    assert.ok(res.stopped.detail.startsWith('ERROR: '), res.stopped.detail);
+    assert.deepEqual([res.ended, existsSync(runLock(r))], [[], false]);
+    const pkg = JSON.parse(readFileSync(resolve(dirname(JOB), '../../package.json'), 'utf8'));
+    assert.equal(pkg.scripts.factory, 'node factory/bin/run.mjs');
+  } finally { sleeper.kill(); s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: the other stops and branches (#120 AC36)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const oneRun = async (title, plan, wrapper, extra = {}, adapt = (a) => a) => {
+    const s = runSetup(r, plan, wrapper);
+    const { id } = title ? createJob(r, '--title', title, '--no-setup') : { id: null };
+    const swap = JSON.parse(JSON.stringify(wrapper ?? {}).replaceAll('<ID>', id));
+    writeFileSync(join(s.dir, 'wrapper.json'), JSON.stringify(swap));
+    const opts = runWrapped(r, s, { ...(id && { only: id }), ...extra });
+    const res = await runFactory({ ...opts, adapter: adapt(opts.adapter) });
+    assert.ok(!existsSync(runLock(r)), title);
+    const out = { id, res, log: s.log(res), wrapped: s.wrapped(), calls: s.calls() };
+    s.cleanup();
+    return out;
+  };
+  try {
+    const blocked = { 'factory-intake': [{ final: 'RESULT: blocked reason="x"' }] };
+    let o = await oneRun('Block fails', blocked, { block: { exit: 1, stderr: 'ERROR: no' } });
+    assert.deepEqual(o.res.stopped, { reason: 'block-failed', detail: 'ERROR: no' });
+
+    const task = (name) => ({ agent: `factory-reviewer-${name}`, model: 'sonnet', reviewer: name, range: null, usageStage: 'review', prompt: 'P', followUp: { command: 'verdict', args: ['<ID>', name], result: 'review' } });
+    const review = JSON.stringify({ id: '<ID>', stage: 'intake', round: 1, step: { job: '<ID>', stage: 'review', round: 1, specRound: 1, jobDir: 'j', worktree: 'w', kind: 'agents', parallel: true, tasks: [task('code'), task('qa')], continueRun: null, freshReason: null } });
+    const both = { 'factory-reviewer-code': [{ final: 'RESULT: blocked reason="x"' }], 'factory-reviewer-qa': [{ final: 'RESULT: blocked reason="x"' }] };
+    o = await oneRun('Two blocks', both, { next: { exit: 0, stdout: review, times: 1 } });
+    assert.deepEqual([o.res.stopped, o.res.ended, o.res.blocked], [null, [], [{ job: o.id, reason: 'x' }]]);
+    assert.deepEqual([r.state(o.id).stage, r.state(o.id).blockedReason], ['needs-human', 'x']);
+    assert.equal(o.wrapped.filter((a) => a[0] === 'block').length, 1);
+    const skips = o.log.filter((e) => e.event === 'skip');
+    assert.equal(skips.length, 1);
+    assert.ok(['factory-reviewer-code', 'factory-reviewer-qa'].includes(skips[0].who));
+
+    o = await oneRun('Next fails', {}, { next: { exit: 1, stderr: 'ERROR: broken' } });
+    assert.deepEqual([o.res.stopped, o.calls.filter((c) => !c.argv.includes('--version'))], [{ reason: 'job-script', detail: 'ERROR: broken' }, []]);
+    o = await oneRun('Next garbled', {}, { next: { exit: 0, stdout: 'not json' } });
+    assert.deepEqual([o.res.stopped, o.calls.filter((c) => !c.argv.includes('--version'))], [{ reason: 'job-script', detail: 'next printed no JSON' }, []]);
+
+    const human = JSON.stringify({ id: '<ID>', stage: 'approve', round: 1, step: { job: '<ID>', stage: 'approve', round: 1, specRound: 1, jobDir: 'j', worktree: 'w', kind: 'command', command: { name: 'approve-human', args: ['<ID>'] }, why: 'interrupted', hostChecks: null } });
+    o = await oneRun('Refused', {}, { next: { exit: 0, stdout: human } });
+    assert.deepEqual(o.res.stopped, { reason: 'refused-command', detail: 'the runner may not run approve-human' });
+    assert.ok(!o.wrapped.some((a) => a[0] === 'approve-human'));
+
+    o = await oneRun('Boom', {}, null, {}, (a) => ({ ...a, invocation: () => { throw new Error('boom'); } }));
+    assert.deepEqual([o.res.stopped, r.state(o.id).stage], [{ reason: 'internal', detail: 'boom' }, 'intake']);
+
+    o = await oneRun('Usage fails', blocked, { usage: { exit: 1 } });
+    assert.equal(o.res.stopped, null);
+    assert.ok(o.log.some((e) => e.event === 'command' && e.argv[0] === 'usage' && e.code === 1));
+    assert.notEqual(r.state(o.id).stage, 'intake');
+
+    const t = transcripts();
+    try {
+      const file = t.write('s1/subagents/agent-r1.jsonl', [tline('m1', { model: 'claude-sonnet-5-5' })]);
+      o = await oneRun('Transcript', blocked, null, {}, (a) => ({ ...a, transcripts: () => [file] }));
+      const intake = r.state(o.id).usage.filter((u) => u.stage === 'intake');
+      assert.deepEqual(intake.map((u) => u.source), ['transcript']);
+    } finally { t.cleanup(); }
+  } finally { r.cleanup(); }
+});
+
+test('headless run: a refused startNow entry is skipped once (#120 AC36)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, {}, { queue: { addStartNow: 'node x approve-human 1' } });
+  try {
+    const res = await runFactory(runWrapped(r, s));
+    assert.deepEqual([res.stopped, res.ended, res.blocked], [null, [], []]);
+    const log = s.log(res);
+    assert.equal(log.filter((e) => e.event === 'skip').length, 1);
+    assert.equal(log.filter((e) => e.event === 'command' && e.argv[0] === 'queue').length, 2);
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: the whole queue, two jobs at once (#120 AC39)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r);
+  writeFileSync(s.plan, JSON.stringify({ 'factory-intake': [{ files: { '{jobDir}/intake.md': '# Intake\n' }, final: 'RESULT: decision=reject reason="dup"' }] }));
+  try {
+    const a = createJob(r, '--title', 'First', '--no-setup').id;
+    const b = createJob(r, '--title', 'Second', '--no-setup').id;
+    const res = await runFactory(runOpts(r, s));
+    const [x, y] = [a, b].sort();
+    assert.deepEqual([res.stopped, res.blocked], [null, []]);
+    assert.deepEqual([...res.ended].sort((p, q) => p.job.localeCompare(q.job)), [x, y].map((job) => ({ job, stage: 'rejected', waitingFor: null, reason: null })));
+    assert.deepEqual([r.state(a).stage, r.state(b).stage], ['rejected', 'rejected']);
+    const log = s.log(res);
+    for (const id of [a, b]) assert.equal(log.filter((e) => e.event === 'agent-start' && e.job === id && e.who === 'factory-intake').length, 1);
+    assert.ok(log.filter((e) => e.event === 'command' && e.argv[0] === 'queue').length >= 2);
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a failed gate sends the job back to the builder, restarted without a retry (#120 AC42)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-builder': [{ files: { '{jobDir}/pr.md': '<PR>', '{jobDir}/build-{round}.md': '<BUILD>' }, final: 'RESULT: built' }, RUN_PLAN['factory-builder'][0]] });
+  try {
+    const { id } = createJob(r, '--title', 'Gate twice', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    assert.deepEqual([res.stopped, res.blocked, res.ended.map((e) => [e.stage, e.waitingFor])], [null, [], [['needs-human', 'approval']]]);
+    const log = s.log(res);
+    assert.equal(log.filter((e) => e.event === 'agent-start' && e.who === 'factory-builder').length, 2);
+    assert.equal(log.filter((e) => e.event === 'retry').length, 0);
+    const builds = s.calls().filter((c) => c.argv.includes('factory-builder'));
+    assert.equal(builds[1].stdin, builds[0].stdin);
+    assert.ok(!builds[0].stdin.includes('Your last run failed'));
+    assert.ok(r.state(id).history.some((h) => h.stage === 'build' && h.note === 'gate failed (1)'));
+  } finally { s.cleanup(); r.cleanup(); }
 });

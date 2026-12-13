@@ -18,6 +18,7 @@
     "eval": "node evals/eval.mjs",
     "dashboard": "node factory/dashboard/server.mjs",
     "queue": "node factory/bin/job.mjs queue",
-    "collect": "node factory/bin/collect.mjs"
+    "collect": "node factory/bin/collect.mjs",
+    "factory": "node factory/bin/run.mjs"
   }
 }

@@ -354,6 +354,8 @@ export const DEFAULT_CONFIG = {
       'escalateAt',
       'reviewFindingDetails',
       'scoreEvalAttempt',
+      'RUNNER_COMMANDS',
+      'allowedRunnerCommand',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -438,6 +440,9 @@ export const DEFAULT_CONFIG = {
   dashboard: { port: 4317 },
   // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
   growth: { overFactor: 2, minExcess: 150 },
+  // The headless orchestrator (node factory/bin/run.mjs, runnerChoice): the CLI adapter, the CLI to run (null: the
+  // adapter's own name on PATH), the permission mode of every agent run, minutes per run by stage, and a spending cap per run.
+  runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null },
 };
 
 /** The tracker and code host implementations a project may choose with `tracker.type` and `codeHost.type` (hostChoice). */
@@ -461,6 +466,50 @@ export function hostChoice(cfg) {
   const tracker = pick('tracker', TRACKER_TYPES);
   const codeHost = pick('codeHost', CODE_HOST_TYPES);
   return { tracker, codeHost, problems };
+}
+
+/** The CLI adapters the headless orchestrator can start agents with (runner.adapter; factory/lib/adapters.mjs). */
+export const ADAPTER_NAMES = ['claude-code'];
+const PERMISSION_MODES = ['auto', 'acceptEdits', 'dontAsk'];
+const TIMEOUT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'review', 'approve'];
+const CONTROL = new RegExp(LINE_BREAKERS.source);
+
+/**
+ * The headless orchestrator's settings: `{ runner, problems }`. Each invalid entry falls back to its own default and
+ * gives one problem naming the key and the value as JSON on one line; keys other than the five are ignored. Never
+ * throws for a JSON value.
+ */
+export function runnerChoice(cfg) {
+  const problems = [];
+  const shown = (v) => JSON.stringify(v).replace(LINE_BREAKERS, ' ');
+  const defaults = DEFAULT_CONFIG.runner;
+  const given = isPlain(cfg) && cfg.runner !== undefined ? cfg.runner : {};
+  if (!isPlain(given)) {
+    problems.push(`runner must be an object (it is ${shown(given)}).`);
+    return { runner: structuredClone(defaults), problems };
+  }
+  const pick = (key, valid, message) => {
+    const v = given[key];
+    if (v === undefined) return defaults[key];
+    if (valid(v)) return v;
+    problems.push(typeof message === 'function' ? message(v) : `runner.${key} ${message} (it is ${shown(v)}).`);
+    return defaults[key];
+  };
+  const adapter = pick('adapter', (v) => ADAPTER_NAMES.includes(v), `must be one of: ${ADAPTER_NAMES.join(', ')}`);
+  const command = pick('command', (v) => v === null || (typeof v === 'string' && v !== '' && !CONTROL.test(v)), 'must be null or a non-empty string without control characters');
+  const permissionMode = pick('permissionMode', (v) => PERMISSION_MODES.includes(v), (v) => (v === 'bypassPermissions'
+    ? 'runner.permissionMode cannot be bypassPermissions: an unattended agent must not skip every permission check. Use auto, acceptEdits or dontAsk.'
+    : `runner.permissionMode must be one of: ${PERMISSION_MODES.join(', ')} (it is ${shown(v)}).`));
+  const timeoutMinutes = { ...defaults.timeoutMinutes };
+  const minutes = given.timeoutMinutes;
+  if (minutes !== undefined && !isPlain(minutes)) problems.push(`runner.timeoutMinutes must be an object of minutes by stage (it is ${shown(minutes)}).`);
+  for (const [key, v] of isPlain(minutes) ? Object.entries(minutes) : []) {
+    if (key !== 'default' && !TIMEOUT_STAGES.includes(key)) problems.push(`runner.timeoutMinutes has an unknown key ${JSON.stringify(key).replace(LINE_BREAKERS, ' ')}; use default or a stage: ${TIMEOUT_STAGES.join(', ')}.`);
+    else if (typeof v === 'number' && v > 0 && v <= 1440) timeoutMinutes[key] = v;
+    else problems.push(`runner.timeoutMinutes.${key} must be a number of minutes above 0 and at most 1440 (it is ${shown(v)}).`);
+  }
+  const maxBudgetUsd = pick('maxBudgetUsd', (v) => v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0), 'must be null or a number above 0');
+  return { runner: { adapter, command, permissionMode, timeoutMinutes, maxBudgetUsd }, problems };
 }
 
 export function mergeConfig(base, over) {

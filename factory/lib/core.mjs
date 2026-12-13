@@ -4,6 +4,7 @@ export {
   LINE_BREAKERS,
 } from './core/base.mjs';
 export {
+  ADAPTER_NAMES,
   BRIEF_ROLES,
   CODE_HOST_TYPES,
   DEFAULT_CONFIG,
@@ -16,6 +17,7 @@ export {
   TYPES,
   hostChoice,
   mergeConfig,
+  runnerChoice,
 } from './core/config.mjs';
 export {
   STACK_FOLLOW_MAX,
@@ -368,3 +370,29 @@ export {
   sharedPaths,
   validateTickets,
 } from './core/tickets.mjs';
+export {
+  RESULT_SHAPES,
+  RUNNER_COMMANDS,
+  afterCommand,
+  allowedRunnerCommand,
+  cliStartProblem,
+  decideAgentRetry,
+  failureText,
+  fmtTokens,
+  followUpArgs,
+  nextStep,
+  outsideLine,
+  outsideTail,
+  parseResultLine,
+  renderNextStep,
+  renderRetroHandoff,
+  runExitCode,
+  runnerLockState,
+  sameStep,
+  signalAction,
+  spawnErrorDetail,
+  startArgs,
+  stepHoldsTask,
+  usageArgs,
+  withFailure,
+} from './core/next.mjs';
