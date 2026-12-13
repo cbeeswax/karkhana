@@ -1,6 +1,6 @@
 {
   "replayThrough": "cc6580fe29cd301f541d474703213f0a3e4b9fdd",
-  "detected": 169,
+  "detected": 172,
   "falsePositivesMax": 0,
   "replayFindingsMax": 1,
   "byClass": {
@@ -30,6 +30,7 @@
     "rework-scope": { "detected": 3 },
     "rootless-bug": { "detected": 5 },
     "run-claim": { "detected": 3 },
+    "slow-check": { "detected": 3 },
     "stack-preset-django": { "detected": 3 },
     "stack-preset-dotnet": { "detected": 4 },
     "stack-preset-rails": { "detected": 4 },
