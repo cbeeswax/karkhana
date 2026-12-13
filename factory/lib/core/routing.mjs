@@ -48,11 +48,19 @@ export function jobRules(mainCfg, raw, mainChecks) {
   const checks = [];
   if (Object.hasOwn(raw, 'checks')) {
     if (!Array.isArray(raw.checks)) return invalid('checks must be an array');
-    const seen = new Set((Array.isArray(mainChecks) ? mainChecks : []).map((c) => c?.cmd));
+    const mains = Array.isArray(mainChecks) ? mainChecks : [];
+    const seen = new Set(mains.map((c) => c?.cmd));
+    // An entry equal to one of main's is main's own, which a branch carries in its copy of the file: main's value
+    // governs it, so a baselineMs that main shows as ignored does not fail every job's own rules.
+    const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
+    const mainsOwn = (c) => isPlain(c) && mains.some((m) => isPlain(m) && same(m, c));
     for (const [i, c] of raw.checks.entries()) {
-      if (!isPlain(c) || Object.keys(c).sort().join() !== 'cmd,name') return invalid(`checks[${i}] must have exactly the keys name and cmd`);
+      if (mainsOwn(c)) continue;
+      if (!isPlain(c) || !['cmd,name', 'baselineMs,cmd,name'].includes(Object.keys(c).sort().join())) return invalid(`checks[${i}] must have the keys name and cmd, and may have baselineMs`);
       for (const key of ['name', 'cmd']) if (typeof c[key] !== 'string' || !c[key].trim()) return invalid(`checks[${i}].${key} must be a non-blank string`);
-      if (!seen.has(c.cmd)) checks.push({ name: c.name, cmd: c.cmd });
+      const timed = Object.hasOwn(c, 'baselineMs');
+      if (timed && !(Number.isSafeInteger(c.baselineMs) && c.baselineMs > 0)) return invalid(`checks[${i}].baselineMs must be a whole number of milliseconds above 0`);
+      if (!seen.has(c.cmd)) checks.push({ name: c.name, cmd: c.cmd, ...(timed && { baselineMs: c.baselineMs }) });
       seen.add(c.cmd);
     }
     markReplacements(checks, raw.checks, mainChecks);

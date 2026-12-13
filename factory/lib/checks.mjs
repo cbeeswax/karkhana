@@ -44,7 +44,7 @@ export function resolveChecks(dir, cfg) {
 export function runChecks(dir, cfg, { set = 'main', checks = resolveChecks(dir, cfg) } = {}) {
   const results = checks.map((c) => {
     const r = sh(c.cmd, dir);
-    return { name: c.name, cmd: c.cmd, set, pass: r.code === 0, code: r.code, ms: r.ms, out: r.out };
+    return { name: c.name, cmd: c.cmd, set, pass: r.code === 0, code: r.code, ms: r.ms, out: r.out, ...(Object.hasOwn(c, 'baselineMs') && { baselineMs: c.baselineMs }) };
   });
   return { results, pass: results.every((r) => r.pass), none: checks.length === 0 };
 }

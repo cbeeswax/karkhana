@@ -295,6 +295,8 @@ test('happy path: a low-risk local job is built, gated, reviewed and auto-merged
     assert.match(jobText(r, id, 'gate-1.md'), new RegExp(`main at ${lastGate.base.slice(0, 7)}\\.\\n\\nGated commit: ${lastGate.head}\\.\\n\\nDiff: `));
     assert.match(jobText(r, id, 'gate-1.md'), /\n## Checks\n\n- PASS `node check\.js` \(\d+s\)\. Exit code 0\. Test counts unavailable: the output has no node --test summary\.\n/);
     assert.deepEqual(lastGate.checks, [{ name: 'check', cmd: 'node check.js', set: 'main', pass: true, code: 0, ms: lastGate.checks[0].ms, tests: null }]);
+    assert.deepEqual(Object.keys(lastGate.checks[0]), ['name', 'cmd', 'set', 'pass', 'code', 'ms', 'tests'], 'no baselineMs, so the record is as before (#390)');
+    assert.ok(!jobText(r, id, 'gate-1.md').includes('## Check timing'), 'no baselineMs, so no timing section (#390)');
     const first = { from: null, to: lastGate.head, rule: 'first-review' };
     assert.deepEqual(r.state(id).panels, { 1: { reviewers: ['code', 'qa'], rule: 'full', reason: 'a normal round', beyond: [], ranges: { code: first, qa: first } } });
     assert.match(jobText(r, id, 'gate-1.md'), /\n## Review panel\n\nRule: full\. Reviewers: code, qa\. Reason: a normal round\.\nBeyond the conflict: none\.\nRange for code: whole diff, main\.\.\.HEAD \(first-review\)\.\nRange for qa: whole diff, main\.\.\.HEAD \(first-review\)\.\n$/);
@@ -1339,6 +1341,34 @@ test("job's own rules: the branch config's checks and slop run on top of main's,
     assert.doesNotMatch(gate, /\n## Slop and secrets scan\n/, "main's scan found nothing");
     assert.deepEqual(r.state(id).lastGate.checks.map((c) => c.set), ['main', 'job']);
   } finally { r.cleanup(); }
+});
+
+test('check timing: a check over twice its baselineMs, or with a bad one, is named under ## Check timing and never fails the gate (#390)', () => {
+  const r = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js', baselineMs: 1 }] });
+  const bad = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js', baselineMs: 0 }] });
+  try {
+    const id = toBuild(r, 'Timed');
+    specDone(r, id);
+    r.commit(id, 'factory/factory.config.json', JSON.stringify({ checks: [{ name: 'own', cmd: 'node -e 0', baselineMs: 9007199254740991 }] }));
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(!gate.includes('## Must fix'), gate);
+    assert.match(gate, /\n## Checks\n\n- PASS `node check\.js` \(\d+s\)\. Exit code 0\. Test counts unavailable: the output has no node --test summary\.\n/);
+    const timing = sectionLines(gate, '## Check timing');
+    assert.equal(timing?.length, 1, gate);
+    assert.match(timing[0], /^- `node check\.js` took \d+s, more than twice its baseline of 0s\. Not blocking\.$/);
+    assert.ok(gate.indexOf("## Checks (this job's config)") < gate.indexOf('## Check timing'), 'the timing section comes after the check sections');
+    const paced = r.state(id).lastGate.checks.map(({ cmd, baselineMs, slow }) => ({ cmd, baselineMs, slow }));
+    assert.deepEqual(paced, [{ cmd: 'node check.js', baselineMs: 1, slow: true }, { cmd: 'node -e 0', baselineMs: 9007199254740991, slow: false }]);
+
+    const other = toBuild(bad, 'Badly timed');
+    specDone(bad, other);
+    bad.commit(other, 'a.txt', 'a\n');
+    assert.match(bad.job('gate', other).out, /Gate PASSED/);
+    assert.deepEqual(sectionLines(jobText(bad, other, 'gate-1.md'), '## Check timing'), ['- `node check.js`: baseline ignored, `baselineMs` must be a whole number of milliseconds above 0.']);
+    const [record] = bad.state(other).lastGate.checks;
+    assert.deepEqual([Object.hasOwn(record, 'baselineMs'), Object.hasOwn(record, 'slow')], [false, false]);
+  } finally { r.cleanup(); bad.cleanup(); }
 });
 
 // A replacement that prints a node --test summary itself: a nested `node --test` prints nothing under the test runner.

@@ -46,6 +46,7 @@ import {
   SCAN_PATTERNS,
   SLOPPY_MONTHS_MAX,
   SLOPPY_WORK_KINDS,
+  SLOW_FACTOR,
   STACK_FOLLOW_MAX,
   STACK_PRESETS,
   STACK_PROBES,
@@ -87,6 +88,7 @@ import {
   charterGlobs,
   checkBuildNote,
   checkLogNames,
+  checkPace,
   checkReview,
   checkSlopScopes,
   checkSpecCriteria,
@@ -246,6 +248,7 @@ import {
   renderBriefs,
   renderCheck,
   renderCheckOutput,
+  renderCheckPace,
   renderCodeDecision,
   renderEvalComparison,
   renderEvalResults,
@@ -1211,6 +1214,49 @@ test('jobRules: the Boundary probes rows S5 and S6, and combineRuleSets: S8 (#32
     ['main_set any, job_set any', { main: set(), job: set() }, []], ['S8 missing', { main: set() }, []], ['S8 twice', { main: set({ scanBlocking: true }), job: set() }, ['main']], ['S8 stray', { main: set(), job: set({ error: 'checks[0]' }) }, ['job']],
     ['main_set fail', { main: set({ checksPass: false }), job: set() }, ['main']], ['job_set fail', { main: set(), job: set({ checksPass: false }) }, ['job']], ['main_set error', { main: set({ error: 'x' }), job: set() }, ['main']], ['main_set fail both', { main: set({ checksPass: false }), job: set({ scanBlocking: true }) }, ['main', 'job']],
   ]) assert.deepEqual(combineRuleSets(sets), { pass: !failed.length, failed }, probe);
+});
+
+test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
+  const MAIN = [{ name: 'test', cmd: 'npm test' }];
+  const rules = (raw) => {
+    const r = jobRules(cfg, JSON.parse(raw), MAIN);
+    if (r.error) return `error ${r.error}`;
+    const base = r.checks.map((c) => (Object.hasOwn(c, 'baselineMs') ? c.baselineMs : '-')).join('+') || '-';
+    return `checks ${r.checks.map((c) => c.cmd).join('+') || '-'} base ${base}`;
+  };
+  const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs';
+  const BAD = (i) => `error checks[${i}].baselineMs must be a whole number of milliseconds above 0`;
+  for (const [probe, raw, want] of [
+    ['cname any, cmd any', '{"checks":[{"name":"lint","cmd":"node lint.js"}]}', 'checks node lint.js base -'],
+    ['S1 missing', '{"checks":[]}', 'checks - base -'],
+    ['S1 twice', '{"checks":[{"name":"lint","cmd":"node lint.js"},{"name":"lint","cmd":"node lint.js"}]}', 'checks node lint.js base -'],
+    ['S1 stray', '{"checks":[{"name":"lint","cmd":"node lint.js","timeout":5}]}', KEYS],
+    ['S2 missing', '{"checks":[{"name":"own","cmd":"node own.js"}]}', 'checks node own.js base -'],
+    ['S2 twice', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":1000,"baselineMs":2000}]}', 'checks node lint.js base 2000'],
+    ['S2 stray', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":1000,"timeout":5}]}', KEYS],
+    ['bname any, bcmd any, base any', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":600000}]}', 'checks node lint.js base 600000'],
+    ['base=0', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":0}]}', BAD(0)],
+    ['base=max', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":9007199254740991}]}', 'checks node lint.js base 9007199254740991'],
+    ['base=max+1', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":9007199254740992}]}', BAD(0)],
+    ['base negative', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":-1}]}', BAD(0)],
+    ['base fraction', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":1.5}]}', BAD(0)],
+    ['base text', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":"600000"}]}', BAD(0)],
+    ['base null', '{"checks":[{"name":"lint","cmd":"node lint.js","baselineMs":null}]}', BAD(0)],
+    ['cname blank with bad base', '{"checks":[{"name":" ","cmd":"node lint.js","baselineMs":0}]}', 'error checks[0].name must be a non-blank string'],
+    ['cmd same as main with base', '{"checks":[{"name":"test","cmd":"npm test","baselineMs":1}]}', 'checks - base -'],
+    ['cmd same as main bad base', '{"checks":[{"name":"test","cmd":"npm test","baselineMs":0}]}', BAD(0)],
+    ['cmd replacing with base', '{"checks":[{"name":"test","cmd":"node --test test/","baselineMs":1000}]}', 'checks node --test test/ base 1000'],
+    ['cmd second entry bad base', '{"checks":[{"name":"lint","cmd":"node lint.js"},{"name":"own","cmd":"node own.js","baselineMs":0}]}', BAD(1)],
+  ]) assert.equal(rules(raw), want, probe);
+  assert.deepEqual(jobRules(cfg, { checks: [{ name: 'test', cmd: 'node --test test/', baselineMs: 1000 }] }, MAIN).checks,
+    [{ name: 'test', cmd: 'node --test test/', baselineMs: 1000, replaces: { name: 'test', cmd: 'npm test' } }], 'a replacement keeps its baseline');
+  assert.deepEqual(jobRules(cfg, { checks: [{ name: 'own', cmd: 'node own.js' }] }, MAIN).checks, [{ name: 'own', cmd: 'node own.js' }], 'no baselineMs key without one');
+  // Main's own entry, as every branch carries it in its copy of the file, is main's to govern: its value is not checked here.
+  for (const baselineMs of [0, null, 1.5]) {
+    const main = [{ name: 'test', cmd: 'npm test', baselineMs }];
+    assert.deepEqual(jobRules(cfg, { checks: main }, main), { checks: [], slop: null, error: null }, String(baselineMs));
+    assert.match(jobRules(cfg, { checks: [{ name: 'test', cmd: 'npm test', baselineMs: -1 }] }, main).error, /^checks\[0\]\.baselineMs /, 'a changed value is the branch\'s own');
+  }
 });
 
 // The Boundary probes of job 226: which branch check jobRules marks as a replacement, then decideReplacement's rule.
@@ -5987,6 +6033,38 @@ test('renderCheck writes one line per check, with counts and failing names', () 
   assert.equal(check({ pass: false, code: 1, out: RUN5 }), '- FAIL `node --test test/` (6m 5s). Exit code 1. Tests: 3 run, 2 passed, 0 failed, 1 cancelled. The failing test names could not be read; see the output below.');
   assert.equal(check({ out: RUN5 }), '- PASS `node --test test/` (6m 5s). Exit code 0. Tests: 3 run, 2 passed, 0 failed, 1 cancelled. The failing test names could not be read.');
   assert.equal(check({ cmd: 'npm run lint', ms: 3000, out: 'all good' }), '- PASS `npm run lint` (3s). Exit code 0. Test counts unavailable: the output has no node --test summary.');
+});
+
+test('renderCheck ignores baselineMs (#390)', () => {
+  const result = { cmd: 'npm test', pass: true, code: 0, ms: 5000, out: 'ok' };
+  assert.equal(renderCheck({ ...result, baselineMs: 1 }), renderCheck(result));
+});
+
+test('checkPace reads a check result against its baselineMs, first rule wins (#390)', () => {
+  assert.equal(SLOW_FACTOR, 2);
+  const none = { state: 'none', baselineMs: null };
+  const invalid = { state: 'invalid', baselineMs: null };
+  const at = (state) => ({ state, baselineMs: 600000 });
+  for (const [input, want] of [
+    [null, none], [[null], none], [undefined, none], [{ ms: 5 }, none], [{ ms: 5, baselineMs: null }, none], [{ ms: 5, baselineMs: undefined }, none],
+    [{ ms: 5, baselineMs: 0 }, invalid], [{ ms: 5, baselineMs: -1 }, invalid], [{ ms: 5, baselineMs: 1.5 }, invalid], [{ ms: 5, baselineMs: '600000' }, invalid],
+    [{ ms: 5, baselineMs: 9007199254740992 }, invalid], [{ ms: 5, baselineMs: NaN }, invalid], [{ ms: 5, baselineMs: true }, invalid], [{ ms: 99999999, baselineMs: 0 }, invalid],
+    [{ ms: 1200001, baselineMs: 600000 }, at('slow')], [{ ms: 1200000, baselineMs: 600000 }, at('within')], [{ ms: 1140000, baselineMs: 600000 }, at('within')],
+    [{ ms: 3, baselineMs: 1 }, { state: 'slow', baselineMs: 1 }],
+    [{ ms: 9007199254740991, baselineMs: 9007199254740991 }, { state: 'within', baselineMs: 9007199254740991 }],
+    [{ baselineMs: 600000 }, at('within')], [{ ms: NaN, baselineMs: 600000 }, at('within')], [{ ms: Infinity, baselineMs: 600000 }, at('within')], [{ ms: '9999999', baselineMs: 600000 }, at('within')],
+  ]) assert.deepEqual(checkPace(input), want, JSON.stringify(input) ?? String(input));
+});
+
+test('renderCheckPace lists only slow checks and ignored baselines, under ## Check timing (#390)', () => {
+  for (const odd of [null, [null], 'x', [], undefined, {}]) assert.equal(renderCheckPace(odd), '', String(odd));
+  assert.equal(renderCheckPace([{ cmd: 'npm test', set: 'main', ms: 1140000, baselineMs: 600000 }, { cmd: 'npm test', ms: 5 }]), '');
+  assert.equal(renderCheckPace([{ cmd: 'npm test', set: 'main', ms: 1260000, baselineMs: 600000 }]),
+    '## Check timing\n\n- `npm test` took 21m 0s, more than twice its baseline of 10m 0s. Not blocking.');
+  assert.equal(renderCheckPace([{ cmd: 'node own.js', set: 'job', ms: 5, baselineMs: 0 }]),
+    "## Check timing\n\n- `node own.js` (this job's config): baseline ignored, `baselineMs` must be a whole number of milliseconds above 0.");
+  assert.equal(renderCheckPace([{ cmd: 'npm\ntest', set: 'main', ms: 3000, baselineMs: 1000 }, null, { cmd: 7, ms: 3000, baselineMs: 1000 }]),
+    '## Check timing\n\n- `npm test` took 3s, more than twice its baseline of 1s. Not blocking.');
 });
 
 test('renderCheck prints the clean counts form only for a full passing run', () => {

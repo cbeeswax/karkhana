@@ -1282,6 +1282,38 @@ export function renderCheck({ cmd, pass, code, ms, out }) {
   return [line, '  Failing tests:', ...shown].join('\n');
 }
 
+/** A check is slow when its run took strictly more than this many times its `baselineMs`. */
+export const SLOW_FACTOR = 2;
+
+/**
+ * How a check result's time `ms` compares with its `baselineMs`: `none` (no baseline: not a plain object, or the key is
+ * missing, undefined or null), `invalid` (not a safe integer above 0), `slow` (a finite `ms` over SLOW_FACTOR times it)
+ * or `within` (otherwise, including an `ms` that is missing or not finite). Never throws.
+ */
+export function checkPace(input) {
+  if (!isPlain(input) || input.baselineMs === undefined || input.baselineMs === null) return { state: 'none', baselineMs: null };
+  const { baselineMs, ms } = input;
+  if (!Number.isSafeInteger(baselineMs) || baselineMs <= 0) return { state: 'invalid', baselineMs: null };
+  return { state: Number.isFinite(ms) && ms > SLOW_FACTOR * baselineMs ? 'slow' : 'within', baselineMs };
+}
+
+/**
+ * The `## Check timing` section of a gate file: one line per check result that checkPace finds slow or whose baseline
+ * it ignores, in input order. '' when there is no such line or `results` is not an array; never throws.
+ */
+export function renderCheckPace(results) {
+  if (!Array.isArray(results)) return '';
+  const lines = [];
+  for (const r of results) {
+    if (!isPlain(r) || typeof r.cmd !== 'string') continue;
+    const { state, baselineMs } = checkPace(r);
+    const name = `\`${r.cmd.replace(LINE_BREAKERS, ' ')}\`${r.set === 'job' ? " (this job's config)" : ''}`;
+    if (state === 'slow') lines.push(`- ${name} took ${formatDuration(r.ms)}, more than twice its baseline of ${formatDuration(baselineMs)}. Not blocking.`);
+    if (state === 'invalid') lines.push(`- ${name}: baseline ignored, \`baselineMs\` must be a whole number of milliseconds above 0.`);
+  }
+  return lines.length ? ['## Check timing', '', ...lines].join('\n') : '';
+}
+
 /** How much of a failed check's output the gate file shows: the first failures and the runner's summary. */
 export const CHECK_OUTPUT_LINES = { head: 40, tail: 80 };
 

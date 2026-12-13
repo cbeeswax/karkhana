@@ -51,6 +51,7 @@ import {
   charterGlobs,
   checkBuildNote,
   checkLogNames,
+  checkPace,
   checkReview,
   checkSpecCriteria,
   citationBlobPaths,
@@ -166,6 +167,7 @@ import {
   renderBriefs,
   renderCheck,
   renderCheckOutput,
+  renderCheckPace,
   renderCodeDecision,
   renderEvidence,
   renderFindings,
@@ -1548,6 +1550,9 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     sections.push(...output.slice(0, listedFailed.length));
     if (decisions.size) sections.push(`## Checks replaced by this job's config\n\n${own.checks.filter((c) => decisions.has(c)).map((c) => decisions.get(c).line).join('\n')}`);
     if (ownListed.length) sections.push(`## Checks (this job's config)\n\n${ownListed.map(renderCheck).join('\n')}`, ...output.slice(listedFailed.length));
+    // Information only: a check that took over twice its baselineMs, or whose baselineMs is ignored. Never a problem.
+    const pace = renderCheckPace([...listed, ...ownListed]);
+    if (pace) sections.push(pace);
     // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
     regression = regressionCheck(job, { gated, baseSha, nameStatus, stem: file.replace(/\.md$/, '') });
     if (!regression.decision.pass) problems.push(regression.decision.reason);
@@ -1569,13 +1574,18 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const head = `# ${title}, round ${job.round}: ${pass ? 'PASS' : 'FAIL'}\n\n${intro}Checked against ${job.baseRef} at ${baseSha.slice(0, 7)}.\n\nGated commit: ${gated}.\n\nDiff: ${scan.stats.files} files, +${scan.stats.added} -${scan.stats.removed}.`;
   writeJobFile(job, file, [head, pass ? '' : `## Must fix\n\n${problems.map((p) => `- ${p}`).join('\n')}`, ...sections].filter(Boolean).join('\n\n'));
 
+  // A check with a usable baseline keeps it in the record, and whether this run was slow against it.
+  const paceFields = (r) => {
+    const { state, baselineMs } = checkPace(r);
+    return state === 'slow' || state === 'within' ? { baselineMs, slow: state === 'slow' } : {};
+  };
   const testCounts = (out) => {
     const summary = summarizeTestOutput(out);
     if (!summary) return null;
     const { failing, ...counts } = summary;
     return counts;
   };
-  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
+  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...paceFields(r) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };
