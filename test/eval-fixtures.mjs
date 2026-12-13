@@ -67,3 +67,49 @@ export const RUN_A = {
   attemptsPerCase: 1, cases: hashed('h1'), attempts: RUN_INPUT.attempts, totals: summarizeEvalRun(RUN_INPUT),
 };
 export const RUN_B = { ...RUN_A, run: 'run-b', startedAt: '2026-12-02T00:00:00.000Z', attemptsPerCase: 2, cases: { ...RUN_A.cases, 'qa-clean': { ...RUN_A.cases['qa-clean'], hash: 'h2' } } };
+
+// Model trial fixtures (#159): three finished runs of the same four cases, three attempts each.
+export const TRIAL_CASES = {
+  'grill-clean': { hash: 'h-gc', stage: 'grill', kind: 'clean', agent: 'factory-grill', at: '2026-12-01T00:00:00.000Z', expected: [] },
+  'grill-demo': { hash: 'h-gd', stage: 'grill', kind: 'planted', agent: 'factory-grill', at: '2026-12-01T00:00:00.000Z', expected: ['missing-null-row', 'order-unstated'] },
+  'qa-clean': { hash: 'h-qc', stage: 'review', kind: 'clean', agent: 'factory-reviewer-qa', at: '2026-12-01T00:00:00.000Z', expected: [] },
+  'qa-demo': { hash: 'h-qd', stage: 'review', kind: 'planted', agent: 'factory-reviewer-qa', at: '2026-12-01T00:00:00.000Z', expected: ['pending-untested'] },
+};
+/** One attempt as finish writes it. `got` is [caught keys, false alarms, verdict right, status]; status defaults to scored. */
+export function trialAttempt(id, k, model, got) {
+  const [caught, alarms, right, status = 'scored'] = got;
+  return {
+    case: id, k, status, verdict: { expected: null, got: null, right },
+    caught, missed: TRIAL_CASES[id].expected.filter((key) => !caught.includes(key)), findings: caught.length + alarms, unmatched: 0, falseAlarms: alarms, formatProblems: 0,
+    identity: { agent: TRIAL_CASES[id].agent, model, cli: 'claude-code', cliVersion: '2.0.0', briefHash: `brief-${id}`, agentHash: `agent-${TRIAL_CASES[id].agent}`, overlayHash: 'overlay-1' },
+    tokens: null,
+  };
+}
+/** A finished run file of TRIAL_CASES; `rows` maps each case id to its three attempts' `got` (see trialAttempt). */
+export function trialRun(run, model, attemptModel, rows) {
+  const attempts = Object.keys(rows).flatMap((id) => rows[id].map((got, i) => trialAttempt(id, i + 1, attemptModel, got)));
+  return {
+    format: 1, run, startedAt: '2026-12-02T00:00:00.000Z', finishedAt: '2026-12-02T01:00:00.000Z', head: 'c'.repeat(40), dirty: false,
+    model, attemptsPerCase: 3, cases: TRIAL_CASES, attempts, totals: summarizeEvalRun({ cases: TRIAL_CASES, attempts }),
+  };
+}
+const TRIAL_BOTH = ['missing-null-row', 'order-unstated'];
+const TRIAL_QA = ['pending-untested'];
+export const TRIAL_BASE = trialRun('trial-opus', 'opus', 'claude-opus-5-5', {
+  'grill-clean': [[[], 0, true], [[], 1, false], [[], 0, true]],
+  'grill-demo': [[TRIAL_BOTH, 0, true], [TRIAL_BOTH, 0, true], [['missing-null-row'], 0, true]],
+  'qa-clean': [[[], 0, true], [[], 0, true], [[], 0, true]],
+  'qa-demo': [[TRIAL_QA, 0, true], [TRIAL_QA, 0, true], [TRIAL_QA, 0, true]],
+});
+export const TRIAL_CAND = trialRun('trial-sonnet', 'sonnet', 'claude-sonnet-5-5', {
+  'grill-clean': [[[], 0, true], [[], 0, true], [[], 0, true]],
+  'grill-demo': [[TRIAL_BOTH, 0, true], [TRIAL_BOTH, 0, true], [TRIAL_BOTH, 0, true]],
+  'qa-clean': [[[], 3, false], [[], 0, true], [[], 0, true]],
+  'qa-demo': [[TRIAL_QA, 0, true], [TRIAL_QA, 0, true], [TRIAL_QA, 0, true]],
+});
+export const TRIAL_LOSE = trialRun('trial-sonnet-b', 'sonnet', 'claude-sonnet-5-5', {
+  'grill-clean': [[[], 2, false], [[], 0, true], [[], 0, true]],
+  'grill-demo': [[['order-unstated'], 0, true], [TRIAL_BOTH, 0, false], [[], 0, false, 'unreadable']],
+  'qa-clean': [[[], 0, true], [[], 0, true], [[], 0, true]],
+  'qa-demo': [[TRIAL_QA, 0, true], [TRIAL_QA, 0, true], [TRIAL_QA, 0, true]],
+});

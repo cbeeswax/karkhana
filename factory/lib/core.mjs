@@ -10694,7 +10694,7 @@ export function evalCaseProblems(input) {
 /** Adds each count of `counts` to the same field of `into`. */
 const addCounts = (into, counts) => { for (const key of Object.keys(counts)) into[key] += counts[key]; };
 
-/** An eval run file as compareEvalRuns and renderEvalResults read it: format 1, a run name, cases and attempts. */
+/** An eval run file as compareEvalRuns, renderEvalResults and evalKeepsQuality read it: format 1, a run name, cases and attempts. */
 const isEvalRun = (r) => isPlain(r) && r.format === 1 && typeof r.run === 'string' && isPlain(r.cases) && Array.isArray(r.attempts);
 
 /** An eval run's numbers from `{ cases, attempts }`: totals, `byAttempt`, `byCase` and `byAgent`. An attempt counts when
@@ -10769,6 +10769,283 @@ export function compareEvalRuns(before, after) {
     return { comparable: !reasons.length, reasons, rows, totals: { before: total(b, before.run), after: total(a, after.run) } };
   } catch {
     return unreadable('before');
+  }
+}
+
+// ---------------------------------------------------------------- model trials (#159)
+
+/** The fewest and the most attempts per case a run may have to be one side of a model trial; `start` enforces the most. */
+export const EVAL_MIN_ATTEMPTS = 3;
+export const EVAL_MAX_ATTEMPTS = 10;
+/** Each model slot (a dotted path of `models`) and the agents it drives; `'reviewers'` means every factory-reviewer-* agent. */
+export const MODEL_SLOTS = Object.freeze({
+  intake: Object.freeze(['factory-intake']),
+  decompose: Object.freeze(['factory-decompose']),
+  design: Object.freeze(['factory-design']),
+  spec: Object.freeze(['factory-spec']),
+  grill: Object.freeze(['factory-grill']),
+  builder: Object.freeze(['factory-builder']),
+  approver: Object.freeze(['factory-approver', 'factory-retro']),
+  'reviewer.low': 'reviewers',
+  'reviewer.medium': 'reviewers',
+  'reviewer.high': 'reviewers',
+});
+const isValidCount = (n) => Number.isSafeInteger(n) && n >= 1 && n <= EVAL_MAX_ATTEMPTS;
+const isTrialCount = (n) => Number.isSafeInteger(n) && n >= EVAL_MIN_ATTEMPTS && n <= EVAL_MAX_ATTEMPTS;
+const TRIAL_SIDES = ['baseline', 'candidate'];
+
+/** The ids of a run's cases whose entry is a plain object with this agent, in code-unit order. */
+const casesOfAgent = (r, agent) => Object.keys(r.cases).filter((id) => isPlain(r.cases[id]) && r.cases[id].agent === agent).sort(byCodeUnit);
+
+/** One readable run's numbers for one agent: summarizeEvalRun over its cases and the attempts within its attemptsPerCase. */
+function trialNumbers(r, agent) {
+  const ids = casesOfAgent(r, agent);
+  const cases = {};
+  for (const id of ids) own(cases, id, () => r.cases[id]);
+  const n = r.attemptsPerCase;
+  const attempts = isValidCount(n) ? r.attempts.filter((a) => isPlain(a) && Number.isInteger(a.k) && a.k >= 1 && a.k <= n) : r.attempts;
+  const s = summarizeEvalRun({ cases, attempts });
+  const caughtByKey = {};
+  for (const id of ids) {
+    if (cases[id].kind !== 'planted' || !Object.hasOwn(s.byCase, id)) continue;
+    const caught = s.byCase[id].caught;
+    for (const key of Object.keys(caught)) own(caughtByKey, `${id}/${key}`, () => caught[key]);
+  }
+  const { caught, expected, falseAlarms, cleanAttempts, verdictsRight, verdicts, unreadable } = s;
+  return { caught, expected, falseAlarms, cleanAttempts, verdictsRight, verdicts, unreadable, caughtByKey };
+}
+
+/** A run's counted attempts: the first record of each common case and k (k within a valid attemptsPerCase), when it is
+ * scored or unreadable, ordered by case, then k. */
+function countedAttempts(r, common) {
+  const cap = isValidCount(r.attemptsPerCase) ? r.attemptsPerCase : Infinity;
+  const seen = new Set();
+  const out = [];
+  for (const a of r.attempts) {
+    if (!isPlain(a) || !common.includes(a.case) || !(Number.isSafeInteger(a.k) && a.k >= 1 && a.k <= cap)) continue;
+    const once = JSON.stringify([a.case, a.k]);
+    if (seen.has(once)) continue;
+    seen.add(once);
+    if (a.status === 'scored' || a.status === 'unreadable') out.push(a);
+  }
+  return out.sort((x, y) => byCodeUnit(x.case, y.case) || x.k - y.k);
+}
+
+/** Why two readable runs cannot make a model trial of `agent`: AC6 rules 2 to 7 of #159, in order. */
+function trialProblems(runs, agent, common) {
+  const reasons = [];
+  const [b, c] = runs;
+  const started = runs.map((r) => typeof r.model === 'string' && r.model !== '');
+  runs.forEach((r, i) => { if (!started[i]) reasons.push(`the ${TRIAL_SIDES[i]} run was not started with --model`); });
+  if (started[0] && started[1]) {
+    const [bl, cl] = [b.model.toLowerCase(), c.model.toLowerCase()];
+    if (bl.includes(cl) || cl.includes(bl)) reasons.push(`both runs are on model ${oneLine(b.model)}`);
+  }
+  const of = runs.map((r) => casesOfAgent(r, agent));
+  for (const id of [...new Set([...of[0], ...of[1]])].sort(byCodeUnit)) {
+    const inRun = of.map((ids) => ids.includes(id));
+    if (!inRun[0] || !inRun[1]) reasons.push(`case ${oneLine(id)} is in the ${TRIAL_SIDES[inRun[0] ? 0 : 1]} only`);
+    else if (!common.includes(id)) reasons.push(`case ${oneLine(id)} differs between the runs`);
+  }
+  if (!common.some((id) => b.cases[id].kind === 'planted')) reasons.push('the agent has no planted case in both runs');
+  if (!common.some((id) => b.cases[id].kind === 'clean')) reasons.push('the agent has no clean case in both runs');
+  runs.forEach((r, i) => {
+    const n = r.attemptsPerCase;
+    if (!(Number.isSafeInteger(n) && n >= EVAL_MIN_ATTEMPTS)) reasons.push(`the ${TRIAL_SIDES[i]} run does not have ${EVAL_MIN_ATTEMPTS} or more attempts per case`);
+    else if (n > EVAL_MAX_ATTEMPTS) reasons.push(`the ${TRIAL_SIDES[i]} run has more than ${EVAL_MAX_ATTEMPTS} attempts per case`);
+  });
+  if (isTrialCount(b.attemptsPerCase) && isTrialCount(c.attemptsPerCase) && b.attemptsPerCase !== c.attemptsPerCase) reasons.push('the runs have different numbers of attempts per case');
+  const counted = runs.map((r) => countedAttempts(r, common));
+  runs.forEach((r, i) => {
+    if (!isValidCount(r.attemptsPerCase)) return;
+    const have = new Set(counted[i].map((a) => JSON.stringify([a.case, a.k])));
+    for (const id of common) {
+      for (let k = 1; k <= r.attemptsPerCase; k++) if (!have.has(JSON.stringify([id, k]))) reasons.push(`attempt ${oneLine(id)}.${k} in the ${TRIAL_SIDES[i]} is not scored or unreadable`);
+    }
+  });
+  const all = [...counted[0], ...counted[1]];
+  const differs = (list, field) => list.some((a) => !isPlain(a.identity) || typeof a.identity[field] !== 'string') || new Set(list.map((a) => a.identity[field])).size > 1;
+  if (differs(all, 'agentHash')) reasons.push('the agent file differs between the runs or is not recorded');
+  if (differs(all, 'overlayHash')) reasons.push('the overlay differs between the runs or is not recorded');
+  if (differs(all, 'cli')) reasons.push('the command-line tool differs between the runs or is not recorded');
+  for (const id of common) if (differs(all.filter((a) => a.case === id), 'briefHash')) reasons.push(`the brief of case ${oneLine(id)} differs between the runs or is not recorded`);
+  runs.forEach((r, i) => {
+    if (typeof r.model !== 'string') return;
+    for (const a of counted[i]) {
+      const m = isPlain(a.identity) ? a.identity.model : undefined;
+      if (typeof m === 'string' && m !== 'unknown' && !m.toLowerCase().includes(r.model.toLowerCase())) reasons.push(`attempt ${oneLine(a.case)}.${a.k} in the ${TRIAL_SIDES[i]} ran on another model`);
+    }
+  });
+  return reasons;
+}
+
+/** Does a candidate eval run keep the quality of a baseline run for one agent? A model trial (#159): `not-comparable`
+ * unless the runs were started on two models over the same cases with 3 to 10 scored attempts each and the same agent
+ * file, overlay, command-line tool and briefs; otherwise `keeps` when the candidate catches every expected key at least
+ * as often, raises no more false alarms, gets no fewer verdicts right and has no more unreadable attempts. Never throws. */
+export function evalKeepsQuality(baseline, candidate, agent) {
+  const blank = { cases: [], planted: 0, clean: 0, attemptsPerCase: null, baseline: null, candidate: null };
+  try {
+    const runs = [baseline, candidate];
+    const readable = runs.map(isEvalRun);
+    const [bs, cs] = runs.map((r, i) => (readable[i] ? { run: r.run, model: typeof r.model === 'string' ? r.model : null, numbers: trialNumbers(r, agent) } : null));
+    const sides = { baseline: bs, candidate: cs };
+    if (!readable[0] || !readable[1]) {
+      return { outcome: 'not-comparable', reasons: TRIAL_SIDES.filter((_, i) => !readable[i]).map((side) => `the ${side} run is not readable`), ...blank, ...sides };
+    }
+    const [b, c] = runs;
+    const theirs = casesOfAgent(c, agent);
+    const common = casesOfAgent(b, agent).filter((id) => theirs.includes(id) && typeof b.cases[id].hash === 'string'
+      && b.cases[id].hash === c.cases[id].hash && b.cases[id].kind === c.cases[id].kind);
+    const n = isValidCount(b.attemptsPerCase) && b.attemptsPerCase === c.attemptsPerCase ? b.attemptsPerCase : null;
+    const shape = {
+      cases: common, planted: common.filter((id) => b.cases[id].kind === 'planted').length, clean: common.filter((id) => b.cases[id].kind === 'clean').length,
+      attemptsPerCase: n, ...sides,
+    };
+    const problems = trialProblems(runs, agent, common);
+    if (problems.length) return { outcome: 'not-comparable', reasons: problems, ...shape };
+    const [x, y] = [bs.numbers, cs.numbers];
+    const reasons = [];
+    for (const key of Object.keys(x.caughtByKey)) {
+      const got = Object.hasOwn(y.caughtByKey, key) ? y.caughtByKey[key] : 0;
+      if (got < x.caughtByKey[key]) reasons.push(`caught ${oneLine(key)} in ${got} of ${n} attempts, the baseline in ${x.caughtByKey[key]}`);
+    }
+    if (y.falseAlarms > x.falseAlarms) reasons.push(`raised ${y.falseAlarms} false alarm(s), the baseline ${x.falseAlarms}`);
+    if (y.verdictsRight < x.verdictsRight) reasons.push(`got ${y.verdictsRight} verdict(s) right, the baseline ${x.verdictsRight}`);
+    if (y.unreadable > x.unreadable) reasons.push(`had ${y.unreadable} unreadable attempt(s), the baseline ${x.unreadable}`);
+    return { outcome: reasons.length ? 'loses' : 'keeps', reasons, ...shape };
+  } catch {
+    return { outcome: 'not-comparable', reasons: ['the runs could not be read'], ...blank };
+  }
+}
+
+/** The run names a `modelEvidence` record points to, de-duplicated, in code-unit order. Never throws. */
+export function modelEvidenceRuns(evidence) {
+  try {
+    if (!isPlain(evidence)) return [];
+    const names = new Set();
+    for (const slot of Object.keys(evidence)) {
+      const entries = evidence[slot];
+      if (!Object.hasOwn(MODEL_SLOTS, slot) || !isPlain(entries)) continue;
+      for (const agent of Object.keys(entries)) {
+        for (const side of TRIAL_SIDES) {
+          const name = ownField(entries[agent], side);
+          if (typeof name === 'string' && EVAL_ID.test(name)) names.add(name);
+        }
+      }
+    }
+    return [...names].sort(byCodeUnit);
+  } catch {
+    return [];
+  }
+}
+
+/** A slot's model read from `models`: a string or null. */
+function slotModel(models, slot) {
+  const v = slot.startsWith('reviewer.') ? ownField(ownField(models, 'reviewer'), slot.slice('reviewer.'.length)) : ownField(models, slot);
+  return typeof v === 'string' ? v : null;
+}
+
+/** A model trial's `supports` and `why`, from its result and the slot's model `M`. */
+function trialSupport(result, M) {
+  if (result.outcome === 'not-comparable') return { supports: false, why: `not comparable: ${result.reasons.join('; ')}` };
+  const [bm, cm] = [result.baseline.model, result.candidate.model];
+  const keeps = result.outcome === 'keeps';
+  if (M === bm) return { supports: true, why: `on the baseline model; ${oneLine(cm)} ${keeps ? 'also kept' : 'lost'} quality` };
+  if (M === cm) return { supports: keeps, why: `${oneLine(cm)} ${keeps ? 'kept' : 'lost'} quality against ${oneLine(bm)}` };
+  return { supports: false, why: `the slot's model ${M === null ? '-' : oneLine(M)} is neither run's model` };
+}
+
+/** Every model slot with its model, the agents it drives, the model trials recorded for it in `modelEvidence` and its
+ * status (backed, partly-backed, untried, no-eval or unsupported), plus the record's problems. Input:
+ * `{ models, evidence, runs, agents, caseAgents }`. Never throws. */
+export function modelEvidenceReport(input) {
+  try {
+    if (!isPlain(input)) return { ok: false, problems: ['the report input is not an object'], slots: [], unslotted: [] };
+    const plainField = (key) => (isPlain(ownField(input, key)) ? ownField(input, key) : {});
+    const strings = (key) => (Array.isArray(ownField(input, key)) ? ownField(input, key).filter((s) => typeof s === 'string') : []);
+    const models = plainField('models');
+    const runs = plainField('runs');
+    const agents = [...new Set(strings('agents'))].sort(byCodeUnit);
+    const caseAgents = strings('caseAgents');
+    const drives = (slot) => (MODEL_SLOTS[slot] === 'reviewers' ? agents.filter((a) => a.startsWith('factory-reviewer-')) : [...MODEL_SLOTS[slot]]);
+    const problems = [];
+    const raw = ownField(input, 'evidence');
+    if (raw !== undefined && !isPlain(raw)) problems.push('modelEvidence must be an object');
+    const evidence = isPlain(raw) ? raw : {};
+    const entriesOf = {};
+    for (const slot of Object.keys(evidence).sort(byCodeUnit)) {
+      const at = `modelEvidence.${oneLine(slot)}`;
+      if (!Object.hasOwn(MODEL_SLOTS, slot)) { problems.push(`${at} is not a model slot`); continue; }
+      const entries = evidence[slot];
+      if (!isPlain(entries)) { problems.push(`${at} must be an object`); continue; }
+      for (const agent of Object.keys(entries).sort(byCodeUnit)) {
+        const where = `${at}.${oneLine(agent)}`;
+        const e = entries[agent];
+        const bad = TRIAL_SIDES.find((side) => !(typeof ownField(e, side) === 'string' && EVAL_ID.test(e[side])));
+        const problem = !drives(slot).includes(agent) ? `${where}: ${oneLine(slot)} does not drive this agent`
+          : !hasKeys(e, TRIAL_SIDES) ? `${where} must hold exactly baseline and candidate`
+            : bad ? `${where}.${bad} must be a run name`
+              : e.baseline === e.candidate ? `${where}: baseline and candidate must be different runs` : null;
+        if (problem) problems.push(problem);
+        else own(entriesOf, slot, () => []).push({ agent, baseline: e.baseline, candidate: e.candidate });
+      }
+    }
+    const run = (name) => (Object.hasOwn(runs, name) ? runs[name] : null);
+    const slots = Object.keys(MODEL_SLOTS).map((slot) => {
+      const model = slotModel(models, slot);
+      const driven = drives(slot);
+      const measured = driven.filter((a) => caseAgents.includes(a));
+      const trials = (Object.hasOwn(entriesOf, slot) ? entriesOf[slot] : []).map(({ agent, baseline, candidate }) => {
+        const result = evalKeepsQuality(run(baseline), run(candidate), agent);
+        return { agent, baseline, candidate, result, ...trialSupport(result, model) };
+      });
+      const supported = new Set(trials.filter((t) => t.supports).map((t) => t.agent));
+      const unbacked = driven.some((a) => !supported.has(a));
+      const onCandidate = trials.some((t) => t.supports && t.result.candidate.model === model);
+      const status = trials.some((t) => !t.supports) || (onCandidate && unbacked) ? 'unsupported'
+        : driven.length && !unbacked ? 'backed'
+          : supported.size ? 'partly-backed'
+            : measured.length ? 'untried' : 'no-eval';
+      return { slot, model, agents: driven, measured, status, trials };
+    });
+    const onSlot = new Set(slots.flatMap((s) => s.agents));
+    const unslotted = agents.filter((a) => !onSlot.has(a) && !a.startsWith('factory-reviewer-'));
+    return { ok: !problems.length && !slots.some((s) => s.status === 'unsupported'), problems, slots, unslotted };
+  } catch {
+    return { ok: false, problems: ['the model evidence could not be read'], slots: [], unslotted: [] };
+  }
+}
+
+/** One model trial of the report as the text of an Evidence cell. */
+function trialText(t) {
+  const r = t.result;
+  if (r.outcome === 'not-comparable') return `${t.agent}: ${t.baseline} to ${t.candidate}, ${t.why}`;
+  const [b, c] = [r.baseline.numbers, r.candidate.numbers];
+  return `${t.agent}: ${t.baseline} (${r.baseline.model}) to ${t.candidate} (${r.candidate.model}), ${r.outcome === 'keeps' ? 'keeps' : 'loses'} quality: `
+    + `caught ${b.caught} to ${c.caught} of ${b.expected}, false alarms ${b.falseAlarms} to ${c.falseAlarms}, verdicts right ${b.verdictsRight} to ${c.verdictsRight} of ${b.verdicts}, `
+    + `unreadable ${b.unreadable} to ${c.unreadable}; ${r.cases.length} cases (${r.planted} planted, ${r.clean} clean), ${r.attemptsPerCase} attempts each; ${t.why}`;
+}
+
+/** modelEvidenceReport's result as the Markdown `node evals/eval.mjs models` prints; '' for anything else. Never throws. */
+export function renderModelEvidence(report) {
+  try {
+    if (!isPlain(report) || !Array.isArray(report.slots) || !Array.isArray(report.problems) || !Array.isArray(report.unslotted)) return '';
+    const evidence = (s) => {
+      const trials = Array.isArray(s.trials) ? s.trials : [];
+      const agents = Array.isArray(s.agents) ? s.agents : [];
+      const measured = Array.isArray(s.measured) ? s.measured : [];
+      if (!trials.length) return measured.length ? `no trial; eval cases for ${measured.join(', ')}` : 'no eval';
+      const supported = new Set(trials.filter((t) => t.supports === true).map((t) => t.agent));
+      const missing = agents.filter((a) => !supported.has(a)).length;
+      return [...trials.map(trialText), ...(supported.size && missing ? [`no supporting trial for ${missing} of ${agents.length} agents`] : [])].join(' / ');
+    };
+    const rows = report.slots.filter(isPlain).map((s) => evalRow([s.slot, typeof s.model === 'string' ? s.model : '-', s.status, evidence(s)]));
+    const problems = report.problems.length ? ['Problems in modelEvidence:', ...report.problems.map((p) => `- ${oneLine(String(p))}`), ''] : [];
+    const unslotted = report.unslotted.length ? report.unslotted.map((a) => oneLine(String(a))).join(', ') : 'none';
+    return `${['## Model evidence', '', '| Stage | Model | Status | Evidence |', '|---|---|---|---|', ...rows, '', ...problems, `Agents on no slot: ${unslotted}.`].join('\n')}\n`;
+  } catch {
+    return '';
   }
 }
 
