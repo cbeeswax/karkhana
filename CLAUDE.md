@@ -20,7 +20,7 @@ This repository is the factory itself: a Claude Code skill, a set of subagents, 
 - `factory/bin/collect.mjs`, `skills.mjs`, `guard.mjs`, `checks.mjs`, `factory/dashboard/`: the collector, the skills installer, the secret-blocking hook, the checks runner, the dashboard.
 - `test/`: `core.test.mjs` for the pure logic, `job.test.mjs` for the lifecycle against real throwaway git repositories (run in four shards, `job.test.mjs` plus `job-shard-1` to `job-shard-3`, so running `job.test.mjs` alone runs only one quarter of them), `bench.test.mjs` for the benchmark's ratchet, and `tools/mermaid-oracle.mjs`, which agents run to ask mermaid 11.17.2 whether a diagram parses (it downloads mermaid and jsdom into the system temp folder on first use; `npm test` never runs it and projects never receive it).
 - `bench/`: the seeded-defect benchmark (not installed into projects). Cases in `bench/cases/`, the one seam over factory code in `bench/adapter.mjs`, the generated `bench/SCORECARD.md` and `bench/scorecard.json`, and the floor they may not fall below in `bench/floor.json`.
-- `evals/`: the agent eval set (not installed into projects). Cases cut from past jobs in `evals/cases/`, the runner `evals/eval.mjs`, committed runs in `evals/runs/` and the generated `evals/RESULTS.md`. `npm test` checks the cases; only `/factory eval` runs agents on them.
+- `evals/`: the agent eval set (not installed into projects). Cases cut from past jobs in `evals/cases/`, the runner `evals/eval.mjs`, committed runs in `evals/runs/` and the generated `evals/RESULTS.md`. `npm test` checks the cases and the model evidence; only `/factory eval` runs agents on them.
 
 ## Working here
 
@@ -32,7 +32,7 @@ This repository is the factory itself: a Claude Code skill, a set of subagents, 
 - Scripts must work on Windows, macOS and Linux: use `execFileSync` with argument arrays, never string-built shell commands, except for user-configured check commands.
 - Test fixtures that look like credentials are assembled at runtime from pieces, so secret scanners (including this factory's own) do not flag the repository.
 - A change to the gate, routing, approval rules or briefs must move a scorecard number or add a case to `bench/cases/`, and its pull request description states the before and after numbers. Run `npm run bench` and commit `bench/SCORECARD.md` and `bench/scorecard.json`.
-- A change to an agent file, a model in `models` or the briefs can show its effect on the finding agents: run `/factory eval` before and after, and put `node evals/eval.mjs compare <before> <after>` in the pull request description.
+- A change to an agent file, a model in `models` or the briefs can show its effect on the finding agents: run `/factory eval` before and after, and put `node evals/eval.mjs compare <before> <after>` in the pull request description. A model change for a measured stage (its `models` entry, `DEFAULT_CONFIG.models` and the `model:` lines its agents' files carry, as the factory skill's Eval runs step 5 lists them) needs a model trial recorded under `modelEvidence` in which the new model kept quality for every agent the stage drives; `node evals/eval.mjs models` must then report the stage as backed.
 
 ## Software factory
 
