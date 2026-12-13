@@ -45,6 +45,11 @@ const CREDENTIALS = {
 const PATTERNS = { 'ts-ignore': ['@ts-', 'ignore'], 'it-skip': ['it.', 'skip('], 'lint-disable': ['eslint-', 'disable'], 'empty-catch': ['catch (err) {', '}'] };
 
 export const credential = (kind) => CREDENTIALS[kind]();
+
+// The glob factory/factory.config.json lists under slop.generated for recorded eval case fixtures (#360); the test
+// 'eval case fixtures count apart in the repository config, and the credential scan still reads them (#360)' in
+// test/bench.test.mjs keeps the two in step.
+export const EVAL_FIXTURES = 'evals/cases/**';
 export const pattern = (kind) => PATTERNS[kind].join('');
 
 // The "## Sections checked" table `grill` needs in every spec check file (E9.12): one readable row, then a blank line.

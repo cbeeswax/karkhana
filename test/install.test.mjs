@@ -31,12 +31,14 @@ const install = (dir) => execFileSync(process.execPath, [installer, dir, '--no-l
 test('a new install gets the default lesson cap, not the cap this repository sets for itself', () => {
   const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
   assert.equal(own.memory.maxLessonsInBrief, 40);
+  assert.ok(own.slop.generated.includes('evals/cases/**'));
   withRepo((dir) => {
     install(dir);
     const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.memory.maxLessonsInBrief, DEFAULT_CONFIG.memory.maxLessonsInBrief);
     assert.equal(cfg.memory.promoteAfter, own.memory.promoteAfter);
     assert.deepEqual([cfg.checks, cfg.slop.ignorePaths], [[], []]);
+    assert.deepEqual(cfg.slop.generated, own.slop.generated.filter((g) => g !== 'evals/cases/**'));
   });
 });
 

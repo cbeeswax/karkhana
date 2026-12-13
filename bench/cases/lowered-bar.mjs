@@ -1,4 +1,4 @@
-import { defineCase as c, fileDiff as d, fixture as f, pattern } from '../fixture.mjs';
+import { EVAL_FIXTURES, defineCase as c, fileDiff as d, fixture as f, pattern } from '../fixture.mjs';
 
 const test = 'test/parse.test.js';
 const hexRule = { slop: { rules: [{ name: 'no-hex-colour', pattern: '#[0-9a-fA-F]{3,8}\\b', paths: ['src/**/*.css'], message: 'Use a design token', severity: 'block' }] } };
@@ -12,6 +12,7 @@ export default [
   c('lowered-bar/clean-docs-mention-suppression', 'clean', 'Docs tell readers never to suppress a lint rule', f(d('docs/style.md', { add: [`Never use \`${pattern('lint-disable')}\` to get past the linter.`] }))),
   c('lowered-bar/clean-readme-mention-suppression', 'clean', 'The root README tells readers never to suppress a lint rule', f(d('README.md', { add: [`Never use \`${pattern('lint-disable')}\` to get past the linter.`] }))),
   c('lowered-bar/suppression-in-docs-code', 'block', 'A lint rule is silenced in a code example under docs/', f(d('docs/examples/setup.js', { add: [`// ${pattern('lint-disable')}-next-line no-console`, "console.log('ready');"] }))),
+  c('lowered-bar/clean-suppression-in-eval-case', 'clean', 'A recorded eval case patch holds a suppression comment the project counts apart', f(d('evals/cases/qa-x-r1/change.patch', { status: 'A', add: [`// ${pattern('lint-disable')}-next-line no-console`, "console.log('ready');"] }), { slop: { generated: [EVAL_FIXTURES] } })),
   c('lowered-bar/clean-renamed-test', 'clean', 'A test file is renamed without changes', f(d(test, { status: 'R', from: 'test/old.test.js' }))),
   c('lowered-bar/swallowed-error', 'flag', 'An error is caught and ignored', f(d('src/load.js', { add: ['try {', '  config = read(path);', `} ${pattern('empty-catch')}`] }))),
   c('lowered-bar/snapshot-without-test', 'flag', 'A snapshot is rewritten with no test change', f(snapshot)),

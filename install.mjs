@@ -78,6 +78,8 @@ if (!existsSync(join(target, 'factory/factory.config.json'))) {
   const cfg = JSON.parse(readFileSync(join(src, 'factory/factory.config.json'), 'utf8'));
   cfg.checks = [];
   cfg.slop.ignorePaths = [];
+  // This repository counts its recorded eval case fixtures apart; a new project has no such folder of the factory's.
+  cfg.slop.generated = cfg.slop.generated.filter((g) => g !== 'evals/cases/**');
   cfg.memory.maxLessonsInBrief = DEFAULT_CONFIG.memory.maxLessonsInBrief; // this repository raises its own cap; a new project starts at the default
   delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)
   delete cfg.probes; // this repository opts into the JavaScript-only Never throws check (lesson L78), the Docs that change check (lesson L51) and the Known gaps check (lesson L119); a new project starts with all three off

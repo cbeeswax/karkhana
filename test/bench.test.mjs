@@ -15,7 +15,7 @@ import {
   scanDiff,
   scanSecrets,
 } from '../factory/lib/core.mjs';
-import { credential, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mjs';
+import { EVAL_FIXTURES, credential, declarations, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mjs';
 import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mjs';
 import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mjs';
 import { buildScorecard, compareToFloor, loadCases, measureCosts, readCommitted, renderFloor, renderJson, replayHistory, runBench, scoreCase, staleProblems, validateCases } from '../bench/bench.mjs';
@@ -597,6 +597,54 @@ test('the repository config ignores bench/ and keeps the default generated files
   const slop = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(root, 'factory', 'factory.config.json'), 'utf8'))).slop;
   assert.deepEqual(slop.ignorePaths, ['factory/lib/core.mjs', 'bench/**']);
   for (const g of [...DEFAULT_CONFIG.slop.generated, 'bench/SCORECARD.md', 'bench/scorecard.json']) assert.ok(slop.generated.includes(g), g);
+});
+
+test('eval case fixtures count apart in the repository config, and the credential scan still reads them (#360)', () => {
+  const cfg = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(root, 'factory', 'factory.config.json'), 'utf8')));
+  assert.ok(cfg.slop.generated.includes(EVAL_FIXTURES));
+  assert.ok(!cfg.slop.ignorePaths.includes(EVAL_FIXTURES));
+  const scan = (...parts) => {
+    const fx = fixture(...parts);
+    return scanDiff(fx.diff, fx.nameStatus, cfg);
+  };
+  const patch = 'evals/cases/qa-x-r1/change.patch';
+  const oneFixture = fileDiff(patch, { status: 'A', add: declarations(2000) });
+  // AC2: fixtures add nothing toward the size limits.
+  const big = scan(oneFixture);
+  assert.deepEqual([big.stats, big.blocking, big.findings], [{ files: 1, added: 0, removed: 0 }, false, []]);
+  const two = scan(fileDiff('evals/cases/a-r1/change.patch', { status: 'A', add: declarations(1000) }), fileDiff('evals/cases/b-r1/inputs/spec.md', { status: 'A', add: declarations(1000) }));
+  assert.deepEqual([two.stats, two.findings], [{ files: 2, added: 0, removed: 0 }, []]);
+  // AC3: no slop finding reads a fixture, while the same lines in code still block.
+  const suppressed = ['// ' + pattern('lint-disable') + '-next-line no-console', "console.log('ready');"];
+  assert.deepEqual(scan(fileDiff(patch, { status: 'A', add: suppressed })).findings, []);
+  const code = scan(fileDiff('src/x.js', { status: 'A', add: suppressed })).findings;
+  assert.deepEqual(code.map((f) => [f.rule, f.file, f.line, f.blocking]), [['lint-suppression', 'src/x.js', 1, true]]);
+  // AC4: the credential scan still reads every added line of a fixture.
+  const spec = 'evals/cases/qa-x-r1/inputs/spec.md';
+  const leaked = scan(fileDiff(spec, { status: 'A', add: ["accessKeyId: '" + credential('aws') + "'"] }));
+  assert.deepEqual(leaked.findings.map((f) => [f.kind, f.rule, f.file, f.line, f.severity, f.blocking]), [['secret', 'aws-access-key', spec, 1, 'block', true]]);
+  assert.equal(leaked.stats.added, 0);
+  // AC5: every other path counts as before.
+  assert.deepEqual([scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) })).stats.added, scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) })).findings], [10, []]);
+  for (const path of ['src/app.js', 'docs/evals/cases/a-r1/change.patch', 'Evals/Cases/a-r1/change.patch', 'evals/casesx/a-r1/change.patch', 'evals/eval.mjs', 'evals/runs/r.json']) {
+    const r = scan(fileDiff(path, { add: declarations(2000) }));
+    assert.equal(r.stats.added, 2000, path);
+    assert.deepEqual(r.findings.map((f) => [f.rule, f.blocking, f.detail]), [['diff-too-large', true, '2000 changed lines, over the ceiling of 1600 (target 800). Split the work or cut scope.']], path);
+  }
+  // AC7: the benchmark cases, and the signals each clean case fires once its exemption is gone.
+  const signals = (fx) => evaluate(fx).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const byId = (id) => cases.find((c) => c.id === id).fixture;
+  const withoutSlop = (id) => {
+    const { slop, ...rest } = byId(id);
+    assert.deepEqual(slop, { generated: [EVAL_FIXTURES] }, id);
+    return rest;
+  };
+  assert.deepEqual(signals(byId('oversized-diff/clean-eval-case-fixture')), []);
+  assert.deepEqual(signals(byId('lowered-bar/clean-suppression-in-eval-case')), []);
+  assert.deepEqual(byId('credential/eval-case-fixture').slop, { generated: [EVAL_FIXTURES] });
+  assert.deepEqual(signals(byId('credential/eval-case-fixture')), ['gate:block:aws-access-key']);
+  assert.deepEqual(signals(withoutSlop('oversized-diff/clean-eval-case-fixture')), ['gate:block:oversized-new-file', 'gate:block:diff-too-large', 'routing:reviewer:simplification:reroute-size']);
+  assert.deepEqual(signals(withoutSlop('lowered-bar/clean-suppression-in-eval-case')), ['gate:block:lint-suppression']);
 });
 
 test('generated bench files check out as the LF bytes the benchmark writes, so a run that changes nothing leaves the tree clean', () => {

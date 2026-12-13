@@ -54,7 +54,7 @@
       "factory/lib/core.mjs",
       "bench/**"
     ],
-    "generated": ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "**/*.lock", "**/*.snap", "**/dist/**", "**/*.min.*", "bench/SCORECARD.md", "bench/scorecard.json"]
+    "generated": ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "**/*.lock", "**/*.snap", "**/dist/**", "**/*.min.*", "bench/SCORECARD.md", "bench/scorecard.json", "evals/cases/**"]
   },
   "collect": {
     "label": "factory:triage",
