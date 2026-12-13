@@ -396,13 +396,42 @@ test("each stack-preset-rails case fires only the preset's signals, and the clea
   }
 });
 
+test("each stack-preset-django case fires only the preset's signals, and the clean twins fire nothing (#369)", () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const human = ['approval:human:protected-path', 'approver:human:approver-skipped'];
+  const flagged = (id) => [`gate:flag:django-migration-${id}`, ...human];
+  const expected = {
+    'raw-sql': flagged('raw-sql'),
+    'non-atomic': flagged('non-atomic'),
+    'state-split': flagged('state-split'),
+    'clean-model-file': [],
+    'clean-outside-migrations': [],
+    'clean-add-field': human,
+    'clean-no-stack': human,
+    'clean-no-django': human,
+    'clean-no-manage': human,
+  };
+  const own = cases.filter((c) => c.class === 'stack-preset-django');
+  assert.deepEqual(own.map((c) => c.id.split('/')[1]).sort(), Object.keys(expected).sort());
+  for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
+  for (const c of cases.filter((x) => x.class !== 'stack-preset-django')) {
+    assert.ok(!evaluate(c.fixture).signals.some((s) => s.rule.startsWith('django-migration-')), c.id);
+  }
+  const django = stackConfig(cases.find((c) => c.id === 'stack-preset-django/raw-sql').fixture.stack);
+  assert.deepEqual(django.slop.rules.map((r) => r.name), ['django-migration-raw-sql', 'django-migration-non-atomic', 'django-migration-state-split']);
+  assert.deepEqual(django.approval.escalatePaths, BENCH_CONFIG.approval.escalatePaths);
+});
+
 test('each planted case that carries stack facts is detected only because of them (#368)', () => {
   const scores = (c) => {
     const { stack, ...rest } = c.fixture;
     return [scoreCase(c, evaluate(c.fixture)), scoreCase(c, evaluate(rest))];
   };
   const planted = cases.filter((c) => c.expect !== 'clean' && Object.hasOwn(c.fixture, 'stack'));
-  assert.deepEqual(planted.map((c) => c.id).sort(), ['migration', 'safety-assured', 'schema', 'second-database'].map((id) => `stack-preset-rails/${id}`));
+  const plantedIn = (cls) => planted.filter((c) => c.class === cls).map((c) => c.id).sort();
+  assert.deepEqual(plantedIn('stack-preset-rails'), ['migration', 'safety-assured', 'schema', 'second-database'].map((id) => `stack-preset-rails/${id}`));
+  assert.deepEqual(plantedIn('stack-preset-django'), ['non-atomic', 'raw-sql', 'state-split'].map((id) => `stack-preset-django/${id}`));
+  assert.equal(planted.length, 7);
   for (const c of planted) assert.deepEqual(scores(c), ['detected', 'missed'], c.id);
   const rails = cases.find((c) => c.id === 'stack-preset-rails/migration').fixture.stack;
   const defaultPath = defineCase('stack-preset-rails/default-path', 'human', 'A default protected path', fixture(fileDiff('db/migrations/20240101000000_add_email_to_users.rb', { status: 'A', add: ['x'] }), { job: { surfaces: ['logic', 'data'] }, stack: rails }));

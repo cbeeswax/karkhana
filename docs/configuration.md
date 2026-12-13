@@ -71,7 +71,7 @@ Everything is in `factory/factory.config.json`.
 
 ## Checks
 
-`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails project gets them from the [stack preset](#stack-presets). For example:
+`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails or Django project gets them from the [stack preset](#stack-presets). For example:
 
 ```json
 "checks": [
@@ -88,7 +88,7 @@ A job's branch may change `checks` in its own `factory/factory.config.json`. Its
 
 ## Stack presets
 
-When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there is one preset, Ruby on Rails.
+When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are two presets, Ruby on Rails and Django.
 
 A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.rules`) keeps every entry it had and gains the preset's entries that are not already in it; settings inside an object are merged one by one; any other value is replaced.
 
@@ -108,6 +108,23 @@ A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.r
 | `slop.rules` | `strong-migrations-bypass`: a `flag` on an added line holding `safety_assured` under the migration folders | the project uses `strong_migrations` |
 
 Every command runs through `bundle exec`, so each job's worktree needs Ruby and Bundler, and the test checks need the database `config/database.yml` names to be reachable from it (checks inherit the environment, so a database URL in an environment variable works). With a server database such as PostgreSQL every job's worktree uses the same test database, so set `concurrency` to 1 or name the database from an environment variable. strong_migrations gets no check of its own: it acts only while a migration runs, and migrations already go to a human. Rails views (`app/views/**/*.erb`) do not reach the UI reviewer unless you add `app/views/**` to `surfacePaths.ui`.
+
+**Django** is detected when `manage.py` exists at the root and the project depends on `django`. A package counts as a dependency when one of these root files names it, compared in lower case with each run of `-`, `_` and `.` read as one `-`: `requirements.txt` or `requirements-dev.txt` (an uncommented requirement line), `pyproject.toml` (an entry of a multi-line `dependencies` array under `[project]` or of an array under `[project.optional-dependencies]`, or a key of a `[tool.poetry.dependencies]`, `[tool.poetry.dev-dependencies]` or `[tool.poetry.group.<name>.dependencies]` table), `Pipfile` (a bare key under `[packages]` or `[dev-packages]`), or `poetry.lock` or `uv.lock` (a line that is exactly `name = "<package>"`). Any of these files counts, so a dev dependency only the lock file lists is seen. A Django project in a subfolder is not detected.
+
+Commands run through the installer the files show, the first that applies: `uv.lock` means uv, `poetry.lock` Poetry, `Pipfile` Pipenv, and `requirements.txt` or `requirements-dev.txt` pip. With none of them, commands run with `python`.
+
+| Setting | Added | Only when |
+|---|---|---|
+| `setup` | `uv sync --locked`, `poetry install --no-root`, `pipenv sync --dev`, or `python -m pip install` with `-r requirements.txt` and `-r requirements-dev.txt` for each that exists | the files show an installer |
+| `checks` | `ruff`: `ruff check` through the installer (`uv run --locked ruff check`, `poetry run ruff check`, `pipenv run ruff check`, else `python -m ruff check`) | the project depends on `ruff` |
+| `checks` | `ruff`: `ruff check` | no `ruff` dependency, but `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` table in `pyproject.toml` |
+| `checks` | `pytest`: `pytest` through the installer (`uv run --locked pytest`, `poetry run pytest`, `pipenv run pytest`, else `python -m pytest`) | the project depends on `pytest` or `pytest-django` |
+| `checks` | `test`: `python manage.py test --noinput`, after `uv run --locked`, `poetry run` or `pipenv run` with those installers | no pytest |
+| `regression` | the pytest command with `{files}` on `**/test_*.py`, `**/*_test.py`, `**/tests.py` | the `pytest` check was added |
+| `slop.rules` | `django-migration-raw-sql` (`RunSQL(`), `django-migration-non-atomic` (`atomic = False`) and `django-migration-state-split` (`SeparateDatabaseAndState(`): each a `flag` on an added line of a `.py` file directly inside a `migrations` folder | always |
+| `approval.escalatePaths` | nothing | the default `**/migrations/**` already sends every app's migrations to a human |
+
+Each job's worktree needs Python and the installer, and the test checks need the database the Django settings name to be reachable from it (checks inherit the environment). With pip the setup installs into whichever Python is active, so run the factory inside a virtual environment. The setup installs only what the installer installs by default, so a package listed only in `[project.optional-dependencies]`, in an optional Poetry group or, with pip, in `pyproject.toml` is missing when the checks run, and a pytest or ruff dependency listed only in a file the preset does not read, such as `requirements-test.txt`, is not seen, so the project gets Django's test runner or no ruff check. Django and pytest-django create one test database for every worktree, and `--noinput` lets one run drop another's, so with a server database set `concurrency` to 1 or name the test database from an environment variable. Without pytest there is no regression command, because Django's test runner takes module names, not file paths. Django's default test module `tests.py` is not a test file to the slop scan unless you add `**/tests.py` to `slop.testPaths`.
 
 ## Project slop rules
 
