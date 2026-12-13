@@ -12,7 +12,8 @@
   "checks": [
     {
       "name": "test",
-      "cmd": "npm test"
+      "cmd": "npm test",
+      "baselineMs": 670000
     }
   ],
   "regression": { "cmd": "node scripts/regression-test.mjs {files}", "paths": ["test/*.test.mjs"] },
