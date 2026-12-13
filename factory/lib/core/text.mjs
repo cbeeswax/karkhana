@@ -1,0 +1,820 @@
+// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+import {
+  BRIEF_ROLES,
+  DEFAULT_CONFIG,
+  LESSON_AGENTS,
+  SURFACES,
+} from './config.mjs';
+import { isPlain } from './paths.mjs';
+import { readable } from './review.mjs';
+import { own } from './spend.mjs';
+import {
+  RECURRENCE_PATHS_SHOWN,
+  recurrencePaths,
+  recurrenceTitle,
+  recurrenceUrl,
+} from './recurrence.mjs';
+import { designTriggerText } from './plan.mjs';
+import {
+  AGENT_LABEL,
+  ATLAS_POINTER,
+  NOTES_POINTER,
+  NOTE_ROLES,
+  charterLines,
+  countable,
+  earlierLines,
+  inlineCode,
+  isArchived,
+  isCount,
+  lessonLines,
+  lessonsToPromote,
+  promotionOf,
+  promotionTicket,
+  scopeLines,
+  selectLessons,
+  waitingLessonsFor,
+  waitingLines,
+} from './memory.mjs';
+import { codeSpans } from './spec-checks.mjs';
+import { at } from './context.mjs';
+import { timeOf } from './grill.mjs';
+
+// ---------------------------------------------------------------- what people and agents see of a recurrence (#112)
+
+const RECURRENCE_OUTCOMES = ['merged', 'rejected', 'split'];
+const RECURRENCE_LINKS = new Map([['issue', 'the same issue'], ['source', 'the same Factory-Source key'], ['parent', 'a split of the same bug'], ['files', 'shared files']]);
+const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/;
+const timesWord = (n) => `${n} time${n === 1 ? '' : 's'}`;
+
+/**
+ * One stored recurrence entry as the brief and the comment show it, its title, url and paths bounded as when they were
+ * stored and at most 20 paths, or null when it is not a plain object with a string id.
+ */
+function shownRecurrenceEntry(e) {
+  if (!isPlain(e) || typeof e.id !== 'string') return null;
+  const pr = countable(e.pr) ? e.pr : null;
+  return {
+    id: e.id,
+    title: recurrenceTitle(e.title),
+    issue: countable(e.issue) ? e.issue : null,
+    pr,
+    prUrl: pr !== null ? recurrenceUrl(e.prUrl) : null,
+    outcome: RECURRENCE_OUTCOMES.includes(e.outcome) ? e.outcome : null,
+    day: typeof e.at === 'string' && DAY.test(e.at) ? e.at.slice(0, 10) : null,
+    link: Array.isArray(e.link) ? e.link.filter((w) => RECURRENCE_LINKS.has(w)) : [],
+    paths: Array.isArray(e.paths) ? recurrencePaths(e.paths).slice(0, RECURRENCE_PATHS_SHOWN) : null,
+  };
+}
+
+/**
+ * The one reading of a stored job.recurrence that the brief, the intake comment and the plan-review reason share: null
+ * unless it is well formed (a plain object, status checked or unreadable, count a count, escalated a boolean, and the
+ * three lists arrays), else the record with only its shown entries. May throw on a hostile getter; callers that can
+ * meet one catch.
+ */
+function shownRecurrence(r) {
+  if (!isPlain(r)) return null;
+  const { status, count, escalated, fixes, attempts, related } = r;
+  if (!['checked', 'unreadable'].includes(status) || !isCount(count) || typeof escalated !== 'boolean') return null;
+  if (![fixes, attempts, related].every(Array.isArray)) return null;
+  const shown = (list) => list.map(shownRecurrenceEntry).filter(Boolean);
+  return { status, count, escalated, fixes: shown(fixes), attempts: shown(attempts), related: shown(related) };
+}
+
+/** The shown fixes named for the public comment and the plan-review reason: issue and pull request numbers only. */
+const fixList = (fixes) => fixes.map((f) => (f.issue !== null && f.pr !== null ? `#${f.issue} (PR #${f.pr})` : f.issue !== null ? `#${f.issue}` : f.pr !== null ? `PR #${f.pr}` : 'a local job')).join(', ');
+
+/** One brief line for a shown entry; `changed` is the label of its paths (`Changed` or `Shared files`). */
+function recurrenceEntryLine(e, changed) {
+  const when = [e.outcome, e.day].filter((x) => x !== null).map((x) => ` ${x}`).join('');
+  const pr = e.pr === null ? '' : `, PR #${e.pr}${e.prUrl === null ? '' : ` ${inlineCode(e.prUrl)}`}`;
+  const link = e.link.length ? `, linked by ${e.link.map((w) => RECURRENCE_LINKS.get(w)).join(' and ')}` : '';
+  const title = e.title === '' ? '' : ` Title: ${inlineCode(e.title)}.`;
+  const paths = e.paths === null ? ' Its changed files were not recorded.' : ` ${changed}: ${e.paths.length ? `${e.paths.map(inlineCode).join(', ')}.` : 'none.'}`;
+  return `- ${inlineCode(e.id)}:${when}${e.issue === null ? '' : `, issue #${e.issue}`}${pr}${link}.${title}${paths}`;
+}
+
+/** The brief's "## Earlier fixes of this bug" section from job.recurrence, or [] when it is not well formed or shows nothing. */
+function recurrenceLines(recurrence) {
+  const r = shownRecurrence(recurrence);
+  if (!r) return [];
+  const head = ['## Earlier fixes of this bug', ''];
+  if (r.status === 'unreadable') return [...head, 'The factory could not read the earlier jobs, so it does not know whether this bug was fixed before.', ''];
+  let lead;
+  if (r.escalated && r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. The earlier fixes did not hold. Find out why each one did not hold, from its pull request and the files it changed, before you design or build a new one.`;
+  else if (r.count >= 1) lead = `This bug has been fixed ${timesWord(r.count)} before and came back. Read what each earlier fix changed, and why it did not hold, before you start.`;
+  else if (r.attempts.length) lead = `No earlier job fixed this bug, but ${r.attempts.length} earlier job${r.attempts.length === 1 ? '' : 's'} on it ended without a merge. Read why before you start.`;
+  else if (r.related.length) lead = 'No earlier job on this bug was found.';
+  else return [];
+  const own = [...r.fixes, ...r.attempts].map((e) => recurrenceEntryLine(e, 'Changed'));
+  const related = r.related.map((e) => recurrenceEntryLine(e, 'Shared files'));
+  return [
+    ...head, lead, '',
+    ...(own.length ? [...own, ''] : []),
+    ...(related.length ? ['### Earlier jobs that changed the same files (not counted as this bug)', '', ...related, ''] : []),
+  ];
+}
+
+/** What intake's accept comment adds about a bug's recurrence: '' unless it was fixed before or could not be checked. Names no title, path or job id. Never throws. */
+export function recurrenceComment(recurrence) {
+  try {
+    const r = shownRecurrence(recurrence);
+    if (!r) return '';
+    if (r.status === 'unreadable') return ' The factory could not read its earlier jobs, so it could not check whether this bug was fixed before.';
+    if (r.count < 1) return '';
+    const list = fixList(r.fixes);
+    const fixed = list ? ` This bug was fixed before in ${list}.` : ` This bug was fixed ${timesWord(r.count)} before.`;
+    return r.escalated ? `${fixed} Those fixes did not hold, so the plan has a design stage and a human plan review.` : fixed;
+  } catch {
+    return '';
+  }
+}
+
+const PLAN_REVIEW_REASON = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
+
+/**
+ * The reason the spec acceptance blocks with for a plan review. After a return to design (the newest job.reroutes entry
+ * whose redesign names a surface) it names the surprise and says the code is on the branch; otherwise the first-pass text.
+ * An escalated recurrence adds that its earlier fixes did not hold. Never throws.
+ */
+export function planReviewReason(job) {
+  try {
+    if (!isPlain(job)) return PLAN_REVIEW_REASON;
+    const entries = Array.isArray(job.reroutes) ? job.reroutes : [];
+    const named = (e) => (isPlain(e) && Array.isArray(e.redesign) ? [...new Set(e.redesign.filter((s) => typeof s === 'string' && SURFACES.includes(s)))] : []);
+    const names = entries.map(named).findLast((n) => n.length);
+    const reason = names
+      ? `Plan review: the gate sent this job back to design because the build touched ${names.join(', ')}, which the plan did not cover.`
+        + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.'
+      : PLAN_REVIEW_REASON;
+    const r = shownRecurrence(job.recurrence);
+    if (!r || r.escalated !== true || r.count < 1) return reason;
+    const list = fixList(r.fixes);
+    return `${reason} This bug came back after ${r.count} earlier fix${r.count === 1 ? '' : 'es'}${list ? ` (${list})` : ''}: they did not hold.`;
+  } catch {
+    return PLAN_REVIEW_REASON;
+  }
+}
+
+/**
+ * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
+ * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
+ * role: null for the full brief, or one of BRIEF_ROLES for a copy with only that stage's skills and the lessons for it and for everyone.
+ * earlier: earlierGrillItems' result, listed in the full and grill briefs; null, or nothing listable, adds nothing.
+ * scope: decideSpecScope's result, shown in the full and grill briefs; null adds nothing.
+ * atlas: true when the job folder holds atlas.md, which adds the fixed "## Repo atlas" section to every brief; any other value adds nothing.
+ * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
+ * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
+ * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
+ */
+export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], role = null, earlier = null, scope = null, atlas = false, notes = false) {
+  if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
+  const plan = job.plan;
+  const lines = [`# Job brief: ${job.title}`, '', 'Generated by the factory from the intake decision and the factory\'s memory. Read it before anything else.', ''];
+  // Lessons waiting for a check: in the full, spec and grill briefs once the job is planned (by intake or from a pre-scoped ticket), whoever they are for.
+  const waiting = isPlain(plan) && (!role || role === 'spec' || role === 'grill') ? waitingLessonsFor(job, lessons, cfg) : [];
+  const listsWaiting = waiting.length ? ' It also lists every lesson waiting for a check, whoever it is for.' : '';
+  if (role) lines.push(`This copy is for the ${AGENT_LABEL[role]}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.${listsWaiting}`, '');
+  if (plan) {
+    const forcedBy = Array.isArray(plan.designTriggers) ? designTriggerText(plan.designTriggers) : '';
+    lines.push(`- **Kind of job:** ${job.type}`, `- **Risk:** ${job.risk} | **Cost of reversing the design:** ${job.pain} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'}`, `- **Pipeline:** ${plan.stages.join(' → ')}`);
+    if (forcedBy) lines.push(`- **Design forced by:** ${forcedBy}`);
+    lines.push('', '## How to approach this kind of job', '', plan.approach, '');
+    const skills = Object.entries(plan.skills).filter(([agent, list]) => !role || (agent === role && list.length));
+    if (skills.length) lines.push('## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', ...skills.map(([agent, list]) => `- **${agent}:** ${list.map((s) => `\`${s}\``).join(', ')}`), '');
+  } else lines.push('This job has not been through intake yet.', '');
+  lines.push(...charterLines(charter, cfg));
+  if (atlas === true) lines.push(...ATLAS_POINTER);
+  if (notes === true && (!role || NOTE_ROLES.includes(role))) lines.push(...NOTES_POINTER);
+  lines.push(...recurrenceLines(job.recurrence));
+  const readable = (role ? lessons.filter((l) => l.agents.includes(role) || l.agents.includes('all')) : lessons).filter((l) => !waiting.includes(l) && !isArchived(l, cfg));
+  const picked = selectLessons(readable, { type: job.type, surfaces: job.surfaces }, cfg.memory.maxLessonsInBrief);
+  lines.push('## Lessons from earlier jobs', '');
+  if (!picked.length) lines.push(waiting.length ? 'None besides the ones waiting for a check below.' : 'None recorded yet that apply here.', '');
+  else lines.push('Each of these is a mistake this factory already made on this codebase. Do not repeat it. Read the ones for your stage and the ones for everyone.', '', ...lessonLines(picked, role ? ['all', role] : LESSON_AGENTS));
+  if (waiting.length) lines.push(...waitingLines(waiting, plan.specCheck === true, cfg));
+  // Per-round sections last: without them a brief is a byte prefix of the same brief with them, which helps prompt caching.
+  if (!role || role === 'grill') lines.push(...earlierLines(earlier), ...scopeLines(scope));
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+/** Every brief file a job folder holds, in a fixed order: the full brief.md, then brief-<role>.md for each of BRIEF_ROLES. scope, atlas and notes as renderBrief. */
+export function renderBriefs(job, lessons, cfg = DEFAULT_CONFIG, charter = [], earlier = null, scope = null, atlas = false, notes = false) {
+  const files = { 'brief.md': renderBrief(job, lessons, cfg, charter, null, earlier, scope, atlas, notes) };
+  for (const role of BRIEF_ROLES) files[`brief-${role}.md`] = renderBrief(job, lessons, cfg, charter, role, earlier, scope, atlas, notes);
+  return files;
+}
+
+/** The day a lesson was archived, YYYY-MM-DD; only for a lesson isArchived reads as archived. */
+export const archivedDay = (lesson) => new Date(timeOf(lesson.archivedAt)).toISOString().slice(0, 10);
+
+const ARCHIVED_NOTE = 'These lessons are left out of the briefs of jobs planned from now on: no job sighted them in `memory.retireAfterJobs` counted jobs they apply to. A sighting or `node factory/bin/job.mjs lesson unarchive <id>` brings one back.';
+
+/**
+ * The human-readable view of the factory's memory: lessons waiting for a check, checks that landed, every lesson not
+ * archived, then the archived ones. Generated; the source is lessons.json.
+ */
+export function renderLessons(lessons, cfg = DEFAULT_CONFIG) {
+  const lines = ['# Factory lessons', '', 'What this factory has learned from its own mistakes on this codebase. Generated from `factory/memory/lessons.json`; change it with `node factory/bin/job.mjs lesson`, not by hand.', ''];
+  if (!lessons.length) lines.push('Nothing recorded yet.');
+  const promote = lessonsToPromote(lessons, cfg);
+  if (promote.length) lines.push('## Waiting for a check', '');
+  for (const l of promote) {
+    const { title, body } = promotionTicket(l, cfg);
+    const { issue } = promotionOf(l, cfg);
+    lines.push(`### ${title}`, '', `Ticket: ${issue === null ? 'not filed yet' : `#${issue}`}`, '', body, '');
+  }
+  const landed = lessons.map((l) => [l, promotionOf(l, cfg)]).filter(([, p]) => p?.state === 'landed');
+  if (landed.length) lines.push('## Checks that landed', '', ...landed.map(([l, p]) => `- [${l.id}] ${p.check} (landed ${p.landedAt.slice(0, 10)})`), '');
+  const archived = lessons.filter((l) => isArchived(l, cfg));
+  const live = lessons.filter((l) => !archived.includes(l));
+  if (live.length) lines.push('## All lessons', '', ...lessonLines(live.sort((a, b) => b.seen - a.seen)));
+  if (archived.length) {
+    const newestFirst = archived.sort((a, b) => timeOf(b.archivedAt) - timeOf(a.archivedAt));
+    const line = (l) => `- [${l.id}] ${l.text} (archived ${archivedDay(l)}; seen ${l.seen} time${l.seen === 1 ? '' : 's'})`;
+    lines.push('## Archived', '', ARCHIVED_NOTE, '', ...newestFirst.map(line), '');
+  }
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+// ---------------------------------------------------------------- pull request description
+
+// Every pull request the factory opens reads the same way, in this order.
+export const PR_SECTIONS = ['## Summary', '### What', '### Why', '### How', '## Component diagram', '## Sequence diagram', '## Tests'];
+
+const DIAGRAM_CLASSES = {
+  added: 'fill:#d1f5d9,stroke:#1a7f37,stroke-width:2px,color:#0b3d1a',
+  changed: 'fill:#fff1c2,stroke:#9a6700,stroke-width:2px,color:#4d3300',
+  unchanged: 'fill:#eaeef2,stroke:#8c959f,color:#24292f',
+};
+const DIAGRAM_LEGEND = '**Legend:** green = newly added, amber = changed, grey = not changed.';
+// GitHub measures HTML labels before its font loads and clips them; SVG labels are measured as drawn.
+const FLOWCHART_INIT = '%%{init: {"flowchart": {"htmlLabels": false}}}%%';
+
+function sectionBody(text, heading) {
+  const start = text.indexOf(heading);
+  if (start < 0) return '';
+  const rest = text.slice(start + heading.length);
+  const next = rest.search(/\n##+ /);
+  return (next < 0 ? rest : rest.slice(0, next)).trim();
+}
+
+const mermaidBlocks = (body) => [...body.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+// Longest first, so the first one found at a position is the longest arrow there.
+const SEQUENCE_ARROWS = ['<<-->>', '<<->>', '-->>', '->>', '-->', '--x', '--)', '->', '-x', '-)'];
+const SEQUENCE_KEYWORDS = new Set('participant actor Note note loop alt else opt par and end rect critical option break box activate deactivate autonumber create destroy title link links'.split(' '));
+// Mermaid 11's sequence lexer reads these as keywords wherever a participant name starts, in any case.
+const KEYWORD_NAME = /^(?:participant|actor|create|destroy|box|loop|rect|opt|alt|else|par_over|par|and|critical|option|break|end|left of|right of|links|link|properties|details|over|note|activate|deactivate|autonumber|off|sequenceDiagram)\b|^title(?:\s|$)/i;
+const ENTITY = /#\w+;/g; // the form mermaid's encodeEntities protects; use only with replace or matchAll
+const SEMICOLON_FIX = 'mermaid reads ";" as the end of a statement, so the rest of the line breaks the diagram. Write a comma instead, or #59; where a semicolon is really meant.';
+const HASH_FIX = 'mermaid reads "#" as the start of a comment and drops the rest of the text. Write #35; for a "#", and end an entity code with ";" as in #59;.';
+
+/** The participant names on either side of the first arrow in a message's head, or null when it has none. */
+function sequenceEnds(head) {
+  for (let i = 0; i < head.length; i++) {
+    const arrow = SEQUENCE_ARROWS.find((a) => head.startsWith(a, i));
+    if (!arrow) continue;
+    const end = i + arrow.length + (/[+-]/.test(head.charAt(i + arrow.length)) ? 1 : 0);
+    return [head.slice(0, i).trim(), head.slice(end).trim()];
+  }
+  return null;
+}
+
+/** How mermaid misreads a participant name in a message, or null when it reads it as a name. */
+function misreadName(name) {
+  const part = ['--', '<', '>', ';'].find((s) => name.includes(s)) ?? (name.endsWith('-') ? '-' : null);
+  if (part === ';') return '";" as the end of a statement';
+  if (part) return `"${part}" as part of an arrow`;
+  const keyword = name.match(KEYWORD_NAME);
+  return keyword ? `"${keyword[0].trimEnd()}" as a keyword` : null;
+}
+
+/**
+ * The parse errors GitHub's mermaid renderer is known to hit in a sequence diagram, one message each.
+ * Lines count from the first line inside the fence, as GitHub's "Parse error on line N" does. A line it cannot read passes.
+ * The rules are read from mermaid 11.17.2's lexer; "Known gaps" in factory/DESIGN.md lists what they miss and over-report.
+ */
+function lintSequence(body, at = (n) => `Sequence diagram, line ${n}: `) {
+  const problems = [];
+  for (const [i, raw] of body.split('\n').entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith('%%')) continue;
+    const prefix = at(i + 1);
+    const colon = line.indexOf(':');
+    const first = line.split(/\s/, 1)[0];
+    const head = colon < 0 ? '' : line.slice(0, colon);
+    const mayBeMessage = colon >= 0 && !SEQUENCE_KEYWORDS.has(first);
+    const ends = mayBeMessage ? sequenceEnds(head) : null;
+    if (ends) {
+      for (const name of ends) {
+        const reads = misreadName(name);
+        if (!reads) continue;
+        const id = name.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('') || 'Participant';
+        const safeId = KEYWORD_NAME.test(id) ? `${id}Participant` : id;
+        problems.push(`${prefix}"${name}" is a participant name in a message, and mermaid reads ${reads}. Declare it once as "participant ${safeId} as ${name}" and use ${safeId} in messages.`);
+      }
+    } else if (mayBeMessage && head.includes('>')) {
+      problems.push(`${prefix}"${head.trim()}" has no arrow mermaid knows. Use one of ->>, -->>, ->, -->.`);
+    }
+    // Only a message's text is read for ";": a ";" in its names is reported above.
+    if ((ends ? line.slice(colon + 1) : line).replace(ENTITY, '').includes(';')) problems.push(prefix + SEMICOLON_FIX);
+    const text = ends || (colon >= 0 && first.toLowerCase() === 'note') ? line.slice(colon + 1) : '';
+    if (text.replace(ENTITY, '').includes('#')) problems.push(prefix + HASH_FIX);
+  }
+  return problems;
+}
+
+// A lowercase end as a flowchart node id: at the start of a line, or right after an arrow.
+const FLOW_END_START = /^end(?=\s*(?:[-[({>&@]|:::|==|~~~))/;
+const FLOW_END_AFTER = /(?:-->|---|===|==>|\.->|-\.+-|--[ox]|~~~)\s*(?:\|[^|]*\|\s*)?end(?!\w)/;
+
+/** The flowchart lines mermaid 11 cannot parse that a line-by-line reading can find, one message each. */
+function lintFlowchart(body, at = (n) => `Component diagram, line ${n}: `) {
+  const problems = [];
+  for (const [i, raw] of body.split('\n').entries()) {
+    const line = raw.trim();
+    if (line.startsWith('%%') || line === 'end') continue;
+    if (FLOW_END_START.test(line) || FLOW_END_AFTER.test(line)) {
+      problems.push(`${at(i + 1)}"end" is a node id, and mermaid reads a lowercase end as the close of a subgraph. Rename the node, or write its id as End.`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with a pull request description, as a list the builder can fix. Empty means valid. */
+export function validatePrDescription(text) {
+  const t = String(text || '').replace(/\r\n/g, '\n');
+  const problems = [];
+  let at = -1;
+  for (const h of PR_SECTIONS) {
+    const i = t.search(new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm'));
+    if (i < 0) { problems.push(`Missing the "${h}" heading.`); continue; }
+    if (i < at) problems.push(`"${h}" is out of order. The order is: ${PR_SECTIONS.join(', ')}.`);
+    at = Math.max(at, i);
+  }
+  if (problems.length) return problems;
+  for (const h of ['### What', '### Why', '### How', '## Tests']) {
+    if (sectionBody(t, h).replace(/[^A-Za-z]/g, '').length < 20) problems.push(`"${h}" is empty. Write it in plain words.`);
+  }
+  const comp = mermaidBlocks(sectionBody(t, '## Component diagram'))[0];
+  if (!comp) problems.push('"## Component diagram" needs a mermaid code block.');
+  else {
+    const flowchart = /^\s*(flowchart|graph)\b/m.test(comp);
+    if (!flowchart) problems.push('The component diagram must be a mermaid flowchart.');
+    if (!/:::(added|changed)\b/.test(comp)) problems.push('The component diagram marks nothing as added or changed. Tag each component with :::added, :::changed or :::unchanged.');
+    if (!/:::unchanged\b/.test(comp)) problems.push('The component diagram shows no unchanged component. Include the existing parts the change connects to, tagged :::unchanged, so a reader sees where it fits.');
+    if (flowchart) problems.push(...lintFlowchart(comp));
+  }
+  const seq = mermaidBlocks(sectionBody(t, '## Sequence diagram'))[0];
+  if (!seq) problems.push('"## Sequence diagram" needs a mermaid code block.');
+  else if (!/^\s*sequenceDiagram\b/m.test(seq)) problems.push('The sequence diagram must be a mermaid sequenceDiagram.');
+  else problems.push(...lintSequence(seq));
+  return problems;
+}
+
+/**
+ * Gives every component diagram the same colours and legend, whatever the builder wrote,
+ * and puts FLOWCHART_INIT on top of every flowchart that has no config of its own.
+ */
+export function finishPrDescription(text) {
+  return withFlowchartInit(colourComponentDiagram(String(text || '').replace(/\r\n/g, '\n').trim()));
+}
+
+function colourComponentDiagram(t) {
+  const start = t.indexOf('## Component diagram');
+  const end = t.indexOf('## Sequence diagram');
+  if (start < 0 || end < start) return t;
+  const section = t.slice(start, end)
+    .replace(/```mermaid\n([\s\S]*?)```/, (_, body) => {
+      const kept = body.split('\n').filter((l) => !/^\s*classDef\s+(added|changed|unchanged)\b/.test(l)).join('\n').trimEnd();
+      const defs = Object.entries(DIAGRAM_CLASSES).map(([k, v]) => `  classDef ${k} ${v}`).join('\n');
+      return `\`\`\`mermaid\n${kept}\n${defs}\n\`\`\`\n\n${DIAGRAM_LEGEND}`;
+    })
+    .replace(new RegExp(`(\\n\\n${DIAGRAM_LEGEND.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})+`, 'g'), `\n\n${DIAGRAM_LEGEND}`);
+  return `${t.slice(0, start)}${section.trimEnd()}\n\n${t.slice(end)}`;
+}
+
+// A block's kind is its first line that is not blank or a %% line, so frontmatter (---) is never taken for a flowchart.
+// A builder's own %%{init wins over ours: mermaid takes one config.
+const withFlowchartInit = (text) => text.replace(/```mermaid\n([\s\S]*?)```/g, (block, body) => {
+  const lines = body.split('\n');
+  const trimmed = lines.map((l) => l.trim());
+  const kind = trimmed.find((l) => l && !l.startsWith('%%')) ?? '';
+  if (!/^(flowchart|graph)\b/.test(kind)) return block;
+  if (!trimmed.includes(FLOWCHART_INIT) && trimmed.some((l) => l.startsWith('%%{init'))) return block;
+  return `\`\`\`mermaid\n${[FLOWCHART_INIT, ...lines.filter((_, i) => trimmed[i] !== FLOWCHART_INIT)].join('\n')}\`\`\``;
+});
+
+// ---------------------------------------------------------------- docs: mermaid blocks and relative links
+
+// The words the detectors of mermaid 11.17.2 match, for the diagrams packages/mermaid/src/diagram-api/diagram-orchestration.ts
+// registers; zenuml is the external plugin's.
+const MERMAID_KINDS = new Set(`C4Context C4Container C4Component C4Dynamic C4Deployment kanban classDiagram classDiagram-v2 erDiagram gantt info pie
+  requirement requirementDiagram sequenceDiagram flowchart flowchart-elk graph timeline gitGraph stateDiagram stateDiagram-v2 journey quadrantChart
+  sankey sankey-beta packet packet-beta xychart xychart-beta block block-beta mindmap architecture architecture-beta radar radar-beta treemap
+  treemap-beta zenuml swimlane-beta treeView-beta eventmodeling ishikawa ishikawa-beta venn-beta wardley-beta cynefin-beta railroad-beta
+  railroad-ebnf-beta railroad-abnf-beta railroad-peg-beta`.split(/\s+/));
+const FLOWCHART_KINDS = new Set(['flowchart', 'flowchart-elk', 'graph']);
+const MERMAID_FENCE = /^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid(?:[ \t]|$)/;
+const KIND_FIX = 'Start the block with a diagram type such as flowchart LR or sequenceDiagram.';
+
+/** The index of a mermaid body's kind line, past blank lines, YAML frontmatter, %% lines and %%{ directives; -1 when there is none. */
+function kindLineIndex(lines) {
+  let i = 0;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (lines[i]?.trim() === '---') {
+    do i++; while (i < lines.length && lines[i].trim() !== '---');
+    i++;
+  }
+  for (; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t && !t.startsWith('%%')) return i;
+    if (t.startsWith('%%{') && !t.includes('}%%')) {
+      do i++; while (i < lines.length && !lines[i].includes('}%%'));
+    }
+  }
+  return -1;
+}
+
+/**
+ * The problems in every mermaid block of a Markdown text, each prefixed `Line F (mermaid block K, line N): `, where F is the
+ * line in the text and N the line in the block, as GitHub's "Parse error on line N" counts. Sequence blocks get the same rules
+ * as a pull request's sequence diagram, flowcharts the `end` rule and flowchartSyntax, other known kinds nothing.
+ * It reads mermaid 11.17.2's rules; it does not prove a diagram renders. "Known gaps" in factory/DESIGN.md lists its limits.
+ */
+export function lintMermaid(text) {
+  const lines = fenced(typeof text === 'string' ? text : '', true);
+  const problems = [];
+  let k = 0;
+  for (const [opener, l] of lines.entries()) {
+    if (!l.opens || !MERMAID_FENCE.test(l.line)) continue;
+    let end = opener + 1;
+    while (end < lines.length && lines[end].inFence && !lines[end].opens) end++;
+    // `end` is past the closing line, unless the last fence never closes.
+    const closed = end < lines.length || !lines.unclosed;
+    const body = lines.slice(opener + 1, closed ? end - 1 : end).map((b) => b.line);
+    const block = ++k;
+    const at = (n) => `Line ${opener + 1 + n} (mermaid block ${block}, line ${n}): `;
+    problems.push(...lintBlock(body, at));
+  }
+  return problems;
+}
+
+function lintBlock(body, at) {
+  const kindAt = kindLineIndex(body);
+  const word = kindAt < 0 ? '' : body[kindAt].trim().match(/^[^\s;]*/)[0];
+  if (!word) return [`${at(1)}The block has no diagram type, so it renders as an error. ${KIND_FIX}`];
+  if (!MERMAID_KINDS.has(word)) return [`${at(kindAt + 1)}"${word}" is not a mermaid diagram type, so the block renders as an error. ${KIND_FIX}`];
+  const blanked = body.map((line, i) => (i < kindAt ? '' : line));
+  if (word === 'sequenceDiagram') return lintSequence(blanked.join('\n'), at);
+  if (FLOWCHART_KINDS.has(word)) return [...lintFlowchart(blanked.join('\n'), at), ...flowchartSyntax(blanked, kindAt, at)];
+  return [];
+}
+
+// Label openers, longest first, with the closers each accepts (the first is the one a fix names).
+const FLOW_SHAPES = [
+  ['(((', [')))']], ['[[', [']]']], ['[(', [')]']], ['[/', ['/]', '\\]']], ['[\\', ['\\]', '/]']], ['((', ['))']], ['([', ['])']],
+  ['(-', ['-)']], ['{{', ['}}']], ['[', [']']], ['(', [')']], ['{', ['}']],
+];
+const FLOW_STRAY = new Set(['(', ')', '[', ']', '{', '}', '|', '"']);
+const FLOW_SKIPPED = new Set(['style', 'classDef', 'class', 'linkStyle', 'click']);
+const FLOW_END_LINE = /^end(?:\s*;)?\s*(?:%%.*)?$/;
+const CLASS_NAME = /[\w-]+/y; // sticky, so a name is read at a position without copying the line
+const MD_OPEN = '"`';
+const MD_CLOSE = '`"';
+const isWordChar = (c) => c !== undefined && /\w/.test(c);
+const stringCloser = (mode) => (mode === 'md' ? MD_CLOSE : '"');
+// The length of the run of one repeated character starting at j.
+const runLength = (line, j) => { let r = 1; while (line[j + r] === line[j]) r++; return r; };
+
+/**
+ * Flowchart syntax that breaks mermaid 11.17.2 (read from packages/mermaid/src/diagrams/flowchart/parser/flow.jison):
+ * a bracket, brace, pipe or quote inside an unquoted label (F1), a closer with no shape open (F3), a label or string never
+ * closed (F4), subgraph and end lines that do not pair (F5), and a class with no classDef (F6). One left-to-right scan
+ * from the line after the kind line, so labels, strings and edge text may run across lines.
+ */
+function flowchartSyntax(lines, kindAt, at) {
+  const scanned = [];
+  const defined = new Set(['default']);
+  for (const line of lines) {
+    const m = line.trim().match(/^classDef\s+([\w,-]+)/);
+    if (m) for (const name of m[1].split(',')) defined.add(name);
+  }
+  const used = new Map(); // class name to the line of its first use
+  const use = (name, n) => { if (!used.has(name)) used.set(name, n); };
+  const subgraphs = [];
+  let mode = 'out'; // out, label, string, md, meta, edge
+  let label = null; // { closers, n, state: start | unquoted | quoted, reported }
+  let str = null; // { n, parent: out | label }
+  let edge = null; // { close: '-' | '=' | '.', quote: line of an open quote, or null }
+  let skipTo = null;
+  for (let i = kindAt + 1; i < lines.length; i++) {
+    const line = lines[i];
+    const n = i + 1;
+    if (skipTo) { if (line.includes(skipTo)) skipTo = null; continue; }
+    let j = 0;
+    const openString = (parent) => {
+      str = { n, parent };
+      mode = line.startsWith(MD_OPEN, j) ? 'md' : 'string';
+      j += mode === 'md' ? 2 : 1;
+    };
+    if (mode === 'out') {
+      const t = line.trim();
+      if (t.startsWith('%%')) {
+        if (t.startsWith('%%{') && !t.includes('}%%')) skipTo = '}%%';
+        continue;
+      }
+      const first = t.split(/\s/, 1)[0];
+      if (FLOW_SKIPPED.has(first) || t.startsWith('accTitle') || t.startsWith('accDescr')) {
+        const cls = first === 'class' && t.match(/^class\s+\S+\s+([\w-]+)/);
+        if (cls) use(cls[1], n);
+        if (/^accDescr\s*\{/.test(t) && !t.includes('}')) skipTo = '}';
+        continue;
+      }
+      if (FLOW_END_LINE.test(t)) {
+        if (subgraphs.length) subgraphs.pop();
+        else scanned.push(`${at(n)}"end" closes no open subgraph, so the diagram breaks. Delete it, or add the subgraph it closes.`);
+        continue;
+      }
+      if (/^subgraph(?:\s|$)/.test(t)) subgraphs.push(n);
+    }
+    while (j < line.length) {
+      const c = line[j];
+      if (mode === 'string' || mode === 'md') {
+        const closer = stringCloser(mode);
+        if (line.startsWith(closer, j)) { j += closer.length; mode = str.parent; } else j++;
+      } else if (mode === 'meta') {
+        if (c === '}') mode = 'out';
+        j++;
+      } else if (mode === 'edge') {
+        j = scanEdge(line, j, edge, n);
+        if (j < 0) { j = -j; mode = 'out'; }
+      } else if (mode === 'label') {
+        const closer = label.closers.find((x) => line.startsWith(x, j));
+        if (closer) { mode = 'out'; j += closer.length; continue; }
+        if (label.state === 'start' && c === '"') { label.state = 'quoted'; openString('label'); continue; }
+        j++;
+        if (label.reported || c === ' ' || c === '\t') continue;
+        if (label.state === 'start') label.state = 'unquoted';
+        const stray = label.state === 'quoted' ? '"' : FLOW_STRAY.has(c) && c;
+        if (stray) {
+          label.reported = true;
+          scanned.push(`${at(n)}The character ${stray} inside an unquoted label breaks the diagram. Quote the whole label, as in id["text"].`);
+        }
+      } else {
+        if (line.startsWith('%%', j)) break;
+        if (line.startsWith('@{', j)) { mode = 'meta'; j += 2; continue; }
+        if (line.startsWith(':::', j)) {
+          CLASS_NAME.lastIndex = j + 3;
+          const name = CLASS_NAME.exec(line);
+          if (name) use(name[0], n);
+          j += 3 + (name ? name[0].length : 0);
+          continue;
+        }
+        if (c === '"') { openString('out'); continue; }
+        const shape = FLOW_SHAPES.find(([open]) => line.startsWith(open, j))
+          ?? (c === '|' ? ['|', ['|']] : c === '>' && isWordChar(line[j - 1]) ? ['>', [']']] : null);
+        if (shape) {
+          label = { closers: shape[1], n, state: 'start', reported: false };
+          mode = 'label';
+          j += shape[0].length;
+          continue;
+        }
+        if (c === ')' || c === ']' || c === '}') {
+          scanned.push(`${at(n)}The character ${c} closes no open shape, so the diagram breaks. Delete it, or open the shape it closes.`);
+          j++;
+          continue;
+        }
+        if (c === '-' || c === '=') {
+          const opened = edgeOpener(line, j);
+          if (opened) { edge = { close: opened.close, quote: null }; mode = 'edge'; }
+          j += opened ? opened.length : runLength(line, j);
+          continue;
+        }
+        j++;
+      }
+    }
+  }
+  const unclosed = (n, closer) => `${at(n)}This line opens a label or string that is never closed, so the diagram breaks. Close it with ${closer}.`;
+  if (mode === 'string' || mode === 'md') scanned.push(unclosed(str.n, stringCloser(mode)));
+  else if (mode === 'label') scanned.push(unclosed(label.n, label.closers[0]));
+  else if (mode === 'edge' && edge.quote !== null) scanned.push(unclosed(edge.quote, '"'));
+  for (const n of subgraphs) scanned.push(`${at(n)}This subgraph is never closed, so the diagram breaks. Add an end line after its contents.`);
+  for (const [name, n] of used) {
+    if (!defined.has(name)) scanned.push(`${at(n)}Class "${name}" has no classDef, so the node renders without the style. Add classDef ${name} with a style, or fix the name.`);
+  }
+  return scanned;
+}
+
+// Edge text opens at a run of exactly two - or = then a space or tab (A -- text --> B, A == text ==> B), or at one - then dots
+// not followed by - (A -. text .-> B). Returns the opener's length and the character that closes it.
+function edgeOpener(line, j) {
+  const c = line[j];
+  const r = runLength(line, j);
+  if (line[j - 1] === c) return null;
+  if (r === 2 && (line[j + 2] === ' ' || line[j + 2] === '\t')) return { length: 2, close: c };
+  if (c === '-' && r === 1 && line[j + 1] === '.') {
+    const dots = runLength(line, j + 1);
+    if (line[j + 1 + dots] !== '-') return { length: 1 + dots, close: '.' };
+  }
+  return null;
+}
+
+// One step through edge text: only quotes are read, and with none open, two or more of the opener's character (or dots then -)
+// close it. Returns the next position, negated when the edge text closed there.
+function scanEdge(line, j, edge, n) {
+  const c = line[j];
+  if (c === '"') edge.quote = edge.quote === null ? n : null;
+  if (c === '"' || edge.quote !== null || c !== edge.close) return j + 1;
+  const r = runLength(line, j);
+  const closes = c === '.' ? line[j + r] === '-' : r >= 2;
+  return closes ? -(j + r) : j + r;
+}
+
+const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
+const REFERENCE_DEFINITION = /^ {0,3}\[([^\]]+)\]:/;
+const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+
+/** CommonMark's backslash escapes: a backslash before ASCII punctuation is dropped; any other backslash stays. */
+const unescapeTarget = (s) => s.replace(/\\(.)/g, (pair, c) => (ASCII_PUNCTUATION.test(c) ? c : pair));
+
+/** The inline link target at `j`, after `](`, as [target, position after it], or null; escapes are read as CommonMark's. */
+function readInlineTarget(line, j) {
+  let target = '';
+  let i = j;
+  if (line[i] === '<') {
+    for (i++; i < line.length && line[i] !== '>'; i++) {
+      if (line[i] === '\\' && ASCII_PUNCTUATION.test(line[i + 1] ?? '')) target += line[++i];
+      else target += line[i];
+    }
+    return i < line.length ? [target, i + 1] : null;
+  }
+  let depth = 0;
+  for (; i < line.length && !/\s/.test(line[i]); i++) {
+    const c = line[i];
+    if (c === '\\' && ASCII_PUNCTUATION.test(line[i + 1] ?? '')) { target += line[++i]; continue; }
+    if (c === '(') depth++;
+    else if (c === ')' && depth-- === 0) break;
+    target += c;
+  }
+  return [target, i];
+}
+
+/** A link target as a repository path: no fragment or query, percent-decoded; null for URLs and anchors. */
+function localTarget(target) {
+  const path = target.split(/[#?]/, 1)[0];
+  if (!path || path.startsWith('//') || URI_SCHEME.test(path)) return null;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** A line's reference definition target, unescaped, or null when the line is not one. Footnotes (`[^1]:`) are not. */
+function referenceTarget(line) {
+  const m = line.match(REFERENCE_DEFINITION);
+  if (!m || m[1].startsWith('^')) return null;
+  const rest = line.slice(m[0].length).replace(/^[ \t]*/, '');
+  const token = rest.match(/^\S*/)[0];
+  const after = rest.slice(token.length).replace(/^[ \t]*/, '');
+  if (!token || (after && !`"'(`.includes(after[0]))) return null;
+  return unescapeTarget(token.startsWith('<') && token.endsWith('>') ? token.slice(1, -1) : token);
+}
+
+/**
+ * The relative link targets of a Markdown text's inline links, images and reference definitions outside code, as `{ line, target }`
+ * in text order. URLs and `#anchor` targets are left out; a fragment or query is dropped and the rest percent-decoded.
+ */
+export function relativeLinks(text) {
+  if (typeof text !== 'string') return [];
+  const links = [];
+  for (const [i, { line: raw, inFence }] of fenced(text, true).entries()) {
+    if (inFence) continue;
+    let line = raw;
+    for (const s of codeSpans(raw)) line = line.slice(0, s.start) + ' '.repeat(s.end - s.start) + line.slice(s.end);
+    const add = (target) => {
+      const path = localTarget(target);
+      if (path !== null) links.push({ line: i + 1, target: path });
+    };
+    const reference = referenceTarget(line);
+    if (reference !== null) { add(reference); continue; }
+    // Once a <target> finds no closing > before the line ends, none after it can, so it is not read again (linear time).
+    let noAngleClose = line.length;
+    for (let from = line.indexOf(']('); from >= 0; from = line.indexOf('](', from)) {
+      let j = from + 2;
+      while (line[j] === ' ' || line[j] === '\t') j++;
+      const read = line[j] === '<' && j > noAngleClose ? null : readInlineTarget(line, j);
+      if (!read) { noAngleClose = Math.min(noAngleClose, j); from += 2; continue; }
+      const [target, end] = read;
+      let k = end;
+      while (line[k] === ' ' || line[k] === '\t') k++;
+      if (k < line.length && `)"'(`.includes(line[k])) add(target);
+      from = Math.max(end, from + 2);
+    }
+  }
+  return links;
+}
+
+// ---------------------------------------------------------------- evidence: build notes and reviews
+
+export const normalise = (text) => String(text ?? '').replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+/**
+ * Each line, with whether it is inside a fenced code block (opening and closing lines included).
+ * A fence closes by CommonMark's rule: the same character, at least as long as the opener, nothing after it.
+ * `anyIndent` lets a fence open at any indentation, as it may inside a build-note item.
+ * The array's `unclosed` property says whether a fence is still open after the last line.
+ */
+export function fenced(text, anyIndent = false) {
+  const opener = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/;
+  let open = null;
+  const lines = normalise(text).split('\n').map((line) => {
+    if (open) {
+      const close = line.match(/^[ \t]*(`{3,}|~{3,}) *$/);
+      if (close && close[1][0] === open[0] && close[1].length >= open.length) open = null;
+      return { line, inFence: true, opens: false };
+    }
+    const m = line.match(opener);
+    if (m) open = m[1];
+    return { line, inFence: Boolean(m), opens: Boolean(m) };
+  });
+  lines.unclosed = Boolean(open);
+  return lines;
+}
+
+/** The lines of the first `## <name>` heading outside a fence, up to the next `#` or `##` heading outside one. Null when absent. */
+export const isHeading = (l, name) => !l.inFence && new RegExp(`^## ${name}\\s*$`, 'i').test(l.line);
+
+export function sectionLines(lines, name) {
+  const start = lines.findIndex((l) => isHeading(l, name));
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => !l.inFence && /^#{1,2} /.test(l.line));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+// A column-0 list item that starts with a criterion id, after an optional checkbox and bold marker.
+export const CRITERION_ITEM = /^(?:[-*]|\d+\.) +(?:\[[ xX]\] *)?(?:\*\*)?(AC\d+[a-z]?)(?![A-Za-z0-9])/i;
+export const LIST_ITEM = /^(?:[-*]|\d+\.) /;
+export const INDENTED = /^(?: {2,}|\t)/;
+const afterId = (text) => text.replace(/^[\s:.*-]+/, '');
+export const letters = (text) => (text.match(/[A-Za-z]/g) || []).length;
+
+/** The spec's criteria, in order: id to the first line of its text. */
+export function specCriteria(spec) {
+  const criteria = new Map();
+  for (const { line, inFence } of sectionLines(fenced(spec), 'Acceptance criteria') || []) {
+    const m = !inFence && line.match(CRITERION_ITEM);
+    if (m && !criteria.has(m[1].toUpperCase())) criteria.set(m[1].toUpperCase(), afterId(line.slice(m[0].length)));
+  }
+  return criteria;
+}
+
+/** The note's criterion items: `{ id, text }`, text after the id. Code inside an item's fence keeps its words but loses its backticks. */
+export function noteItems(lines) {
+  const items = [];
+  let item = null;
+  let inItemFence = false;
+  for (const { line, inFence, opens } of lines) {
+    if (inItemFence && inFence && !opens) { item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
+    inItemFence = false;
+    if (item && opens && INDENTED.test(line)) { inItemFence = true; item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
+    const m = !inFence && line.match(CRITERION_ITEM);
+    if (m) items.push(item = { id: m[1].toUpperCase(), text: line.slice(m[0].length) });
+    else if (item && !inFence && !LIST_ITEM.test(line) && INDENTED.test(line) && line.trim()) item.text += `\n${line}`;
+    else item = null;
+  }
+  return items;
+}
+
+/**
+ * A backticked span read as a committed file's path, or null when it is not a citation.
+ * A span that names no file (empty, or only `/`, once normalized, such as `./` or `/:12`) is not a citation.
+ */
+export function citedPath(span) {
+  if (/\s/.test(span) || !span.includes('/') || /^[a-z][a-z0-9+.-]*:\/\//.test(span) || /[*?{[]/.test(span)) return null;
+  const path = span.replace(/^\.\//, '').replace(/\\/g, '/').replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, '');
+  return path === '' || path === '/' ? null : path;
+}
+
+/** What one criterion's items prove: cited paths, the by-hand how, and whether it is marked not met. */
+export function itemEvidence(items) {
+  const cites = [];
+  let how = null;
+  let shortHow = false;
+  for (const { text } of items) {
+    const spans = [...text.matchAll(/`([^`]+)`/g)].map((m) => ({ at: m.index, path: citedPath(m[1]) })).filter((s) => s.path !== null);
+    for (const s of spans) if (!cites.includes(s.path)) cites.push(s.path);
+    const phrase = /verified by hand:?/i.exec(text);
+    if (!phrase) continue;
+    const from = phrase.index + phrase[0].length;
+    const next = spans.find((s) => s.at >= from);
+    const candidate = text.slice(from, next ? next.at : undefined).replace(/\s+/g, ' ').trim();
+    if (letters(candidate) >= 20) how = how ?? candidate;
+    else shortHow = true;
+  }
+  return { cites, how, shortHow, notMet: items.some((i) => /^not met/i.test(afterId(i.text))) };
+}
+

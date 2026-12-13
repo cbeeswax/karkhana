@@ -646,7 +646,7 @@ test('the committed scorecard is current, holds no secret, and no number is belo
 
 test('the repository config ignores bench/ and keeps the default generated files', () => {
   const slop = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(root, 'factory', 'factory.config.json'), 'utf8'))).slop;
-  assert.deepEqual(slop.ignorePaths, ['factory/lib/core.mjs', 'bench/**']);
+  assert.deepEqual(slop.ignorePaths, ['factory/lib/core.mjs', 'factory/lib/core/**', 'bench/**']);
   for (const g of [...DEFAULT_CONFIG.slop.generated, 'bench/SCORECARD.md', 'bench/scorecard.json']) assert.ok(slop.generated.includes(g), g);
 });
 

@@ -1,0 +1,296 @@
+// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+import {
+  RISKS,
+  SURFACES,
+  TERMINAL,
+  TYPES,
+} from './config.mjs';
+import { isPlain } from './paths.mjs';
+import {
+  fenced,
+  sectionLines,
+} from './text.mjs';
+import { at } from './context.mjs';
+
+// ---------------------------------------------------------------- tickets, dependencies and the tracker
+
+/** Ticket numbers this ticket waits on, from "Depends on #12, #13" or "Blocked by #7" lines. */
+export function parseDependencies(body) {
+  const out = new Set();
+  for (const m of String(body || '').matchAll(/(?:depends on|blocked by)[:\s]+((?:#\d+(?:\s*(?:,|and|&)\s*)?)+)/gi)) {
+    for (const n of m[1].matchAll(/#(\d+)/g)) out.add(Number(n[1]));
+  }
+  return [...out];
+}
+
+/** What a human asked for in a ticket comment, or null if the comment is not addressed to the factory. */
+export function parseTrackerCommand(body, prefix = '/factory') {
+  const text = String(body || '').trim();
+  if (!text.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  const rest = text.slice(prefix.length).trim();
+  const word = (rest.split(/\s+/)[0] || '').toLowerCase().replace(/[^a-z]/g, '');
+  const after = rest.slice(rest.split(/\s+/)[0].length).trim();
+  if (['approve', 'approved', 'lgtm', 'go'].includes(word) && !after) return { action: 'approve', text: '' };
+  if (['reject', 'drop', 'close'].includes(word)) return { action: 'reject', text: after };
+  if (!rest) return null;
+  return { action: 'feedback', text: rest };
+}
+
+const CLASSIFICATION_KEYS = ['type', 'risk', 'pain', 'surfaces'];
+const PAINS = ['low', 'high'];
+
+/** A value read from tickets.json as JSON writes it, cut to 40 characters, for a problem message. */
+function writtenValue(v) {
+  let s;
+  try { s = JSON.stringify(v) ?? String(v); } catch { s = typeof v; }
+  return s.length > 40 ? `${s.slice(0, 40)}...` : s;
+}
+
+/** Each distinct written text of the values once, in first-seen order, joined by ", ". */
+const writtenOnce = (values) => [...new Set(values.map(writtenValue))].join(', ');
+
+/**
+ * What is wrong with a ticket's classification ({ type, risk, pain, surfaces }, nothing else, all four required, values
+ * compared exactly). Own properties only. [] when it is valid.
+ */
+export function classificationProblems(value) {
+  if (!isPlain(value)) return ['"classification" must be an object with type, risk, pain and surfaces, or be left out.'];
+  const problems = [];
+  const unknown = Object.keys(value).filter((k) => !CLASSIFICATION_KEYS.includes(k));
+  if (unknown.length) problems.push(`"classification" has unknown key(s): ${writtenOnce(unknown)}. It takes only type, risk, pain and surfaces.`);
+  const has = (k) => Object.hasOwn(value, k) && value[k] !== undefined;
+  for (const k of CLASSIFICATION_KEYS) if (!has(k)) problems.push(`"classification" is missing "${k}".`);
+  for (const [k, allowed] of [['type', TYPES], ['risk', RISKS], ['pain', PAINS]]) {
+    if (has(k) && !allowed.includes(value[k])) problems.push(`"classification.${k}" must be one of: ${allowed.join(', ')}.`);
+  }
+  if (!has('surfaces')) return problems;
+  const surfaces = value.surfaces;
+  if (!Array.isArray(surfaces)) return [...problems, `"classification.surfaces" must be a list (empty if none) drawn from: ${SURFACES.join(', ')}.`];
+  const strange = surfaces.filter((s) => !SURFACES.includes(s));
+  if (strange.length) problems.push(`"classification.surfaces" has unknown surface(s): ${writtenOnce(strange)}. Allowed: ${SURFACES.join(', ')}.`);
+  const seen = new Set();
+  const repeated = new Set();
+  for (const s of surfaces) if (SURFACES.includes(s)) (seen.has(s) ? repeated : seen).add(s);
+  for (const s of seen) if (repeated.has(s)) problems.push(`"classification.surfaces" lists "${s}" more than once.`);
+  return problems;
+}
+
+/**
+ * Checks the tickets a decompose run proposes, and puts them in an order where every ticket
+ * comes after the ones it depends on. A ticket may carry a classification, checked as decideTicketIntake checks it.
+ */
+export function validateTickets(tickets) {
+  const problems = [];
+  if (!Array.isArray(tickets)) return { problems: ['tickets.json must be a JSON array of tickets.'], order: [] };
+  if (tickets.length < 2) problems.push('A split needs at least two tickets. If the work fits in one, do not split it.');
+  if (tickets.length > 12) problems.push('More than twelve tickets. Split into fewer, larger pieces, or split the request itself first.');
+  const keys = new Set();
+  for (const [i, t] of tickets.entries()) {
+    const where = `Ticket ${i + 1}`;
+    if (!t || typeof t !== 'object') { problems.push(`${where} is not an object.`); continue; }
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(t.key || '')) problems.push(`${where}: "key" must be a short lowercase name such as "api" or "settings-page".`);
+    else if (keys.has(t.key)) problems.push(`${where}: key "${t.key}" is used twice.`);
+    else keys.add(t.key);
+    if (String(t.title || '').trim().length < 5) problems.push(`${where}: needs a title.`);
+    if (String(t.body || '').trim().length < 40) problems.push(`${where}: the body must say what to build and how to tell it is done.`);
+    if (!Array.isArray(t.dependsOn)) problems.push(`${where}: "dependsOn" must be an array of keys (empty if none).`);
+    if (Object.hasOwn(t, 'classification') && t.classification !== undefined) problems.push(...classificationProblems(t.classification).map((p) => `${where}: ${p}`));
+  }
+  if (problems.length) return { problems, order: [] };
+  for (const t of tickets) for (const d of t.dependsOn) {
+    if (!keys.has(d)) problems.push(`"${t.key}" depends on "${d}", which is not one of the tickets.`);
+    if (d === t.key) problems.push(`"${t.key}" depends on itself.`);
+  }
+  if (problems.length) return { problems, order: [] };
+  const order = [];
+  const left = new Map(tickets.map((t) => [t.key, new Set(t.dependsOn)]));
+  while (left.size) {
+    const ready = [...left].filter(([, deps]) => [...deps].every((d) => order.includes(d))).map(([k]) => k);
+    if (!ready.length) return { problems: [`These tickets depend on each other in a circle: ${[...left.keys()].join(', ')}.`], order: [] };
+    for (const k of ready) { order.push(k); left.delete(k); }
+  }
+  return { problems: [], order };
+}
+
+/**
+ * The issue number a tracker split filed for ticket `key`: the own property `children[key]` when `children` is a plain
+ * object and the value is a positive safe integer; otherwise null, so the ticket is filed (again). An inherited member
+ * such as `constructor` is never a filed ticket. Pure; never throws, and a throw anywhere gives null; takes its arguments whole.
+ */
+export function filedChild(children, key) {
+  try {
+    if (!isPlain(children) || typeof key !== 'string') return null;
+    if (!Object.hasOwn(children, key)) return null;
+    const value = children[key];
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- local splits: a local job's tickets become local jobs
+
+/** A job that holds a slot: not finished and not waiting on a person. */
+export function countsAsRunning(job) {
+  return !TERMINAL.includes(job.stage) && job.stage !== 'needs-human';
+}
+
+/** The next local job id: one past the highest L<n> among the job directory names, so a deleted job's number is not reused. */
+export function nextLocalId(ids, slug) {
+  let max = 0;
+  for (const id of ids) {
+    const m = /^L(\d+)-/.exec(id);
+    const n = m ? Number(m[1]) : NaN;
+    if (Number.isSafeInteger(n) && n > max) max = n;
+  }
+  return `L${max + 1}-${slug}`;
+}
+
+const PATH_SEPARATORS = /[\s`()[\]{}<>"',;*|]+/;
+const PATH_CHARS = /^[A-Za-z0-9._\-/@+]+$/;
+const LINE_SUFFIX = /:\d+(?::\d+)?$/;
+const EXTENSION = /^[A-Za-z0-9]{1,10}$/;
+
+/** A token as a repository-relative file path, or null. Index loops trim its ends, so a long run of `./` or dots stays linear. */
+function asPath(token) {
+  const s = token.replaceAll('\\', '/');
+  let from = 0;
+  while (s.startsWith('./', from)) from += 2;
+  let to = s.length;
+  while (to > from && '.:!?'.includes(s[to - 1])) to -= 1;
+  const path = s.slice(from, to).replace(LINE_SUFFIX, '');
+  if (!PATH_CHARS.test(path) || path.startsWith('/')) return null;
+  const segments = path.split('/');
+  if (segments.some((seg) => seg === '' || seg === '..')) return null;
+  const name = segments.at(-1);
+  const dot = name.lastIndexOf('.');
+  const ext = name.slice(dot + 1);
+  if (dot < 0 || !EXTENSION.test(ext) || !/[A-Za-z]/.test(ext)) return null;
+  if (segments.length === 1 && (!/^[A-Za-z0-9]/.test(path) || dot < 2)) return null;
+  return path;
+}
+
+/**
+ * The repository-relative file paths a text names: `factory/lib/core.mjs`, `./README.md`, `core.mjs:12`. Directories,
+ * extensionless names, URLs and absolute paths are not paths. In order of first appearance and first spelling, with
+ * case-insensitive duplicates dropped. Linear in the length of the text.
+ */
+export function pathsIn(text) {
+  if (typeof text !== 'string') return [];
+  const seen = new Set();
+  const paths = [];
+  for (const token of text.split(PATH_SEPARATORS)) {
+    const path = token && asPath(token);
+    if (!path || seen.has(path.toLowerCase())) continue;
+    seen.add(path.toLowerCase());
+    paths.push(path);
+  }
+  return paths;
+}
+
+/**
+ * The files a job is expected to touch: the paths in its intake's `## Where it lands` section when the intake has one,
+ * even if it names none; otherwise the paths in its issue.
+ */
+export function jobFiles({ intake, issue } = {}) {
+  const section = typeof intake === 'string' ? sectionLines(fenced(intake), 'Where it lands') : null;
+  return section ? pathsIn(section.map((l) => l.line).join('\n')) : pathsIn(issue);
+}
+
+/** The paths of `a` that `b` also holds, compared case-insensitively, in a's order and spelling. */
+export function sharedPaths(a, b) {
+  const inB = new Set(b.map((p) => p.toLowerCase()));
+  return a.filter((p) => inB.has(p.toLowerCase()));
+}
+
+/**
+ * What to start in the free slots: ready local tickets first, since they continue work already begun, then tracker issues.
+ * A candidate that names a file a running job, or a start chosen earlier in this plan, also names is held back with
+ * what it waits on, and the next one is tried. Planning stops when the slots are full, so `heldBack` lists only
+ * candidates skipped while a slot was free.
+ */
+export function planStarts({ readyTickets, pendingIssues, slots, running = [] }) {
+  const candidates = [
+    ...readyTickets.map((c) => [c, { parent: c.parent, key: c.key }]),
+    ...pendingIssues.map((c) => [c, { number: c.number }]),
+  ];
+  const holders = running.map(({ id, files = [] }) => [{ job: id }, files]);
+  const starts = [];
+  const heldBack = [];
+  for (const [c, ref] of candidates) {
+    if (starts.length >= slots) break;
+    const files = c.files ?? [];
+    const waitsOn = holders.map(([who, held]) => ({ ...who, paths: sharedPaths(files, held) })).filter((w) => w.paths.length);
+    if (waitsOn.length) {
+      heldBack.push({ ...ref, ...(Object.hasOwn(c, 'title') ? { title: c.title } : {}), waitsOn });
+      continue;
+    }
+    starts.push(ref);
+    holders.push([{ startingNow: { ...ref } }, files]);
+  }
+  return { starts, heldBack };
+}
+
+const SETTLED_TICKET = ['merged', 'rejected', 'dropped'];
+
+/** The child that counts for a ticket: the latest claimant by createdAt, then by id, so a race that made two picks one. */
+function ticketChild(jobs, parentId, key) {
+  let child = null;
+  for (const j of jobs) {
+    if (j.parent !== parentId || j.ticket !== key) continue;
+    if (!child || j.createdAt > child.createdAt || (j.createdAt === child.createdAt && j.id > child.id)) child = j;
+  }
+  return child;
+}
+
+function childTicketState(child, jobs, visited) {
+  if (['merged', 'rejected', 'needs-human'].includes(child.stage)) return child.stage;
+  if (child.stage !== 'split') return 'running';
+  if (visited.has(child.id)) return 'running';
+  const s = localSplitStatus(child, jobs, visited);
+  if (!s) return 'rejected';
+  if (s.open) return 'running';
+  return s.tickets.every((t) => t.state === 'merged') ? 'merged' : 'rejected';
+}
+
+/**
+ * Where a local split stands, computed from its children every time; nothing is stored on the parent after the split.
+ * null unless the job is a split with local tickets. Ticket states live in a Map: a key such as "constructor" must
+ * never read an inherited member.
+ */
+export function localSplitStatus(parent, jobs, visited = new Set()) {
+  if (parent?.stage !== 'split' || !Array.isArray(parent.tickets)) return null;
+  visited.add(parent.id);
+  const states = new Map();
+  const tickets = parent.tickets.map(({ key, title, dependsOn = [] }) => {
+    const child = ticketChild(jobs, parent.id, key);
+    const t = { key, title, state: 'running', child: child ? child.id : null, waitingOn: [], droppedBecause: null, childStage: child?.stage };
+    if (child) t.state = childTicketState(child, jobs, visited);
+    else {
+      const gone = dependsOn.find((d) => ['rejected', 'dropped'].includes(states.get(d)));
+      if (gone !== undefined) Object.assign(t, { state: 'dropped', droppedBecause: gone });
+      else {
+        t.waitingOn = dependsOn.filter((d) => states.get(d) !== 'merged');
+        t.state = t.waitingOn.length ? 'waiting' : 'ready';
+      }
+    }
+    states.set(key, t.state);
+    return t;
+  });
+  const keysIn = (...wanted) => tickets.filter((t) => wanted.includes(t.state)).map((t) => t.key);
+  const waitingOn = tickets.filter((t) => ['running', 'needs-human'].includes(t.state)).map((t) => `${t.child} (${t.childStage})`);
+  const notStarted = keysIn('ready', 'waiting').length;
+  const parts = [
+    `${keysIn('merged').length} of ${tickets.length} merged`,
+    waitingOn.length ? `waiting on ${waitingOn.join(', ')}` : '',
+    notStarted ? `${notStarted} not started` : '',
+    keysIn('rejected').length ? `rejected: ${keysIn('rejected').join(', ')}` : '',
+    keysIn('dropped').length ? `dropped: ${keysIn('dropped').join(', ')}` : '',
+  ];
+  return {
+    tickets: tickets.map(({ childStage, ...t }) => t),
+    ready: keysIn('ready'),
+    open: tickets.some((t) => !SETTLED_TICKET.includes(t.state)),
+    summary: parts.filter(Boolean).join('; '),
+  };
+}

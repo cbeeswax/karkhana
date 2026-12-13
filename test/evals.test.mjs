@@ -15,7 +15,7 @@ import {
 import * as fx from './eval-fixtures.mjs';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
-const COPIED = ['evals/eval.mjs', 'factory/lib/core.mjs', 'factory/lib/linear-match.mjs', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
+const COPIED = ['evals/eval.mjs', 'factory/lib/core.mjs', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mjs', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
 const lesson = (id, text, at) => ({ id, text, agents: ['grill'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: at, updatedAt: at });
 const LESSONS = `${JSON.stringify([lesson('L1', 'Old lesson about null rows.', '2026-11-01T00:00:00.000Z'), lesson('L2', 'New lesson about sorted lists.', '2026-12-05T00:00:00.000Z')], null, 2)}\n`;
 const TRANSCRIPT = [

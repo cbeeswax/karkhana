@@ -344,6 +344,11 @@ import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANG
 import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
+// core.mjs re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
+const CORE_FILES = ['factory/lib/core.mjs', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => f.endsWith('.mjs')).sort().map((f) => `factory/lib/core/${f}`)];
+const coreSources = () => CORE_FILES.map((path) => ({ path, text: readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') }));
+const coreSource = () => coreSources().map((s) => s.text).join('\n');
+
 const cfg = DEFAULT_CONFIG;
 const noAudit = mergeConfig(cfg, { approval: { auditRate: 0, autoMerge: true } });
 
@@ -2788,7 +2793,7 @@ test('regex literals in core.mjs and job.mjs avoid two backtracking shapes (less
     'factory/lib/core.mjs': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
     'factory/bin/job.mjs': { floor: 15, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
-  const files = Object.keys(coverage).map((path) => ({ path, text: readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
+  const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mjs' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
   for (const { path, text } of files) {
     const literals = regexLiterals(text);
     for (const l of literals) assert.doesNotThrow(() => new RegExp(l.source, l.flags), `${path}:${l.line}: /${l.source}/${l.flags}`);
@@ -6527,7 +6532,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   ];
   assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mjs and env.mjs import was checked');
 
-  const core = read('factory/lib/core.mjs');
+  const core = coreSource();
   for (const key of ['anchors', 'traceAnchors', 'testAnchors']) {
     const block = core.match(new RegExp(String.raw`^ {4}${key}: \[\n((?: {6}'[^'\n]+',\n)+) {4}\],$`, 'm'));
     assert.ok(block, `factory/lib/core.mjs: probes.${key} has one quoted name per line`);
@@ -8766,10 +8771,9 @@ test('Plan callers: planCallers and callerSourcePaths never throw (AC14, lesson 
 });
 
 test('Plan callers: the issue\'s case on the real factory/lib/core.mjs (AC15)', () => {
-  const core = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8');
-  const sources = [{ path: 'factory/lib/core.mjs', text: core }];
-  const r = missingBoundaryProbes(planOf('1. Make `citedPath` in `factory/lib/core.mjs` accept Windows paths.'), DEFAULT_CONFIG, sources);
-  assert.deepEqual([r.anchors, rules(r), r.via], [['itemEvidence'], ['probes-missing'], [{ anchor: 'itemEvidence', calls: ['citedPath'], path: 'factory/lib/core.mjs' }]]);
+  const sources = coreSources();
+  const r = missingBoundaryProbes(planOf('1. Make `citedPath` in `factory/lib/core/text.mjs` accept Windows paths.'), DEFAULT_CONFIG, sources);
+  assert.deepEqual([r.anchors, rules(r), r.via], [['itemEvidence'], ['probes-missing'], [{ anchor: 'itemEvidence', calls: ['citedPath'], path: 'factory/lib/core/text.mjs' }]]);
   assert.deepEqual(missingBoundaryProbes(planOf('1. Make `citedPath` accept Windows paths.'), DEFAULT_CONFIG, sources), { anchors: [], problems: [], via: [] });
 });
 
@@ -11229,7 +11233,7 @@ test('BUILTIN_RULES holds every rule scanDiff can emit, and slop.rules defaults 
   const others = ['oversized-new-file', 'test-cases-removed', 'assertions-removed', 'swallowed-error', 'snapshot-without-test', 'added-dependency',
     'dependency-without-lockfile', 'deleted-test-file', 'merge-leftover-file', 'diff-too-large', 'threshold-lowered', 'invalid-slop-rule'];
   for (const name of [...secrets, ...rows, ...others]) assert.ok(BUILTIN_RULES.includes(name), name);
-  const source = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8');
+  const source = coreSource();
   const literal = [...source.matchAll(/slopFinding\(\{ rule: '([a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
   assert.ok(literal.length >= 11, `${literal.length} literal rules`);
   for (const name of literal) assert.ok(BUILTIN_RULES.includes(name), name);
@@ -12672,7 +12676,7 @@ test('REVIEW_SLOPPY_RULES: the five frozen rules checkReview can raise, each rai
 });
 
 test('REVIEW_SLOPPY_RULES: holds every rule literal in checkReview, so a verdict refusal always records (#241 AC1 b)', () => {
-  const lines = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8').split(/\r?\n/);
+  const lines = coreSource().split(/\r?\n/);
   const start = lines.findIndex((l) => l.startsWith('export function checkReview('));
   assert.ok(start >= 0, 'checkReview not found');
   const end = start + lines.slice(start).findIndex((l) => l === '}');
@@ -14642,12 +14646,12 @@ test('brief order: waiting lessons alone say they are below, and close the brief
     assert.ok(!brief.includes('waiting for a check above'), brief);
     assert.ok(brief.endsWith('- [L7] Lesson L7 text. (gone wrong 3 times; drafted check: gate-check; ticket not filed yet)\n'), brief);
   }
-  const source = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8');
+  const source = coreSource();
   assert.ok(!source.includes('None besides the ones waiting for a check above.'));
 });
 
 test('renderBrief and renderBriefs document the scope (#254 AC11)', () => {
-  const source = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8');
+  const source = coreSource();
   assert.ok(source.includes(" * scope: decideSpecScope's result, shown in the full and grill briefs; null adds nothing."));
   assert.match(source, /\/\*\* Every brief file a job folder holds[^\n]* scope, atlas and notes as renderBrief\. \*\/\r?\nexport function renderBriefs/);
 });
@@ -16073,7 +16077,7 @@ test('specSubstance is an anchor, directly after decideLoopStall (#246 AC16)', (
     const counted = (key, value) => Object.defineProperty({}, 1, { enumerable: true, get() { reads[key]++; return value; } });
     assert.deepEqual(hits({ settled: [...ANSWERED, ...ACCEPTED], earlier: counted('earlier', GRILL_1), specs: counted('specs', SPEC_1), text: withQ(GRILL_2, FOR_AC1) }), [Q11, G11]);
     assert.deepEqual(reads, { earlier: 1, specs: 1 });
-    assert.ok(!/export function restatedSettledItems\(\{/.test(readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8')));
+    assert.ok(!/export function restatedSettledItems\(\{/.test(coreSource()));
   });
 
   test('restatedSettledItems: every fold between the grill text and the token sets (#247 AC9)', () => {
@@ -16224,7 +16228,7 @@ test('specSubstance is an anchor, directly after decideLoopStall (#246 AC16)', (
   });
 
   test('detectedSloppy and restatedSettledItems document the new source (#247 AC13)', () => {
-    const source = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8').replace(/\r?\n \* /g, ' ');
+    const source = coreSource().replace(/\r?\n \* /g, ' ');
     assert.ok(source.includes('\'settled-items\' (facts.hits from restatedSettledItems) gives one grill-reasked item per well-formed hit, whose detail is "<id> restates <earlier id>" when it fits. A rule that is not sloppy work is left out.'));
     const doc = source.slice(source.lastIndexOf('/**', source.indexOf('export function restatedSettledItems(')), source.indexOf('export function restatedSettledItems('));
     for (const word of ['{ id, restates, score }', 'Pure', 'never throws']) assert.ok(doc.includes(word), word);
@@ -19344,7 +19348,7 @@ test('decideGateBase does not merge the base above a commit that fails the attri
   for (const unattributed of [undefined, 0, 3]) {
     assert.deepEqual(decideGateBase({ ahead: 1, merge: 'conflict', unattributed }), { next: 'build', rule: 'gate-base-conflict' });
   }
-  const comment = readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8');
+  const comment = coreSource();
   assert.ok(comment.includes(' * The factory never merges into a dirty tree, into a branch with nothing built, or above a commit that fails the attribution check (unattributed present and anything but the number 0): the gate fails on those itself.'));
 });
 
@@ -20295,7 +20299,7 @@ const trigKw = (keyword, text) => trigOf({ text }, trigCfg({ designTriggers: { s
 const TRIG_STAGES = ['intake', 'design', 'spec', 'spec check', 'human plan review', 'build', 'gate', 'review (code, qa)', 'approve'];
 const TRIG_PLAIN = ['intake', 'spec', 'spec check', 'build', 'gate', 'review (code, qa)', 'approve'];
 // The source with each comment's continuation lines joined, so a sentence the spec quotes reads whole (CRLF too: lesson L24).
-const trigSource = () => readFileSync(new URL('../factory/lib/core.mjs', import.meta.url), 'utf8').replace(/\r?\n\s*(?:\*|\/\/) /g, ' ');
+const trigSource = () => coreSource().replace(/\r?\n\s*(?:\*|\/\/) /g, ' ');
 
 test('design triggers: the default lists, the key order and the comment (AC1)', () => {
   assert.deepEqual(DEFAULT_CONFIG.designTriggers, {
