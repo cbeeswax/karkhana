@@ -422,6 +422,27 @@ test("each stack-preset-django case fires only the preset's signals, and the cle
   assert.deepEqual(django.approval.escalatePaths, BENCH_CONFIG.approval.escalatePaths);
 });
 
+test("each stack-preset-dotnet case fires only the preset's signals, and the clean twins fire nothing (#370)", () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const human = ['approval:human:protected-path', 'approver:human:approver-skipped'];
+  const expected = {
+    'solution-project': human,
+    'slnx-solution': human,
+    'central-packages': human,
+    'root-project': human,
+    'clean-code-file': [],
+    'clean-no-ef': [],
+    'clean-no-stack': [],
+    'clean-unlisted-project': [],
+  };
+  const own = cases.filter((c) => c.class === 'stack-preset-dotnet');
+  assert.deepEqual(own.map((c) => c.id.split('/')[1]).sort(), Object.keys(expected).sort());
+  for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
+  const stackOf = (id) => cases.find((c) => c.id === `stack-preset-dotnet/${id}`).fixture.stack;
+  assert.deepEqual(stackConfig(stackOf('solution-project')).approval.escalatePaths, [...BENCH_CONFIG.approval.escalatePaths, '**/Migrations/**']);
+  for (const id of ['clean-unlisted-project', 'clean-no-ef']) assert.deepEqual(stackConfig(stackOf(id)).approval.escalatePaths, BENCH_CONFIG.approval.escalatePaths, id);
+});
+
 test('each planted case that carries stack facts is detected only because of them (#368)', () => {
   const scores = (c) => {
     const { stack, ...rest } = c.fixture;
@@ -431,7 +452,8 @@ test('each planted case that carries stack facts is detected only because of the
   const plantedIn = (cls) => planted.filter((c) => c.class === cls).map((c) => c.id).sort();
   assert.deepEqual(plantedIn('stack-preset-rails'), ['migration', 'safety-assured', 'schema', 'second-database'].map((id) => `stack-preset-rails/${id}`));
   assert.deepEqual(plantedIn('stack-preset-django'), ['non-atomic', 'raw-sql', 'state-split'].map((id) => `stack-preset-django/${id}`));
-  assert.equal(planted.length, 7);
+  assert.deepEqual(plantedIn('stack-preset-dotnet'), ['central-packages', 'root-project', 'slnx-solution', 'solution-project'].map((id) => `stack-preset-dotnet/${id}`));
+  assert.equal(planted.length, 11);
   for (const c of planted) assert.deepEqual(scores(c), ['detected', 'missed'], c.id);
   const rails = cases.find((c) => c.id === 'stack-preset-rails/migration').fixture.stack;
   const defaultPath = defineCase('stack-preset-rails/default-path', 'human', 'A default protected path', fixture(fileDiff('db/migrations/20240101000000_add_email_to_users.rb', { status: 'A', add: ['x'] }), { job: { surfaces: ['logic', 'data'] }, stack: rails }));

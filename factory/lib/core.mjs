@@ -473,9 +473,10 @@ export function mergeConfig(base, over) {
 }
 
 // Stack presets (#117). A preset is ordinary config a new install adds when it recognises the project's stack.
-// Django (#369) is the second.
-// `detect(facts)` and `config(facts)` read StackFacts, { files: { <probe path>: <text> }, dirs: [<probe path>] }, which
-// install.mjs reads at the project root for the probe paths in STACK_PROBES; stackPreset passes them only those paths.
+// Django (#369) is the second and .NET (#370) the third.
+// `detect(facts)` and `config(facts)` read StackFacts, { files: { <path>: <text> }, dirs: [<probe path>] }, which
+// install.mjs reads for the paths stackReads names: every preset's probes, the root files its rootGlobs match, and the
+// paths its follow(facts) lists from those; stackPreset passes them only those paths.
 
 /** The gems that count as evidence of each tool a Rails project may use, read from Gemfile.lock or else the Gemfile. */
 const RAILS_GEMS = {
@@ -619,7 +620,148 @@ function djangoConfig({ files }) {
   return out;
 }
 
-/** The stack presets a new install chooses from: { id, name, note, probes, detect(facts), config(facts) }. */
+// The .NET preset reads solution, project and MSBuild props files with these, at install time only (never on diff text,
+// so they are not in SCAN_PATTERNS). The XML readers below each make one pass with indexOf, so none rescans its text.
+const DOTNET_ROOT_GLOBS = Object.freeze(['*.sln', '*.slnx', '*.slnf', '*.*proj']);
+const DOTNET_ROOT_FILE = DOTNET_ROOT_GLOBS.map((glob) => globToRegExp(glob, { ignoreCase: true }));
+const DOTNET_PROJECT_FILE = /\.(?:cs|fs)proj$/i;
+const SLN_HEADER = 'Microsoft Visual Studio Solution File, Format Version';
+const SLN_PROJECT = /^\s*Project\("[^"]*"\)\s*=\s*"[^"]*"\s*,\s*"([^"]*)"/;
+const XML_ATTRIBUTES = Object.freeze({
+  Include: /\sInclude\s*=\s*(?:"([^"]*)"|'([^']*)')/,
+  Path: /\sPath\s*=\s*(?:"([^"]*)"|'([^']*)')/,
+  Sdk: /\sSdk\s*=\s*(?:"([^"]*)"|'([^']*)')/,
+});
+const MTP_RUNNER = /"runner"\s*:\s*"Microsoft\.Testing\.Platform"/i;
+const SAFE_TARGET = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/;
+const EF_CORE = 'microsoft.entityframeworkcore';
+const DOTNET_TEST_IDS = new Set(['microsoft.net.test.sdk', 'mstest.sdk', 'xunit.v3', 'tunit', 'microsoft.testing.platform']);
+
+/** `text` with every `<!--` up to and including the next `-->` removed, and an unclosed comment removed to the end. */
+function withoutXmlComments(text) {
+  let out = '';
+  let pos = 0;
+  for (;;) {
+    const start = text.indexOf('<!--', pos);
+    if (start === -1) return out + text.slice(pos);
+    out += text.slice(pos, start);
+    const end = text.indexOf('-->', start + 4);
+    if (end === -1) return out;
+    pos = end + 3;
+  }
+}
+
+/** The tags of every `element` in `text`: `<element` followed by white space, `/` or `>`, up to the next `>`. */
+function xmlTags(text, element) {
+  const tags = [];
+  const open = `<${element}`;
+  let pos = 0;
+  for (;;) {
+    const start = text.indexOf(open, pos);
+    if (start === -1) return tags;
+    const after = text[start + open.length];
+    if (after === undefined) return tags;
+    if (after !== '/' && after !== '>' && !/\s/.test(after)) { pos = start + 1; continue; }
+    const end = text.indexOf('>', start);
+    if (end === -1) return tags;
+    tags.push(text.slice(start, end + 1));
+    pos = end + 1;
+  }
+}
+
+/** The value of attribute `name` (a key of XML_ATTRIBUTES) in `tag`, or null. */
+function xmlAttribute(tag, name) {
+  const m = XML_ATTRIBUTES[name].exec(tag);
+  return m ? (m[1] ?? m[2]) : null;
+}
+
+/** A `;`-separated list (a package id list, an Sdk value), each part trimmed and lower-cased, empty parts dropped. */
+const idList = (value) => (value === null ? [] : value.split(';').map((part) => part.trim().toLowerCase()).filter(Boolean));
+
+/** The package ids of every `element` (PackageReference, PackageVersion) in an MSBuild text, comments removed. */
+function packageIds(text, element) {
+  return xmlTags(withoutXmlComments(text), element).flatMap((tag) => idList(xmlAttribute(tag, 'Include')));
+}
+
+/**
+ * The root files of a .NET project, in default sort order of their names, each with its kind: `solution` (a .sln with
+ * its header, a .slnx holding `<Solution`), `project` (a .csproj or .fsproj holding `<Project`) or `other`, which MSBuild
+ * still counts when it looks for the one file in the folder.
+ */
+function dotnetRoot(files) {
+  return Object.keys(files)
+    .filter((name) => !name.includes('/') && typeof files[name] === 'string' && DOTNET_ROOT_FILE.some((re) => re.test(name)))
+    .sort()
+    .map((name) => {
+      const text = files[name];
+      const lower = name.toLowerCase();
+      let kind = 'other';
+      if ((lower.endsWith('.sln') && text.includes(SLN_HEADER)) || (lower.endsWith('.slnx') && text.includes('<Solution'))) kind = 'solution';
+      else if (DOTNET_PROJECT_FILE.test(name) && text.includes('<Project')) kind = 'project';
+      return { name, kind, text };
+    });
+}
+
+/** The .NET preset's follow: the .csproj and .fsproj paths every root solution lists, relative to the root. */
+function dotnetProjects({ files }) {
+  const paths = [];
+  for (const { name, kind, text } of dotnetRoot(files)) {
+    if (kind !== 'solution') continue;
+    const listed = name.toLowerCase().endsWith('.sln')
+      ? text.split(/\r?\n/).map((line) => SLN_PROJECT.exec(line)?.[1]).filter((p) => p !== undefined)
+      : xmlTags(withoutXmlComments(text), 'Project').map((tag) => xmlAttribute(tag, 'Path')).filter((p) => p !== null);
+    for (const candidate of listed) {
+      let path = candidate.replaceAll(String.fromCharCode(92), '/');
+      while (path.startsWith('./')) path = path.slice(2);
+      if (DOTNET_PROJECT_FILE.test(path)) paths.push(path);
+    }
+  }
+  return paths;
+}
+
+/** Whether a .NET project uses EF Core and has tests, from its project files and its MSBuild props files. */
+function dotnetEvidence(files) {
+  const projects = Object.keys(files).filter((path) => DOTNET_PROJECT_FILE.test(path) && typeof files[path] === 'string');
+  const ids = projects.flatMap((path) => packageIds(files[path], 'PackageReference'));
+  if (typeof files['Directory.Build.props'] === 'string') ids.push(...packageIds(files['Directory.Build.props'], 'PackageReference'));
+  if (typeof files['Directory.Packages.props'] === 'string') ids.push(...packageIds(files['Directory.Packages.props'], 'PackageVersion'));
+  const ef = ids.some((id) => id === EF_CORE || id.startsWith(`${EF_CORE}.`));
+  const mstestSdk = (path) => {
+    const [first] = xmlTags(withoutXmlComments(files[path]), 'Project');
+    return first !== undefined && idList(xmlAttribute(first, 'Sdk')).some((part) => part.startsWith('mstest.sdk'));
+  };
+  const tests = ids.some((id) => DOTNET_TEST_IDS.has(id)) || projects.some(mstestSdk);
+  return { ef, tests };
+}
+
+/**
+ * The .NET config: the Migrations escalation when EF Core is used, then a restore setup and a test (or else build)
+ * check acting on the target, the root's one solution or else its one project. A target that is the only root file is
+ * left for the dotnet CLI to find; any other is named, only when its name is safe to put in a command.
+ */
+function dotnetConfig({ files }) {
+  const root = dotnetRoot(files);
+  const solutions = root.filter((r) => r.kind === 'solution');
+  const projects = root.filter((r) => r.kind === 'project');
+  let target = null;
+  if (solutions.length === 1) [target] = solutions;
+  else if (!solutions.length && projects.length === 1) [target] = projects;
+  const { ef, tests } = dotnetEvidence(files);
+  const out = {};
+  if (ef) out.approval = { escalatePaths: ['**/Migrations/**'] };
+  if (!target) return out;
+  const alone = root.length === 1;
+  if (!alone && !SAFE_TARGET.test(target.name)) return out;
+  const arg = alone ? '' : ` ${target.name}`;
+  out.setup = [`dotnet restore${arg}`];
+  // Microsoft.Testing.Platform's dotnet test takes a named solution or project only through --solution or --project.
+  const mtp = typeof files['global.json'] === 'string' && MTP_RUNNER.test(files['global.json']);
+  const testArg = mtp && !alone ? ` --${target.kind} ${target.name}` : arg;
+  out.checks = [tests ? { name: 'test', cmd: `dotnet test${testArg}` } : { name: 'build', cmd: `dotnet build${arg}` }];
+  return out;
+}
+
+/** The stack presets a new install chooses from: { id, name, note, probes, rootGlobs?, follow?, detect(facts), config(facts) }. */
 export const STACK_PRESETS = Object.freeze([
   Object.freeze({
     id: 'rails',
@@ -637,26 +779,121 @@ export const STACK_PRESETS = Object.freeze([
     detect: ({ files }) => typeof files['manage.py'] === 'string' && pythonDependencies(files).has('django'),
     config: djangoConfig,
   }),
+  Object.freeze({
+    id: 'dotnet',
+    name: '.NET',
+    note: "Its commands run through the dotnet CLI, so each job's worktree needs the .NET SDK (the version global.json pins, when the project has one) and access to the NuGet feeds the project restores from, and integration tests need the databases or other services they use to be reachable from it.",
+    probes: Object.freeze(['global.json', 'Directory.Packages.props', 'Directory.Build.props', 'ProjectSettings/ProjectVersion.txt']),
+    rootGlobs: DOTNET_ROOT_GLOBS,
+    follow: dotnetProjects,
+    detect: ({ files }) => typeof files['ProjectSettings/ProjectVersion.txt'] !== 'string' && dotnetRoot(files).some((r) => r.kind !== 'other'),
+    config: dotnetConfig,
+  }),
 ]);
-/** Every path a preset reads at the project root, in first-seen order: what install.mjs puts in StackFacts. */
+/** Every literal probe path, in first-seen order: the first paths stackReads names, and the only ones that may be directories. */
 export const STACK_PROBES = Object.freeze([...new Set(STACK_PRESETS.flatMap((p) => p.probes))]);
+/** Every preset's root file-name globs, in first-seen order. */
+export const STACK_ROOT_GLOBS = Object.freeze([...new Set(STACK_PRESETS.flatMap((p) => p.rootGlobs ?? []))]);
+/** How many root files the presets' rootGlobs may add to StackFacts. */
+export const STACK_ROOT_MAX = 32;
+/** How many paths the presets' follow may add to StackFacts, over all presets. */
+export const STACK_FOLLOW_MAX = 64;
 
 /** A preset entry read once into a plain snapshot, or null when the entry is not a usable preset or a read throws. */
 function presetSnapshot(entry) {
   try {
     if (!isPlain(entry)) return null;
-    const { id, name, note, probes, detect, config } = entry;
+    const { id, name, note, probes, rootGlobs, follow, detect, config } = entry;
     if (typeof id !== 'string' || typeof name !== 'string' || typeof detect !== 'function') return null;
-    return { id, name, note: typeof note === 'string' ? note : '', probes: Array.isArray(probes) ? probes.filter((p) => typeof p === 'string') : [], detect, config };
+    return {
+      id,
+      name,
+      note: typeof note === 'string' ? note : '',
+      probes: Array.isArray(probes) ? probes.filter((p) => typeof p === 'string') : [],
+      rootGlobs: Array.isArray(rootGlobs) ? rootGlobs.filter((g) => typeof g === 'string' && g !== '' && !g.includes('/')) : [],
+      follow: typeof follow === 'function' ? follow : null,
+      detect,
+      config,
+    };
   } catch {
     return null;
   }
 }
 
 /**
+ * Whether a path a preset's follow names may be read: 1 to 260 code units, `/` separators, every segment non-empty and
+ * neither `.` nor `..`, no leading `/`, no backslash, no `:` and no control or line-breaking character.
+ */
+function stackPathOk(path) {
+  if (typeof path !== 'string' || path.length < 1 || path.length > 260 || path[0] === '/') return false;
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c < 32 || c === 92 || c === 58 || c === 127 || c === 133 || c === 8232 || c === 8233) return false;
+  }
+  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
+/** A new object holding `entries` ([key, value] pairs) as own data properties, so a `__proto__` key stays an own key. */
+function ownObject(entries) {
+  const out = {};
+  for (const [key, value] of entries) Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+  return out;
+}
+
+/**
+ * The paths StackFacts may hold, one round at a time. With `facts` not a plain object, round one: every preset's probes
+ * in first-seen order, then the names in `rootNames` that match a preset's rootGlobs (without regard to case), sorted
+ * and cut to STACK_ROOT_MAX. With `facts` a plain object, round two: what each preset's follow lists from a frozen
+ * snapshot of `facts`, without round-one paths and repeats, in first-seen order, cut to STACK_FOLLOW_MAX. A follow that
+ * throws or returns no array gives nothing. Pure; never throws.
+ */
+export function stackReads(rootNames, facts, presets = STACK_PRESETS) {
+  try {
+    const snapshots = (Array.isArray(presets) ? presets : []).map(presetSnapshot).filter(Boolean);
+    const probes = [...new Set(snapshots.flatMap((s) => s.probes))];
+    const globs = [...new Set(snapshots.flatMap((s) => s.rootGlobs))].map((glob) => globToRegExp(glob, { ignoreCase: true }));
+    const isProbe = new Set(probes);
+    const roots = new Set();
+    for (const name of Array.isArray(rootNames) ? rootNames : []) {
+      if (stackPathOk(name) && !name.includes('/') && !isProbe.has(name) && globs.some((re) => re.test(name))) roots.add(name);
+    }
+    const roundOne = [...probes, ...[...roots].sort().slice(0, STACK_ROOT_MAX)];
+    if (!isPlain(facts)) return roundOne;
+    const { files, dirs } = facts;
+    const fileEntries = isPlain(files) ? Object.keys(files).map((key) => [key, files[key]]).filter(([, text]) => typeof text === 'string') : [];
+    const snapshot = Object.freeze({
+      files: Object.freeze(ownObject(fileEntries)),
+      dirs: Object.freeze(Array.isArray(dirs) ? dirs.filter((d) => typeof d === 'string') : []),
+    });
+    const skip = new Set(roundOne);
+    const followed = [];
+    for (const { follow } of snapshots) {
+      if (!follow) continue;
+      const listed = [];
+      try {
+        const out = follow(snapshot);
+        if (!Array.isArray(out)) continue;
+        const length = out.length;
+        for (let i = 0; i < length; i++) listed.push(out[i]);
+      } catch {
+        continue;
+      }
+      for (const path of listed) {
+        if (stackPathOk(path) && !skip.has(path)) { skip.add(path); followed.push(path); }
+      }
+    }
+    return followed.slice(0, STACK_FOLLOW_MAX);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The stack preset `facts` (StackFacts) match: `{ stack: { id, name, note }, matched: [id], config }` when exactly
  * one preset's `detect` returns true and its `config` gives a plain, cloneable object; otherwise `stack` and `config`
- * are null and `matched` lists every matching id in `presets` order. Pure; never throws.
+ * are null and `matched` lists every matching id in `presets` order. It passes detect and config only the paths
+ * stackReads names for the root names among the keys of facts.files: round one, then the follow paths of the round-one
+ * facts. Pure; never throws.
  */
 export function stackPreset(facts, presets = STACK_PRESETS) {
   const none = { stack: null, matched: [], config: null };
@@ -666,8 +903,16 @@ export function stackPreset(facts, presets = STACK_PRESETS) {
     const read = { files: {}, dirs: [] };
     if (isPlain(facts)) {
       const { files, dirs } = facts;
-      if (isPlain(files)) for (const p of probes) if (Object.hasOwn(files, p) && typeof files[p] === 'string') read.files[p] = files[p];
       if (Array.isArray(dirs)) read.dirs = dirs.filter((d) => typeof d === 'string' && probes.includes(d));
+      if (isPlain(files)) {
+        const held = (p) => Object.hasOwn(files, p) && typeof files[p] === 'string';
+        const copy = (paths) => {
+          for (const p of paths) if (held(p)) Object.defineProperty(read.files, p, { value: files[p], enumerable: true, writable: true, configurable: true });
+        };
+        const names = Object.keys(files).filter((p) => !p.includes('/') && typeof files[p] === 'string');
+        copy(stackReads(names, null, presets));
+        copy(stackReads(names, read, presets));
+      }
     }
     const matches = snapshots.filter((s) => {
       try {

@@ -1,4 +1,4 @@
-// Fixtures for the stack preset tests (#117, #369): a Rails app's and a Django project's files at the project root, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
+// Fixtures for the stack preset tests (#117, #369, #370): a Rails app's, a Django project's and a .NET project's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
 const LF = String.fromCharCode(10);
 const lines = (...ls) => ls.join(LF) + LF;
 export const APP_RB = 'require_relative "boot"' + LF;
@@ -94,4 +94,62 @@ export const DJANGO_STACK_LINES = [
 export const DJANGO_STEP = [
   '  1. Review what the Django preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + DJANGO_NOTE,
+];
+// .NET (#370). A .sln writes its project paths with backslashes; they are built from BS, so no source line holds an escape.
+const BS = String.fromCharCode(92);
+const win = (path) => path.split('/').join(BS);
+const CSHARP = '{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}';
+export const dotnetSlnLine = (label, path, guid) => `Project("${CSHARP}") = "${label}", "${win(path)}", "${guid}"`;
+export const DOTNET_WEB = 'src/Shop.Web/Shop.Web.csproj';
+export const DOTNET_DATA = 'src/Shop.Data/Shop.Data.csproj';
+export const DOTNET_TESTS = 'tests/Shop.Tests/Shop.Tests.csproj';
+export const DOTNET_SLN_HEAD = ['', 'Microsoft Visual Studio Solution File, Format Version 12.00', '# Visual Studio Version 17', 'VisualStudioVersion = 17.8.34330.188', 'MinimumVisualStudioVersion = 10.0.40219.1'];
+export const DOTNET_SLN_LINES = [
+  ...DOTNET_SLN_HEAD,
+  dotnetSlnLine('Shop.Web', DOTNET_WEB, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E61}'),
+  'EndProject',
+  dotnetSlnLine('Shop.Data', DOTNET_DATA, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E62}'),
+  'EndProject',
+  dotnetSlnLine('Shop.Tests', DOTNET_TESTS, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E63}'),
+  'EndProject',
+  'Global',
+  'EndGlobal',
+];
+export const dotnetCsproj = (sdk, ...items) => lines(`<Project Sdk="${sdk}">`, '  <PropertyGroup>', '    <TargetFramework>net8.0</TargetFramework>', '  </PropertyGroup>', '  <ItemGroup>', ...items, '  </ItemGroup>', '</Project>');
+export const DOTNET_DATA_LINES = ['<Project Sdk="Microsoft.NET.Sdk">', '  <PropertyGroup>', '    <TargetFramework>net8.0</TargetFramework>', '  </PropertyGroup>', '  <ItemGroup>', '    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />', '  </ItemGroup>', '</Project>'];
+export const DOTNET_WEB_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk.Web', '    <ProjectReference Include="../Shop.Data/Shop.Data.csproj" />');
+export const DOTNET_TESTS_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk', '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />', '    <PackageReference Include="xunit" Version="2.9.2" />');
+export const DOTNET_SOLUTION = { files: { 'Shop.sln': lines(...DOTNET_SLN_LINES), [DOTNET_WEB]: DOTNET_WEB_CSPROJ, [DOTNET_DATA]: lines(...DOTNET_DATA_LINES), [DOTNET_TESTS]: DOTNET_TESTS_CSPROJ }, dirs: [] };
+export const DOTNET_ESCALATE = ['**/Migrations/**'];
+export const DOTNET_SOLUTION_CONFIG = { approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore'], checks: [{ name: 'test', cmd: 'dotnet test' }] };
+export const DOTNET_PROJECT = { files: { 'Api.csproj': dotnetCsproj('Microsoft.NET.Sdk.Web') }, dirs: [] };
+export const DOTNET_SLNX = lines('<Solution>', '  <Folder Name="/src/">', `    <Project Path="${DOTNET_WEB}" />`, `    <Project Path="${DOTNET_DATA}" />`, '  </Folder>', '  <Folder Name="/tests/">', `    <Project Path="${DOTNET_TESTS}" />`, '  </Folder>', '</Solution>');
+export const DOTNET_PROPS_LINES = ['<Project>', '  <PropertyGroup>', '    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>', '  </PropertyGroup>', '  <ItemGroup>', '    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0" />', '    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.2" />', '    <PackageVersion Include="xunit.v3" Version="1.0.0" />', '  </ItemGroup>', '</Project>'];
+export const DOTNET_GLOBAL_MTP = lines('{', '  "sdk": { "version": "10.0.100" },', '  "test": { "runner": "Microsoft.Testing.Platform" }', '}');
+export const DOTNET_CENTRAL = {
+  files: {
+    'Shop.slnx': DOTNET_SLNX,
+    'Shop.slnf': lines('{', '  "solution": {', '    "path": "Shop.slnx",', '    "projects": []', '  }', '}'),
+    'global.json': DOTNET_GLOBAL_MTP,
+    'Directory.Packages.props': lines(...DOTNET_PROPS_LINES),
+    [DOTNET_WEB]: DOTNET_WEB_CSPROJ,
+    [DOTNET_DATA]: dotnetCsproj('Microsoft.NET.Sdk', '    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />'),
+    [DOTNET_TESTS]: dotnetCsproj('Microsoft.NET.Sdk', '    <PackageReference Include="xunit.v3" />'),
+  },
+  dirs: [],
+};
+export const DOTNET_CENTRAL_CONFIG = { approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore Shop.slnx'], checks: [{ name: 'test', cmd: 'dotnet test --solution Shop.slnx' }] };
+export const DOTNET_UNITY = {
+  files: {
+    'Game.sln': lines(...DOTNET_SLN_HEAD, dotnetSlnLine('Assembly-CSharp', 'Assembly-CSharp.csproj', '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E64}'), 'EndProject', 'Global', 'EndGlobal'),
+    'Assembly-CSharp.csproj': lines('<?xml version="1.0" encoding="utf-8"?>', '<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">', '</Project>'),
+    'ProjectSettings/ProjectVersion.txt': lines('m_EditorVersion: 2022.3.10f1'),
+  },
+  dirs: [],
+};
+export const DOTNET_NOTE = "Its commands run through the dotnet CLI, so each job's worktree needs the .NET SDK (the version global.json pins, when the project has one) and access to the NuGet feeds the project restores from, and integration tests need the databases or other services they use to be reachable from it.";
+export const DOTNET_STACK_LINES = ['Stack: .NET (preset applied)', '  escalate to a human: **/Migrations/**', '  setup: dotnet restore', '  check test: dotnet test'];
+export const DOTNET_STEP = [
+  '  1. Review what the .NET preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
+  '     ' + DOTNET_NOTE,
 ];
