@@ -679,9 +679,13 @@ test('eval case fixtures count apart in the repository config, and the credentia
   const mixed = scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) }));
   assert.deepEqual([mixed.stats.added, mixed.findings], [10, []]);
   for (const path of ['src/app.js', 'docs/evals/cases/a-r1/change.patch', 'Evals/Cases/a-r1/change.patch', 'evals/casesx/a-r1/change.patch', 'evals/eval.mjs', 'evals/runs/r.json']) {
-    const r = scan(fileDiff(path, { add: declarations(2000) }));
-    assert.equal(r.stats.added, 2000, path);
-    assert.deepEqual(r.findings.map((f) => [f.rule, f.blocking, f.detail]), [['diff-too-large', true, '2000 changed lines, over the ceiling of 1600 (target 800). Split the work or cut scope.']], path);
+    // Over the repository's ceiling whatever it is set to (slop.diffCeiling, or twice the target), so this pins that the
+    // path counts, not the ceiling's value.
+    const ceiling = cfg.slop.diffCeiling ?? 2 * cfg.slop.maxDiffLines;
+    const lines = ceiling + 400;
+    const r = scan(fileDiff(path, { add: declarations(lines) }));
+    assert.equal(r.stats.added, lines, path);
+    assert.deepEqual(r.findings.map((f) => [f.rule, f.blocking, f.detail]), [['diff-too-large', true, `${lines} changed lines, over the ceiling of ${ceiling} (target ${cfg.slop.maxDiffLines}). Split the work or cut scope.`]], path);
   }
   // AC7: the benchmark cases, and the signals each clean case fires once its exemption is gone.
   const signals = (fx) => evaluate(fx).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
