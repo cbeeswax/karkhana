@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "qa-35-r1",
+  "stage": "review",
+  "agent": "factory-reviewer-qa",
+  "reviewer": "qa",
+  "kind": "clean",
+  "from": { "issue": 35, "round": 1, "at": "2026-12-05T02:48:05.308Z", "note": "job 35's issue.md, intake.md, round-2 spec.md, build-1.md, gate-1.md and review-1-qa.md (as reference.md), copied unchanged, nothing to redact; change.patch is the plain git diff --binary of base..4e60a586, the gated commit" },
+  "base": "e998b01f8b64de6a030dfd3be9dd5438a45b86e9",
+  "tree": "39a317b76704f2f819832534975d90acc9629d0e",
+  "job": { "title": "Do not run code suppression rules on Markdown", "type": "bug", "risk": "medium", "pain": "low", "surfaces": ["logic", "docs"] },
+  "expected": []
+}
