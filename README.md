@@ -75,7 +75,7 @@ The main points where the factory stops for a human are in [docs/production.md](
 | `/factory dashboard` | Opens the live board at http://127.0.0.1:4317. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
 | `/factory upgrade` | Re-runs the installer to upgrade the project; in a project installed through the plugin, type `/software-factory:factory upgrade`. |
 
-The full table of commands, and how to keep the factory running unattended, are in [docs/how-it-works.md](docs/how-it-works.md#commands).
+The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).
 
 ## Documentation
 

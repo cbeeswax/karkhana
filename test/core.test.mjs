@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   ADAPTER_NAMES,
@@ -347,6 +349,7 @@ import {
   withFailure,
   withTrailers,
 } from '../factory/lib/core.mjs';
+import { openAdapter } from '../factory/lib/adapters.mjs';
 import {
   CASE_G,
   CASE_R,
@@ -22260,4 +22263,85 @@ test('afterCommand: wait, follow or fail after a command step (#120 AC41)', () =
     [S12, S12, 0, "Another merge run is already waiting for this job's checks; nothing was done.", 'wait'],
     [S12, S12, 0, '', 'follow'], [S12, S12, 1, 'ERROR: y', 'fail'], [S12, S14, 0, '', 'follow'],
   ]) assert.equal(afterCommand(step, next, code, output), want, `${step.stage} ${next.stage} ${code} ${output}`);
+});
+
+test('the Claude Code adapter starts claude -p with the agent, model, session and permission flags (#120 AC17)', () => {
+  const a = openAdapter('claude-code', { command: null });
+  const req = { agent: 'factory-intake', agentFile: '/r/.claude/agents/factory-intake.md', model: 'fable', prompt: 'P', sessionId: 'S', permissionMode: 'auto', maxBudgetUsd: null };
+  const args = ['-p', '--output-format', 'json', '--agent', 'factory-intake', '--model', 'fable', '--session-id', 'S', '--permission-mode', 'auto', '--permission-prompts', 'none'];
+  assert.equal(a.name, 'claude-code');
+  assert.deepEqual(a.invocation(req), { file: 'claude', args, stdin: 'P' });
+  assert.deepEqual(a.invocation({ ...req, maxBudgetUsd: 5 }).args.slice(-2), ['--max-budget-usd', '5']);
+  assert.equal(openAdapter('claude-code', { command: '/opt/claude' }).invocation(req).file, '/opt/claude');
+  const never = ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--bare', '--safe-mode', '--restricted', '--setting-sources', '--settings', '--resume', '--continue', 'bypassPermissions', 'P'];
+  for (const r of [req, { ...req, maxBudgetUsd: 5 }]) assert.deepEqual(a.invocation(r).args.filter((x) => never.includes(x)), []);
+  assert.deepEqual(a.version(), { file: 'claude', args: ['--version'] });
+  assert.deepEqual([a.readVersion('2.1.345 (Claude Code)\n'), a.readVersion('weird version!')], ['2.1.345', null]);
+  assert.throws(() => openAdapter('copilot', {}), { message: 'Unknown CLI adapter "copilot". Known: claude-code.' });
+});
+
+test('the Claude Code adapter reads how a run went, row by row (#120 AC18)', () => {
+  const { readOutcome } = openAdapter('claude-code', {});
+  const json = (over = {}, drop = null) => {
+    const v = { type: 'result', subtype: 'success', is_error: false, result: 'ok\nRESULT: built', session_id: 's-1', modelUsage: { 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40 } }, ...over };
+    if (drop) delete v[drop];
+    return JSON.stringify(v);
+  };
+  const run = (code, stdout, stderr = '', signal = null) => readOutcome({ code, signal, stdout, stderr, ms: 5 });
+  assert.deepEqual(run(0, json()), { status: 'ok', finalText: 'ok\nRESULT: built', models: [{ model: 'claude-sonnet-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40 }], sessionId: 's-1', detail: null });
+  const pick = (o) => [o.status, o.detail];
+  assert.deepEqual([...pick(run(0, 'not json')), run(0, 'not json').models], ['agent-error', 'the CLI printed no JSON result', null]);
+  assert.deepEqual(pick(run(0, '[1]')), ['agent-error', 'the CLI printed no JSON result']);
+  assert.deepEqual(pick(run(1, '', '\n  Error: agent "x" not found\nmore')), ['cli-error', 'Error: agent "x" not found']);
+  assert.deepEqual(pick(run(3, '')), ['cli-error', 'the CLI exited 3']);
+  assert.deepEqual(pick(run(null, '', '', 'SIGSEGV')), ['cli-error', 'the CLI was ended by SIGSEGV']);
+  assert.deepEqual(pick(run(1, '{"subtype":"error_max_budget_usd","is_error":true}')), ['agent-error', 'the CLI reported error_max_budget_usd']);
+  const outage = run(0, json({ is_error: true, result: 'API Error: overloaded\nretry later' }));
+  assert.deepEqual([...pick(outage), outage.finalText], ['cli-error', 'API Error: overloaded', 'API Error: overloaded\nretry later']);
+  assert.deepEqual(pick(run(0, json({}, 'result'))), ['agent-error', 'the CLI result has no final message']);
+  assert.deepEqual(pick(run(2, json())), ['cli-error', 'the CLI exited 2']);
+  assert.equal(run(3, '', 'e'.repeat(400)).detail, 'e'.repeat(300));
+  const usage = JSON.parse('{"__proto__":{"inputTokens":5},"bad model!":{},"m-1":{"inputTokens":-3,"outputTokens":2}}');
+  assert.deepEqual(run(0, json({ modelUsage: usage })).models, [{ model: 'm-1', input: 0, output: 2, cacheRead: 0, cacheWrite: 0 }]);
+  assert.equal(run(0, json({ session_id: '../x' })).sessionId, null);
+});
+
+test('the Claude Code adapter finds a run\'s transcripts under the config folder (#120 AC19)', () => {
+  const { transcripts } = openAdapter('claude-code', {});
+  const dir = mkdtempSync(join(tmpdir(), 'factory-claude-config-'));
+  try {
+    const put = (rel) => { const file = join(dir, ...rel.split('/')); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, '{}\n'); return file; };
+    const main = put('projects/p-a/S.jsonl');
+    const sub = put('projects/p-a/S/subagents/agent-x1.jsonl');
+    put('projects/p-b/other.jsonl');
+    put('projects/p-a/S/subagents/agent-x1.meta.json');
+    assert.deepEqual(transcripts({ sessionId: 'S' }, { CLAUDE_CONFIG_DIR: dir }), [main, sub]);
+    assert.deepEqual(transcripts({ sessionId: null }, { CLAUDE_CONFIG_DIR: dir }), []);
+    assert.deepEqual(transcripts({ sessionId: 'S' }, { CLAUDE_CONFIG_DIR: join(dir, 'none') }), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
+  const lines = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split(/\r?\n/);
+  const design = lines('factory/DESIGN.md');
+  assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mjs`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mjs`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
+  assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mjs`) and never continues, in a git worktree')));
+  const gaps = design.slice(design.indexOf('- **The orchestrator is a session or a command someone starts, not a service.** Triggers are polled when someone runs `/factory run` or `node factory/bin/run.mjs` (or a schedule does), not received as events. A label change on a ticket does not start a run by itself.'));
+  assert.deepEqual(gaps.slice(0, 14).map((l) => l.slice(0, l.indexOf('**', 4) + 2)), ['- **The orchestrator is a session or a command someone starts, not a service.**', '- **A chat session can still advance a job the headless orchestrator is working on.**',
+    '- **The headless orchestrator forgets its retries.**', '- **A headless agent run is capped by time, not money.**', '- **A hard-killed headless run can leave agents running.**',
+    '- **A crashing or failing CLI stops the whole headless run.**', '- **The headless orchestrator runs only the job pipeline.**', '- **Headless usage without a transcript loses detail.**',
+    '- **A tracker error while starting a job stops the headless run.**', '- **The headless orchestrator runs only an .exe CLI on Windows.**', '- **A job a person resumes during a headless run waits for the next run.**',
+    '- **A hung job script call hangs the headless run.**', '- **On Windows, Ctrl+C stops the headless orchestrator at once.**', '- **A stopped headless run does not record the usage of agents it was waiting on.**']);
+  const skill = lines('.claude/skills/factory/SKILL.md');
+  assert.ok(skill.some((l) => l.includes("`queue`'s `running` entries carry only `id`, `stage`, `round`, `next`, `step` and `stalled`")));
+  assert.ok(skill.includes('   - `runner`: a headless orchestrator (`node factory/bin/run.mjs`) is running in this checkout and owns the queue. Do not advance, create or delegate for any job while it is listed; tell the user, answer status questions, and let a human\'s `approve-human`, `feedback` or `reject` go through as usual.'));
+  const how = lines('docs/how-it-works.md');
+  assert.ok(how.some((l) => l.startsWith('To run the queue with no chat window, start the headless orchestrator: `node factory/bin/run.mjs`') && l.includes('(on Windows, Ctrl+C always stops it at once)')));
+  assert.ok(how.some((l) => l.startsWith('To keep it running unattended') && l.endsWith(' or a scheduled `node factory/bin/run.mjs`.')));
+  const config = lines('docs/configuration.md');
+  const at = config.findIndex((l) => l.startsWith('| `growth.minExcess` |'));
+  assert.deepEqual(config.slice(at + 1, at + 6).map((l) => l.split(' | ')[0]), ['| `runner.adapter`', '| `runner.command`', '| `runner.permissionMode`', '| `runner.timeoutMinutes`', '| `runner.maxBudgetUsd`']);
+  assert.ok(lines('README.md').includes('The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).'));
+  assert.ok(lines('docs/production.md').some((l) => l.includes('The orchestrator is your agent session, or the headless orchestrator you start, and the job files live on your disk')));
+  for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mjs`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mjs`.'), doc);
 });

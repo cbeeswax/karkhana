@@ -145,7 +145,9 @@ The `factory:running` label is also what keeps two factories, on two machines, f
 
 The session where you type `/factory run` is the orchestrator. If it dies, type `/factory run` again: job state is on disk, and each job resumes from its current stage. Work an agent had in flight at that moment is redone.
 
-To keep it running unattended, combine it with your harness's own scheduling, for example `/loop 30m /factory run` in Claude Code.
+To run the queue with no chat window, start the headless orchestrator: `node factory/bin/run.mjs` (in this repository `npm run factory`), or `node factory/bin/run.mjs 12` for one issue or job. It does what `/factory run` does, starting each agent as a fresh Claude Code process (`claude -p`) with `--permission-mode auto`, and stops when every job is merged, rejected, split or waiting for you. It never approves, answers or gives feedback, and it leaves retros to `/factory learn`. Press Ctrl+C once to stop it after the job script commands already running have finished, or again a second or more later to stop at once (on Windows, Ctrl+C always stops it at once). Each run writes a log to `.factory/runs/`. Only one runs per checkout at a time; while one runs, a chat session leaves the jobs alone.
+
+To keep it running unattended, combine it with your harness's own scheduling, for example `/loop 30m /factory run` in Claude Code or a scheduled `node factory/bin/run.mjs`.
 
 ## What makes this more than a prompt
 

@@ -47,10 +47,10 @@ function readOutcome(proc) {
   return out('ok', null);
 }
 
-/** The CLI's version from `--version` output: its first word, when it looks like a version, else null. */
+/** The CLI's version from `--version` output: its first word, when it looks like a version (a short word with a digit), else null. */
 function readVersion(stdout) {
   const word = typeof stdout === 'string' ? stdout.trim().split(/\s+/)[0] : '';
-  return VERSION_WORD.test(word) ? word : null;
+  return VERSION_WORD.test(word) && /[0-9]/.test(word) ? word : null;
 }
 
 /**
