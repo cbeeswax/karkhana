@@ -625,7 +625,8 @@ test('eval case fixtures count apart in the repository config, and the credentia
   assert.deepEqual(leaked.findings.map((f) => [f.kind, f.rule, f.file, f.line, f.severity, f.blocking]), [['secret', 'aws-access-key', spec, 1, 'block', true]]);
   assert.equal(leaked.stats.added, 0);
   // AC5: every other path counts as before.
-  assert.deepEqual([scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) })).stats.added, scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) })).findings], [10, []]);
+  const mixed = scan(oneFixture, fileDiff('src/app.js', { add: declarations(10) }));
+  assert.deepEqual([mixed.stats.added, mixed.findings], [10, []]);
   for (const path of ['src/app.js', 'docs/evals/cases/a-r1/change.patch', 'Evals/Cases/a-r1/change.patch', 'evals/casesx/a-r1/change.patch', 'evals/eval.mjs', 'evals/runs/r.json']) {
     const r = scan(fileDiff(path, { add: declarations(2000) }));
     assert.equal(r.stats.added, 2000, path);
