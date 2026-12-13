@@ -43,8 +43,11 @@ import {
   SCAN_PATTERNS,
   SLOPPY_MONTHS_MAX,
   SLOPPY_WORK_KINDS,
+  STACK_FOLLOW_MAX,
   STACK_PRESETS,
   STACK_PROBES,
+  STACK_ROOT_GLOBS,
+  STACK_ROOT_MAX,
   STAGES,
   STALL_FACTOR,
   STALL_FLOOR_MS,
@@ -290,6 +293,7 @@ import {
   specSubstance,
   splitTime,
   stackPreset,
+  stackReads,
   stageDurations,
   stalledJobs,
   suggestCheckKind,
@@ -315,6 +319,7 @@ import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hos
 import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
 import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
 import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
+import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 const cfg = DEFAULT_CONFIG;
@@ -11566,8 +11571,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369).
-  assert.deepEqual(gaps.slice(-29, -20).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370).
+  assert.deepEqual(gaps.slice(-36, -27).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -20801,6 +20806,7 @@ test('agent eval set: scoring grows linearly with the output (#158 AC24)', () =>
 const PRESET_FIXTURES = {
   rails: [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, PROBE_FACTS, GEMFILE_FACTS],
   django: [DJANGO_REQ_FACTS, DJANGO_PYPROJECT_FACTS, DJANGO_PIPFILE_FACTS, DJANGO_LOCK_FACTS, DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE],
+  dotnet: [DOTNET_SOLUTION, DOTNET_PROJECT, DOTNET_CENTRAL],
 };
 
 // ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
@@ -20818,16 +20824,24 @@ const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.c
 const hasBreaker = (s) => new RegExp(LINE_BREAKERS.source).test(s);
 
 test('stack presets: the Rails entry, its probes and the probe union are frozen (#117 AC1)', () => {
-  assert.equal(STACK_PRESETS.length, 2);
-  const [rails, django] = STACK_PRESETS;
+  assert.equal(STACK_PRESETS.length, 3);
+  const [rails, django, dotnet] = STACK_PRESETS;
   assert.deepEqual([rails.id, rails.name, rails.note], ['rails', 'Ruby on Rails', RAILS_NOTE]);
   assert.deepEqual(rails.probes, ['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']);
   assert.deepEqual([typeof rails.detect, typeof rails.config], ['function', 'function']);
   assert.deepEqual([django.id, django.name, django.note], ['django', 'Django', DJANGO_NOTE]);
   assert.deepEqual(django.probes, ['manage.py', 'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'Pipfile', 'poetry.lock', 'uv.lock', 'ruff.toml', '.ruff.toml']);
   assert.deepEqual([typeof django.detect, typeof django.config], ['function', 'function']);
-  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes]);
-  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, STACK_PROBES]) assert.ok(Object.isFrozen(v));
+  assert.deepEqual([dotnet.id, dotnet.name, dotnet.note], ['dotnet', '.NET', DOTNET_NOTE]);
+  assert.deepEqual(dotnet.probes, ['global.json', 'Directory.Packages.props', 'Directory.Build.props', 'ProjectSettings/ProjectVersion.txt']);
+  assert.deepEqual(dotnet.rootGlobs, ['*.sln', '*.slnx', '*.slnf', '*.*proj']);
+  assert.deepEqual([typeof dotnet.follow, typeof dotnet.detect, typeof dotnet.config], ['function', 'function', 'function']);
+  for (const p of [rails, django]) assert.ok(!Object.hasOwn(p, 'rootGlobs') && !Object.hasOwn(p, 'follow'), p.id);
+  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes, ...dotnet.probes]);
+  assert.equal(STACK_PROBES.length, 20);
+  assert.deepEqual(STACK_ROOT_GLOBS, dotnet.rootGlobs);
+  assert.deepEqual([STACK_ROOT_MAX, STACK_FOLLOW_MAX], [32, 64]);
+  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, dotnet, dotnet.probes, dotnet.rootGlobs, STACK_PROBES, STACK_ROOT_GLOBS]) assert.ok(Object.isFrozen(v));
 });
 
 test('stack presets: Rails detection holds every Boundary probes row (#117 AC2)', () => {
@@ -21016,7 +21030,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
     assert.match(preset.id, /^[a-z][a-z0-9-]*$/);
     for (const s of [preset.name, preset.note]) assert.ok(typeof s === 'string' && !hasBreaker(s));
     for (const p of preset.probes) assert.ok(!p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !p.split('/').includes('..') && !p.split('/').includes(''), p);
-    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON]) {
+    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON, ...PRESET_FIXTURES.dotnet, DOTNET_UNITY]) {
       const config = preset.config(facts);
       assert.deepEqual(JSON.parse(JSON.stringify(config)), config);
       assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
@@ -21198,6 +21212,8 @@ test('stack presets: detection stays strict across presets (#369 AC8)', () => {
   const both = stackPreset({ files: { ...RAILS_BARE.files, ...DJANGO_REQ_FACTS.files }, dirs: [] });
   assert.deepEqual(both, { stack: null, matched: ['rails', 'django'], config: null });
   assert.deepEqual(describePreset(both), ['Stack: found rails, django; no preset applied']);
+  assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, 'Tools.csproj': DOTNET_WEB_CSPROJ }, dirs: [] }), { stack: null, matched: ['rails', 'dotnet'], config: null });
+  assert.deepEqual(stackPreset({ files: { ...DJANGO_REQ_FACTS.files, 'Shop.sln': DOTNET_SOLUTION.files['Shop.sln'] }, dirs: [] }).matched, ['django', 'dotnet']);
 });
 
 test('stack presets: the installer lines for a Django project name no escalation (#369 AC9)', () => {
@@ -21230,5 +21246,274 @@ test('stack presets: Django detection and config grow linearly with each probed 
     // With Django required, config runs too, so the ruff table pattern reads the hostile text as well.
     assertLinear(`${label}, detected`, (size) => { const facts = { files: { 'manage.py': DJANGO_MANAGE, 'requirements-dev.txt': lines('Django'), [path]: make(size) }, dirs: [] }; return () => stackPreset(facts); });
   }
+});
+}
+
+// ------------------------------------------------ stack presets (#370): a new install recognises a .NET project
+{
+const BS = String.fromCharCode(92);
+const lines = (...ls) => ls.join(LF) + LF;
+const NONE = { stack: null, matched: [], config: null };
+const withFiles = (facts, files) => ({ files: { ...facts.files, ...files }, dirs: facts.dirs });
+const without = (facts, key) => { const files = { ...facts.files }; delete files[key]; return { files, dirs: facts.dirs }; };
+const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
+const configOf = (facts) => stackPreset(facts).config;
+const RAILS_ROOT = ['Gemfile', 'Gemfile.lock', 'Rakefile', 'README.md', 'config.ru'];
+/** A preset that only follows: it names root .sln files and lists what `follow` returns. */
+const follower = (id, follow) => ({ id, name: id, probes: [], rootGlobs: ['*.sln'], follow, detect: () => false });
+const ESCALATE = { escalatePaths: ['**/Migrations/**'] };
+/** Asserts a Boundary probes row: pass adds the escalation, hold detects .NET without it. */
+const expectRow = (label, facts, expected) => {
+  const r = stackPreset(facts);
+  if (expected === 'pass') assert.deepEqual(r.config?.approval, ESCALATE, label);
+  else {
+    assert.deepEqual(r.matched, ['dotnet'], label);
+    assert.equal(Object.hasOwn(r.config, 'approval'), false, label);
+  }
+};
+
+test('stack presets: a followed path is kept only when it is a safe relative path (#370 AC2)', () => {
+  const spy = (paths) => follower('spy', () => paths);
+  const paths = ['ok/My Project/A.csproj', 'x', 'a'.repeat(260), 'a'.repeat(261), '', '/abs.csproj', 'a//b.csproj', 'a/./b.csproj', 'a/../b.csproj', '..', 'C:/x.csproj', 'a' + BS + 'b.csproj', 'a' + LF + 'b', 'a' + TAB + 'b', 'a' + String.fromCharCode(0x2028) + 'b', 7, null];
+  assert.deepEqual(stackReads(['a.sln'], { files: {}, dirs: [] }, [spy(paths)]), ['ok/My Project/A.csproj', 'x', 'a'.repeat(260)]);
+  const controls = [127, 133, 8233, 0].map((code) => 'a' + String.fromCharCode(code) + 'b');
+  assert.deepEqual(stackReads(['a.sln'], { files: {}, dirs: [] }, [spy([...controls, 'a/', '.'])]), []);
+});
+
+test('stack presets: round one is the probes, then the sorted root names a rootGlobs glob matches (#370 AC3)', () => {
+  const names = ['Shop.sln', 'README.md', 'b.CSPROJ', 'a.fsproj', 'notes.slnf', 'x.sln.bak', 'a/b.sln', 5, 'Shop.sln', 'x.dcproj', 'y.projx'];
+  assert.deepEqual(stackReads(names, null), [...STACK_PROBES, 'Shop.sln', 'a.fsproj', 'b.CSPROJ', 'notes.slnf', 'x.dcproj']);
+  const many = Array.from({ length: 40 }, (_, i) => `p${String(i).padStart(2, '0')}.csproj`);
+  assert.deepEqual(stackReads([...many].reverse(), null), [...STACK_PROBES, ...many.slice(0, 32)]);
+  assert.deepEqual(stackReads(RAILS_ROOT, null), [...STACK_PROBES]);
+  for (const facts of [undefined, [], 'x', Symbol()]) assert.deepEqual(stackReads(['Shop.sln'], facts), [...STACK_PROBES, 'Shop.sln']);
+  for (const rootGlobs of [5, '*.sln', ['a/*.sln', '', 7]]) {
+    assert.deepEqual(stackReads(['a.sln'], null, [{ id: 's', name: 's', probes: ['p'], rootGlobs, detect: () => false }]), ['p'], String(rootGlobs));
+  }
+  const both = { id: 's', name: 's', probes: ['p.sln'], rootGlobs: ['*.sln', '*.json'], detect: () => false };
+  assert.deepEqual(stackReads(['global.json', 'p.sln'], null, [both]), ['p.sln', 'global.json']);
+});
+
+test('stack presets: round two is what each follow lists from a frozen snapshot, once and capped (#370 AC4)', () => {
+  assert.deepEqual(stackReads(['Shop.sln'], { files: { 'Shop.sln': DOTNET_SOLUTION.files['Shop.sln'] }, dirs: [] }), [DOTNET_WEB, DOTNET_DATA, DOTNET_TESTS]);
+  assert.deepEqual(stackReads(RAILS_ROOT, RAILS_FULL), []);
+  const EMPTY = { files: {}, dirs: [] };
+  const boom = follower('boom', () => { throw new Error('x'); });
+  const two = follower('two', () => ['b/x', 'a/x', 'b/x', 'Shop.sln', 5]);
+  const three = follower('three', () => Array.from({ length: 70 }, (_, i) => `c/${i}`));
+  assert.deepEqual(stackReads(['Shop.sln'], EMPTY, [boom, two, three]), ['b/x', 'a/x', ...Array.from({ length: 62 }, (_, i) => `c/${i}`)]);
+  for (const out of ['x', { 0: 'x' }]) assert.deepEqual(stackReads(['Shop.sln'], EMPTY, [follower('odd', () => out)]), []);
+  const sawExtra = [];
+  const writer = follower('writer', (f) => { f.files.extra = 'x'; return ['w/x']; });
+  const reader = follower('reader', (f) => { sawExtra.push(Object.hasOwn(f.files, 'extra')); return ['r/x']; });
+  assert.deepEqual(stackReads(['Shop.sln'], { files: { 'Shop.sln': 'S' }, dirs: [] }, [writer, reader]), ['r/x']);
+  assert.deepEqual(sawExtra, [false]);
+  const trap = ['ok', 'x'];
+  Object.defineProperty(trap, 1, { get() { throw new Error('x'); } });
+  assert.deepEqual(stackReads(['Shop.sln'], EMPTY, [follower('bad', () => trap), follower('two', () => ['b/x'])]), ['b/x']);
+  let snapshot;
+  stackReads([], { files: { a: 'A', b: 5 }, dirs: ['d', 7] }, [follower('s', (f) => { snapshot = f; return []; })]);
+  assert.deepEqual(snapshot, { files: { a: 'A' }, dirs: ['d'] });
+  assert.ok([snapshot, snapshot.files, snapshot.dirs].every((v) => Object.isFrozen(v)));
+});
+
+test('stack presets: stackReads never throws (#370 AC5)', () => {
+  assert.deepEqual(stackReads(null, null), [...STACK_PROBES]);
+  assert.deepEqual(stackReads([null], [null]), [...STACK_PROBES]);
+  assert.deepEqual(stackReads(Symbol(), Symbol()), [...STACK_PROBES]);
+  assert.deepEqual(stackReads(['a.sln'], null, null), []);
+  assert.deepEqual(stackReads(['a.sln'], null, [null]), []);
+  assert.deepEqual(stackReads(['Shop.sln'], { get files() { throw new Error('x'); } }), []);
+  assert.deepEqual(stackReads(['a.sln'], null, [{ get id() { throw new Error('x'); } }]), []);
+  assert.deepEqual(stackReads(new Proxy([], { get() { throw new Error('x'); } }), null), []);
+});
+
+test('stack presets: stackPreset passes detect and config only the paths stackReads names (#370 AC6)', () => {
+  const calls = [];
+  const seen = [];
+  const spy = { id: 's', name: 's', probes: ['a'], rootGlobs: ['*.x'], follow: (f) => { calls.push(Object.keys(f.files)); return ['d/1', 'd/2']; }, detect: (f) => { seen.push(f); return true; }, config: () => ({}) };
+  stackPreset({ files: { a: 'A', 'b.x': 'B', 'c.y': 'C', 'd/1': 'D1', 'd/3': 'D3', 'e/f.x': 'E' }, dirs: [] }, [spy]);
+  assert.deepEqual(calls, [['a', 'b.x']]);
+  assert.deepEqual(seen, [{ files: { a: 'A', 'b.x': 'B', 'd/1': 'D1' }, dirs: [] }]);
+  seen.length = 0;
+  const own = [];
+  stackPreset(JSON.parse('{"files":{"__proto__":"P"},"dirs":[]}'), [{ ...spy, rootGlobs: ['*'], follow: (f) => { own.push(Object.hasOwn(f.files, '__proto__')); return []; } }]);
+  assert.ok(Object.hasOwn(seen[0].files, '__proto__'));
+  assert.equal(Object.getPrototypeOf(seen[0].files), Object.prototype);
+  assert.deepEqual(own, [true]);
+  const dirsSeen = [];
+  stackPreset({ files: {}, dirs: ['a'] }, [{ id: 's', name: 's', probes: ['a'], rootGlobs: ['*.x'], follow: (f) => { dirsSeen.push([...f.dirs]); return []; }, detect: () => true, config: () => ({}) }]);
+  assert.deepEqual(dirsSeen, [['a']]);
+  assert.deepEqual(stackPreset(null), NONE);
+  assert.deepEqual(stackPreset([null]), NONE);
+});
+
+test('stack presets: .NET is detected by a root solution or project, and never in a Unity project (#370 AC7)', () => {
+  const detected = [DOTNET_SOLUTION, DOTNET_PROJECT, DOTNET_CENTRAL, { files: { 'API.CSPROJ': DOTNET_PROJECT.files['Api.csproj'] }, dirs: [] }, { files: { 'Lib.fsproj': dotnetCsproj('Microsoft.NET.Sdk') }, dirs: [] }];
+  for (const facts of detected) assert.deepEqual(stackPreset(facts).matched, ['dotnet'], Object.keys(facts.files).join());
+  const missed = [DOTNET_UNITY, { files: { 'Shop.sln': 'not a solution' + LF }, dirs: [] }, { files: { 'Shop.slnf': '{}' }, dirs: [] }, { files: { 'src/Api/Api.csproj': dotnetCsproj('Microsoft.NET.Sdk') }, dirs: [] }, { files: { 'Api.csproj': '' }, dirs: [] }];
+  for (const facts of missed) assert.deepEqual(stackPreset(facts), NONE, Object.keys(facts.files).join());
+  const unity = stackPreset(without(DOTNET_UNITY, 'ProjectSettings/ProjectVersion.txt'));
+  assert.deepEqual(unity.matched, ['dotnet']);
+  assert.deepEqual(unity.config, { setup: ['dotnet restore Game.sln'], checks: [{ name: 'build', cmd: 'dotnet build Game.sln' }] });
+  assert.deepEqual(configOf({ files: { 'Shop.slnx': lines('<Solution>', '</Solution>') }, dirs: [] }), { setup: ['dotnet restore'], checks: [{ name: 'build', cmd: 'dotnet build' }] });
+});
+
+test('stack presets: the .NET follow lists the projects of each root solution (#370 AC8)', () => {
+  assert.deepEqual(stackReads(['Shop.slnx'], { files: { 'Shop.slnx': DOTNET_SLNX }, dirs: [] }), [DOTNET_WEB, DOTNET_DATA, DOTNET_TESTS]);
+  assert.deepEqual(stackReads(['Game.sln', 'Assembly-CSharp.csproj'], DOTNET_UNITY), []);
+});
+
+test('stack presets: .NET test evidence and EF Core ids come from package elements (#370 AC9)', () => {
+  const api = (id) => ({ files: { 'Api.csproj': dotnetCsproj('Microsoft.NET.Sdk', `    <PackageReference Include="${id}" />`) }, dirs: [] });
+  for (const id of ['Microsoft.NET.Test.Sdk', 'MSTest.Sdk', 'xunit.v3', 'TUnit', 'Microsoft.Testing.Platform']) assert.deepEqual(configOf(api(id)).checks, [{ name: 'test', cmd: 'dotnet test' }], id);
+  assert.deepEqual(configOf(api('xunit')).checks, [{ name: 'build', cmd: 'dotnet build' }]);
+  const sdk = (value) => configOf({ files: { 'Api.csproj': lines(`<Project Sdk="${value}">`, '</Project>') }, dirs: [] }).checks[0].name;
+  assert.deepEqual(['MSTest.Sdk/3.6.4', 'Microsoft.NET.Sdk; mstest.sdk', 'Microsoft.NET.Sdk'].map(sdk), ['test', 'test', 'build']);
+  // Where prefix matching and matching EntityFrameworkCore anywhere in an id disagree (lesson L52).
+  const props = DOTNET_PROPS_LINES.filter((_, i) => i !== 5);
+  const facts = withFiles(DOTNET_CENTRAL, { 'Directory.Packages.props': lines(...props) });
+  assert.ok(Object.values(facts.files).some((text) => text.includes('Include="Npgsql.EntityFrameworkCore.PostgreSQL"')));
+  assert.equal(Object.hasOwn(configOf(facts), 'approval'), false);
+});
+
+test('stack presets: the .NET EF Core escalation holds every Boundary probes row (#370)', () => {
+  const LINE6 = DOTNET_DATA_LINES[5];
+  const data = (edit, extra = {}) => { const ls = [...DOTNET_DATA_LINES]; edit(ls); return withFiles(DOTNET_SOLUTION, { [DOTNET_DATA]: lines(...ls), ...extra }); };
+  const include = (value) => data((ls) => { ls[5] = LINE6.replace('"Microsoft.EntityFrameworkCore.SqlServer"', value); });
+  const at6 = (text) => data((ls) => { ls[5] = text; });
+  const moved = (facts, to) => { const files = { ...facts.files }; const text = files[DOTNET_DATA]; delete files[DOTNET_DATA]; files[to] = text; return { files, dirs: [] }; };
+  const solution = (edit, to) => { const ls = [...DOTNET_SLN_LINES]; edit(ls); const facts = withFiles(DOTNET_SOLUTION, { 'Shop.sln': lines(...ls) }); return to ? moved(facts, to) : facts; };
+  const win = (path) => path.split('/').join(BS);
+  const G62 = '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E62}';
+  const CSHARP = '{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}';
+  const slnLine = ({ kind = CSHARP, label = 'Shop.Data', path = win(DOTNET_DATA), guid = G62 } = {}) => `Project("${kind}") = "${label}", "${path}", "${guid}"`;
+  const at8 = (fields, to) => solution((ls) => { ls[7] = slnLine(fields); }, to);
+  const slnText = (map) => withFiles(DOTNET_SOLUTION, { 'Shop.sln': map(DOTNET_SOLUTION.files['Shop.sln']) });
+  const central = (edit) => { const ls = [...DOTNET_PROPS_LINES]; edit(ls); return withFiles(DOTNET_CENTRAL, { 'Directory.Packages.props': lines(...ls) }); };
+  const EFX = 'Microsoft.EntityFrameworkCore.SqlServer';
+  const rows = [
+    ['S1 missing', data((ls) => ls.splice(5, 1)), 'hold'],
+    ['S1 twice', data((ls) => ls.splice(6, 0, ls[5])), 'pass'],
+    ['S1 stray comment', at6('    <!-- ' + LINE6.trim() + ' -->'), 'hold'],
+    ['S1 stray unlisted', moved(DOTNET_SOLUTION, 'src/Shop.Data/Other.csproj'), 'hold'],
+    ['pkg any', include('"Microsoft.EntityFrameworkCore"'), 'pass'],
+    ['pkg case', include('"microsoft.entityframeworkcore.design"'), 'pass'],
+    ['pkg prefix', include('"Microsoft.EntityFrameworkCoreX"'), 'hold'],
+    ['pkg provider', include('"Npgsql.EntityFrameworkCore.PostgreSQL"'), 'hold'],
+    ['pkg list', include('"Dapper;Microsoft.EntityFrameworkCore.Tools"'), 'pass'],
+    ['pkg spaces', include(`" ${EFX} "`), 'pass'],
+    ['pkg legacy', include('"EntityFramework"'), 'hold'],
+    ['pkg buildprops', data((ls) => ls.splice(5, 1), { 'Directory.Build.props': lines('<Project>', '  <ItemGroup>', '    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />', '  </ItemGroup>', '</Project>') }), 'pass'],
+    ['pkg root', { files: { 'Api.csproj': lines(...DOTNET_DATA_LINES) }, dirs: [] }, 'pass'],
+    ['attrs any', at6(`    <PackageReference Include="${EFX}"/>`), 'pass'],
+    ['attrs order', at6(`    <PackageReference Version="8.0.11" Include="${EFX}" />`), 'pass'],
+    ['attrs single', at6(`    <PackageReference Include='${EFX}' />`), 'pass'],
+    ['attrs update', at6(`    <PackageReference Update="${EFX}" />`), 'hold'],
+    ['attrs element', at6(`    <PackageReferences Include="${EFX}" Version="8.0.11" />`), 'hold'],
+    ['attrs lower', at6(`    <packagereference Include="${EFX}" Version="8.0.11" />`), 'hold'],
+    ['attrs multiline', data((ls) => ls.splice(5, 1, '    <PackageReference', `      Include="${EFX}" Version="8.0.11" />`)), 'pass'],
+    ['attrs nbsp', at6(`    <PackageReference${NBSP}Include="${EFX}" />`), 'pass'],
+    ['S2 missing', solution((ls) => ls.splice(7, 2)), 'hold'],
+    ['S2 twice', solution((ls) => ls.splice(9, 0, ls[7], ls[8])), 'pass'],
+    ['S2 stray', solution((ls) => { ls[7] = '# ' + ls[7]; }), 'hold'],
+    ['kind any', at8({ kind: '{9A19103F-16F7-4668-BE54-9A1E7A4F7556}' }), 'pass'],
+    ['label any', at8({ label: 'Data' }), 'pass'],
+    ['path any', at8({ path: DOTNET_DATA }), 'pass'],
+    ['path dotslash', at8({ path: '.' + BS + win(DOTNET_DATA) }), 'pass'],
+    ['path parent', at8({ path: win('../Shop.Data/Shop.Data.csproj') }, '../Shop.Data/Shop.Data.csproj'), 'hold'],
+    ['path case', at8({ path: win('src/Shop.Data/Shop.Data.CSPROJ') }, 'src/Shop.Data/Shop.Data.CSPROJ'), 'pass'],
+    ['path lettercase', at8({ path: win('src/shop.data/Shop.Data.csproj') }), 'hold'],
+    ['path vb', at8({ path: win('src/Shop.Data/Shop.Data.vbproj') }, 'src/Shop.Data/Shop.Data.vbproj'), 'hold'],
+    ['path absolute', at8({ path: win('C:/Shop.Data/Shop.Data.csproj') }, 'C:/Shop.Data/Shop.Data.csproj'), 'hold'],
+    ['path folder', solution((ls) => { ls[7] = `Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "${G62}"`; }), 'hold'],
+    ['path crlf', slnText((text) => text.split(LF).join(CR + LF)), 'pass'],
+    ['path lonecr', slnText((text) => text.split(LF).join(CR)), 'hold'],
+    ['path bom', slnText((text) => String.fromCharCode(0xfeff) + text), 'pass'],
+    ['guid any', at8({ guid: '{00000000-0000-0000-0000-000000000000}' }), 'pass'],
+    ['S3 missing', central((ls) => ls.splice(5, 1)), 'hold'],
+    ['S3 twice', central((ls) => ls.splice(6, 0, ls[5])), 'pass'],
+    ['S3 stray', central((ls) => { ls[5] = '    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />'; }), 'hold'],
+    ['central any', central((ls) => { ls[5] = ls[5].replace('"Microsoft.EntityFrameworkCore.Design"', '"Microsoft.EntityFrameworkCore"'); }), 'pass'],
+    ['central prefix', central((ls) => { ls[5] = ls[5].replace('"Microsoft.EntityFrameworkCore.Design"', '"Microsoft.EntityFrameworkCore2"'); }), 'hold'],
+    ['more any', central((ls) => { ls[5] = ls[5].replace(' />', ` Condition="'$(TargetFramework)' == 'net9.0'" />`); }), 'pass'],
+  ];
+  assert.equal(rows.length, 44);
+  for (const [label, facts, expected] of rows) expectRow(label, facts, expected);
+  // Probes beyond the spec's table (build-1.md).
+  const beyond = [
+    ['an unclosed comment hides the rest', data((ls) => { ls[4] = '  <!-- <ItemGroup>'; }), 'hold'],
+    ['IncludeAssets is not Include', at6(`    <PackageReference IncludeAssets="${EFX}" />`), 'hold'],
+    ['two leading dot-slashes', at8({ path: '.' + BS + '.' + BS + win(DOTNET_DATA) }), 'pass'],
+    ['a stream name after the path', at8({ path: win(DOTNET_DATA) + ':s' }), 'hold'],
+    ['a space after the extension', at8({ path: win(DOTNET_DATA) + ' ' }), 'hold'],
+    ['a lone root .slnf beside the solution', withFiles(DOTNET_SOLUTION, { 'Shop.slnf': '{}' }), 'pass'],
+    ['an EF id only in a ProjectReference', at6(`    <ProjectReference Include="${EFX}" />`), 'hold'],
+  ];
+  for (const [label, facts, expected] of beyond) expectRow(label, facts, expected);
+});
+
+test('stack presets: the .NET target and the form of its commands (#370 AC10)', () => {
+  const TOOLS = { 'Tools.csproj': DOTNET_WEB_CSPROJ };
+  const named = (name) => { const { 'Shop.sln': text, ...rest } = DOTNET_SOLUTION.files; return { files: { [name]: text, ...rest }, dirs: [] }; };
+  const solutionNamed = (cmd) => ({ approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore Shop.sln'], checks: [{ name: 'test', cmd }] });
+  const b = withFiles(DOTNET_SOLUTION, TOOLS);
+  assert.deepEqual(configOf(DOTNET_SOLUTION), DOTNET_SOLUTION_CONFIG);
+  assert.deepEqual(configOf(b), solutionNamed('dotnet test Shop.sln'));
+  assert.deepEqual(configOf(withFiles(b, { 'global.json': DOTNET_GLOBAL_MTP })), solutionNamed('dotnet test --solution Shop.sln'));
+  const d = { files: { 'Api.csproj': lines('<Project Sdk="MSTest.Sdk/3.6.4">', '</Project>'), 'Notes.sln': lines('notes'), 'global.json': DOTNET_GLOBAL_MTP }, dirs: [] };
+  assert.deepEqual(configOf(d), { setup: ['dotnet restore Api.csproj'], checks: [{ name: 'test', cmd: 'dotnet test --project Api.csproj' }] });
+  const empty = lines(...DOTNET_SLN_HEAD, 'Global', 'EndGlobal');
+  const e = stackPreset({ files: { 'A.sln': empty, 'B.sln': empty }, dirs: [] });
+  assert.deepEqual(e.config, {});
+  assert.deepEqual(describePreset(e), ['Stack: .NET (preset applied)']);
+  assert.deepEqual(presetNextStep(e), DOTNET_STEP);
+  assert.deepEqual(configOf(withFiles(named('My Shop.sln'), TOOLS)), { approval: { escalatePaths: DOTNET_ESCALATE } });
+  assert.deepEqual(configOf(named('My Shop.sln')), DOTNET_SOLUTION_CONFIG);
+  assert.deepEqual(configOf(withFiles(named('-x.sln'), TOOLS)), { approval: { escalatePaths: DOTNET_ESCALATE } });
+  assert.deepEqual(configOf(withFiles(b, { 'global.json': '{ "test": { "Runner" : "microsoft.testing.platform" } }' })), solutionNamed('dotnet test --solution Shop.sln'));
+  assert.deepEqual(configOf({ files: { 'A.csproj': dotnetCsproj('x'), 'B.fsproj': dotnetCsproj('x') }, dirs: [] }), {});
+  assert.deepEqual(configOf(withFiles(DOTNET_SOLUTION, { 'docker-compose.dcproj': lines('<Project ToolsVersion="15.0">', '</Project>') })), solutionNamed('dotnet test Shop.sln'));
+});
+
+test('stack presets: the .NET config, its installer lines and its next step (#370 AC11)', () => {
+  const r = stackPreset(DOTNET_SOLUTION);
+  assert.deepEqual(r, { stack: { id: 'dotnet', name: '.NET', note: DOTNET_NOTE }, matched: ['dotnet'], config: DOTNET_SOLUTION_CONFIG });
+  assert.deepEqual(Object.keys(r.config), ['approval', 'setup', 'checks']);
+  assert.deepEqual(configOf(DOTNET_PROJECT), { setup: ['dotnet restore'], checks: [{ name: 'build', cmd: 'dotnet build' }] });
+  assert.deepEqual(configOf(DOTNET_CENTRAL), DOTNET_CENTRAL_CONFIG);
+  assert.deepEqual(describePreset(r), DOTNET_STACK_LINES);
+  assert.deepEqual(presetNextStep(r), DOTNET_STEP);
+});
+
+test('stack presets: the .NET escalation matches Migrations with a capital M only (#370 AC12)', () => {
+  const template = readTemplate();
+  const path = 'src/Shop.Data/Migrations/20240101000000_AddOrderNote.cs';
+  const applied = applyPreset(template, DOTNET_SOLUTION_CONFIG).approval.escalatePaths;
+  assert.equal(matchesAny(path, template.approval.escalatePaths), false);
+  assert.equal(matchesAny(path, applied), true);
+  assert.equal(matchesAny('Migrations/x.cs', DOTNET_ESCALATE), true);
+  assert.equal(matchesAny('src/Shop.Data/migrations/x.cs', DOTNET_ESCALATE), false);
+  assert.deepEqual(applied, [...template.approval.escalatePaths, '**/Migrations/**']);
+});
+
+test('stack presets: .NET detection, following and config grow linearly with each file (#370 AC13)', () => {
+  const half = (size) => ' '.repeat(Math.floor(size / 2));
+  const head = DOTNET_SLN_HEAD.join(LF) + LF;
+  const shapes = [
+    ['many open Project lines', 'Shop.sln', (size) => head + 'Project("'.repeat(Math.floor(size / 9))],
+    ['one long unclosed project path', 'Shop.sln', (size) => head + 'Project("{x}") = "a", "' + 'a'.repeat(size)],
+    ['many open slnx Project tags', 'Shop.slnx', (size) => '<Solution>' + '<Project '.repeat(Math.floor(size / 9)) + '>'],
+    ['many open PackageReference tags', 'Api.csproj', (size) => '<Project>' + '<PackageReference '.repeat(Math.floor(size / 18)) + '>'],
+    ['many unclosed comments', 'Api.csproj', (size) => '<Project>' + '<!--'.repeat(Math.floor(size / 4))],
+    ['long white space around an Include', 'Api.csproj', (size) => '<Project><PackageReference' + half(size) + 'Include' + half(size) + '='],
+  ];
+  for (const [label, path, make] of shapes) {
+    assert.ok(make(1000).length <= 8 * 1000, label);
+    assertLinear(label, (size) => { const facts = { files: { [path]: make(size) }, dirs: [] }; return () => stackPreset(facts); });
+  }
+  const runner = (size) => '"runner"' + half(size) + ':' + half(size);
+  assert.ok(runner(1000).length <= 8 * 1000);
+  assertLinear('long white space around the runner', (size) => { const facts = withFiles(DOTNET_PROJECT, { 'global.json': runner(size) }); return () => stackPreset(facts); });
 });
 }

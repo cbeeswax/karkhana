@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import {
 } from '../factory/lib/core.mjs';
 import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
 import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
+import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
@@ -245,4 +246,80 @@ test('a new install of a Django project gets the Django preset, and a plain Pyth
 test('install.mjs says why a new project may start with a regression command (#117 AC22)', () => {
   const text = readFileSync(installer, 'utf8').split(/\r?\n/);
   assert.ok(text.includes('  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)'));
+});
+
+// ------------------------------------------------ stack presets (#370): .NET, with the projects a root solution lists
+const dotnetLines = (...ls) => ls.join('\n') + '\n';
+const MIGRATION = 'src/Shop.Data/Migrations/20240101000000_AddOrderNote.cs';
+const DATA_SLN = (path) => dotnetLines(...DOTNET_SLN_HEAD, dotnetSlnLine('Data', path, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E65}'), 'EndProject', 'Global', 'EndGlobal');
+
+test('a new install of a .NET solution reads the projects it lists and sends EF Core migrations to a human (#370 AC14 a)', () => {
+  const empty = emptyConfig();
+  withRepo((dir) => {
+    writeFacts(dir, DOTNET_SOLUTION);
+    const out = installText(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual([cfg.checks, cfg.setup], [DOTNET_SOLUTION_CONFIG.checks, DOTNET_SOLUTION_CONFIG.setup]);
+    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/Migrations/**']);
+    const rest = (c) => ({ ...c, checks: null, setup: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(rest(cfg), rest(empty));
+    assert.deepEqual(afterSkills(out), DOTNET_STACK_LINES);
+    const ls = outputLines(out);
+    assert.deepEqual(ls.slice(ls.indexOf('Next:') + 1, ls.indexOf('Next:') + 3), DOTNET_STEP);
+    assert.deepEqual(protectedReasons(cfg, MIGRATION), [`Touches protected paths: ${MIGRATION}`]);
+  });
+  assert.deepEqual(protectedReasons(empty, MIGRATION), []);
+});
+
+test('a lone root .csproj gets setup and a build check, and a .sln without its header gets nothing (#370 AC14 b, c)', () => {
+  const empty = emptyConfig();
+  withRepo((dir) => {
+    writeFacts(dir, DOTNET_PROJECT);
+    const out = installText(dir);
+    assert.deepEqual(afterSkills(out), ['Stack: .NET (preset applied)', '  setup: dotnet restore', '  check build: dotnet build']);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')).approval.escalatePaths, template().approval.escalatePaths);
+  });
+  withRepo((dir) => {
+    writeFacts(dir, { files: { 'Shop.sln': 'not a solution\n' }, dirs: [] });
+    assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+  });
+});
+
+test('a listed project reached through a link to a folder outside the repository is not read (#370 AC14 d)', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'factory-outside-'));
+  try {
+    mkdirSync(join(outside, 'Data'));
+    writeFileSync(join(outside, 'Data', 'Data.csproj'), dotnetLines(...DOTNET_DATA_LINES));
+    withRepo((dir) => {
+      writeFileSync(join(dir, 'Shop.sln'), DATA_SLN('ext/Data/Data.csproj'));
+      symlinkSync(outside, join(dir, 'ext'), 'junction');
+      const out = installText(dir);
+      assert.deepEqual(afterSkills(out), ['Stack: .NET (preset applied)', '  setup: dotnet restore', '  check build: dotnet build']);
+      assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')).approval.escalatePaths, template().approval.escalatePaths);
+    });
+    withRepo((dir) => {
+      writeFileSync(join(dir, 'Shop.sln'), DATA_SLN('ext/Data/Data.csproj'));
+      mkdirSync(join(dir, 'ext', 'Data'), { recursive: true });
+      writeFileSync(join(dir, 'ext', 'Data', 'Data.csproj'), dotnetLines(...DOTNET_DATA_LINES));
+      assert.equal(afterSkills(installText(dir))[1], '  escalate to a human: **/Migrations/**');
+    });
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('a Rails app with a stray project file in a subfolder installs as before (#370 AC14 e)', () => {
+  let alone;
+  withRepo((dir) => {
+    writeFacts(dir, RAILS_FULL);
+    install(dir);
+    alone = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+  });
+  withRepo((dir) => {
+    writeFacts(dir, { files: { ...RAILS_FULL.files, 'NOTES.md': '# notes\n', 'docs/Tools.csproj': DOTNET_WEB_CSPROJ }, dirs: RAILS_FULL.dirs });
+    const out = installText(dir);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), alone);
+    assert.deepEqual(afterSkills(out), RAILS_STACK_LINES);
+  });
 });

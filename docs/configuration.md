@@ -71,7 +71,7 @@ Everything is in `factory/factory.config.json`.
 
 ## Checks
 
-`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails or Django project gets them from the [stack preset](#stack-presets). For example:
+`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails, Django or .NET project gets them from the [stack preset](#stack-presets). For example:
 
 ```json
 "checks": [
@@ -88,7 +88,7 @@ A job's branch may change `checks` in its own `factory/factory.config.json`. Its
 
 ## Stack presets
 
-When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are two presets, Ruby on Rails and Django.
+When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root (and, for .NET, the project files a root solution lists) and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are three presets, Ruby on Rails, Django and .NET.
 
 A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.rules`) keeps every entry it had and gains the preset's entries that are not already in it; settings inside an object are merged one by one; any other value is replaced.
 
@@ -125,6 +125,22 @@ Commands run through the installer the files show, the first that applies: `uv.l
 | `approval.escalatePaths` | nothing | the default `**/migrations/**` already sends every app's migrations to a human |
 
 Each job's worktree needs Python and the installer, and the test checks need the database the Django settings name to be reachable from it (checks inherit the environment). With pip the setup installs into whichever Python is active, so run the factory inside a virtual environment. The setup installs only what the installer installs by default, so a package listed only in `[project.optional-dependencies]`, in an optional Poetry group or, with pip, in `pyproject.toml` is missing when the checks run, and a pytest or ruff dependency listed only in a file the preset does not read, such as `requirements-test.txt`, is not seen, so the project gets Django's test runner or no ruff check. Django and pytest-django create one test database for every worktree, and `--noinput` lets one run drop another's, so with a server database set `concurrency` to 1 or name the test database from an environment variable. Without pytest there is no regression command, because Django's test runner takes module names, not file paths. Django's default test module `tests.py` is not a test file to the slop scan unless you add `**/tests.py` to `slop.testPaths`.
+
+**.NET** is detected when the root holds a solution file (a `.sln` whose text holds `Microsoft Visual Studio Solution File, Format Version`, or a `.slnx` whose text holds `<Solution`) or a project file (a `.csproj` or `.fsproj` whose text holds `<Project`), with file extensions compared in any letter case, and there is no `ProjectSettings/ProjectVersion.txt`, which marks a Unity project whose generated files the dotnet CLI cannot test. Besides those root files the preset reads `global.json`, `Directory.Build.props`, `Directory.Packages.props` and every `.csproj` or `.fsproj` a root solution lists (at most 64), so a project in a subfolder counts when the root solution lists it. A solution or project file only in a subfolder is not detected.
+
+EF Core counts as used when a `PackageReference` in one of those project files or in `Directory.Build.props`, or a `PackageVersion` in `Directory.Packages.props`, has an `Include` of `Microsoft.EntityFrameworkCore` or one starting with `Microsoft.EntityFrameworkCore.`, in any letter case; commented-out elements do not count. The `Microsoft.EntityFrameworkCore.Design` package that `dotnet ef migrations add` needs is enough; a third-party provider such as `Npgsql.EntityFrameworkCore.PostgreSQL` alone is not. Tests count as present when such an element names `Microsoft.NET.Test.Sdk`, `MSTest.Sdk`, `xunit.v3`, `TUnit` or `Microsoft.Testing.Platform`, or a project file's `Project` element has an `Sdk` of `MSTest.Sdk`.
+
+Commands act on a target: the root's one solution or, with no solution, its one project. When the target is the root's only solution, solution filter or MSBuild project file (any `.sln`, `.slnx` or `.slnf`, or any file whose extension ends in `proj`, such as `docker-compose.dcproj`), the commands name nothing and the dotnet CLI finds it; otherwise they name it, and only when its name holds just ASCII letters, digits, `.`, `_` and `-` and does not start with `-`. When `global.json` sets the test runner to `Microsoft.Testing.Platform`, `dotnet test` names a solution with `--solution` and a project with `--project`.
+
+| Setting | Added | Only when |
+|---|---|---|
+| `approval.escalatePaths` | `**/Migrations/**`: EF Core writes its migrations into `Migrations`, with a capital M, which the default `**/migrations/**` does not match, because paths match with case | the project uses EF Core |
+| `setup` | `dotnet restore`, or `dotnet restore <target>` | there is a target |
+| `checks` | `test`: `dotnet test` or `dotnet test <target>`, or with Microsoft.Testing.Platform `dotnet test --solution <target>` or `dotnet test --project <target>` | there is a target and tests |
+| `checks` | `build`: `dotnet build` or `dotnet build <target>` | there is a target and no tests |
+| `regression` | nothing | `dotnet test` takes a project, solution, folder or built test assembly, never source files, so nothing fits `{files}` |
+
+With no target (several solutions at the root, or no solution and several projects) the preset adds no commands, so set `checks` and `setup` by hand; it still adds the escalation when the project uses EF Core. Each job's worktree needs the .NET SDK and workloads the project asks for (the SDK version `global.json` pins), access to every NuGet feed it restores from, and the databases or services its integration tests reach. The preset adds no `dotnet format --verify-no-changes` check, because an `.editorconfig` does not show the code is formatted; add it to `checks` yourself when it passes today. .NET test files are not test files to the slop scan unless you add globs such as `**/*.Tests/**` to `slop.testPaths`.
 
 ## Project slop rules
 

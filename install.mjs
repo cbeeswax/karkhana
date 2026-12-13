@@ -4,16 +4,16 @@
 // Sets the project up for both Claude Code and GitHub Copilot.
 // Safe to run again to upgrade: it never overwrites your factory.config.json or LESSONS.md.
 import { execFileSync } from 'node:child_process';
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CONFIG,
-  STACK_PROBES,
   applyPreset,
   describePreset,
   presetNextStep,
   stackPreset,
+  stackReads,
 } from './factory/lib/core.mjs';
 
 const src = dirname(fileURLToPath(import.meta.url));
@@ -37,20 +37,45 @@ for (const rel of ['factory/bin', 'factory/lib', 'factory/dashboard', 'factory/R
 
 /** The most a stack probe file is read: the first MiB is enough to find a gem, and a huge file cannot stall the install. */
 const PROBE_BYTES = 1048576;
+/** The names of the regular files directly in `root`, or [] when it cannot be listed. */
+function rootFileNames(root) {
+  try {
+    return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+/** Adds `text` to `files` under `path` as an own data property, so a path named __proto__ is an ordinary key. */
+const putFile = (files, path, text) => Object.defineProperty(files, path, { value: text, enumerable: true, writable: true, configurable: true });
+/** Whether `path` resolves, through every link, to a place inside the real path `realRoot`. */
+function insideRoot(realRoot, path) {
+  try {
+    const rel = relative(realRoot, realpathSync(path));
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
 /**
- * StackFacts for core's stackPreset: each probe path at the project root that is a directory joins `dirs`, and each
- * regular file joins `files` with at most its first PROBE_BYTES bytes as UTF-8. A link, a FIFO or a failing call is absent.
+ * StackFacts for core's stackPreset: each path under the project root that is a directory joins dirs, and each
+ * regular file joins files with at most its first PROBE_BYTES bytes as UTF-8. A link, a FIFO or a failing call is
+ * absent; with contained, so is a file whose real path is outside the root.
  */
-function readStackFacts(root, probes) {
+function readStackFacts(root, paths, contained = false) {
   const facts = { files: {}, dirs: [] };
-  for (const probe of probes) {
+  let realRoot = null;
+  for (const rel of paths) {
     try {
-      const path = join(root, probe);
+      const path = join(root, rel);
       const stat = lstatSync(path);
-      if (stat.isDirectory()) facts.dirs.push(probe);
-      else if (stat.isFile()) facts.files[probe] = readHead(path, Math.min(stat.size, PROBE_BYTES));
+      if (contained) {
+        realRoot ??= realpathSync(root);
+        if (!insideRoot(realRoot, path)) continue;
+      }
+      if (stat.isDirectory()) facts.dirs.push(rel);
+      else if (stat.isFile()) putFile(facts.files, rel, readHead(path, Math.min(stat.size, PROBE_BYTES)));
     } catch {
-      // unreadable: the probe is absent
+      // unreadable: the path is absent
     }
   }
   return facts;
@@ -86,7 +111,11 @@ if (!existsSync(join(target, 'factory/factory.config.json'))) {
   // This repository's gardener scans itself with its own keep list; a new project would scan the factory's copied code
   // too, so it starts without one and opts in with the keep list docs/configuration.md gives.
   if (Array.isArray(cfg.collect?.sources)) cfg.collect.sources = cfg.collect.sources.filter((s) => s?.type !== 'gardener');
-  preset = stackPreset(readStackFacts(target, STACK_PROBES));
+  const names = rootFileNames(target);
+  const facts = readStackFacts(target, stackReads(names, null));
+  const followed = readStackFacts(target, stackReads(names, facts), true);
+  for (const path of Object.keys(followed.files)) putFile(facts.files, path, followed.files[path]);
+  preset = stackPreset(facts);
   writeFileSync(join(target, 'factory/factory.config.json'), `${JSON.stringify(preset.config ? applyPreset(cfg, preset.config) : cfg, null, 2)}\n`);
   done.push('factory/factory.config.json (new)');
 }
