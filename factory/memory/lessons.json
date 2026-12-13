@@ -13,7 +13,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-03T05:22:28.374Z",
-    "updatedAt": "2026-12-03T05:22:28.374Z"
+    "updatedAt": "2026-12-03T05:22:28.374Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L3",
@@ -28,11 +29,27 @@
     "surfaces": [],
     "jobs": [
       "23-measure-the-factory-a-seeded-defect-benc",
-      "30-merge-exactly-the-commit-that-was-review"
+      "30-merge-exactly-the-commit-that-was-review",
+      "155-e8-8-resume-the-same-agent-for-a-revisio",
+      "220-e9-10-let-agents-run-the-real-mermaid-pa",
+      "150-e8-3-explain-overspending-say-why-a-job",
+      "113-e2-6-gardener-job-propose-deleting-dead",
+      "158-e8-11-agent-eval-set-replay-past-jobs-to"
     ],
-    "seen": 2,
+    "seen": 7,
     "createdAt": "2026-12-03T05:22:29.125Z",
-    "updatedAt": "2026-12-08T16:40:06.343Z"
+    "updatedAt": "2026-12-13T09:56:34.783Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "missingBudgetBasis in factory/lib/core.mjs, run by spec-done: a spec.md sentence that names slop.ignorePaths together with the diff budget (maxDiffLines, diff budget, line budget) is refused with 'the diff budget counts every changed file except slop.generated paths; slop.ignorePaths only exempts files from slop rules. Count the budget as scanDiff does.' A sentence naming slop.generated passes.",
+      "issue": 290,
+      "filedAt": "2026-12-10T09:57:49.919Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T09:57:13.434Z"
+    },
+    "seenAt": "2026-12-13T09:56:34.783Z"
   },
   {
     "id": "L4",
@@ -51,7 +68,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-03T05:22:29.879Z",
-    "updatedAt": "2026-12-03T05:22:29.879Z"
+    "updatedAt": "2026-12-03T05:22:29.879Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L5",
@@ -67,7 +85,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-03T05:22:30.621Z",
-    "updatedAt": "2026-12-03T05:22:30.621Z"
+    "updatedAt": "2026-12-03T05:22:30.621Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L7",
@@ -82,11 +101,24 @@
     ],
     "jobs": [
       "13-total-recorded-tokens-by-stage-and-model",
-      "34-let-local-jobs-be-split-into-smaller-job"
+      "34-let-local-jobs-be-split-into-smaller-job",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "370-stack-preset-for-net-with-project-file-d"
     ],
-    "seen": 2,
+    "seen": 4,
     "createdAt": "2026-12-03T07:29:56.679Z",
-    "updatedAt": "2026-12-06T23:40:06.970Z"
+    "updatedAt": "2026-12-13T09:56:47.889Z",
+    "seenAt": "2026-12-13T09:56:47.889Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "slop-rule",
+      "draft": "{ \"name\": \"map-lookup-by-variable\", \"pattern\": \"\\\\b[A-Z][A-Z0-9_]{2,}\\\\[[a-z][A-Za-z0-9_]*\\\\]\", \"paths\": [\"factory/**/*.mjs\", \"factory/dashboard/**\"], \"message\": \"A constant map indexed by a variable key. If the key comes from job.json, a CLI flag or a label, check Object.hasOwn(MAP, key) first so constructor, toString or __proto__ do not hit an inherited member (lesson L7).\", \"severity\": \"flag\" }",
+      "issue": 338,
+      "filedAt": "2026-12-11T19:54:58.192Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T19:53:41.457Z"
+    }
   },
   {
     "id": "L9",
@@ -103,7 +135,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-03T15:06:21.444Z",
-    "updatedAt": "2026-12-08T12:52:06.117Z"
+    "updatedAt": "2026-12-08T12:52:06.117Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L11",
@@ -122,7 +155,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-03T19:21:16.845Z",
-    "updatedAt": "2026-12-03T19:21:16.845Z"
+    "updatedAt": "2026-12-03T19:21:16.845Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L12",
@@ -140,7 +174,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-03T19:21:17.689Z",
-    "updatedAt": "2026-12-03T19:21:17.689Z"
+    "updatedAt": "2026-12-03T19:21:17.689Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L14",
@@ -160,11 +195,25 @@
       "12-keep-head-and-tail-of-failed-check-outpu",
       "34-let-local-jobs-be-split-into-smaller-job",
       "193-let-the-gate-resolve-conflicts-in-genera",
-      "211-e9-1-wait-for-ci-that-is-still-running-i"
+      "211-e9-1-wait-for-ci-that-is-still-running-i",
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "110-e2-3-track-code-growth-per-job-and-over"
     ],
-    "seen": 6,
+    "seen": 9,
     "createdAt": "2026-12-04T15:46:37.563Z",
-    "updatedAt": "2026-12-08T16:01:44.652Z"
+    "updatedAt": "2026-12-12T17:37:11.219Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": null,
+      "filedAt": null,
+      "check": "missingIoTrace in factory/lib/core.mjs, run by spec-done",
+      "landedAt": "2026-12-08T20:23:42.262Z",
+      "since": "2026-12-08T16:01:44.652Z"
+    },
+    "seenAt": "2026-12-12T17:37:11.219Z"
   },
   {
     "id": "L15",
@@ -179,7 +228,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T15:46:38.373Z",
-    "updatedAt": "2026-12-04T15:46:38.373Z"
+    "updatedAt": "2026-12-04T15:46:38.373Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L16",
@@ -198,7 +248,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T19:08:57.710Z",
-    "updatedAt": "2026-12-04T19:08:57.710Z"
+    "updatedAt": "2026-12-04T19:08:57.710Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L17",
@@ -216,7 +267,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T19:08:58.696Z",
-    "updatedAt": "2026-12-04T19:08:58.696Z"
+    "updatedAt": "2026-12-04T19:08:58.696Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L18",
@@ -232,7 +284,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-04T19:09:13.709Z",
-    "updatedAt": "2026-12-06T14:29:28.712Z"
+    "updatedAt": "2026-12-06T14:29:28.712Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L19",
@@ -251,7 +304,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T20:01:45.425Z",
-    "updatedAt": "2026-12-04T20:01:45.425Z"
+    "updatedAt": "2026-12-04T20:01:45.425Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L20",
@@ -268,7 +322,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T20:01:46.169Z",
-    "updatedAt": "2026-12-04T20:01:46.169Z"
+    "updatedAt": "2026-12-04T20:01:46.169Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L21",
@@ -287,7 +342,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T20:28:54.276Z",
-    "updatedAt": "2026-12-04T20:28:54.276Z"
+    "updatedAt": "2026-12-04T20:28:54.276Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L22",
@@ -305,7 +361,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T20:28:55.023Z",
-    "updatedAt": "2026-12-04T20:28:55.023Z"
+    "updatedAt": "2026-12-04T20:28:55.023Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L23",
@@ -321,11 +378,12 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-04T21:35:32.920Z",
-    "updatedAt": "2026-12-04T21:35:32.920Z"
+    "updatedAt": "2026-12-04T21:35:32.920Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L24",
-    "text": "The checkout has core.autocrlf=true, so repo files a test reads (README.md, .claude/agents/*.md) are CRLF on Windows. A test that compares whole lines must split on /\\r?\\n/ or match /^...\\r?$/m, as skillsNamedIn in test/core.test.mjs does; write that into the spec's test criterion.",
+    "text": "Repo files are CRLF in a Windows checkout (core.autocrlf=true here and on Windows CI). A test that reads a repo file never assumes LF: split on /\\r?\\n/, match /^...\\r?$/m, or normalise CRLF to LF before cutting a function out of source with indexOf on a newline-brace-newline string, as tests on factory/bin/job.mjs do (job 323 failed every Windows CI runner).",
     "agents": [
       "spec",
       "builder"
@@ -333,11 +391,13 @@
     "types": [],
     "surfaces": [],
     "jobs": [
-      "58-tell-the-stage-agents-to-honour-the-char"
+      "58-tell-the-stage-agents-to-honour-the-char",
+      "323-let-agents-record-a-module-s-purpose-and"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-04T21:35:33.666Z",
-    "updatedAt": "2026-12-04T21:35:33.666Z"
+    "updatedAt": "2026-12-11T19:52:49.236Z",
+    "seenAt": "2026-12-11T19:52:40.908Z"
   },
   {
     "id": "L25",
@@ -354,7 +414,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-05T04:34:02.147Z",
-    "updatedAt": "2026-12-05T04:34:02.147Z"
+    "updatedAt": "2026-12-05T04:34:02.147Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L26",
@@ -371,11 +432,15 @@
     "jobs": [
       "14-stop-a-job-whose-gate-fails-the-same-way",
       "12-keep-head-and-tail-of-failed-check-outpu",
-      "87-skip-protected-path-holds-on-automatic-a"
+      "87-skip-protected-path-holds-on-automatic-a",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "220-e9-10-let-agents-run-the-real-mermaid-pa",
+      "212-e9-2-let-the-approver-send-fixable-must",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t"
     ],
-    "seen": 3,
+    "seen": 7,
     "createdAt": "2026-12-05T06:14:50.092Z",
-    "updatedAt": "2026-12-10T19:33:19.539Z",
+    "updatedAt": "2026-12-12T17:37:04.511Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -385,7 +450,8 @@
       "check": "hostText in factory/bin/job.mjs and the body-sink scan in test/core.test.mjs",
       "landedAt": "2026-12-10T19:33:20.463Z",
       "since": "2026-12-10T19:33:19.539Z"
-    }
+    },
+    "seenAt": "2026-12-12T17:37:04.511Z"
   },
   {
     "id": "L27",
@@ -403,7 +469,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-05T12:10:24.979Z",
-    "updatedAt": "2026-12-05T12:10:24.979Z"
+    "updatedAt": "2026-12-05T12:10:24.979Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L29",
@@ -421,7 +488,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-05T14:25:47.363Z",
-    "updatedAt": "2026-12-05T14:25:47.363Z"
+    "updatedAt": "2026-12-05T14:25:47.363Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L30",
@@ -442,7 +510,17 @@
     ],
     "seen": 3,
     "createdAt": "2026-12-05T22:00:16.620Z",
-    "updatedAt": "2026-12-08T02:26:21.789Z"
+    "updatedAt": "2026-12-08T02:26:21.789Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": 219,
+      "filedAt": "2026-12-08T20:23:43.713Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-08T02:26:21.789Z"
+    }
   },
   {
     "id": "L31",
@@ -460,7 +538,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-05T22:00:17.359Z",
-    "updatedAt": "2026-12-05T22:00:17.359Z"
+    "updatedAt": "2026-12-05T22:00:17.359Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L32",
@@ -478,7 +557,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-06T00:25:50.302Z",
-    "updatedAt": "2026-12-06T00:25:50.302Z"
+    "updatedAt": "2026-12-06T00:25:50.302Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L33",
@@ -497,7 +577,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-06T03:20:15.355Z",
-    "updatedAt": "2026-12-06T03:20:15.355Z"
+    "updatedAt": "2026-12-06T03:20:15.355Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L36",
@@ -517,11 +598,12 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-06T14:29:27.189Z",
-    "updatedAt": "2026-12-06T14:29:27.189Z"
+    "updatedAt": "2026-12-06T14:29:27.189Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L37",
-    "text": "Tool calls decode a backslash-u escape to its character when writing a file: job 22's spec meant the escape for A in AC4 and wrote a bare A, and grill's probe wrote a bare #. After writing one, grep the file for it; if it is gone, spell it in words ('backslash, u, 0041'), and in tests build it at runtime: String.fromCharCode(92) + 'u0041'.",
+    "text": "Tool calls can decode a backslash escape to its character when writing a file: job 22 wrote a bare A for backslash-u-0041, job 243 a real line break for backslash-n inside AC18's JS literal, splitting the criterion. After writing, grep the file for each escape; if gone, spell it in words, and in tests build it at runtime: String.fromCharCode(92) + 'n'.",
     "agents": [
       "spec",
       "grill",
@@ -533,11 +615,23 @@
     ],
     "jobs": [
       "22-let-a-project-add-its-own-slop-rules-in",
-      "87-skip-protected-path-holds-on-automatic-a"
+      "87-skip-protected-path-holds-on-automatic-a",
+      "243-detect-a-claim-that-a-test-or-command-ra",
+      "275-write-the-approval-decision-in-code-when"
     ],
-    "seen": 2,
+    "seen": 4,
     "createdAt": "2026-12-06T14:29:35.901Z",
-    "updatedAt": "2026-12-07T15:49:13.097Z"
+    "updatedAt": "2026-12-10T09:57:00.631Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec.md in which a criterion line (- [ ] ACn) holds a code span that opens but does not close on that line, pairing backtick runs by length as spanRanges in factory/lib/core.mjs does, naming the line: a backslash-n decoded to a real line break splits a JS literal across two lines (job 243 AC18). Add the check beside specCriteria in factory/lib/core.mjs and call it from the spec-done problems in factory/bin/job.mjs.",
+      "issue": 262,
+      "filedAt": "2026-12-09T09:38:00.997Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-09T09:37:57.442Z"
+    }
   },
   {
     "id": "L38",
@@ -556,7 +650,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-06T23:40:08.858Z",
-    "updatedAt": "2026-12-06T23:40:08.858Z"
+    "updatedAt": "2026-12-06T23:40:08.858Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L39",
@@ -579,11 +674,43 @@
       "191-let-the-gate-resolve-base-conflicts-that",
       "193-let-the-gate-resolve-conflicts-in-genera",
       "211-e9-1-wait-for-ci-that-is-still-running-i",
-      "151-e8-4-loop-breaker-for-every-stage-not-on"
+      "151-e8-4-loop-breaker-for-every-stage-not-on",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "240-record-the-factory-s-own-sloppy-work-per",
+      "242-show-the-sloppy-work-rate-over-time-and",
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "244-detect-a-review-or-build-note-that-cites",
+      "245-detect-a-review-round-whose-failed-findi",
+      "247-detect-a-spec-check-gap-or-question-that",
+      "268-learn-in-batches-one-retro-across-10-15",
+      "214-turn-lesson-l39-into-a-check-spec-done-r",
+      "155-e8-8-resume-the-same-agent-for-a-revisio",
+      "275-write-the-approval-decision-in-code-when",
+      "276-a-fast-lane-for-trivial-docs-and-config",
+      "279-report-cache-read-share-and-input-tokens",
+      "280-keep-a-job-s-briefs-from-changing-becaus",
+      "223-e9-13-agents-must-not-leave-background-s",
+      "222-e9-12-spec-check-report-every-gap-in-one",
+      "281-order-each-brief-so-the-parts-that-never",
+      "293-tracker-split-never-files-a-ticket-keyed",
+      "218-e9-8-promote-l26-blank-local-roots-at-ev",
+      "217-e9-7-promote-l43-give-the-builder-the-ga",
+      "110-e2-3-track-code-growth-per-job-and-over"
     ],
-    "seen": 12,
+    "seen": 33,
     "createdAt": "2026-12-06T23:40:09.792Z",
-    "updatedAt": "2026-12-08T18:35:40.155Z"
+    "updatedAt": "2026-12-12T17:37:12.588Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": "New reader missingSelfCheck(spec) in factory/lib/core.mjs, run by commands['spec-done'] in factory/bin/job.mjs. A spec must have a '## Self-check' section with one row per AC<n> id found under ## Acceptance criteria, each naming the rule rows or core.mjs functions its setup and expected values were traced through, and every member a 'for each' loop excludes. Refusal: 'AC<n> has no Self-check row; trace its fixture and expected values through the rules it cites before handing off (lesson L39).'",
+      "issue": 214,
+      "filedAt": "2026-12-08T20:23:44.532Z",
+      "check": "spec-done refuses a spec whose ## Self-check table lacks a traced row per criterion (missingSelfCheck, #214)",
+      "landedAt": "2026-12-09T21:54:22.651Z",
+      "since": "2026-12-08T18:35:40.155Z"
+    },
+    "seenAt": "2026-12-12T17:37:12.588Z"
   },
   {
     "id": "L40",
@@ -601,7 +728,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T01:16:43.126Z",
-    "updatedAt": "2026-12-07T01:16:43.126Z"
+    "updatedAt": "2026-12-07T01:16:43.126Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L41",
@@ -621,11 +749,35 @@
       "190-do-not-count-base-conflict-rounds-agains",
       "184-check-mermaid-diagrams-and-relative-link",
       "191-let-the-gate-resolve-base-conflicts-that",
-      "193-let-the-gate-resolve-conflicts-in-genera"
+      "193-let-the-gate-resolve-conflicts-in-genera",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "240-record-the-factory-s-own-sloppy-work-per",
+      "243-detect-a-claim-that-a-test-or-command-ra",
+      "247-detect-a-spec-check-gap-or-question-that",
+      "268-learn-in-batches-one-retro-across-10-15",
+      "277-tracker-split-children-skip-intake-using",
+      "280-keep-a-job-s-briefs-from-changing-becaus",
+      "293-tracker-split-never-files-a-ticket-keyed",
+      "213-e9-3-stop-bare-file-names-from-holding-a",
+      "320-store-research-notes-with-source-date-an",
+      "321-regenerate-only-the-stale-atlas-entries",
+      "323-let-agents-record-a-module-s-purpose-and",
+      "369-stack-preset-for-django"
     ],
-    "seen": 6,
+    "seen": 19,
     "createdAt": "2026-12-07T03:21:07.842Z",
-    "updatedAt": "2026-12-08T04:48:11.796Z"
+    "updatedAt": "2026-12-13T09:56:46.236Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": 216,
+      "filedAt": "2026-12-08T20:23:45.365Z",
+      "check": "missingDecisionTables in factory/lib/core.mjs, run by spec-done (#216, merged in #325)",
+      "landedAt": "2026-12-11T01:46:33.867Z",
+      "since": "2026-12-08T04:48:11.796Z"
+    },
+    "seenAt": "2026-12-13T09:56:46.236Z"
   },
   {
     "id": "L42",
@@ -689,7 +841,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T06:05:50.679Z",
-    "updatedAt": "2026-12-07T06:05:50.679Z"
+    "updatedAt": "2026-12-07T06:05:50.679Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L45",
@@ -708,11 +861,12 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T06:40:38.869Z",
-    "updatedAt": "2026-12-07T06:40:38.869Z"
+    "updatedAt": "2026-12-07T06:40:38.869Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L46",
-    "text": "Values read from a file the factory does not write (transcripts, external JSON) are shape- and length-checked before being stored or shown (ids, model, timestamps; skipped count reported). Error messages print basename(path), never a full local path. A total with unpriced or missing parts is labelled partial, and a missing timestamp writes nothing rather than recount (job 148).",
+    "text": "Text the new code did not write itself (git or child-process stderr, another job's title, PR url or paths, transcripts, external JSON) is length-bounded and shape-checked, with the repository root and tmpdir() replaced by relative forms, before it is printed, stored in a record or put in a brief. Give each such value a criterion with an over-long and an absolute-path input (jobs 112, 158).",
     "agents": [
       "spec",
       "grill",
@@ -721,15 +875,30 @@
     "types": [],
     "surfaces": [
       "logic",
-      "pii"
+      "pii",
+      "data"
     ],
     "jobs": [
       "148-e8-1-measure-spend-properly-token-kinds",
-      "211-e9-1-wait-for-ci-that-is-still-running-i"
+      "211-e9-1-wait-for-ci-that-is-still-running-i",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
+      "158-e8-11-agent-eval-set-replay-past-jobs-to"
     ],
-    "seen": 2,
+    "seen": 4,
     "createdAt": "2026-12-07T06:40:39.011Z",
-    "updatedAt": "2026-12-08T16:01:45.087Z"
+    "updatedAt": "2026-12-13T09:56:20.705Z",
+    "restoredAt": "2026-12-13T09:56:14.870Z",
+    "seenAt": "2026-12-13T09:56:20.705Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "slop-rule",
+      "draft": "{ \"name\": \"error-text-shown\", \"pattern\": \"\\\\b(?:err|error|e)\\\\.(?:message|stderr)\\\\b\", \"paths\": [\"factory/**/*.mjs\", \"evals/**/*.mjs\", \"bench/**/*.mjs\"], \"message\": \"Error text from git or a child process can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).\", \"severity\": \"flag\" }",
+      "issue": 388,
+      "filedAt": "2026-12-13T09:57:38.889Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-13T09:56:19.892Z"
+    }
   },
   {
     "id": "L47",
@@ -748,7 +917,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-07T07:42:23.903Z",
-    "updatedAt": "2026-12-07T20:04:58.976Z"
+    "updatedAt": "2026-12-07T20:04:58.976Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L48",
@@ -763,7 +933,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T12:47:06.997Z",
-    "updatedAt": "2026-12-07T12:47:06.997Z"
+    "updatedAt": "2026-12-07T12:47:06.997Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L49",
@@ -781,7 +952,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T12:47:07.179Z",
-    "updatedAt": "2026-12-07T12:47:07.179Z"
+    "updatedAt": "2026-12-07T12:47:07.179Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L50",
@@ -795,15 +967,29 @@
       "logic"
     ],
     "jobs": [
-      "89-require-an-i-o-trace-in-specs-that-touch"
+      "89-require-an-i-o-trace-in-specs-that-touch",
+      "283-builder-reviewers-and-approver-start-fro",
+      "337-turn-lesson-l119-into-a-check-spec-done",
+      "108-e2-1-require-a-root-cause-section-in-eve"
     ],
-    "seen": 1,
+    "seen": 4,
     "createdAt": "2026-12-07T13:10:26.530Z",
-    "updatedAt": "2026-12-07T13:10:26.530Z"
+    "updatedAt": "2026-12-12T17:36:56.291Z",
+    "seenAt": "2026-12-12T17:36:56.291Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec whose Plan adds a reader of list items under a factory Markdown heading (a new function calling sectionLines or matching a list marker) unless the spec names fenced(text, true), commentedLines and grillItems' continuation and blank-line rule as what it reuses, or a Decisions row gives the reason it departs from each. New missingReaderReuse in factory/lib/core.mjs, run by spec-done (jobs 337, 108).",
+      "issue": 351,
+      "filedAt": "2026-12-12T17:38:28.218Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-12T17:36:44.103Z"
+    }
   },
   {
     "id": "L51",
-    "text": "When a spec changes what a job.mjs command refuses or writes (spec-done, grill, gate, a gate-N.md section, a probes-N.md file), grep .claude/skills/factory/SKILL.md (step 4's refusal list), .claude/agents/factory-*.md Inputs lines, factory/REVIEW_CONTRACT.md, README.md config table and factory/DESIGN.md for it, and give each line's new text in one criterion (jobs 89, 191).",
+    "text": "When a spec changes what a job.mjs command refuses, writes or decides, grep for the behaviour's own words ('hard to reverse', 'always goes to review'), not just function names, in .claude/skills/factory/SKILL.md, .claude/agents/factory-*.md, docs/*.md (how-it-works, production), README.md, factory/REVIEW_CONTRACT.md and factory/DESIGN.md; give each line's new text in one criterion (job 115).",
     "agents": [
       "spec",
       "grill"
@@ -823,11 +1009,50 @@
       "191-let-the-gate-resolve-base-conflicts-that",
       "226-run-a-job-s-check-once-when-the-job-chan",
       "211-e9-1-wait-for-ci-that-is-still-running-i",
-      "151-e8-4-loop-breaker-for-every-stage-not-on"
+      "151-e8-4-loop-breaker-for-every-stage-not-on",
+      "240-record-the-factory-s-own-sloppy-work-per",
+      "242-show-the-sloppy-work-rate-over-time-and",
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "246-detect-a-spec-revision-that-only-rewords",
+      "239-turn-lesson-l78-into-a-check-spec-done-a",
+      "155-e8-8-resume-the-same-agent-for-a-revisio",
+      "274-local-split-children-skip-intake-when-th",
+      "275-write-the-approval-decision-in-code-when",
+      "276-a-fast-lane-for-trivial-docs-and-config",
+      "222-e9-12-spec-check-report-every-gap-in-one",
+      "213-e9-3-stop-bare-file-names-from-holding-a",
+      "224-e9-14-run-the-spec-check-for-docs-jobs-t",
+      "216-turn-lesson-l41-into-a-check-spec-done-w",
+      "282-build-a-context-pack-once-per-job-after",
+      "237-e9-15-retire-lessons-that-stop-firing-so",
+      "215-turn-lesson-l51-into-a-check-spec-done-w",
+      "105-e1-3-attribute-factory-commits-to-their",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "111-e2-4-a-simplification-reviewer-that-pref",
+      "115-e3-1-force-a-design-stage-by-rule-not-on",
+      "116-e3-2-a-surprise-found-during-the-build-s",
+      "104-e1-2-record-the-identity-of-every-agent",
+      "113-e2-6-gardener-job-propose-deleting-dead",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
+      "129-e5-1-tracker-and-code-host-interfaces-wi",
+      "117-e3-3-stack-presets-with-detection-rails",
+      "370-stack-preset-for-net-with-project-file-d",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
     ],
-    "seen": 10,
+    "seen": 38,
     "createdAt": "2026-12-07T13:10:26.668Z",
-    "updatedAt": "2026-12-08T18:35:39.908Z"
+    "updatedAt": "2026-12-13T09:56:55.254Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": 215,
+      "filedAt": "2026-12-08T20:23:46.618Z",
+      "check": "missingDocImpact in factory/lib/core.mjs, run by spec-done",
+      "landedAt": "2026-12-11T02:30:09.785Z",
+      "since": "2026-12-08T18:35:39.908Z"
+    },
+    "seenAt": "2026-12-13T09:56:55.254Z"
   },
   {
     "id": "L52",
@@ -841,11 +1066,32 @@
       "logic"
     ],
     "jobs": [
-      "91-keep-builders-waiting-on-their-checks-an"
+      "91-keep-builders-waiting-on-their-checks-an",
+      "240-record-the-factory-s-own-sloppy-work-per",
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "254-round-2-spec-checks-read-only-the-spec-s",
+      "244-detect-a-review-or-build-note-that-cites",
+      "256-turn-lesson-l91-into-a-check-spec-done-w",
+      "239-turn-lesson-l78-into-a-check-spec-done-a",
+      "150-e8-3-explain-overspending-say-why-a-job",
+      "217-e9-7-promote-l43-give-the-builder-the-ga",
+      "282-build-a-context-pack-once-per-job-after",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j"
     ],
-    "seen": 1,
+    "seen": 11,
     "createdAt": "2026-12-07T14:30:16.008Z",
-    "updatedAt": "2026-12-07T14:30:16.008Z"
+    "updatedAt": "2026-12-11T19:53:18.138Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "New reader missingRivalPins(spec) in factory/lib/core.mjs, run by commands['spec-done'] in factory/bin/job.mjs. Each row of '## Decisions that are hard to reverse' whose Rejected cell is not empty or 'None' must have a 'Pinned by' cell naming an acceptance criterion id (AC<n>) that appears under ## Acceptance criteria. Refusal: 'Decision row <n> rejects an option but names no criterion it would fail; add a Pinned by cell naming an AC whose fixture the chosen and rejected options decide differently, with both values stated.'",
+      "issue": 257,
+      "filedAt": "2026-12-09T05:06:52.037Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-09T05:06:48.704Z"
+    },
+    "seenAt": "2026-12-11T19:53:18.138Z"
   },
   {
     "id": "L53",
@@ -864,7 +1110,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T14:30:16.177Z",
-    "updatedAt": "2026-12-07T14:30:16.177Z"
+    "updatedAt": "2026-12-07T14:30:16.177Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L54",
@@ -879,11 +1126,13 @@
       "logic"
     ],
     "jobs": [
-      "91-keep-builders-waiting-on-their-checks-an"
+      "91-keep-builders-waiting-on-their-checks-an",
+      "223-e9-13-agents-must-not-leave-background-s"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-07T14:30:16.339Z",
-    "updatedAt": "2026-12-07T14:30:16.339Z"
+    "updatedAt": "2026-12-10T19:58:43.165Z",
+    "archivedAt": "2026-12-13T09:57:22.591Z"
   },
   {
     "id": "L55",
@@ -901,7 +1150,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T15:49:13.636Z",
-    "updatedAt": "2026-12-07T15:49:13.636Z"
+    "updatedAt": "2026-12-07T15:49:13.636Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L56",
@@ -915,11 +1165,13 @@
       "logic"
     ],
     "jobs": [
-      "87-skip-protected-path-holds-on-automatic-a"
+      "87-skip-protected-path-holds-on-automatic-a",
+      "152-e8-5-recurring-mistakes-across-jobs-beco"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-07T15:49:13.812Z",
-    "updatedAt": "2026-12-07T15:49:13.812Z"
+    "updatedAt": "2026-12-08T20:24:39.453Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L57",
@@ -933,11 +1185,13 @@
       "logic"
     ],
     "jobs": [
-      "92-blank-local-roots-in-every-issue-comment"
+      "92-blank-local-roots-in-every-issue-comment",
+      "152-e8-5-recurring-mistakes-across-jobs-beco"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-07T16:35:38.409Z",
-    "updatedAt": "2026-12-07T16:35:38.409Z"
+    "updatedAt": "2026-12-08T20:24:39.603Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L58",
@@ -957,7 +1211,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T16:35:38.563Z",
-    "updatedAt": "2026-12-07T16:35:38.563Z"
+    "updatedAt": "2026-12-07T16:35:38.563Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L59",
@@ -977,7 +1232,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T16:35:44.095Z",
-    "updatedAt": "2026-12-07T16:35:44.095Z"
+    "updatedAt": "2026-12-07T16:35:44.095Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L60",
@@ -998,7 +1254,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T16:59:38.764Z",
-    "updatedAt": "2026-12-07T16:59:38.764Z"
+    "updatedAt": "2026-12-07T16:59:38.764Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L61",
@@ -1013,11 +1270,32 @@
       "docs"
     ],
     "jobs": [
-      "93-refuse-a-revise-or-ask-grill-file-the-fa"
+      "93-refuse-a-revise-or-ask-grill-file-the-fa",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "253-spec-check-must-answer-every-earlier-gap",
+      "244-detect-a-review-or-build-note-that-cites",
+      "256-turn-lesson-l91-into-a-check-spec-done-w",
+      "275-write-the-approval-decision-in-code-when",
+      "276-a-fast-lane-for-trivial-docs-and-config",
+      "220-e9-10-let-agents-run-the-real-mermaid-pa",
+      "213-e9-3-stop-bare-file-names-from-holding-a",
+      "108-e2-1-require-a-root-cause-section-in-eve",
+      "110-e2-3-track-code-growth-per-job-and-over"
     ],
-    "seen": 1,
+    "seen": 11,
     "createdAt": "2026-12-07T17:44:54.019Z",
-    "updatedAt": "2026-12-07T17:44:54.019Z"
+    "updatedAt": "2026-12-12T17:37:08.489Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "slop-rule",
+      "draft": "{ \"name\": \"agent-text-refusal-examples\", \"pattern\": \"(?:refuses|holds)[^.]*(?:e\\.g\\.|such as|for example|including)\", \"paths\": [\".claude/agents/*.md\", \".claude/skills/factory/SKILL.md\"], \"message\": \"Agent text that says what a reader refuses or holds must list the full set from the core.mjs constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).\", \"severity\": \"flag\" }",
+      "issue": 259,
+      "filedAt": "2026-12-09T06:37:46.295Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-09T06:37:43.407Z"
+    },
+    "seenAt": "2026-12-12T17:37:08.489Z"
   },
   {
     "id": "L62",
@@ -1034,7 +1312,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-07T19:14:03.170Z",
-    "updatedAt": "2026-12-08T12:52:06.443Z"
+    "updatedAt": "2026-12-08T12:52:06.443Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L63",
@@ -1055,7 +1334,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-07T19:14:03.758Z",
-    "updatedAt": "2026-12-07T20:23:10.280Z"
+    "updatedAt": "2026-12-07T20:23:10.280Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L64",
@@ -1075,7 +1355,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T19:14:03.905Z",
-    "updatedAt": "2026-12-07T19:14:03.905Z"
+    "updatedAt": "2026-12-07T19:14:03.905Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L65",
@@ -1094,7 +1375,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T20:04:59.124Z",
-    "updatedAt": "2026-12-07T20:04:59.124Z"
+    "updatedAt": "2026-12-07T20:04:59.124Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L66",
@@ -1113,7 +1395,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T20:04:59.274Z",
-    "updatedAt": "2026-12-07T20:04:59.274Z"
+    "updatedAt": "2026-12-07T20:04:59.274Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L67",
@@ -1133,7 +1416,8 @@
     ],
     "seen": 2,
     "createdAt": "2026-12-07T20:36:08.268Z",
-    "updatedAt": "2026-12-08T16:01:44.945Z"
+    "updatedAt": "2026-12-08T16:01:44.945Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L68",
@@ -1149,11 +1433,13 @@
       "docs"
     ],
     "jobs": [
-      "184-check-mermaid-diagrams-and-relative-link"
+      "184-check-mermaid-diagrams-and-relative-link",
+      "103-e1-1-publish-each-job-s-record-where-the"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-07T21:44:19.359Z",
-    "updatedAt": "2026-12-10T15:18:08.656Z"
+    "updatedAt": "2026-12-11T19:53:26.210Z",
+    "seenAt": "2026-12-11T19:53:26.210Z"
   },
   {
     "id": "L69",
@@ -1168,11 +1454,25 @@
     ],
     "jobs": [
       "199-gate-reads-a-backticked-in-a-build-note",
-      "226-run-a-job-s-check-once-when-the-job-chan"
+      "226-run-a-job-s-check-once-when-the-job-chan",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "361-eval-set-add-a-clean-spec-check-case",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
     ],
-    "seen": 2,
+    "seen": 5,
     "createdAt": "2026-12-07T23:50:34.251Z",
-    "updatedAt": "2026-12-08T12:52:06.724Z"
+    "updatedAt": "2026-12-13T09:56:56.076Z",
+    "seenAt": "2026-12-13T09:56:56.076Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": null,
+      "filedAt": null,
+      "check": "missingBoundaryProbes in factory/lib/core.mjs, run by spec-done: it refused job 319's spec when its Plan named stringList, a helper of anchors",
+      "landedAt": "2026-12-11T19:53:38.117Z",
+      "since": "2026-12-11T19:53:27.024Z"
+    }
   },
   {
     "id": "L70",
@@ -1186,11 +1486,24 @@
       "logic"
     ],
     "jobs": [
-      "199-gate-reads-a-backticked-in-a-build-note"
+      "199-gate-reads-a-backticked-in-a-build-note",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "246-detect-a-spec-revision-that-only-rewords",
+      "272-make-blankcode-linear-on-backtick-runs-s"
     ],
-    "seen": 1,
+    "seen": 4,
     "createdAt": "2026-12-07T23:50:34.415Z",
-    "updatedAt": "2026-12-07T23:50:34.415Z"
+    "updatedAt": "2026-12-10T09:56:59.109Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec whose ## Boundary probes rows call a factory/lib/core.mjs export that the base commit does not export, unless Plan step 1 lists that row among the red tests. Put it beside missingBoundaryProbes in factory/lib/core.mjs, with spec-done in factory/bin/job.mjs passing the base's export names (read with gitRaw from baseRef). Refusal: 'Boundary probes row <tag> uses <name>, which core.mjs does not export yet, so it is red before the fix; list it in Plan step 1's red set.'",
+      "issue": 266,
+      "filedAt": "2026-12-09T16:31:57.151Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-09T16:31:54.095Z"
+    }
   },
   {
     "id": "L71",
@@ -1206,7 +1519,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-07T23:50:34.577Z",
-    "updatedAt": "2026-12-07T23:50:34.577Z"
+    "updatedAt": "2026-12-07T23:50:34.577Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L72",
@@ -1225,7 +1539,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T00:06:08.359Z",
-    "updatedAt": "2026-12-08T00:06:08.359Z"
+    "updatedAt": "2026-12-08T00:06:08.359Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L73",
@@ -1244,7 +1559,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T02:26:21.936Z",
-    "updatedAt": "2026-12-08T02:26:21.936Z"
+    "updatedAt": "2026-12-08T02:26:21.936Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L74",
@@ -1260,11 +1576,13 @@
       "infra"
     ],
     "jobs": [
-      "191-let-the-gate-resolve-base-conflicts-that"
+      "191-let-the-gate-resolve-base-conflicts-that",
+      "221-e9-11-find-the-rule-functions-a-spec-tou"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-08T02:26:22.081Z",
-    "updatedAt": "2026-12-08T02:26:22.081Z"
+    "updatedAt": "2026-12-10T19:58:37.991Z",
+    "archivedAt": "2026-12-13T09:57:22.591Z"
   },
   {
     "id": "L75",
@@ -1281,7 +1599,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T02:26:22.226Z",
-    "updatedAt": "2026-12-08T02:26:22.226Z"
+    "updatedAt": "2026-12-08T02:26:22.226Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L76",
@@ -1300,7 +1619,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T02:26:22.372Z",
-    "updatedAt": "2026-12-08T02:26:22.372Z"
+    "updatedAt": "2026-12-08T02:26:22.372Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L77",
@@ -1320,7 +1640,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T04:48:05.826Z",
-    "updatedAt": "2026-12-08T04:48:05.826Z"
+    "updatedAt": "2026-12-08T04:48:05.826Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L78",
@@ -1337,11 +1658,27 @@
     "jobs": [
       "193-let-the-gate-resolve-conflicts-in-genera",
       "226-run-a-job-s-check-once-when-the-job-chan",
-      "232-make-the-diff-size-limit-a-warning-not-a"
+      "232-make-the-diff-size-limit-a-warning-not-a",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "222-e9-12-spec-check-report-every-gap-in-one",
+      "323-let-agents-record-a-module-s-purpose-and",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea"
     ],
-    "seen": 3,
+    "seen": 8,
     "createdAt": "2026-12-08T04:48:06.101Z",
-    "updatedAt": "2026-12-08T16:40:33.653Z"
+    "updatedAt": "2026-12-13T09:56:30.598Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": null,
+      "issue": 239,
+      "filedAt": "2026-12-08T20:23:49.436Z",
+      "check": "missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239)",
+      "landedAt": "2026-12-10T01:52:37.868Z",
+      "since": "2026-12-08T16:40:33.653Z"
+    },
+    "seenAt": "2026-12-13T09:56:30.598Z"
   },
   {
     "id": "L79",
@@ -1360,7 +1697,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T04:48:06.387Z",
-    "updatedAt": "2026-12-08T04:48:06.387Z"
+    "updatedAt": "2026-12-08T04:48:06.387Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L80",
@@ -1395,7 +1733,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T09:29:36.746Z",
-    "updatedAt": "2026-12-08T09:29:36.746Z"
+    "updatedAt": "2026-12-08T09:29:36.746Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L82",
@@ -1411,7 +1750,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T09:29:36.890Z",
-    "updatedAt": "2026-12-08T09:29:36.890Z"
+    "updatedAt": "2026-12-08T09:29:36.890Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L83",
@@ -1431,7 +1771,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T09:53:03.527Z",
-    "updatedAt": "2026-12-08T09:53:03.527Z"
+    "updatedAt": "2026-12-08T09:53:03.527Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L84",
@@ -1450,7 +1791,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T12:52:06.867Z",
-    "updatedAt": "2026-12-08T12:52:06.867Z"
+    "updatedAt": "2026-12-08T12:52:06.867Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L85",
@@ -1468,7 +1810,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T12:52:07.007Z",
-    "updatedAt": "2026-12-08T12:52:07.007Z"
+    "updatedAt": "2026-12-08T12:52:07.007Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L86",
@@ -1482,15 +1825,17 @@
       "logic"
     ],
     "jobs": [
-      "226-run-a-job-s-check-once-when-the-job-chan"
+      "226-run-a-job-s-check-once-when-the-job-chan",
+      "103-e1-1-publish-each-job-s-record-where-the"
     ],
-    "seen": 1,
+    "seen": 2,
     "createdAt": "2026-12-08T12:52:07.150Z",
-    "updatedAt": "2026-12-08T12:52:07.150Z"
+    "updatedAt": "2026-12-11T19:53:28.649Z",
+    "seenAt": "2026-12-11T19:53:28.649Z"
   },
   {
     "id": "L87",
-    "text": "When a spec makes a job.mjs command wait or run in the background (merge waiting on CI), settle in the first draft: what a second run of the same command does (a lock file, and a stale lock whose pid is the reader's own), that the run reloads job.json before acting, what reject, block and feedback do meanwhile, and whether the waiting job holds a slot (job 211 took 4 rounds).",
+    "text": "When a spec adds a job.mjs command or file write that a second run can overlap (a background wait, a store write, a temp-then-rename), settle in the first draft: a temp name unique to the run, a lock created with its content in one step (no empty-file window), what a stale lock does, and that the run reloads job.json before saveJob (jobs 211, 319, 320, 103).",
     "agents": [
       "spec",
       "grill"
@@ -1498,20 +1843,38 @@
     "types": [],
     "surfaces": [
       "logic",
-      "infra"
+      "infra",
+      "data"
     ],
     "jobs": [
-      "211-e9-1-wait-for-ci-that-is-still-running-i"
+      "211-e9-1-wait-for-ci-that-is-still-running-i",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "320-store-research-notes-with-source-date-an",
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t"
     ],
-    "seen": 1,
+    "seen": 5,
     "createdAt": "2026-12-08T16:01:44.236Z",
-    "updatedAt": "2026-12-08T16:01:44.236Z"
+    "updatedAt": "2026-12-12T17:37:03.164Z",
+    "restoredAt": "2026-12-11T19:53:48.472Z",
+    "seenAt": "2026-12-12T17:37:03.164Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "missingOverlap in factory/lib/core.mjs, run by spec-done: when the Plan or I/O trace names renameSync, a .tmp or .lock path, openSync with wx, or saveJob after a fetch or push, refuse unless an acceptance criterion states what a second run of the same command does at the same moment, and how the temp or lock name differs per run. The refusal names the write it found.",
+      "issue": 339,
+      "filedAt": "2026-12-11T19:55:00.640Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T19:53:50.754Z"
+    }
   },
   {
     "id": "L88",
-    "text": "Map every I/O trace step the spec marks NEW to a test step that reaches it (e.g. doMerge's refused-then-pending branch needs a stub with merge: { code: 1 }). Builder: before handing off, delete each new branch in a scratch copy and confirm a test fails; a timed test must also prove its timeout ran (job 211).",
+    "text": "Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mjs function returns its error shape (buildAtlas reason error) has no input in test/job.test.mjs: test it on that shape in core.mjs or drop it (jobs 211, 319, 321, 324).",
     "agents": [
       "spec",
+      "grill",
       "builder"
     ],
     "types": [],
@@ -1519,11 +1882,35 @@
       "logic"
     ],
     "jobs": [
-      "211-e9-1-wait-for-ci-that-is-still-running-i"
+      "211-e9-1-wait-for-ci-that-is-still-running-i",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "321-regenerate-only-the-stale-atlas-entries",
+      "324-give-agents-fresh-research-notes-and-hav",
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "111-e2-4-a-simplification-reviewer-that-pref",
+      "115-e3-1-force-a-design-stage-by-rule-not-on",
+      "116-e3-2-a-surprise-found-during-the-build-s",
+      "104-e1-2-record-the-identity-of-every-agent",
+      "158-e8-11-agent-eval-set-replay-past-jobs-to",
+      "369-stack-preset-for-django",
+      "370-stack-preset-for-net-with-project-file-d",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
     ],
-    "seen": 1,
+    "seen": 13,
     "createdAt": "2026-12-08T16:01:44.371Z",
-    "updatedAt": "2026-12-08T16:01:44.371Z"
+    "updatedAt": "2026-12-13T09:56:51.967Z",
+    "restoredAt": "2026-12-11T19:53:57.797Z",
+    "seenAt": "2026-12-13T09:56:51.967Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "missingBranchTest in factory/lib/core.mjs, run by spec-done: for each acceptance criterion or I/O trace step marked NEW that states an error result (reason error, exit 1 with an ERROR line, a catch), refuse unless the Test plan row citing it names the test file and the input or stub that produces that result, or marks it Verified by hand with how. The refusal names the criterion id.",
+      "issue": 340,
+      "filedAt": "2026-12-11T19:55:03.203Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T19:54:00.074Z"
+    }
   },
   {
     "id": "L89",
@@ -1541,7 +1928,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T16:40:33.369Z",
-    "updatedAt": "2026-12-08T16:40:33.369Z"
+    "updatedAt": "2026-12-08T16:40:33.369Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L90",
@@ -1560,7 +1948,8 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T16:40:33.512Z",
-    "updatedAt": "2026-12-08T16:40:33.512Z"
+    "updatedAt": "2026-12-08T16:40:33.512Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
   },
   {
     "id": "L91",
@@ -1574,11 +1963,31 @@
       "logic"
     ],
     "jobs": [
-      "151-e8-4-loop-breaker-for-every-stage-not-on"
+      "151-e8-4-loop-breaker-for-every-stage-not-on",
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "246-detect-a-spec-revision-that-only-rewords",
+      "268-learn-in-batches-one-retro-across-10-15",
+      "214-turn-lesson-l39-into-a-check-spec-done-r",
+      "221-e9-11-find-the-rule-functions-a-spec-tou",
+      "105-e1-3-attribute-factory-commits-to-their",
+      "115-e3-1-force-a-design-stage-by-rule-not-on",
+      "116-e3-2-a-surprise-found-during-the-build-s"
     ],
-    "seen": 1,
+    "seen": 10,
     "createdAt": "2026-12-08T18:35:40.305Z",
-    "updatedAt": "2026-12-08T18:35:40.305Z"
+    "updatedAt": "2026-12-12T17:37:31.450Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": "New reader missingTestImpact(spec) in factory/lib/core.mjs, run by commands['spec-done'] in factory/bin/job.mjs. When the spec's ## Plan names a core.mjs export or a config list (probes.anchors, slop rules) it changes, the spec must hold a '## Tests that change' section listing, per name, each test/ or bench/cases/ line that asserts on it (file:line and new expected value), or 'None' plus the grep it ran. Refusal: 'Plan changes <name> but ## Tests that change lists no assertion on it; grep test/ and bench/cases/ for deepEqual and fixtures on <name> and give each line its new value.'",
+      "issue": 256,
+      "filedAt": "2026-12-09T05:06:47.755Z",
+      "check": "missingTestImpact in factory/lib/core.mjs, run by spec-done (#256)",
+      "landedAt": "2026-12-09T23:43:52.887Z",
+      "since": "2026-12-09T05:06:44.621Z"
+    },
+    "seenAt": "2026-12-12T17:37:31.450Z"
   },
   {
     "id": "L92",
@@ -1594,6 +2003,829 @@
     ],
     "seen": 1,
     "createdAt": "2026-12-08T18:35:40.464Z",
-    "updatedAt": "2026-12-08T18:35:40.464Z"
+    "updatedAt": "2026-12-08T18:35:40.464Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L93",
+    "text": "Never specify a new input as read 'like' an existing one (a heading 'read like ## Probes beyond the spec'). Quote the existing code's exact expression, name any state it shares (grillOutline's one ++beyond === 1 counter for every table section), and write the new rule as its own sentence; then check each Boundary probes row against that sentence (job 152 took 2 rounds).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "152-e8-5-recurring-mistakes-across-jobs-beco"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-08T20:24:49.922Z",
+    "updatedAt": "2026-12-08T20:24:49.922Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L94",
+    "text": "Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter.mjs turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mjs. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).",
+    "agents": [
+      "spec",
+      "grill",
+      "builder"
+    ],
+    "types": [],
+    "surfaces": [],
+    "jobs": [
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "247-detect-a-spec-check-gap-or-question-that",
+      "274-local-split-children-skip-intake-when-th",
+      "275-write-the-approval-decision-in-code-when"
+    ],
+    "seen": 4,
+    "createdAt": "2026-12-08T20:24:50.076Z",
+    "updatedAt": "2026-12-10T09:57:11.836Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "gate-check",
+      "draft": "Gate check in test/bench.test.mjs (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mjs and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
+      "issue": 291,
+      "filedAt": "2026-12-10T09:57:52.825Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T09:57:11.007Z"
+    }
+  },
+  {
+    "id": "L95",
+    "text": "A step a spec adds to a job.mjs command after saveJob (learned, report) must not throw or change the exit code: loadLessons in factory/lib/env.mjs is a bare JSON.parse. Wrap it, say what is printed, and state what a retry sees, since the saved state already reads done ('has nothing waiting to be learned'). Put a corrupt-file case in a criterion (job 152).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "152-e8-5-recurring-mistakes-across-jobs-beco"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-08T20:24:50.209Z",
+    "updatedAt": "2026-12-08T20:24:50.209Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L96",
+    "text": "When a spec adds a stored record with a writer and a reader in core.mjs (changePromotion and promotionOf), require a round trip in a criterion: for every accepted change, reader(result, cfg) deep-equals what was stored, with the caller's cfg passed through, never the cfg = DEFAULT_CONFIG default. Include a lesson or job missing optional fields (no updatedAt) (job 152).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic",
+      "data"
+    ],
+    "jobs": [
+      "152-e8-5-recurring-mistakes-across-jobs-beco",
+      "320-store-research-notes-with-source-date-an",
+      "104-e1-2-record-the-identity-of-every-agent"
+    ],
+    "seen": 3,
+    "createdAt": "2026-12-08T20:24:50.368Z",
+    "updatedAt": "2026-12-12T17:37:41.946Z",
+    "seenAt": "2026-12-12T17:37:41.946Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec whose Plan adds a new stored field written by one function and read by another (a job.json or lessons.json key) unless a criterion states a round trip for every writer path: the reader applied to each writer's stored result deep-equals what was stored, with the caller's cfg passed. New missingRoundTrip in factory/lib/core.mjs, run by spec-done (jobs 152, 104).",
+      "issue": 352,
+      "filedAt": "2026-12-12T17:38:31.116Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-12T17:37:41.946Z"
+    }
+  },
+  {
+    "id": "L97",
+    "text": "renderBrief in factory/lib/core.mjs runs on every report, including before intake, when job.plan and job.surfaces are unset. A spec that adds brief text depending on the plan or surfaces gives the pre-intake wording too (renderBrief already prints 'This job has not been through intake yet.') and a criterion for it (job 152).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "152-e8-5-recurring-mistakes-across-jobs-beco"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-08T20:24:50.511Z",
+    "updatedAt": "2026-12-08T20:24:50.511Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L98",
+    "text": "Every row of a spec's ## Boundary probes runs in test/core.test.mjs, which imports only factory/lib/core.mjs; factory/bin/job.mjs exports nothing. Write each row as a call to core.mjs exports (e.g. detectedSloppy(...).map(sloppyEntry)), and leave job-level behaviour to a job.test.mjs criterion instead (job 240).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "240-record-the-factory-s-own-sloppy-work-per"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-08T21:24:18.301Z",
+    "updatedAt": "2026-12-08T21:24:18.301Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L99",
+    "text": "Each detectedSloppy source in factory/lib/core.mjs maps only the kinds that source can emit (BUILD_NOTE_SLOPPY_KINDS for build-note), never any kind SLOPPY_WORK_KINDS owns. A spec adding a source or kind adds its own constant and a criterion where another source's kind (gate-stall, spec-repeated) gives [] (job 240).",
+    "agents": [
+      "spec",
+      "grill",
+      "builder"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "240-record-the-factory-s-own-sloppy-work-per"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-08T21:24:18.519Z",
+    "updatedAt": "2026-12-08T21:24:18.519Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L100",
+    "text": "When a spec adds a hand-kept list that mirrors what a core.mjs function can return (REVIEW_SLOPPY_RULES for checkReview's rule: literals), pin both directions in a criterion: every listed item is one the function returns, and every item the function returns is listed (read its source as test/core.test.mjs does for job.mjs). Say what callers do if the mapping yields [] (job 241).",
+    "agents": [
+      "spec"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "241-record-the-factory-s-existing-write-time"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-09T00:55:44.014Z",
+    "updatedAt": "2026-12-09T00:55:44.014Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L101",
+    "text": "A core.mjs function promising a whole-call fallback when a job's getter throws must read each field once inside its own try and pass plain snapshots ({ history, sloppyWork }) to helpers: sloppyRates and other never-throw helpers catch their own throws and return zeros, so the outer catch never fires (job 242, AC6).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "242-show-the-sloppy-work-rate-over-time-and",
+      "222-e9-12-spec-check-report-every-gap-in-one",
+      "237-e9-15-retire-lessons-that-stop-firing-so",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea"
+    ],
+    "seen": 4,
+    "createdAt": "2026-12-09T03:15:32.200Z",
+    "updatedAt": "2026-12-13T09:56:29.788Z",
+    "seenAt": "2026-12-13T09:56:29.788Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "Extend missingNullSafety in factory/lib/core.mjs (run by spec-done when probes.throwClaims is set): when the spec says a function's whole call falls back (archives nothing, gives null, returns the input) if any field read throws, refuse it unless ## Boundary probes has a row whose argument is built with Object.defineProperty and a getter that throws, expecting that fallback, and a row where a helper the function calls catches its own throw. Refusal: 'whole-call fallback claimed but no row puts a throwing getter behind a helper that catches (L101)'.",
+      "issue": 326,
+      "filedAt": "2026-12-11T01:46:36.661Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T01:46:22.105Z"
+    }
+  },
+  {
+    "id": "L102",
+    "text": "Any helper refresh() calls in factory/dashboard/index.html must never throw on malformed stats (non-object month, null byStage, non-finite rate): refresh has one catch that replaces #s-updated with 'Dashboard server is not responding' and skips every stat after the throw. Spec the fallback cell ('–') and list null and wrong-type inputs in a criterion (job 242).",
+    "agents": [
+      "spec",
+      "builder"
+    ],
+    "types": [],
+    "surfaces": [
+      "ui"
+    ],
+    "jobs": [
+      "242-show-the-sloppy-work-rate-over-time-and"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-09T03:15:33.135Z",
+    "updatedAt": "2026-12-09T03:15:33.135Z"
+  },
+  {
+    "id": "L103",
+    "text": "When a spec adds an argument to a core.mjs renderer (renderBrief, renderFindings), grep factory/bin/job.mjs for every call (writeBrief, commands.brief, commands.queue) and say in Plan what each passes. Feed callers that must agree through one helper, and add a criterion that `job.mjs brief <id> --role grill` prints what brief-grill.md holds (job 252).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "276-a-fast-lane-for-trivial-docs-and-config"
+    ],
+    "seen": 2,
+    "createdAt": "2026-12-09T05:06:58.208Z",
+    "updatedAt": "2026-12-10T09:57:01.392Z",
+    "archivedAt": "2026-12-11T19:54:44.742Z"
+  },
+  {
+    "id": "L104",
+    "text": "Write every fixture that criteria or Boundary probes rows reuse or edit (a grill-N.md, a spec.md, a job.json) out in full in a fenced block under its name: title, every section, blank lines. Rows then state only what they change in it. A fixture given as a few quotes leaves the builder to invent the rest, and rows that edit unwritten text pin nothing (job 252, GRILL1).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [
+      "feature",
+      "refactor"
+    ],
+    "surfaces": [],
+    "jobs": [
+      "252-snapshot-each-round-s-spec-and-list-the",
+      "253-spec-check-must-answer-every-earlier-gap",
+      "214-turn-lesson-l39-into-a-check-spec-done-r",
+      "221-e9-11-find-the-rule-functions-a-spec-tou",
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "105-e1-3-attribute-factory-commits-to-their",
+      "111-e2-4-a-simplification-reviewer-that-pref",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
+      "158-e8-11-agent-eval-set-replay-past-jobs-to"
+    ],
+    "seen": 9,
+    "createdAt": "2026-12-09T05:06:59.036Z",
+    "updatedAt": "2026-12-13T09:56:33.143Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "missingFixtures in factory/lib/core.mjs, run by spec-done: collect every UPPER_CASE name of 3+ characters in a code span (e.g. GRILL_1, CRITERIA) that two or more Acceptance criteria or Boundary probes rows cite; each must head a fenced block in spec.md (the name alone, or as a heading, on the line above the fence). Refuse with 'fixture NAME is cited by AC<n> but not written out in full under its name'. Names defined in test/ or factory/ source (grep) are exempt.",
+      "issue": 292,
+      "filedAt": "2026-12-10T09:57:55.391Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T09:57:12.618Z"
+    },
+    "seenAt": "2026-12-13T09:56:33.143Z"
+  },
+  {
+    "id": "L105",
+    "text": "Before a design or spec stops an item being written into grill-<n>.md (or another file a stall hands to a human), follow the stall path: blockJob's tail tells the human to answer grill-<n>.md, and approve-human runs acceptRecommendations in factory/bin/job.mjs, which accepts only that file and clears specSignatures. An open item missing from it is lost; keep its content there (job 253).",
+    "agents": [
+      "design",
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "253-spec-check-must-answer-every-earlier-gap"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-09T06:37:52.269Z",
+    "updatedAt": "2026-12-09T06:37:52.269Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L106",
+    "text": "When a spec changes what a field, fact or label means (LoopRecord's repeated, a detectedSloppy source list), grep factory/lib/core.mjs and factory/bin/job.mjs for doc comments naming it and give each comment's new text in a criterion, as L51 asks for docs. A comment left describing the old meaning misleads the next agent that reads it (job 253, G1.6).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "253-spec-check-must-answer-every-earlier-gap",
+      "274-local-split-children-skip-intake-when-th",
+      "280-keep-a-job-s-briefs-from-changing-becaus",
+      "321-regenerate-only-the-stale-atlas-entries",
+      "323-let-agents-record-a-module-s-purpose-and",
+      "324-give-agents-fresh-research-notes-and-hav",
+      "115-e3-1-force-a-design-stage-by-rule-not-on",
+      "116-e3-2-a-surprise-found-during-the-build-s",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea"
+    ],
+    "seen": 9,
+    "createdAt": "2026-12-09T06:37:53.036Z",
+    "updatedAt": "2026-12-13T09:56:27.346Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done: missingCommentImpact in factory/lib/core.mjs, run by spec-done like missingTestImpact, refuses a spec whose Plan names a function in factory/lib/core.mjs or factory/bin/job.mjs that the change alters unless a '## Comments that change' section lists each such function with the new text of its doc comment, or 'unchanged:' and a reason. The refusal names each function missing from the section.",
+      "issue": 306,
+      "filedAt": "2026-12-10T19:59:49.764Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T19:58:57.308Z"
+    },
+    "seenAt": "2026-12-13T09:56:27.346Z"
+  },
+  {
+    "id": "L107",
+    "text": "For each list a new core.mjs function returns or renders, state in the criteria its order (and which of repeated equal inputs pairs or wins), the separator for 2+ items, the wording for 0, and the exact predicate behind 'well-formed' or 'documented shape' (types, allowed values, empty arrays). Pin a 2-item, a 0 and a repeated case (job 254).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [
+      "feature",
+      "refactor"
+    ],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "254-round-2-spec-checks-read-only-the-spec-s",
+      "150-e8-3-explain-overspending-say-why-a-job",
+      "280-keep-a-job-s-briefs-from-changing-becaus",
+      "282-build-a-context-pack-once-per-job-after",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "320-store-research-notes-with-source-date-an",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "117-e3-3-stack-presets-with-detection-rails",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+    ],
+    "seen": 9,
+    "createdAt": "2026-12-09T08:08:38.617Z",
+    "updatedAt": "2026-12-13T09:56:52.780Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done: missingListShape in factory/lib/core.mjs, run by spec-done, refuses a spec whose API section declares a new core.mjs function that returns an array or renders a list unless a criterion naming that function states its order (and which of repeated equal inputs wins), its result for 0 items, and a 2-item result with the separator. The refusal names each function and which of the three is missing.",
+      "issue": 307,
+      "filedAt": "2026-12-10T19:59:52.636Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T19:59:00.027Z"
+    },
+    "seenAt": "2026-12-13T09:56:52.780Z"
+  },
+  {
+    "id": "L108",
+    "text": "A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes: codeSpans is superlinear on backtick runs of distinct lengths with no closer, so take span bodies with spanBodies. List each reused helper's worst shape (job 254).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic",
+      "perf"
+    ],
+    "jobs": [
+      "254-round-2-spec-checks-read-only-the-spec-s",
+      "256-turn-lesson-l91-into-a-check-spec-done-w",
+      "216-turn-lesson-l41-into-a-check-spec-done-w",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "324-give-agents-fresh-research-notes-and-hav",
+      "110-e2-3-track-code-growth-per-job-and-over",
+      "117-e3-3-stack-presets-with-detection-rails"
+    ],
+    "seen": 7,
+    "createdAt": "2026-12-09T08:08:39.370Z",
+    "updatedAt": "2026-12-13T09:56:38.046Z",
+    "seenAt": "2026-12-13T09:56:38.046Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "Add missingGrowthShapes to factory/lib/core.mjs and run it in spec-done: keep a constant of core.mjs helpers that are superlinear on some input with that input's shape name (codeSpans and blankCode: 'unclosed backtick runs'). When the spec's Plan or a criterion names a function that calls one of them, refuse the spec unless a criterion that names linearGrowth or assertLinear also names that shape. Refusal: 'the plan reuses <helper> on untrusted text but no growth criterion covers <shape> (L108)'.",
+      "issue": 327,
+      "filedAt": "2026-12-11T01:46:38.892Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T01:46:21.263Z"
+    }
+  },
+  {
+    "id": "L109",
+    "text": "When factory/bin/job.mjs writes a new side file with writeJobFile (a snapshot such as spec-<n>.md or design-<n>.md), the spec says whether a failed write stops the command or is caught and what the next round sees, with a job test that puts a directory at that path, as the 'Unwritable snapshot' test in test/job.test.mjs does (job 254).",
+    "agents": [
+      "spec"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "254-round-2-spec-checks-read-only-the-spec-s"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-09T08:08:40.122Z",
+    "updatedAt": "2026-12-09T08:08:40.122Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L110",
+    "text": "A change that makes the gate or verdict record something new (a sloppyWork entry, a count in job.json) is a gate change under CLAUDE.md's bench rule, even when no outcome changes: add a planted bench/cases case, a clean case and a scorecard row counting the detector's hits, so silencing or over-firing it moves a number (job 243).",
+    "agents": [
+      "intake",
+      "design",
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic",
+      "data"
+    ],
+    "jobs": [
+      "243-detect-a-claim-that-a-test-or-command-ra",
+      "282-build-a-context-pack-once-per-job-after"
+    ],
+    "seen": 2,
+    "createdAt": "2026-12-09T09:37:47.738Z",
+    "updatedAt": "2026-12-11T01:46:05.575Z",
+    "seenAt": "2026-12-11T01:46:05.575Z",
+    "archivedAt": "2026-12-13T09:57:22.591Z"
+  },
+  {
+    "id": "L111",
+    "text": "When a spec's detector reads prose for claims (a run, a pass, a check), give [] criteria for non-assertive lines: modal (would, should, must, will), conditional (if, unless, whether), negated and quoted instructions. Take examples from real factory/jobs/*/build-*.md and review-*.md lines, and state the closed word list (job 243, G1.2).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "243-detect-a-claim-that-a-test-or-command-ra"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-09T09:37:48.499Z",
+    "updatedAt": "2026-12-09T09:37:48.499Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L112",
+    "text": "When a reader groups lines into units (a paragraph, a list item) and looks for evidence per unit, the growth criteria include n matches inside one unit, and a criterion says the unit's evidence is computed once and backs every match in it, including lines before the evidence line (job 243, AC10, g14).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic",
+      "perf"
+    ],
+    "jobs": [
+      "243-detect-a-claim-that-a-test-or-command-ra",
+      "244-detect-a-review-or-build-note-that-cites"
+    ],
+    "seen": 2,
+    "createdAt": "2026-12-09T09:37:49.254Z",
+    "updatedAt": "2026-12-09T12:59:24.173Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L113",
+    "text": "When a spec's reader cuts text into words or tokens, state every boundary: the exact whitespace set (JavaScript /\\s+/ or a named list), whether a removed piece such as a code span from spanRanges becomes a boundary or is joined over, and what an unpaired delimiter is. Pin each with a table row, including a no-break space and a lone CR (job 244, AC2).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "244-detect-a-review-or-build-note-that-cites",
+      "239-turn-lesson-l78-into-a-check-spec-done-a",
+      "216-turn-lesson-l41-into-a-check-spec-done-w",
+      "218-e9-8-promote-l26-blank-local-roots-at-ev",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "337-turn-lesson-l119-into-a-check-spec-done",
+      "108-e2-1-require-a-root-cause-section-in-eve",
+      "115-e3-1-force-a-design-stage-by-rule-not-on"
+    ],
+    "seen": 8,
+    "createdAt": "2026-12-09T12:59:24.895Z",
+    "updatedAt": "2026-12-12T17:37:26.135Z",
+    "seenAt": "2026-12-12T17:37:26.135Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "Add missingTokenBoundaryRows to factory/lib/core.mjs and run it in spec-done: when a spec's criteria or Plan say a reader splits text into words, tokens or lexes it (the words token, tokens, word boundary, lex, split on), refuse the spec unless its ## Boundary probes table has rows whose input holds a tab, a lone CR and a no-break space between two words, and a row with an unpaired delimiter. Refusal: 'the reader cuts text into tokens but Boundary probes pins no tab, lone CR, no-break space or unpaired delimiter (L113)'.",
+      "issue": 328,
+      "filedAt": "2026-12-11T01:46:41.177Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-11T01:46:19.674Z"
+    }
+  },
+  {
+    "id": "L114",
+    "text": "When a spec adds a SLOPPY_WORK_KINDS kind (factory/lib/core.mjs), list every existing kind charged to the same stage that can fire on the same act or round (e.g. rework-repeated beside a new rework kind) and state in Assumptions, for each pair, whether both count or one excludes the other, with the code that records each (job 245, G1.3).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "245-detect-a-review-round-whose-failed-findi",
+      "246-detect-a-spec-revision-that-only-rewords"
+    ],
+    "seen": 2,
+    "createdAt": "2026-12-09T14:07:16.627Z",
+    "updatedAt": "2026-12-09T16:31:53.148Z",
+    "archivedAt": "2026-12-11T01:47:04.855Z"
+  },
+  {
+    "id": "L115",
+    "text": "When a spec's normaliser decides two texts are equal (reworded, unchanged, duplicate), list every character each step removes or folds and give each a criterion pair where that removal hides a real change: -1 vs 1, .gitignore vs gitignore, **kwargs vs kwargs, 'null' vs 'NULL', a row of - cells. Strip only the reader's own markup; never reuse a helper such as afterId that strips more (job 246).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "246-detect-a-spec-revision-that-only-rewords",
+      "247-detect-a-spec-check-gap-or-question-that"
+    ],
+    "seen": 2,
+    "createdAt": "2026-12-09T16:31:50.337Z",
+    "updatedAt": "2026-12-10T09:56:49.268Z",
+    "archivedAt": "2026-12-11T19:54:44.742Z"
+  },
+  {
+    "id": "L116",
+    "text": "Write each rule in one criterion; where another criterion, a Decisions row or a Boundary probes row depends on it (white space before a paren, where a subject is taken from), cite that criterion's id instead of restating it. After each revision, grep spec.md for the rule's key words and make every mention agree (jobs 247, 239: criteria contradicted each other).",
+    "agents": [
+      "spec"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "247-detect-a-spec-check-gap-or-question-that",
+      "239-turn-lesson-l78-into-a-check-spec-done-a",
+      "279-report-cache-read-share-and-input-tokens",
+      "280-keep-a-job-s-briefs-from-changing-becaus",
+      "282-build-a-context-pack-once-per-job-after",
+      "237-e9-15-retire-lessons-that-stop-firing-so",
+      "320-store-research-notes-with-source-date-an",
+      "322-have-agents-read-the-repo-atlas-before-o",
+      "323-let-agents-record-a-module-s-purpose-and",
+      "324-give-agents-fresh-research-notes-and-hav",
+      "105-e1-3-attribute-factory-commits-to-their",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "116-e3-2-a-surprise-found-during-the-build-s",
+      "104-e1-2-record-the-identity-of-every-agent",
+      "113-e2-6-gardener-job-propose-deleting-dead",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
+      "158-e8-11-agent-eval-set-replay-past-jobs-to",
+      "129-e5-1-tracker-and-code-host-interfaces-wi",
+      "117-e3-3-stack-presets-with-detection-rails",
+      "370-stack-preset-for-net-with-project-file-d",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+    ],
+    "seen": 21,
+    "createdAt": "2026-12-10T09:56:35.061Z",
+    "updatedAt": "2026-12-13T09:56:54.438Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done: missingCriterionCitations in factory/lib/core.mjs, run by spec-done in factory/bin/job.mjs, refuses a spec in which a quoted message, fallback or backticked value pinned by an acceptance criterion is restated in a Decisions row, an I/O trace step or a Plan step that cites no criterion id (e.g. 'see AC5'). The refusal lists each uncited restatement by line and names the criterion that pins it, so two copies of one rule cannot drift apart.",
+      "issue": 308,
+      "filedAt": "2026-12-10T19:59:55.670Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T19:58:54.626Z"
+    },
+    "seenAt": "2026-12-13T09:56:54.438Z"
+  },
+  {
+    "id": "L117",
+    "text": "In a review's '## What I checked', a line saying you ran a command or test carries its result in the same list item: counts ('4 tests, 4 passed'), 'exit 0', or 'printed: `<line>`' (RUN_EVIDENCE in factory/lib/core.mjs). A bare 'passes' or 'in sync' after a run you did is recorded as review-run-claim-unbacked sloppy work.",
+    "agents": [
+      "reviewers"
+    ],
+    "types": [],
+    "surfaces": [],
+    "jobs": [
+      "223-e9-13-agents-must-not-leave-background-s",
+      "220-e9-10-let-agents-run-the-real-mermaid-pa",
+      "212-e9-2-let-the-approver-send-fixable-must",
+      "293-tracker-split-never-files-a-ticket-keyed",
+      "219-e9-9-promote-l30-lint-regex-literals-in",
+      "217-e9-7-promote-l43-give-the-builder-the-ga",
+      "283-builder-reviewers-and-approver-start-fro",
+      "215-turn-lesson-l51-into-a-check-spec-done-w",
+      "320-store-research-notes-with-source-date-an",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "104-e1-2-record-the-identity-of-every-agent",
+      "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
+      "361-eval-set-add-a-clean-spec-check-case",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+    ],
+    "seen": 15,
+    "createdAt": "2026-12-10T19:58:14.037Z",
+    "updatedAt": "2026-12-13T09:56:56.901Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "gate-check",
+      "draft": "gate-check: recordVerdict in factory/bin/job.mjs refuses a review, as it refuses an empty 'What I checked', when unbackedRunClaims({ document: 'review', text, checks }) in factory/lib/core.mjs returns any item; the refusal names each line and asks for the count, exit code or printed line of the reviewer's own run (RUN_EVIDENCE), and the reviewer is run again. Add one sentence giving that evidence form to factory/REVIEW_CONTRACT.md beside the narrow re-run rule.",
+      "issue": 309,
+      "filedAt": "2026-12-10T19:59:58.829Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-10T19:58:24.014Z"
+    },
+    "seenAt": "2026-12-13T09:56:56.901Z"
+  },
+  {
+    "id": "L118",
+    "text": "When a spec appends names to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mjs, add them in the same order to the LATER array of the test 'boundary probes: the Markdown readers are anchors' in test/core.test.mjs, and list that test in Tests that change: it deepEquals the whole anchor order, so a name left out of LATER fails it (jobs 224, 237).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "224-e9-14-run-the-spec-check-for-docs-jobs-t",
+      "237-e9-15-retire-lessons-that-stop-firing-so",
+      "115-e3-1-force-a-design-stage-by-rule-not-on"
+    ],
+    "seen": 3,
+    "createdAt": "2026-12-11T01:46:27.691Z",
+    "updatedAt": "2026-12-12T17:37:27.508Z",
+    "seenAt": "2026-12-12T17:37:27.508Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec whose Plan or a criterion adds a name to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mjs unless its ## Tests that change lists the test 'boundary probes: the Markdown readers are anchors' and every test in test/core.test.mjs that deep-equals a slice of probes.anchors. New missingAnchorTests in factory/lib/core.mjs, run by spec-done (jobs 224, 237, 115).",
+      "issue": 353,
+      "filedAt": "2026-12-12T17:38:33.946Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-12T17:37:27.508Z"
+    }
+  },
+  {
+    "id": "L119",
+    "text": "Each limit a spec accepts (an Out of scope item, an Assumption, input the new code does not read or scan, state only this checkout holds) gets a bullet under '## Known gaps' in factory/DESIGN.md, with the bullet's exact text in a criterion. Put a new aid under the DESIGN.md section it belongs to (Tasks, not Brakes, for an aid that blocks nothing) (jobs 282, 237).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [
+      "feature",
+      "refactor"
+    ],
+    "surfaces": [],
+    "jobs": [
+      "282-build-a-context-pack-once-per-job-after",
+      "237-e9-15-retire-lessons-that-stop-firing-so",
+      "319-build-a-hash-stamped-repo-atlas-with-a-j",
+      "320-store-research-notes-with-source-date-an",
+      "321-regenerate-only-the-stale-atlas-entries",
+      "322-have-agents-read-the-repo-atlas-before-o",
+      "323-let-agents-record-a-module-s-purpose-and",
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "105-e1-3-attribute-factory-commits-to-their",
+      "108-e2-1-require-a-root-cause-section-in-eve",
+      "110-e2-3-track-code-growth-per-job-and-over",
+      "115-e3-1-force-a-design-stage-by-rule-not-on",
+      "113-e2-6-gardener-job-propose-deleting-dead",
+      "117-e3-3-stack-presets-with-detection-rails",
+      "368-bench-seam-for-stack-presets-with-rails",
+      "369-stack-preset-for-django",
+      "370-stack-preset-for-net-with-project-file-d",
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+    ],
+    "seen": 19,
+    "createdAt": "2026-12-11T01:46:28.489Z",
+    "updatedAt": "2026-12-13T09:56:53.606Z",
+    "seenAt": "2026-12-13T09:56:53.606Z",
+    "promotion": {
+      "state": "landed",
+      "kind": "spec-done",
+      "draft": "missingKnownGaps in factory/lib/core.mjs, run by spec-done when the worktree has factory/DESIGN.md with a ## Known gaps heading: for each item under the spec's ## Out of scope and ## Assumptions, refuse unless an acceptance criterion names factory/DESIGN.md and Known gaps and gives a bullet's exact text, or the item is marked \"no gap\" with a reason. The refusal lists each uncovered item by its first words.",
+      "issue": 337,
+      "filedAt": "2026-12-11T19:53:40.688Z",
+      "check": "missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341)",
+      "landedAt": "2026-12-11T23:47:43.259Z",
+      "since": "2026-12-11T19:52:55.463Z"
+    }
+  },
+  {
+    "id": "L120",
+    "text": "A criterion saying a function never throws \"for any value\" covers values beyond null: run Symbol(), 10n, an object whose getter or valueOf throws and a Proxy through every coercion and field read in node (Date.parse(Symbol()) and new Date(10n) throw; cfg?.probes?.x runs a getter). Pin a Symbol and a throwing-getter row, or narrow the claim to JSON values (jobs 215, 320).",
+    "agents": [
+      "spec",
+      "grill"
+    ],
+    "types": [],
+    "surfaces": [
+      "logic"
+    ],
+    "jobs": [
+      "215-turn-lesson-l51-into-a-check-spec-done-w",
+      "320-store-research-notes-with-source-date-an",
+      "104-e1-2-record-the-identity-of-every-agent",
+      "117-e3-3-stack-presets-with-detection-rails"
+    ],
+    "seen": 4,
+    "createdAt": "2026-12-11T19:54:06.178Z",
+    "updatedAt": "2026-12-13T09:56:39.669Z",
+    "seenAt": "2026-12-13T09:56:39.669Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "When probes.throwClaims is set, missingNullSafety in factory/lib/core.mjs also refuses a spec whose criterion says a function never throws for any value unless that criterion or a Boundary probes row gives a Symbol() input and an object whose getter or toString throws; a spec may instead narrow the claim to 'any JSON value' (jobs 215, 320, 104).",
+      "issue": 354,
+      "filedAt": "2026-12-12T17:38:36.774Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-12T17:37:40.618Z"
+    }
+  },
+  {
+    "id": "L121",
+    "text": "Before a spec adds a top-level name or a new file under test/, grep test/ for the name and for tests that read every test file: test/core.test.mjs already declares short top-level consts such as swap, counts and edited (a second const is a SyntaxError), and its import-lists test reads every .mjs under test/, so new files keep one imported name per line (jobs 321, 106).",
+    "agents": [
+      "spec",
+      "grill",
+      "builder"
+    ],
+    "types": [],
+    "surfaces": [],
+    "jobs": [
+      "321-regenerate-only-the-stale-atlas-entries",
+      "106-e1-4-job-timeline-view-in-the-dashboard",
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "111-e2-4-a-simplification-reviewer-that-pref",
+      "117-e3-3-stack-presets-with-detection-rails"
+    ],
+    "seen": 5,
+    "createdAt": "2026-12-11T19:54:13.295Z",
+    "updatedAt": "2026-12-13T09:56:37.227Z",
+    "seenAt": "2026-12-13T09:56:37.227Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done reads every top-level const name the spec's fenced fixture blocks and Plan declare for a file under test/, searches that file in the worktree for a line starting 'const <name>' followed by a space or '=', and refuses with 'test/<file> already declares const <name> at line <n>; rename it'. New missingFreshTestNames in factory/lib/core.mjs, run by spec-done (jobs 109, 111).",
+      "issue": 355,
+      "filedAt": "2026-12-12T17:38:39.590Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-12T17:36:57.616Z"
+    }
+  },
+  {
+    "id": "L122",
+    "text": "In build-N.md, a line saying you ran a command (Verified by hand: ran npm test) carries its result in the same list item: exit 0, counts (612 tests, 612 passed) or printed: followed by the quoted output line (RUN_EVIDENCE in factory/lib/core.mjs). A bare passed is recorded as run-claim-unbacked sloppy work.",
+    "agents": [
+      "builder"
+    ],
+    "types": [],
+    "surfaces": [],
+    "jobs": [
+      "322-have-agents-read-the-repo-atlas-before-o"
+    ],
+    "seen": 1,
+    "createdAt": "2026-12-11T19:54:14.895Z",
+    "updatedAt": "2026-12-11T19:54:14.895Z",
+    "seenAt": "2026-12-11T19:54:14.895Z"
   }
 ]

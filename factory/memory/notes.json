@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "notes": [
+    {
+      "id": "N1",
+      "topic": "ruby/gemfile-lock",
+      "fact": "In a Bundler Gemfile.lock, each resolved gem under a GEM, GIT or PATH section's specs: list is a line of exactly four spaces, the gem name, a space and its version in brackets, such as ' rubocop (1.90.0)'; that gem's own dependencies are indented six spaces, and the DEPENDENCIES section's direct gems two spaces.",
+      "source": "https://raw.githubusercontent.com/rails/rails/main/Gemfile.lock",
+      "recordedAt": "2026-12-12T21:00:54.469Z",
+      "verifiedAt": "2026-12-12T21:00:54.469Z",
+      "freshDays": null,
+      "job": "117-e3-3-stack-presets-with-detection-rails"
+    },
+    {
+      "id": "N2",
+      "topic": "django/test-runner",
+      "fact": "Django's test runner (manage.py test) refuses a test label that is a path to a file: DiscoverRunner.load_tests_for_label raises RuntimeError 'One of the test labels is a path to a file ... Use a dotted module name or path to a directory instead.' Its default discovery pattern is test*.py.",
+      "source": "https://raw.githubusercontent.com/django/django/main/django/test/runner.py",
+      "recordedAt": "2026-12-13T04:58:06.617Z",
+      "verifiedAt": "2026-12-13T04:58:06.617Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N3",
+      "topic": "python/pytest-collection",
+      "fact": "pytest's python_files ini option defaults to test_*.py and *_test.py, but a .py file given explicitly on the command line is collected whatever its name: pytest_collect_file skips the pattern check when session.isinitpath(file_path).",
+      "source": "https://raw.githubusercontent.com/pytest-dev/pytest/main/src/_pytest/python.py",
+      "recordedAt": "2026-12-13T04:58:07.382Z",
+      "verifiedAt": "2026-12-13T04:58:07.382Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N4",
+      "topic": "python/uv-sync",
+      "fact": "uv sync installs the dev dependency group by default (--no-dev excludes it) and does not sync extras by default; uv run and uv sync relock automatically when uv.lock is out of date with pyproject.toml, and --locked makes them fail instead of updating the lockfile.",
+      "source": "https://raw.githubusercontent.com/astral-sh/uv/main/docs/concepts/projects/sync.md",
+      "recordedAt": "2026-12-13T04:58:08.133Z",
+      "verifiedAt": "2026-12-13T04:58:08.133Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N5",
+      "topic": "python/ruff-config",
+      "fact": "Ruff reads its configuration from pyproject.toml (under a [tool.ruff] table), ruff.toml or .ruff.toml; the latter two use the same schema without the [tool.ruff] header, and a pyproject.toml without a [tool.ruff] section is ignored.",
+      "source": "https://raw.githubusercontent.com/astral-sh/ruff/main/docs/configuration.md",
+      "recordedAt": "2026-12-13T04:58:08.882Z",
+      "verifiedAt": "2026-12-13T04:58:08.882Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N6",
+      "topic": "python/lock-files",
+      "fact": "poetry.lock and uv.lock are TOML whose resolved packages are [[package]] tables with a column-0 line name = \"<normalized name>\" (lower case, dashes); in uv.lock a package's dependencies appear as indented inline tables such as { name = \"pytest\" }, and in poetry.lock under [package.dependencies] as keys.",
+      "source": "https://raw.githubusercontent.com/python-poetry/poetry/main/poetry.lock",
+      "recordedAt": "2026-12-13T04:58:09.632Z",
+      "verifiedAt": "2026-12-13T04:58:09.632Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N7",
+      "topic": "python/pipenv-sync",
+      "fact": "A Pipfile lists packages as TOML keys under [packages] and [dev-packages] (django = \"*\"); pipenv sync installs exactly from Pipfile.lock and never relocks, and --dev adds the dev-packages, while pipenv install may relock.",
+      "source": "https://raw.githubusercontent.com/pypa/pipenv/main/docs/commands.md",
+      "recordedAt": "2026-12-13T04:58:15.352Z",
+      "verifiedAt": "2026-12-13T04:58:15.352Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N8",
+      "topic": "django/migration-safety",
+      "fact": "Django migrations run in a transaction on SQLite and PostgreSQL unless the Migration class sets atomic = False; RunSQL is irreversible when reverse_sql is None (the default); SeparateDatabaseAndState lets database and state operations differ, and Django's docs warn a state out of sync can break the migration framework and lose data.",
+      "source": "https://raw.githubusercontent.com/django/django/main/docs/ref/migration-operations.txt",
+      "recordedAt": "2026-12-13T04:58:16.098Z",
+      "verifiedAt": "2026-12-13T04:58:16.098Z",
+      "freshDays": null,
+      "job": "369-stack-preset-for-django"
+    },
+    {
+      "id": "N9",
+      "topic": "dotnet/test-arguments",
+      "fact": "dotnet test takes one positional path: a project, solution, directory, or test DLL/EXE (VSTest), or a project or traversal path (Microsoft.Testing.Platform); it never takes C# source files, and with no path it acts on the current directory. Tests are narrowed with --filter, not file names.",
+      "source": "https://raw.githubusercontent.com/dotnet/docs/main/docs/core/tools/dotnet-test-vstest.md",
+      "recordedAt": "2026-12-13T06:35:59.323Z",
+      "verifiedAt": "2026-12-13T06:35:59.323Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N10",
+      "topic": "dotnet/solution-files",
+      "fact": "A .sln lists each project on a line Project(\"{type GUID}\") = \"Name\", \"relative\\path\\Name.csproj\", \"{GUID}\" with backslash separators (solution folders use the same line with a name, not a file, as the path); a .slnx is XML with <Project Path=\"src/App/App.csproj\" /> elements, optionally inside <Folder>, and may start with a BOM. dotnet sln uses the one .sln, .slnx or .slnf in the folder and refuses when there are several.",
+      "source": "https://raw.githubusercontent.com/microsoft/vs-solutionpersistence/main/docfx/docs/slnx-file-format.md",
+      "recordedAt": "2026-12-13T06:36:00.073Z",
+      "verifiedAt": "2026-12-13T06:36:00.073Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N11",
+      "topic": "dotnet/ef-migrations-folder",
+      "fact": "dotnet ef migrations add writes the migration and the model snapshot into a folder named Migrations (capital M) under the project by default; --output-dir (-o) changes it, relative to the project directory.",
+      "source": "https://raw.githubusercontent.com/dotnet/EntityFramework.Docs/main/entity-framework/core/cli/dotnet.md",
+      "recordedAt": "2026-12-13T06:36:00.821Z",
+      "verifiedAt": "2026-12-13T06:36:00.821Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N12",
+      "topic": "nuget/central-package-management",
+      "fact": "With Central Package Management a root Directory.Packages.props sets ManagePackageVersionsCentrally to true and lists <PackageVersion Include=\"Id\" Version=\"x\" /> elements; projects keep <PackageReference Include=\"Id\" /> without a version. Package IDs are compared without regard to case.",
+      "source": "https://raw.githubusercontent.com/NuGet/docs.microsoft.com-nuget/main/docs/consume-packages/Central-Package-Management.md",
+      "recordedAt": "2026-12-13T06:36:01.587Z",
+      "verifiedAt": "2026-12-13T06:36:01.587Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N13",
+      "topic": "dotnet/test-mtp-mode",
+      "fact": "A project opts dotnet test into Microsoft.Testing.Platform mode in global.json with \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } (needs the .NET 10 SDK); in that mode a solution or project is named with --solution <path> or --project <path> (only one of them), each defaulting to the current directory, and every test project must use MTP.",
+      "source": "https://raw.githubusercontent.com/dotnet/docs/main/docs/core/tools/dotnet-test-mtp.md",
+      "recordedAt": "2026-12-13T06:42:57.735Z",
+      "verifiedAt": "2026-12-13T06:42:57.735Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N14",
+      "topic": "dotnet/msbuild-project-discovery",
+      "fact": "With no project argument, MSBuild (and so dotnet build, restore and VSTest dotnet test) looks in the folder for every *.*proj file (any proj-like extension: .csproj, .vbproj, .dcproj, .proj, ...) and every .sln/.slnx/.slnf; it fails as ambiguous with two or more solutions, with one solution and one project whose base names differ, or with two or more projects unless exactly two with different extensions where one is .proj.",
+      "source": "https://raw.githubusercontent.com/dotnet/msbuild/main/src/MSBuild/XMake.cs",
+      "recordedAt": "2026-12-13T07:02:50.446Z",
+      "verifiedAt": "2026-12-13T07:02:50.446Z",
+      "freshDays": null,
+      "job": "370-stack-preset-for-net-with-project-file-d"
+    }
+  ]
+}
