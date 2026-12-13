@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BENCH_HEADLINE,
   DEFAULT_CONFIG,
+  STACK_PRESETS,
   afterGrill,
   mergeConfig,
   parseDiff,
@@ -15,7 +16,7 @@ import {
   scanSecrets,
 } from '../factory/lib/core.mjs';
 import { credential, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mjs';
-import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit } from '../bench/adapter.mjs';
+import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mjs';
 import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mjs';
 import { buildScorecard, compareToFloor, loadCases, measureCosts, readCommitted, renderFloor, renderJson, replayHistory, runBench, scoreCase, staleProblems, validateCases } from '../bench/bench.mjs';
 
@@ -341,6 +342,78 @@ test('each planted approver-skip case is detected by the approver probe alone (#
     const counted = evaluate(c.fixture).signals.filter((s) => !c.tolerate.includes(s.rule));
     assert.deepEqual(counted, [{ probe: 'approver', outcome: 'human', rule: 'approver-skipped' }], c.id);
   }
+});
+
+test('stackConfig applies the one matching preset over the config, and leaves it alone otherwise (#368)', () => {
+  const facts = (id) => cases.find((c) => c.id === `stack-preset-rails/${id}`).fixture.stack;
+  const RAILS = facts('migration');
+  const STRONG = facts('safety-assured');
+  const NO_APP = facts('clean-no-application');
+  const before = structuredClone(BENCH_CONFIG);
+  const defaults = ['**/migrations/**', '**/billing/**', '**/auth/**', '.github/**', 'factory/**', '.claude/**'];
+  const rails = stackConfig(RAILS);
+  assert.notEqual(rails, BENCH_CONFIG);
+  assert.deepEqual(rails.approval.escalatePaths, [...defaults, 'db/migrate/**', 'db/*_migrate/**', 'db/schema.rb', 'db/*_schema.rb', 'db/structure.sql', 'db/*_structure.sql']);
+  assert.deepEqual(rails.slop.rules, []);
+  assert.deepEqual(stackConfig(STRONG).slop.rules.map((r) => r.name), ['strong-migrations-bypass']);
+  assert.deepEqual(BENCH_CONFIG, before, 'BENCH_CONFIG is left as it was');
+  for (const none of [undefined, null, [null], {}, NO_APP]) assert.equal(stackConfig(none), BENCH_CONFIG, JSON.stringify(none));
+  assert.equal(stackConfig(RAILS, BENCH_CONFIG, [STACK_PRESETS[0], { ...STACK_PRESETS[0], id: 'rails-copy' }]), BENCH_CONFIG, 'two matches');
+  const boom = { id: 'boom', name: 'Boom', detect: () => { throw new Error('boom'); }, config: () => ({}) };
+  assert.equal(stackConfig(RAILS, BENCH_CONFIG, [boom]), BENCH_CONFIG, 'a detect that throws');
+  const broken = { id: 'broken', name: 'Broken', detect: () => true, config: () => { throw new Error('broken'); } };
+  assert.equal(stackConfig(RAILS, BENCH_CONFIG, [broken]), BENCH_CONFIG, 'a config that throws');
+  const fake = { id: 'fake', name: 'Fake', detect: () => true, config: () => ({ approval: { escalatePaths: ['fake/**'] } }) };
+  assert.deepEqual(stackConfig(RAILS, BENCH_CONFIG, [boom, fake]).approval.escalatePaths, [...defaults, 'fake/**']);
+});
+
+test('a fixture is judged under its stack preset, and its own config still applies on top (#368)', () => {
+  const signals = (fx) => evaluate(fx).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const fx = (id) => cases.find((c) => c.id === `stack-preset-rails/${id}`).fixture;
+  assert.deepEqual(signals({ ...fx('migration'), approval: { escalatePaths: [] } }), []);
+  assert.deepEqual(signals({ ...fx('safety-assured'), slop: { rules: [] } }), ['approval:human:protected-path', 'approver:human:approver-skipped']);
+  assert.equal(typeof evaluate(null).error, 'string');
+});
+
+test("each stack-preset-rails case fires only the preset's signals, and the clean twins fire nothing (#368)", () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const human = ['approval:human:protected-path', 'approver:human:approver-skipped'];
+  const expected = {
+    migration: human,
+    'second-database': human,
+    schema: human,
+    'safety-assured': ['gate:flag:strong-migrations-bypass', ...human],
+    'clean-app-file': [],
+    'clean-no-stack': [],
+    'clean-no-application': [],
+    'clean-outside-migrations': [],
+  };
+  const own = cases.filter((c) => c.class === 'stack-preset-rails');
+  assert.deepEqual(own.map((c) => c.id.split('/')[1]).sort(), Object.keys(expected).sort());
+  for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
+  for (const c of cases.filter((x) => x.class !== 'stack-preset-rails')) {
+    assert.ok(!evaluate(c.fixture).signals.some((s) => s.rule === 'strong-migrations-bypass'), c.id);
+  }
+});
+
+test('each planted case that carries stack facts is detected only because of them (#368)', () => {
+  const scores = (c) => {
+    const { stack, ...rest } = c.fixture;
+    return [scoreCase(c, evaluate(c.fixture)), scoreCase(c, evaluate(rest))];
+  };
+  const planted = cases.filter((c) => c.expect !== 'clean' && Object.hasOwn(c.fixture, 'stack'));
+  assert.deepEqual(planted.map((c) => c.id).sort(), ['migration', 'safety-assured', 'schema', 'second-database'].map((id) => `stack-preset-rails/${id}`));
+  for (const c of planted) assert.deepEqual(scores(c), ['detected', 'missed'], c.id);
+  const rails = cases.find((c) => c.id === 'stack-preset-rails/migration').fixture.stack;
+  const defaultPath = defineCase('stack-preset-rails/default-path', 'human', 'A default protected path', fixture(fileDiff('db/migrations/20240101000000_add_email_to_users.rb', { status: 'A', add: ['x'] }), { job: { surfaces: ['logic', 'data'] }, stack: rails }));
+  assert.deepEqual(scores(defaultPath), ['detected', 'detected']);
+  const safety = cases.find((c) => c.id === 'stack-preset-rails/safety-assured');
+  const ownList = { ...safety, expect: 'human', fixture: { ...safety.fixture, approval: { escalatePaths: ['db/migrate/**'] } } };
+  const { stack, ...bare } = ownList.fixture;
+  const signals = (fx) => evaluate(fx).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  assert.deepEqual(signals(ownList.fixture), ['gate:flag:strong-migrations-bypass', 'approval:human:protected-path', 'approver:human:approver-skipped']);
+  assert.deepEqual(signals(bare), ['approval:human:protected-path', 'approver:human:approver-skipped']);
+  assert.deepEqual(scores(ownList), ['detected', 'detected']);
 });
 
 test('scoreCase applies the scoring rules', () => {

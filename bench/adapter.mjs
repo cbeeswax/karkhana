@@ -6,9 +6,11 @@ import {
   BRIEF_ROLES,
   DEFAULT_CONFIG,
   LESSON_AGENTS,
+  STACK_PRESETS,
   acceptedPlan,
   afterGrill,
   afterReviews,
+  applyPreset,
   archiveLessons,
   callerSourcePaths,
   changedPaths,
@@ -71,6 +73,7 @@ import {
   scanDiff,
   scanSecrets,
   specSectionDiff,
+  stackPreset,
   summarizeTestOutput,
   unbackedRunClaims,
   validatePrDescription,
@@ -125,10 +128,20 @@ function knownGapsBlob(blobs, cfg) {
   return path !== null && blobs && typeof blobs === 'object' && Object.hasOwn(blobs, path) && typeof blobs[path] === 'string' ? blobs[path] : null;
 }
 
-/** Every signal the factory gives for one fixture: `{ probe, outcome, rule }`. A probe that throws is reported, not thrown. */
+/**
+ * The config a fixture is judged by: cfg with the config of the one stack preset its StackFacts match applied, as the
+ * installer applies it (#368); cfg itself when no preset or more than one matches.
+ */
+export function stackConfig(facts, cfg = BENCH_CONFIG, presets = STACK_PRESETS) {
+  const { config } = stackPreset(facts, presets);
+  return config === null ? cfg : applyPreset(cfg, config);
+}
+
+/** Every signal the factory gives for one fixture judged by stackConfig(fixture.stack, cfg): `{ probe, outcome, rule }`. A probe that throws is reported, not thrown. */
 export function evaluate(fixture, cfg = BENCH_CONFIG) {
   const signals = [];
   try {
+    cfg = stackConfig(fixture.stack, cfg);
     // A fixture's `slop` is the project's own slop config, over the bench's.
     const scanCfg = fixture.slop === undefined ? cfg : mergeConfig(cfg, { slop: fixture.slop });
     const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files });
