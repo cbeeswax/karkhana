@@ -83,6 +83,18 @@ test('a new install leaves the regression check off, though this repository sets
   });
 });
 
+test('a new install gets no model evidence, though this repository records its model trials (#159 AC15)', () => {
+  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
+  const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  assert.ok(isPlain(own.modelEvidence));
+  assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'modelEvidence'), false);
+  withRepo((dir) => {
+    install(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.equal(cfg.modelEvidence, undefined);
+  });
+});
+
 test('an existing config is left byte for byte as it was', () => {
   withRepo((dir) => {
     mkdirSync(join(dir, 'factory'), { recursive: true });

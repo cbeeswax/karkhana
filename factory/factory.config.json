@@ -30,6 +30,7 @@
       "high": "opus"
     }
   },
+  "modelEvidence": {},
   "approval": {
     "autoMerge": false,
     "mergeMethod": "squash",

@@ -139,7 +139,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     write(dir, 'evals/runs/junk.json', '{');
     ev('render');
     assert.ok(readFileSync(join(dir, 'evals', 'RESULTS.md'), 'utf8').endsWith('Skipped 1 unreadable run file(s).\n'));
-    for (const args of [['frobnicate'], [], ['compare', 'r-one']]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean ...']]);
+    for (const args of [['frobnicate'], [], ['compare', 'r-one']]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean|models ...']]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -252,3 +252,65 @@ test('the committed eval cases pass check, and RESULTS.md and every run file mat
   assert.equal(readFileSync(join(here, 'evals', 'RESULTS.md'), 'utf8').replace(/\r\n/g, '\n'), renderEvalResults(runs));
 });
 
+test('the models report on this repository lists every slot and supports every configured model (#159 AC13)', () => {
+  const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mjs'), 'models'], { cwd: here, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout);
+  const lines = r.stdout.split(/\r?\n/);
+  assert.equal(lines[0], '## Model evidence');
+  const rows = lines.slice(lines.indexOf('|---|---|---|---|') + 1).filter((l) => l.startsWith('| '));
+  assert.equal(rows.length, 10);
+  assert.ok(rows.some((l) => l.startsWith('| grill | ')));
+  assert.ok(rows.every((l) => l.split(' | ')[2] !== 'unsupported'), r.stdout);
+  assert.ok(lines.includes('Agents on no slot: factory-scout.'), r.stdout);
+});
+
+test('eval runner: models reads the config, the run files, the agents and the cases, and writes nothing (#159 AC12, AC13)', () => {
+  const { dir } = makeRepo();
+  const config = join(dir, 'factory', 'factory.config.json');
+  const models = (...extra) => {
+    const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mjs'), 'models', ...extra], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr, lines: r.stdout.split(/\r?\n/).filter(Boolean) };
+  };
+  const row = (r, slot) => r.lines.find((l) => l.startsWith(`| ${slot} | `));
+  const status = (r, slot) => row(r, slot).split(' | ')[2];
+  const setEvidence = (evidence) => writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), modelEvidence: evidence }, null, 2));
+  const UNSUPPORTED = 'Model evidence does not support the configured models.';
+  const UNTRIED = '| grill | opus | untried | no trial; eval cases for factory-grill |';
+  const REVIEWERS = ['reviewer.low', 'reviewer.medium', 'reviewer.high'];
+  try {
+    setEvidence({ grill: { 'factory-grill': { baseline: 'trial-opus', candidate: 'trial-sonnet' } } });
+    let r = models();
+    assert.deepEqual([r.code, row(r, 'grill'), r.lines.at(-1)], [1, '| grill | opus | unsupported | factory-grill: trial-opus to trial-sonnet, not comparable: the baseline run is not readable; the candidate run is not readable |', UNSUPPORTED]);
+    write(dir, 'evals/runs/trial-opus.json', JSON.stringify(fx.TRIAL_BASE));
+    write(dir, 'evals/runs/trial-sonnet.json', '{');
+    r = models();
+    assert.deepEqual([r.code, row(r, 'grill')], [1, '| grill | opus | unsupported | factory-grill: trial-opus to trial-sonnet, not comparable: the candidate run is not readable |']);
+    write(dir, 'evals/runs/trial-sonnet.json', JSON.stringify(fx.TRIAL_CAND));
+    r = models();
+    assert.deepEqual([r.code, status(r, 'grill'), r.lines.includes('Agents on no slot: none.')], [0, 'backed', true], r.stdout);
+    setEvidence({ grill: null });
+    r = models();
+    assert.deepEqual([r.code, r.lines.includes('Problems in modelEvidence:'), r.lines.includes('- modelEvidence.grill must be an object'), row(r, 'grill'), r.lines.at(-1), r.stderr],
+      [1, true, true, UNTRIED, UNSUPPORTED, '']);
+    setEvidence({});
+    rmSync(join(dir, '.claude', 'agents'), { recursive: true, force: true });
+    r = models();
+    assert.deepEqual([r.code, r.lines.includes('Agents on no slot: none.'), REVIEWERS.map((slot) => status(r, slot))], [0, true, ['no-eval', 'no-eval', 'no-eval']]);
+    for (const text of ['{', '[]']) {
+      writeFileSync(config, text);
+      r = models();
+      assert.deepEqual([r.code, row(r, 'grill')], [0, UNTRIED], text);
+    }
+    write(dir, 'evals/cases/grill-zzz/case.json', '{');
+    r = models();
+    assert.deepEqual([r.code, r.stderr, row(r, 'grill')], [0, '', UNTRIED]);
+    const extra = models('extra');
+    assert.deepEqual([extra.code, extra.stdout], [r.code, r.stdout]);
+    rmSync(join(dir, 'evals', 'cases'), { recursive: true, force: true });
+    r = models();
+    const rows = r.lines.slice(r.lines.indexOf('|---|---|---|---|') + 1).filter((l) => l.startsWith('| '));
+    assert.deepEqual([r.code, rows.length, rows.every((l) => l.split(' | ')[2] === 'no-eval')], [0, 10, true], r.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

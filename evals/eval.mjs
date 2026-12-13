@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The agent eval set's runner (#158): checks the cases under evals/cases/, prepares an eval run's attempts for the
-// orchestrator to delegate, scores what each agent wrote and writes evals/runs/ and evals/RESULTS.md. It works on the
-// checkout that holds it, not on env.mjs's ROOT, so a worktree checks its own cases. Usage: see `usage` below.
+// orchestrator to delegate, scores what each agent wrote, writes evals/runs/ and evals/RESULTS.md, and reports the
+// model trial behind each stage's model (models, #159). It works on the checkout that holds it, not on env.mjs's ROOT,
+// so a worktree checks its own cases. Usage: see `usage` below.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CONFIG,
   EVAL_ID,
+  EVAL_MAX_ATTEMPTS,
   EVAL_OVERLAY,
   LINE_BREAKERS,
   acceptedPlan,
@@ -19,10 +21,13 @@ import {
   evalCaseProblems,
   lessonSet,
   mergeConfig,
+  modelEvidenceReport,
+  modelEvidenceRuns,
   parseTranscriptUsage,
   renderBriefs,
   renderEvalComparison,
   renderEvalResults,
+  renderModelEvidence,
   resolveRunIdentity,
   scoreEvalAttempt,
   summarizeEvalRun,
@@ -32,7 +37,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CASES = join(ROOT, 'evals', 'cases');
 const RUNS = join(ROOT, 'evals', 'runs');
 const WORK = join(ROOT, '.factory', 'evals');
-const USAGE = 'Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean ...';
+const USAGE = 'Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean|models ...';
+const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const say = (line) => console.log(line);
 const fail = (...lines) => { for (const l of lines) say(l); return 1; };
@@ -202,7 +208,7 @@ function start(args) {
   if (typeof run !== 'string' || !EVAL_ID.test(run)) return fail(`Run name ${run} must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.`);
   if (existsSync(finished(run))) return fail(`Run ${run} is already finished: evals/runs/${run}.json exists.`);
   const attempts = flags.attempts === undefined ? 1 : /^\d{1,2}$/.test(flags.attempts) ? Number(flags.attempts) : 0;
-  if (attempts < 1 || attempts > 10) return fail('--attempts must be a whole number from 1 to 10.');
+  if (attempts < 1 || attempts > EVAL_MAX_ATTEMPTS) return fail('--attempts must be a whole number from 1 to 10.');
   if (flags.model !== undefined && !MODEL.test(flags.model)) return fail('--model must be a model name of letters, digits, ".", "_", ":" and "-".');
   let ids;
   if (flags.cases !== undefined) {
@@ -346,6 +352,23 @@ function clean(args) {
   return 0;
 }
 
+/** Prints every model slot with its model and the model trial behind it; exits 1 when a recorded trial does not support
+ * the configured model. Reads only; further arguments are ignored. */
+function models() {
+  const parsed = readJson(join(ROOT, 'factory', 'factory.config.json'));
+  const cfg = mergeConfig(DEFAULT_CONFIG, isPlain(parsed) ? parsed : {});
+  const list = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+  const report = modelEvidenceReport({
+    models: cfg.models,
+    evidence: cfg.modelEvidence,
+    runs: Object.fromEntries(modelEvidenceRuns(cfg.modelEvidence).map((name) => [name, readJson(finished(name))])),
+    agents: list(join(ROOT, '.claude', 'agents')).filter((n) => n.startsWith('factory-') && n.endsWith('.md')).map((n) => n.slice(0, -'.md'.length)),
+    caseAgents: list(CASES).map((id) => { const c = readCase(id); return isPlain(c) ? c.agent : undefined; }),
+  });
+  say(renderModelEvidence(report).replace(/\n$/, ''));
+  return report.ok ? 0 : fail('Model evidence does not support the configured models.');
+}
+
 function check(args) {
   const { ok, lines, count } = checkLines(parseArgs(args).pos);
   for (const l of lines) say(l);
@@ -354,6 +377,6 @@ function check(args) {
   return ok ? 0 : 1;
 }
 
-const COMMANDS = { check, start, record, finish, render, compare, clean };
+const COMMANDS = { check, start, record, finish, render, compare, clean, models };
 const [command, ...rest] = process.argv.slice(2);
 process.exitCode = Object.hasOwn(COMMANDS, command ?? '') ? COMMANDS[command](rest) : fail(USAGE);
