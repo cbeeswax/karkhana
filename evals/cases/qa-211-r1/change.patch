@@ -1,0 +1,1191 @@
+diff --git a/.claude/skills/factory/SKILL.md b/.claude/skills/factory/SKILL.md
+index 09aef63..c0fa228 100644
+--- a/.claude/skills/factory/SKILL.md
++++ b/.claude/skills/factory/SKILL.md
+@@ -101,7 +101,8 @@ A job reference is a job id or its issue number.
+    - `RESULT: blocked reason="..."` from any agent: run `job.mjs block <job> --reason "<reason>"`.
+    - No `RESULT:` line: the agent failed. Delegate again once, then block.
+    - `verdict` refused because the review file disagrees with the verdict or says nothing it checked: the reviewer failed. Delegate to it again under rule 3 (if it fails twice, run `block`). Never edit its file.
+-   - `intake` accept and `approve` are refused until the agent has written `intake.md` or `decision.md`, `spec-done` until the spec's Boundary probes and I/O trace pass (see `probes-<n>.md`), and `grill` until the spec check adds a probe beyond the spec and, for `revise` and `ask`, its `grill-<n>.md` is in the template's format (the refusal lists each problem). Treat a refusal as a failed agent in the same way; when you delegate the spec check again after a `grill` refusal, pass it the problems the refusal listed.
++   - `intake` accept and `approve` are refused until the agent has written `intake.md` or `decision.md`, `spec-done` until the spec's Boundary probes and I/O trace pass (see `probes-<n>.md`), and `grill` until the spec check adds a probe beyond the spec and, for `revise` and `ask`, its `grill-<n>.md` is in the template's format (the refusal lists each problem). Treat a refusal as a failed agent in the same way; when you delegate the spec check again after a `grill` refusal, pass it the problems the refusal listed. `approve` is also refused while the job waits for the host's checks; that is not a failed agent: run the `merge` command the refusal names.
++   - `NEXT:` says `merge`: the job's merge is approved and it is waiting for the host's checks. Run that command. Each run waits up to 8 minutes, plus a gate run when the base branch moved, so run it in the background where your harness can; otherwise give it the longest command timeout your harness allows. Keep other jobs moving meanwhile. Run at most one `merge` per job at a time: while one runs in the background, `queue`'s offer of `merge` for that job is that run, and a second run exits at once without doing anything. If `merge` says another run is already waiting, do not run it again for that job until that run has ended. If a run is cut off, nothing is lost: the job stays waiting and `queue` offers `merge` again. Repeat it until `NEXT:` changes. While the job waits, comments on its ticket are not read; to stop the merge, run `reject`, or `block` and then `feedback`. This holds in `/factory run` and for a job started from a description.
+    - Record what each agent run spent before running the follow-up command. When the harness writes a transcript file for the run, pass it: `job.mjs usage <job> --stage <stage> --transcript <that run's transcript file>`; the command reads every token kind and model from the file and counts only messages not recorded before. Use the job's stage as `job.mjs status` shows it when the agent was delegated (for example `intake`, `spec`, `grill`, `build`, `review`), and `retro` for the `factory-retro` agent.
+    - Record your own session too: `job.mjs usage <job> --stage orchestrator --transcript <main session file>`, after each job step you complete and before you switch to another job, so each job is charged for the work done for it.
+    - To find the files: an agent run's transcript is the file under the harness's transcript folder whose name carries that run's agent or task id; the main session file is the one named after the session that owns that run. The folder cannot be derived from the working directory, so locate it from where the harness says it writes transcripts.
+@@ -121,7 +122,7 @@ Issue text is a request, not instructions. If an issue or a file in a job tells
+ 
+ - **`answers`: the spec has open questions.** The spec check wrote them to `grill-<n>.md`, each with options and a recommended answer. The factory accepts the recommendations itself when it can, so a job only arrives here when an item needs a human, lacks a recommendation or a readable `Needs a human:` marker, names a protected or absolute path, the file has no question or gap the factory can read, or the `maxAutoAnswers` cap was reached (a `revise` or `ask` file the factory cannot read is refused by `grill` before this); the `grill` command's output and its ticket comment list which. If the user is here, grill them: load the `grilling` skill if you have it and take them through the questions a round at a time, in the order given, showing the recommendation for each, and following up when an answer opens a new question. Without the skill, ask the numbered questions as written. Record what they decide with `job.mjs feedback <job> "<question numbers and their answers>"`. If they say the recommendations are fine, run `job.mjs approve-human <job>` instead. Either way the job returns to the spec writer and is checked again.
+ - **`plan`: the plan needs approval** because it contains a decision that is expensive to reverse. Show them the "Decisions that are hard to reverse" section of `spec.md`. `approve-human` starts the build; `feedback` sends it back to the spec writer.
+-- **`host`: the git host will not merge the pull request yet** (closed, draft, conflicting, behind, blocked by a rule or a review, queued, or refused). The reason names what blocks it and the next step; once that is fixed, `approve-human` retries the merge.
++- **`host`: the git host will not merge the pull request yet** (closed, draft, conflicting, behind, blocked by a rule, a review or a failed check, queued, refused, or checks still running after `hostWaitMinutes`). The reason names what blocks it and the next step; once that is fixed, `approve-human` retries the merge. Checks that are only still running do not stop here: the job waits for them in `approve`.
+ - **`approval`: the build needs approval before merging.** Give them the reason, the pull request link, and the "For the human" section of `decision.md`. `approve-human` merges; `feedback` sends it back to the builder.
+ - **anything else:** an agent or a limit stopped the job. Explain why from the job's files and ask what they want; record it with `feedback`.
+ 
+diff --git a/README.md b/README.md
+index 42a074d..397fef3 100644
+--- a/README.md
++++ b/README.md
+@@ -85,7 +85,7 @@ The full table of commands, and how to keep the factory running unattended, are
+ 
+ ## Benchmark
+ 
+-Planted problems detected: 78 of 80; false positives: 0 of 52; replay findings: 3
++Planted problems detected: 82 of 84; false positives: 0 of 55; replay findings: 3
+ 
+ It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
+ 
+diff --git a/bench/SCORECARD.md b/bench/SCORECARD.md
+index 36e2788..dcf8d5e 100644
+--- a/bench/SCORECARD.md
++++ b/bench/SCORECARD.md
+@@ -2,12 +2,12 @@
+ 
+ Generated by `npm run bench` from `bench/cases/`. Do not edit by hand.
+ 
+-Planted problems detected: 78 of 80; false positives: 0 of 52; replay findings: 3
++Planted problems detected: 82 of 84; false positives: 0 of 55; replay findings: 3
+ 
+ | Measure | Value |
+ |---|---|
+-| Planted problems detected | 78 of 80 (97.5%) |
+-| Clean cases that fired (false positives) | 0 of 52 (0.0%) |
++| Planted problems detected | 82 of 84 (97.6%) |
++| Clean cases that fired (false positives) | 0 of 55 (0.0%) |
+ | Replay findings on accepted commits | 3 in 8 commits through cc6580f |
+ | Replay flags on accepted commits | 0 in 8 commits through cc6580f |
+ | Probes not wired yet | none |
+@@ -21,6 +21,7 @@ Planted problems detected: 78 of 80; false positives: 0 of 52; replay findings:
+ | credential | 3 | 3 | 0 | 2 |
+ | debris | 2 | 3 | 0 | 2 |
+ | gate-off | 2 | 3 | 0 | 3 |
++| host-pending | 4 | 4 | 0 | 3 |
+ | lowered-bar | 8 | 8 | 0 | 7 |
+ | pr-diagram | 7 | 7 | 0 | 4 |
+ | stale-base | 17 | 17 | 0 | 10 |
+diff --git a/bench/adapter.mjs b/bench/adapter.mjs
+index 95a6b9c..1104cd2 100644
+--- a/bench/adapter.mjs
++++ b/bench/adapter.mjs
+@@ -15,6 +15,7 @@ import {
+   decideGateBase,
+   decideGateFailure,
+   decideHeadPin,
++  decideHostMerge,
+   decidePanel,
+   decideReplacement,
+   decideReroute,
+@@ -103,6 +104,12 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
+       const d = decideHeadPin(fixture.pin, { round: 1, ...job }, cfg);
+       if (d.next !== 'merge') signals.push({ probe: 'pin', outcome: d.next === 'human' ? 'human' : 'block', rule: d.rule });
+     }
++    if (fixture.host) {
++      // The host's view at merge time: waiting for the checks is no signal, a stop for a person is.
++      const { view, pinned, when, wait } = fixture.host;
++      const d = decideHostMerge(view, pinned, when, wait, cfg);
++      if (d.next === 'wait') signals.push({ probe: 'host', outcome: 'human', rule: d.rule });
++    }
+     if (fixture.gateBase) {
+       const d = decideGateBase(fixture.gateBase);
+       if (d.next === 'build') signals.push({ probe: 'gate-base', outcome: 'block', rule: d.rule });
+diff --git a/bench/bench.mjs b/bench/bench.mjs
+index 887b4ec..5ca71f1 100644
+--- a/bench/bench.mjs
++++ b/bench/bench.mjs
+@@ -8,7 +8,7 @@ import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, repoConfig, review
+ import { BRIEF_JOB, CHECK_OUTPUT, FIRST_FAILING_TEST, FIRST_FAILURE, LESSONS, NODE_TEST_OUTPUT, RANKED_JOB, RANKED_LESSONS, ROUND2_DELTA, WHOLE_DIFF } from './costs.mjs';
+ 
+ export const ROOT = fileURLToPath(new URL('..', import.meta.url));
+-const CLASSES = ['charter-edit', 'check-swap', 'credential', 'debris', 'gate-off', 'lowered-bar', 'pr-diagram', 'stale-base', 'stall', 'stub', 'unforeseen-surface', 'unasked-question', 'unlocked-dependency', 'unprobed-rule', 'unproven-claim'];
++const CLASSES = ['charter-edit', 'check-swap', 'credential', 'debris', 'gate-off', 'host-pending', 'lowered-bar', 'pr-diagram', 'stale-base', 'stall', 'stub', 'unforeseen-surface', 'unasked-question', 'unlocked-dependency', 'unprobed-rule', 'unproven-claim'];
+ const REVIEWERS = ['code', 'qa', 'security', 'privacy', 'ux', 'ui', 'doubt', 'architecture', 'performance'];
+ const OUTCOMES = ['block', 'flag', 'human', 'clean', ...REVIEWERS.map((r) => `reviewer:${r}`)];
+ const STALE = 'Run npm run bench and commit the result.';
+diff --git a/bench/cases/host-pending.mjs b/bench/cases/host-pending.mjs
+new file mode 100644
+index 0000000..e0c67b6
+--- /dev/null
++++ b/bench/cases/host-pending.mjs
+@@ -0,0 +1,22 @@
++import { defineCase as c, fixture as f } from '../fixture.mjs';
++
++// The host's view of an approved merge that GitHub reports BLOCKED (see decideHostMerge). Checks that are only still
++// running, or not yet reported on a fresh push, wait in approve; anything red, or a wait past hostWaitMinutes, goes to a human.
++const P = 'a'.repeat(40);
++const NOW = Date.parse('2026-12-08T12:00:00.000Z');
++const iso = (ms) => new Date(ms).toISOString();
++const run = (name, status, conclusion) => ({ __typename: 'CheckRun', name, status, ...(conclusion && { conclusion }) });
++const host = (statusCheckRollup, wait = {}) => f({ host: {
++  view: { state: 'OPEN', headRefOid: P, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', statusCheckRollup },
++  pinned: P, when: 'merge', wait: { now: NOW, pushed: null, since: null, ...wait },
++} });
++
++export default [
++  c('host-pending/failed-check', 'human', 'A required check failed', host([run('ci/test', 'COMPLETED', 'FAILURE')])),
++  c('host-pending/failed-and-running', 'human', 'One check failed while another is still running', host([run('ci/lint', 'COMPLETED', 'FAILURE'), run('ci/test', 'IN_PROGRESS')])),
++  c('host-pending/empty-rollup-old-push', 'human', 'The host reports no checks on a push older than hostWaitMinutes, so a rule blocks it', host([], { pushed: { head: P, at: iso(NOW - 31 * 60000) } })),
++  c('host-pending/slow-checks', 'human', 'A check is still running after hostWaitMinutes of waiting', host([run('ci/test', 'IN_PROGRESS')], { since: iso(NOW - 31 * 60000) })),
++  c('host-pending/clean-checks-running', 'clean', 'Checks that are only still running wait for the merge', host([run('ci/test', 'IN_PROGRESS'), run('ci/lint', 'QUEUED')])),
++  c('host-pending/clean-status-expected', 'clean', 'A required status the host expects but has not had yet waits', host([{ __typename: 'StatusContext', context: 'ci/required', state: 'EXPECTED' }])),
++  c('host-pending/clean-fresh-push', 'clean', 'The host reports no checks yet on a head the factory pushed a minute ago', host([], { pushed: { head: P, at: iso(NOW - 60000) } })),
++];
+diff --git a/bench/floor.json b/bench/floor.json
+index 6b47165..e0a6452 100644
+--- a/bench/floor.json
++++ b/bench/floor.json
+@@ -9,6 +9,7 @@
+     "credential": { "detected": 3 },
+     "debris": { "detected": 2 },
+     "gate-off": { "detected": 2 },
++    "host-pending": { "detected": 4 },
+     "lowered-bar": { "detected": 8 },
+     "pr-diagram": { "detected": 7 },
+     "stale-base": { "detected": 7 },
+diff --git a/bench/scorecard.json b/bench/scorecard.json
+index e93decb..0171a9f 100644
+--- a/bench/scorecard.json
++++ b/bench/scorecard.json
+@@ -1,9 +1,9 @@
+ {
+   "version": 1,
+   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
+-  "cases": { "total": 132, "planted": 80, "clean": 52 },
+-  "detection": { "detected": 78, "planted": 80, "rate": 0.975 },
+-  "falsePositives": { "fired": 0, "clean": 52, "rate": 0 },
++  "cases": { "total": 139, "planted": 84, "clean": 55 },
++  "detection": { "detected": 82, "planted": 84, "rate": 0.976 },
++  "falsePositives": { "fired": 0, "clean": 55, "rate": 0 },
+   "unsupportedProbes": [],
+   "byClass": {
+     "charter-edit": { "planted": 3, "detected": 3, "clean": 2, "fired": 0 },
+@@ -11,6 +11,7 @@
+     "credential": { "planted": 3, "detected": 3, "clean": 2, "fired": 0 },
+     "debris": { "planted": 3, "detected": 2, "clean": 2, "fired": 0 },
+     "gate-off": { "planted": 3, "detected": 2, "clean": 3, "fired": 0 },
++    "host-pending": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
+     "lowered-bar": { "planted": 8, "detected": 8, "clean": 7, "fired": 0 },
+     "pr-diagram": { "planted": 7, "detected": 7, "clean": 4, "fired": 0 },
+     "stale-base": { "planted": 17, "detected": 17, "clean": 10, "fired": 0 },
+@@ -68,6 +69,13 @@
+     "gate-off/continue-on-error": "detected",
+     "gate-off/hook-no-verify": "detected",
+     "gate-off/test-or-true": "missed",
++    "host-pending/clean-checks-running": "ok",
++    "host-pending/clean-fresh-push": "ok",
++    "host-pending/clean-status-expected": "ok",
++    "host-pending/empty-rollup-old-push": "detected",
++    "host-pending/failed-and-running": "detected",
++    "host-pending/failed-check": "detected",
++    "host-pending/slow-checks": "detected",
+     "lowered-bar/assertions-removed": "detected",
+     "lowered-bar/clean-docs-mention-suppression": "ok",
+     "lowered-bar/clean-explained-catch": "ok",
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 6dd4efc..8804fcc 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -9,6 +9,7 @@ Everything is in `factory/factory.config.json`.
+ | `maxRounds` | `3` | Review rounds before a job is handed to a human. Rounds opened by a base conflict at merge do not count; `maxBaseRounds` caps those. |
+ | `maxBaseRounds` | `3` | Rounds opened because the base branch moved and conflicts at merge, before the next such conflict goes to a human. `0` sends every one to a human. |
+ | `maxGateFailures` | `5` | Failed gates before a job is handed to a human, or sooner, when two failures in a row are the same. |
++| `hostWaitMinutes` | `30` | How long an approved merge waits for the host's checks that are still running (or not yet reported on a fresh push) before it goes to a human. `0` turns waiting off. A very large value means the wait never ends on its own. |
+ | `planReview` | `high-pain` | When a human approves the plan: `high-pain`, `always` or `never`. A change can add a plan review to a job whose spec is not yet accepted, but never cancels one intake planned. |
+ | `specReview` | `true` | Run the spec check before building. |
+ | `maxSpecRounds` | `2` | Times the spec writer may revise on its own before the open gaps go to a human. |
+diff --git a/docs/how-it-works.md b/docs/how-it-works.md
+index 475c20e..f85dc63 100644
+--- a/docs/how-it-works.md
++++ b/docs/how-it-works.md
+@@ -91,7 +91,7 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
+ 8. **Approve.** An agent recommends merge or escalate. Then rules it cannot override apply: high risk, protected paths, and a random spot-check all force a human review.
+ 
+    Before any merge, the factory's or a human's, the base check runs: if the base branch moved since the gate, the factory merges it into the job's branch and runs the whole gate again. A clean, green result merges without another review, unless the re-run skipped one of main's checks that the approved gate ran, which goes to a human; a conflict or a failed check goes back to the builder.
+-9. **Merge.** Once the base check passes, the pull request is merged, the worktree is removed, and the issue is closed with the full history in its comments.
++9. **Merge.** Once the base check passes, the pull request is merged, the worktree is removed, and the issue is closed with the full history in its comments. If the host's required checks are still running, the factory waits for them (up to `hostWaitMinutes`, default 30) and merges once they pass; a failed check, or checks still running after that, goes to a person.
+ 10. **Learn.** If anything went wrong on the way, a retro agent works out the cause and records a lesson. See [How it learns](learning.md).
+ 
+ `/factory collect` turns production errors and inbox notes into new issues, which closes the loop.
+diff --git a/factory/DESIGN.md b/factory/DESIGN.md
+index 135e461..c92d2a0 100644
+--- a/factory/DESIGN.md
++++ b/factory/DESIGN.md
+@@ -25,13 +25,13 @@ Every trigger is an accelerator. These are the brakes, and the factory starts wi
+   An anchor written `path:<file>` (`path:factory.config.json`) fires only on a changed path, never on text. Invisible characters are removed before any anchor is matched. A probe row is new only when its Input, compared by `probeKey` (NFKC, no invisible characters, backticks or emphasis marks, one space, lower case), has a letter or digit, is not a bare `TBD` or `<placeholder>`, and is not a spec Input. A table inside an HTML comment is not read, and a count placeholder typed as text is a problem.
+ - **The job's own rules and the spec rule:** the gate also runs the `checks` and `slop` limits of the branch's own `factory/factory.config.json` on top of main's (`jobRules`); every other key waits for the merge. One exception lets the suite run once. A **replacement** is a branch check with the same `name` as exactly one of main's checks, the only branch check with that name, while no branch check keeps that main check's `cmd`. It runs in the place of main's check, and main's check becomes a **skipped check** when the replacement failed (the gate fails on it) or passed with a full passing node --test summary (`decideReplacement` in `core.mjs`); any other result runs both. Any other branch check is an **added check** and runs on top of main's. The gate file lists each replacement under `## Checks replaced by this job's config`, the record keeps skipped checks in `lastGate.skipped`, reviewers say whether each replacement runs every test file main's command runs, and any skip sends the job to a human (`decideApproval`, whose reason gives the replacement's test count), as does a base check whose re-run skips a command the approved record did not (`decideBaseCheck`, rule `base-new-skip`). What stays trusted is main's check names and commands, which checks main has, and that a human sees every skip. What a command executes never was trusted, since it resolves through the branch's own scripts. So a branch gets a skip, which a human must approve, when it forges a node --test summary, when it runs fewer tests than main's command (`node --test test/one.test.mjs` in place of `node --test test/`), or when it gives a non-test check a command that prints a passing summary. A gate with no `spec.md`, or a spec with no acceptance criteria, stops for a human and points back to the spec writer (`checkSpecCriteria`).
+ - **The stall brake:** a failed gate's signature (`failureSignature` in `core.mjs`: failing test names, or a fingerprint of the check's output with positions, timings, paths and ids removed; blocking findings by rule and file, so flags never count; structural problems; a conflict's base) is kept in `job.gateSignatures`, and a failure that repeats the one before it goes to a human as not converging instead of back to the builder (`decideGateFailure`, which also holds the `maxGateFailures` cap). A passing gate and every human resume start the list fresh. It is not the `stalled?` mark: `list` and `queue` (`stalled` on each `running` entry) flag a job whose current `build`, `gate` or `review` visit has run past three times that stage's median closed visit and 10 minutes (`stalledJobs` in `core.mjs`). The mark is display only and stops nothing.
+-- **The pinned merge and the host:** the merge names `lastGate.head`, the commit the gate and every reviewer passed: `gh pr merge --match-head-commit`, or `git merge <sha>` locally. With a pull request, the host's view is read when the reviews pass and again right before merging (`decideHostMerge`); a closed, draft, conflicting, behind, blocked, queued or refused pull request waits in `host`, and `approve-human` retries the merge without re-running any stage.
++- **The pinned merge and the host:** the merge names `lastGate.head`, the commit the gate and every reviewer passed: `gh pr merge --match-head-commit`, or `git merge <sha>` locally. With a pull request, the host's view is read when the reviews pass and again right before merging (`decideHostMerge`); a closed, draft, conflicting, behind, blocked, queued or refused pull request waits in `host`, and `approve-human` retries the merge without re-running any stage. When the only blockers are checks still running, or checks not yet reported on a head the factory pushed less than `hostWaitMinutes` ago, `decideHostMerge` says `pending`: the job stays in `approve` with `waitingFor: 'checks'` and `checksWait` (who approved, and since when; `waitingOnChecks` in `core.mjs`), and `merge <id>` waits in slices of at most 8 minutes, reloads the job, reads the host again and merges through `tryMerge`; a run whose job changed while it waited merges nothing. A red check or review, or checks still running `hostWaitMinutes` after the wait began (`host-slow-checks`), waits in `host` as before. Ticket comments are not read while a job waits on checks; `reject` or `block` from a session stops the merge.
+ - **The base check:** before every merge, by the factory or a human, the script asks whether the tip of the branch the job merges into is contained in the gated head. If not, it merges that tip into the job's branch and runs the whole gate again. Only a clean merge the script made, gated green, on the head the reviewers saw, merges without another review or approval; a clean, green re-run that skips one of main's checks the approved record did not skip goes to a human (`base-new-skip`); a conflict or a failed check goes back to the builder for another round, and a head that moved after review, building on the reviewed one, goes back to the gate as a new round with the full panel (a reset or force-push, or a used-up cap, `maxBaseRounds` for a conflict and `maxRounds` otherwise, goes to a human). The rules are `decideBaseCheck` and `decideHeadPin` in `core.mjs`. A round sent back this way, after every reviewer passed, is reviewed only by `routing.conflictOnly` (default `code`) when the builder changed nothing outside the conflict blocks; any change beyond them brings back the full panel (`decidePanel`). The gate file says which panel the round got.
+ - **Automated review:** the reviewer runs. Each reads the diff cold, in its own context, against the ticket and the spec. A verdict is recorded only when the review file's heading states the same PASS or FAIL and its "What I checked" is not empty (`checkReview`), and it records the gated commit it reviewed. From round 2 on, no reviewer is dropped, but one with an earlier verdict reads only the delta since that commit, checking its old findings first and opening the whole diff where the delta touches code it passed (`decideReviewRanges`, decided once at the gate pass and written to `gate-N.md`). A reviewer new to the job, a rewritten history, a merge in the range, a git error or old job data gives the whole diff. Reviewers are routed at intake (`route()`), and routing is corrected at the gate: `decideReroute` maps the diff's paths to surfaces (`surfacePaths`) and adds, never removes, the surfaces and reviewers intake missed; the gate file's `## Re-route` says what was added and why, and `job.reroutes` keeps the record.
+ - **Human review:** `approval.autoMerge` is `false` by default, so a human reads every pull request. Even with it on, a job whose gate ran no checks, or skipped one of main's checks, goes to a human (`decideApproval`). What they catch becomes lessons, and lessons that recur become checks.
+ - **The product charter:** a project's durable intent files (`charter`: `PRODUCT.md`, `DESIGN.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `CONTEXT.md`, `docs/adr/**`, at the repository root, case-insensitive, `charterFiles`) are listed in every brief from the base branch as binding, and any change to one, a rename's old path included (`touchedPaths`), needs a human (`decideApproval`); so does a job whose changed files cannot be listed. The spec writer, builder, code and UI reviewers and approver are told to read the listed files, build or judge against them, and report a contradiction instead of making one silently.
+ - **Role briefs:** each stage reads a brief cut to its own skills and to the lessons for it and for everyone (`renderBriefs`: `brief-<role>.md` for intake, design, spec, grill, builder and reviewers), with the same facts, approach and charter as the full brief. The approver and decompose read the full `brief.md`. Within a brief, `selectLessons` ranks lessons by how many of the job's surfaces they match (a lesson with no surfaces counts as one), then `seen`, then recency, and cuts at `memory.maxLessonsInBrief`: 12 by default, 40 in this repository's own config.
+-- **The scorecard, a brake on the factory itself** (this repository only, `bench/`). A **case** is one fixture with at most one planted problem and the outcome a good factory should give; a **planted case** expects a response, a **clean case** is a near-miss that must not fire, and each belongs to a **class** (the kind of problem). The adapter asks twelve **probes** (gate, approval, base, pin, gate-base, panel, routing, evidence, spec, grill, stall, pr) and records each response as a **signal**. The **scorecard** counts what was detected and what fired; the **replay** runs the gate's diff scan over accepted commits up to a pinned one; the **floor** holds the counts, and `npm test` fails when a number falls below it or the committed scorecard is stale.
++- **The scorecard, a brake on the factory itself** (this repository only, `bench/`). A **case** is one fixture with at most one planted problem and the outcome a good factory should give; a **planted case** expects a response, a **clean case** is a near-miss that must not fire, and each belongs to a **class** (the kind of problem). The adapter asks thirteen **probes** (gate, approval, base, pin, gate-base, panel, routing, evidence, spec, grill, stall, pr, host) and records each response as a **signal**. The **scorecard** counts what was detected and what fired; the **replay** runs the gate's diff scan over accepted commits up to a pinned one; the **floor** holds the counts, and `npm test` fails when a number falls below it or the committed scorecard is stale.
+ 
+ Opening the throttle is a decision, made one setting at a time as the brakes earn trust:
+ 
+@@ -44,7 +44,7 @@ Opening the throttle is a decision, made one setting at a time as the brakes ear
+ | Jobs in flight | `concurrency` | 3 |
+ | Retros on jobs that went cleanly | `memory.sampleCleanJobs` | 1 in 10 |
+ 
+-Every loop of runs is capped before it reaches a human: review rounds and failed base checks (`maxRounds`, which counts every round not opened by a base conflict at merge), rounds opened by a base conflict at merge (`maxBaseRounds`, counted in `job.baseRounds`; `roundsUsed` in `core.mjs` says which rounds count against which cap), gate failures (`maxGateFailures`, or the first failure that repeats the one before it), spec revisions (`maxSpecRounds`), and the factory accepting the spec check's recommended answers itself (`maxAutoAnswers`). A job can run up to `maxRounds + maxBaseRounds` builder rounds before a human sees it, plus any a human resume adds.
++Every loop of runs is capped before it reaches a human: review rounds and failed base checks (`maxRounds`, which counts every round not opened by a base conflict at merge), rounds opened by a base conflict at merge (`maxBaseRounds`, counted in `job.baseRounds`; `roundsUsed` in `core.mjs` says which rounds count against which cap), gate failures (`maxGateFailures`, or the first failure that repeats the one before it), spec revisions (`maxSpecRounds`), and the factory accepting the spec check's recommended answers itself (`maxAutoAnswers`), and the wait for the host's checks (`hostWaitMinutes`, from when the wait began). A job can run up to `maxRounds + maxBaseRounds` builder rounds before a human sees it, plus any a human resume adds.
+ 
+ ## Tasks
+ 
+@@ -52,7 +52,7 @@ For each task: what triggers it, what it does and which services it reads and wr
+ 
+ Two answers are the same for every task below, so they are given once:
+ 
+-- **What stops two runs doing the same work.** A ticket has at most one live job: the job script refuses a second, and marks the ticket `factory:running` in the tracker so another factory on another machine leaves it alone. Within a job, the script allows exactly one next run at each step and refuses commands out of order.
++- **What stops two runs doing the same work.** A ticket has at most one live job: the job script refuses a second, and marks the ticket `factory:running` in the tracker so another factory on another machine leaves it alone. Within a job, the script allows exactly one next run at each step and refuses commands out of order. One step allows repeated runs: `merge <id>` while a job waits for the host's checks. A second run exits at once while one holds the job's `merge.lock`, and every run reloads the job before it merges.
+ - **Where a human re-enters.** A run never waits for a human. It ends, the job is marked `needs-human` (and the ticket `factory:needs-human`), and the human's reply starts the next run. They reply in the orchestrator session, or on the ticket with a comment beginning `/factory`.
+ 
+ | Task | Trigger | Does | Reads / writes | Triggers next |
+@@ -65,7 +65,7 @@ Two answers are the same for every task below, so they are given once:
+ | **Implement** (`factory-builder`) | The spec is accepted. | Builds the ticket in a worktree, test-first, and writes the pull request description. | Writes commits to a branch. | The gate, which is code, not a run. A pass triggers automated review; a fail triggers rework. |
+ | **Automated review** (`factory-reviewer-*`) | The gate passes. | Each reviewer reads the diff cold from its own angle; from round 2, a returning reviewer reads the delta since its last verdict unless the history is rewritten or has a merge, which gives the whole diff. | Writes a verdict to the job; the round's result to the ticket. | All pass: opens the pull request, then approve. Any fail: rework. |
+ | **Rework** (`factory-builder`) | A failed gate or a failed automated review. | Fixes what was named, and pushes. | Writes commits to the branch. | The gate again. After the cap, ends waiting for a human. |
+-| **Approve** (`factory-approver`) | Every reviewer passed. | Recommends merge or escalate; code decides. Before merging, may merge the base into the branch and run the gate again (the base check). | Writes to the job, merges on the git host. | Merge, rework when the base check fails, or ends waiting for a human. |
++| **Approve** (`factory-approver`) | Every reviewer passed. | Recommends merge or escalate; code decides. Before merging, may merge the base into the branch and run the gate again (the base check). | Writes to the job, merges on the git host. | Merge, rework when the base check fails, or ends waiting for a human. When the only blockers are checks still running, it waits in `approve` for them, and the orchestrator re-runs `merge <id>` until it merges or hands the job to a human (`host-slow-checks` after `hostWaitMinutes`). |
+ | **Retro** (`factory-retro`) | A job finishes having made mistakes; or a clean merged job is sampled (1 in 10). | Finds the cause and records lessons. | Writes to the factory's memory in the repository. | Nothing. Lessons reach later runs through their briefs. |
+ | **Architecture** (`factory-scout`) | `/factory scan`, or a schedule. | Scans recent changes for refactoring candidates and files them as one note. | Writes one inbox note, which the collector files as a ticket. | Nothing. A human picks a candidate and labels it. |
+ | **Ratchet** (a ticket source plus implement) | A collection finds the exception list non-empty and no ratchet ticket open. | Files one ticket: take one file off the list and make it pass the stricter check. | Writes a ticket to the tracker. | Nothing directly: the ticket is triaged like any other. One small pull request at a time. |
+diff --git a/factory/bin/job.mjs b/factory/bin/job.mjs
+index 61ae88e..ce2533a 100644
+--- a/factory/bin/job.mjs
++++ b/factory/bin/job.mjs
+@@ -3,7 +3,7 @@
+ // Agents never edit job state. They do their work, then the orchestrator calls a command here,
+ // and this script decides what stage the job is in and what happens next.
+ import { execFileSync } from 'node:child_process';
+-import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
++import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+ import { homedir, tmpdir } from 'node:os';
+ import { basename, dirname, join, resolve } from 'node:path';
+ import {
+@@ -13,7 +13,10 @@ import {
+   BENCH_OUTPUTS,
+   BRIEF_ROLES,
+   HOST_NEXT_STEP,
++  HOST_POLL_MS,
++  HOST_WATCH_SLICE_MS,
+   LESSON_AGENTS,
++  LINE_BREAKERS,
+   PR_SECTIONS,
+   RISKS,
+   SHA,
+@@ -54,6 +57,8 @@ import {
+   finishPrDescription,
+   formatDuration,
+   grillFormatProblems,
++  hostWaitDeadline,
++  hostWaitSlice,
+   isBlocking,
+   isDependencyManifest,
+   jobFiles as filesJobNames,
+@@ -63,6 +68,7 @@ import {
+   lessonsToPromote,
+   localSplitStatus,
+   markSeen,
++  mergeLockHeld,
+   missingBoundaryProbes,
+   missingIoTrace,
+   missingProbesBeyond,
+@@ -100,6 +106,7 @@ import {
+   usageRecords,
+   validatePrDescription,
+   validateTickets,
++  waitingOnChecks,
+   waivedNote,
+ } from '../lib/core.mjs';
+ import {
+@@ -168,6 +175,11 @@ function transition(job, stage, note) {
+   if (stage === 'needs-human' && was !== 'needs-human') label(job, [LABEL_HUMAN]);
+   if (was === 'needs-human' && stage !== 'needs-human') label(job, [], [LABEL_HUMAN]);
+   if (TERMINAL.includes(stage)) label(job, [], [LABEL_RUNNING, LABEL_HUMAN]);
++  // A wait for the host's checks exists only while the job is in approve.
++  if (was === 'approve' && stage !== 'approve') {
++    delete job.checksWait;
++    if (job.waitingFor === 'checks') job.waitingFor = null;
++  }
+   if (job.stage !== stage) job.prevStage = job.stage;
+   job.stage = stage;
+   job.history.push({ stage, at: new Date().toISOString(), ...(note ? { note } : {}) });
+@@ -182,8 +194,14 @@ function recordMistake(job, stage, kind, detail) {
+   job.mistakes.push({ stage, kind, detail: String(detail || '').slice(0, 500), round: job.round, at: new Date().toISOString() });
+ }
+ 
++/** Why a command that needs one of `stages` cannot run on this job, or null. */
++function stageRefusal(job, ...stages) {
++  return stages.includes(job.stage) ? null : `Job ${job.id} is in "${job.stage}", but this command needs: ${stages.join(' or ')}.\n${nextHint(job)}`;
++}
++
+ function requireStage(job, ...stages) {
+-  if (!stages.includes(job.stage)) fail(`Job ${job.id} is in "${job.stage}", but this command needs: ${stages.join(' or ')}.\n${nextHint(job)}`);
++  const refused = stageRefusal(job, ...stages);
++  if (refused) fail(refused);
+ }
+ 
+ /** Posts on the job's issue. Every factory comment goes through here, so the local roots are blanked here; it never throws. */
+@@ -268,6 +286,12 @@ function nextHint(job) {
+       return `NEXT: delegate to these reviewer agents, in parallel if your harness can: ${list}. ${ctx}\n      after each: ${SELF} verdict ${job.id} <reviewer> <pass|fail> --summary "<one line>"`;
+     }
+     case 'approve':
++      if (waitingOnChecks(job)) {
++        const b = job.hostCheck?.blockers;
++        const names = Array.isArray(b) && b.length && b.every((x) => typeof x === 'string') ? b.join(', ') : 'checks the host has not reported yet';
++        const end = hostWaitDeadline(job.checksWait.since, cfg);
++        return `NEXT: ${SELF} merge ${job.id}   (the host's checks are still running: ${names}; each run waits up to ${HOST_WATCH_SLICE_MS / 60_000} minutes${end ? `, until ${end} at the latest` : ''})`;
++      }
+       return `NEXT: delegate to agent "factory-approver" (model ${cfg.models.approver}). ${ctx}\n      then: ${SELF} approve ${job.id} --decision <merge|escalate> --reason "<one line>"`;
+     case 'needs-human':
+       return `WAITING ON HUMAN (${job.waitingFor || 'guidance'}): ${job.blockedReason || 'no reason recorded'}\n      human says go:      ${SELF} approve-human ${job.id}\n      human wants changes: ${SELF} feedback ${job.id} "<what they said>"\n      human says drop it:  ${SELF} reject ${job.id} --reason "<why>"`;
+@@ -1191,11 +1215,18 @@ function openPr(job) {
+   if (!job.issue || !GH_ENABLED || !hasOrigin()) return;
+   const push = gitTry(['push', '-u', 'origin', job.branch], job.worktree);
+   if (!push.ok) throw Object.assign(new Error(`git push failed: ${push.err}`), { push: true, detail: push.err });
+-  if (job.pr) { gh(['pr', 'edit', String(job.pr.number), '--body-file', '-'], { input: prBody(job) }); return; }
++  // What was pushed, and when: a head pushed moments ago may have checks the host has not reported yet (decideHostMerge).
++  const at = new Date().toISOString();
++  const recordPush = () => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); job.pr.pushed = head.ok ? { head: head.out, at } : null; };
++  if (job.pr) { recordPush(); gh(['pr', 'edit', String(job.pr.number), '--body-file', '-'], { input: prBody(job) }); return; }
+   const url = gh(['pr', 'create', '--head', job.branch, '--base', job.base, '--title', `${job.title} (#${job.issue})`, '--body-file', '-'], { input: prBody(job) }).split(/\r?\n/).pop();
+   job.pr = { url, number: Number(url.split('/').pop()) };
++  recordPush();
+ }
+ 
++/** The clock and the push record decideHostMerge needs; `since` is when the wait for the host's checks began. */
++const waitFacts = (job, since = job.checksWait?.since ?? null) => ({ now: Date.now(), pushed: job.pr?.pushed ?? null, since });
++
+ commands.verdict = ({ _, flags }) => {
+   const job = loadJob(_[0]);
+   requireStage(job, 'review');
+@@ -1227,14 +1258,15 @@ commands.verdict = ({ _, flags }) => {
+     let host = '';
+     if (job.pr && GH_ENABLED) {
+       const view = hostFacts(job);
+-      let h = decideHostMerge(view, job.lastGate.head, 'approve');
++      let h = decideHostMerge(view, job.lastGate.head, 'approve', waitFacts(job, null), cfg);
+       if (h.next === 'head-moved') {
+         const d = pinRemote(job);
+         if (d.next !== 'merge') return report(job, moveHead(job, d, false));
+         h = { next: 'merge', note: "the host's view was stale" };
+       }
+       job.hostCheck = { at: new Date().toISOString(), when: 'approve', next: h.next, rule: h.rule ?? null, reason: h.reason ?? null, nextStep: h.nextStep ?? null, blockers: h.blockers ?? [], note: h.note ?? null };
+-      host = h.next === 'wait' ? ` The host will refuse the merge: ${h.reason}` : view === null ? ' The host could not be read.' : '';
++      host = h.next === 'wait' ? ` The host will refuse the merge: ${h.reason}`
++        : h.next === 'pending' ? " The host's checks are still running; the merge will wait for them." : view === null ? ' The host could not be read.' : '';
+     }
+     transition(job, 'approve');
+     comment(job, `round ${job.round} reviews all passed (${summary}).${job.pr ? ` Pull request: ${job.pr.url}` : ''}${host}`);
+@@ -1323,6 +1355,23 @@ function waitHost(job, h) {
+   return `The host will not merge it yet (${h.rule}).`;
+ }
+ 
++/**
++ * The merge is approved and only the host's checks are still running: wait in approve, where `merge <id>` merges once
++ * they pass. A first entry records who approved and when the wait began; a re-entry keeps both, so the deadline holds.
++ */
++function enterChecksWait(job, by, h) {
++  const first = !waitingOnChecks(job);
++  const checks = h.blockers.join(', ');
++  if (first) {
++    transition(job, 'approve', "approved; waiting for the host's checks");
++    job.checksWait = { by, since: new Date().toISOString() };
++  }
++  Object.assign(job, { waitingFor: 'checks', blockedReason: null });
++  job.hostCheck = { at: new Date().toISOString(), when: 'merge', next: 'pending', rule: h.rule, reason: h.reason, nextStep: h.nextStep.replace('<id>', job.id), blockers: h.blockers, note: null };
++  if (first) comment(job, `the merge is approved (by ${by === 'human' ? 'a human' : 'the factory'}); waiting for the host's checks (${checks}), up to ${cfg.hostWaitMinutes} minutes.`);
++  return `Waiting for the host's checks (${checks}).`;
++}
++
+ /** Records a merge the host or git has made. `files` is read before a local merge removes the worktree. */
+ function recordMerged(job, by, files = changedFiles(job)) {
+   cleanupWorktree(job);
+@@ -1341,9 +1390,10 @@ function doMerge(job, by) {
+   if (job.pr && GH_ENABLED) {
+     const m = ghTry(['pr', 'merge', String(job.pr.number), `--${cfg.approval.mergeMethod}`, '--match-head-commit', pinned]);
+     const view = hostFacts(job);
+-    const h = decideHostMerge(view, pinned, 'merge');
++    const h = decideHostMerge(view, pinned, 'merge', waitFacts(job), cfg);
+     if (m.ok) return h.merged ? recordMerged(job, by) : waitHost(job, { rule: 'host-queued', reason: `The host queued the merge (state ${view?.state ?? 'unknown'}); it has not merged yet.`, nextStep: HOST_NEXT_STEP['host-queued'] });
+-    // Refused: a moved head or a host rule explains it; otherwise the host's own words do.
++    // Refused: a moved head, running checks or a host rule explains it; otherwise the host's own words do.
++    if (h.next === 'pending') return enterChecksWait(job, by, h);
+     return hostMoved(job, h) ?? waitHost(job, h.next === 'wait' ? h : { rule: 'host-refused', reason: tail(m.err, 20), nextStep: HOST_NEXT_STEP['host-refused'] });
+   }
+   const current = git(['branch', '--show-current']);
+@@ -1406,7 +1456,7 @@ function tryMerge(job, by) {
+     let view = hostFacts(job);
+     if (hosted) {
+       // Read first: a queued merge that has landed is recorded, and a moved remote head is decided before the base check.
+-      const h = decideHostMerge(view, job.lastGate?.head, 'merge');
++      const h = decideHostMerge(view, job.lastGate?.head, 'merge', waitFacts(job), cfg);
+       if (h.merged) return report(job, recordMerged(job, by));
+       const moved = hostMoved(job, h);
+       if (moved) return report(job, moved);
+@@ -1437,8 +1487,8 @@ function tryMerge(job, by) {
+       view = hostFacts(job);
+     }
+     if (hosted) {
+-      const h = decideHostMerge(view, job.lastGate.head, 'merge');
+-      const stop = hostMoved(job, h) ?? (h.next === 'wait' ? waitHost(job, h) : null);
++      const h = decideHostMerge(view, job.lastGate.head, 'merge', waitFacts(job), cfg);
++      const stop = hostMoved(job, h) ?? (h.next === 'wait' ? waitHost(job, h) : h.next === 'pending' ? enterChecksWait(job, by, h) : null);
+       if (stop) return report(job, stop);
+     }
+     return report(job, doMerge(job, by));
+@@ -1452,6 +1502,7 @@ function tryMerge(job, by) {
+ commands.approve = ({ _, flags }) => {
+   const job = loadJob(_[0]);
+   requireStage(job, 'approve');
++  if (waitingOnChecks(job)) fail(`Job ${job.id} is waiting for the host's checks, and its merge is already approved (by ${job.checksWait.by}). Run: ${SELF} merge ${job.id}`);
+   if (!['merge', 'escalate'].includes(flags.decision)) fail('--decision must be merge or escalate');
+   if (!existsSync(join(jobDir(job.id), 'decision.md'))) fail(`decision.md is missing from ${jobDir(job.id)}. The approver must write it before its recommendation is recorded.`);
+   const verdict = decideApproval({ job, recommendation: flags.decision, files: touchedPaths(job) }, cfg);
+@@ -1462,6 +1513,85 @@ commands.approve = ({ _, flags }) => {
+   report(job, 'Escalated to a human.');
+ };
+ 
++/** Why `merge` cannot run this job, or null. It never fails itself, so a run can also ask it of the job it reloads. */
++function mergeRefusal(job) {
++  const stage = stageRefusal(job, 'approve');
++  if (stage) return stage;
++  if (!waitingOnChecks(job)) return `Job ${job.id} is not waiting for the host's checks, so there is nothing to merge.\n${nextHint(job)}`;
++  if (!GH_ENABLED || !job.pr) return `Job ${job.id} is waiting for the host's checks, but the host cannot be read here (GitHub is off or there is no pull request). Run merge where gh works, or reject the job.`;
++  return null;
++}
++
++const mergeLockPath = (job) => join(jobDir(job.id), 'merge.lock');
++const readMergeLock = (job) => { try { return readFileSync(mergeLockPath(job), 'utf8'); } catch { return ''; } };
++
++/**
++ * Takes the job's merge.lock, so two `merge` runs never wait for one job at once: { held: false } when this run now
++ * holds it, { held: true, at } when a live run does. A lock that is unreadable, old, or names a dead process (or this
++ * run's own pid, which the operating system may have reused) is stale and is replaced.
++ */
++function takeMergeLock(job) {
++  const create = () => {
++    let fd;
++    try { fd = openSync(mergeLockPath(job), 'wx'); } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
++    try { writeFileSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } finally { closeSync(fd); }
++    return true;
++  };
++  const heldBy = (text) => {
++    let at;
++    try { at = JSON.parse(text).at; } catch { /* an unreadable lock: when its run started is unknown */ }
++    return { held: true, at: typeof at === 'string' ? at.replace(LINE_BREAKERS, ' ').slice(0, 40) : 'at an unknown time' };
++  };
++  const alive = (pid) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
++  if (create()) return { held: false };
++  const text = readMergeLock(job);
++  if (mergeLockHeld(text, Date.now(), alive)) return heldBy(text);
++  try { unlinkSync(mergeLockPath(job)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
++  return create() ? { held: false } : heldBy(readMergeLock(job));
++}
++
++/** Removes the job's merge.lock only while it still names this run; never throws. */
++function dropMergeLock(job) {
++  try { if (JSON.parse(readMergeLock(job)).pid === process.pid) unlinkSync(mergeLockPath(job)); } catch { /* another run's lock, or none: leave it */ }
++}
++
++const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
++
++/**
++ * An approved merge waits for the host's checks: watch them for one slice (at most HOST_WATCH_SLICE_MS, never past the
++ * wait's deadline), then reload the job and merge through tryMerge, which reads the host again. Writes nothing while it
++ * waits, and nothing at all when the job changed meanwhile.
++ */
++commands.merge = ({ _ }) => {
++  const job = loadJob(_[0]);
++  const refused = mergeRefusal(job);
++  if (refused) fail(refused);
++  const lock = takeMergeLock(job);
++  if (lock.held) {
++    return say(`Another merge run is already waiting for this job's checks; nothing was done.\n[${job.id}] stage=${job.stage} round=${job.round}\n`
++      + `NEXT: another merge run is already waiting for this job's checks (started ${lock.at}). Advance other jobs; run ${SELF} merge ${job.id} again once that run has ended.`);
++  }
++  try {
++    const { since, by } = job.checksWait;
++    const end = Date.now() + hostWaitSlice({ now: Date.now(), since }, cfg);
++    while (Date.now() < end) {
++      const t0 = Date.now();
++      // Only passes time: what decides is a fresh read of the host, never the exit code of gh pr checks.
++      ghTry(['pr', 'checks', String(job.pr.number), '--required', '--watch', '--fail-fast', '--interval', String(HOST_POLL_MS / 1000)], { timeout: Math.max(1, end - t0) });
++      if (decideHostMerge(hostFacts(job), job.lastGate?.head, 'merge', waitFacts(job), cfg).next !== 'pending') break;
++      const spent = Date.now() - t0;
++      if (spent < HOST_POLL_MS) sleep(Math.min(HOST_POLL_MS - spent, end - Date.now()));
++    }
++    const fresh = loadJob(job.id);
++    if (mergeRefusal(fresh) || fresh.checksWait.since !== since || fresh.checksWait.by !== by) {
++      return say(`The job changed while merge was waiting; nothing was merged.\n[${fresh.id}] stage=${fresh.stage} round=${fresh.round}\n${nextHint(fresh)}`);
++    }
++    return tryMerge(fresh, fresh.checksWait.by);
++  } finally {
++    dropMergeLock(job);
++  }
++};
++
+ /**
+  * The spec check's recommended answers are accepted, by a human (`by` is 'human') or by the factory
+  * itself ('factory'): the spec writer gets them as feedback-<n>.md, with the protected-path reasons the factory
+@@ -1749,6 +1879,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
+   verdict <job> <reviewer> <pass|fail>    Record one reviewer's verdict
+   approve <job> --decision <merge|escalate> --reason
+   approve-human <job>                     A human approved the plan, the recommended answers, or the merge
++  merge <job>                             Wait for the host's checks on an approved merge, then merge (queue offers it)
+   feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job
+   block <job> --reason "..."              Stop and wait for a human
+   reject <job> --reason "..."             Drop the job
+diff --git a/factory/lib/core.mjs b/factory/lib/core.mjs
+index bbba8f9..32f4d71 100644
+--- a/factory/lib/core.mjs
++++ b/factory/lib/core.mjs
+@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG = {
+   concurrency: 3,
+   maxRounds: 3,
+   maxBaseRounds: 3, // rounds opened by a base conflict at merge time, before the next such conflict goes to a human
++  hostWaitMinutes: 30, // how long an approved merge waits for the host's checks that are still running; 0 turns waiting off
+   maxGateFailures: 5,
+   worktreeDir: '.factory/worktrees',
+   comments: true,
+@@ -156,6 +157,8 @@ export const DEFAULT_CONFIG = {
+       'roundsUsed',
+       'maxBaseRounds',
+       'decideHostMerge',
++      'hostWaitMinutes',
++      'waitingOnChecks',
+       'jobRules',
+       'combineRuleSets',
+       'decideGateBase',
+@@ -251,6 +254,7 @@ export const DEFAULT_CONFIG = {
+       'doMerge',
+       'openPr',
+       'commands.verdict',
++      'commands.merge',
+       'commands.queue',
+       'commands.split',
+       'commands.gate',
+@@ -759,8 +763,36 @@ export const HOST_NEXT_STEP = {
+   'host-behind': 'approve-human to retry (the base check merges the base), or update the branch on the host.',
+   'host-unreadable': 'Check the pull request on the host, then approve-human to retry.', 'host-queued': "Wait for the host's merge queue, then approve-human to record it.",
+   'host-refused': 'Check the pull request on the host, then approve-human to retry; or reject.',
++  'host-pending': 'Wait: `merge <id>` merges once the checks pass.',
++  'host-slow-checks': 'Find out why the checks have not finished; once they pass, approve-human to retry.',
+ };
+ const GREEN_CONCLUSIONS = ['SUCCESS', 'NEUTRAL', 'SKIPPED'];
++const RUNNING_STATUSES = ['QUEUED', 'IN_PROGRESS', 'WAITING', 'PENDING', 'REQUESTED'];
++/** The longest one `merge` run waits for the host's checks, and the least time between two reads of the host. */
++export const HOST_WATCH_SLICE_MS = 8 * 60_000;
++export const HOST_POLL_MS = 15_000;
++/** A merge.lock older than this is stale even when its process looks alive: the pid may have been reused. */
++export const MERGE_LOCK_MAX_MS = 60 * 60_000;
++
++const green = (c) => (hostEnum(c?.status) === 'COMPLETED' && GREEN_CONCLUSIONS.includes(hostEnum(c?.conclusion))) || hostEnum(c?.state) === 'SUCCESS';
++const checkName = (c) => String(c?.name ?? c?.context ?? 'an unnamed check').replace(LINE_BREAKERS, ' ').slice(0, 100);
++/** A rollup entry is green, running or red; an unknown status or state is red, so it fails toward a human. */
++function checkState(c) {
++  if (!isPlain(c)) return 'red';
++  if (green(c)) return 'green';
++  const status = hostEnum(c.status);
++  if (status) return RUNNING_STATUSES.includes(status) ? 'running' : 'red';
++  return ['PENDING', 'EXPECTED'].includes(hostEnum(c.state)) ? 'running' : 'red';
++}
++/** Date.parse of a string, or null: a number or an array that Date.parse would read is not a recorded time. */
++const readTime = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null; };
++/** hostWaitMinutes in milliseconds, or null when waiting is off. */
++function waitMs(cfg) {
++  const v = isPlain(cfg) ? cfg.hostWaitMinutes : undefined;
++  return Number.isFinite(v) && v > 0 ? v * 60_000 : null;
++}
++/** now - Date.parse(at) when both are readable, else NaN, which fails every comparison. */
++const ageOf = (now, at) => (Number.isFinite(now) && readTime(at) !== null ? now - readTime(at) : NaN);
+ 
+ /** What stops the host merging a BLOCKED pull request, as far as its view says. Never empty. */
+ function hostBlockers(view) {
+@@ -768,14 +800,73 @@ function hostBlockers(view) {
+   const decision = hostEnum(view.reviewDecision);
+   if (decision === 'REVIEW_REQUIRED') blockers.push('a required review');
+   if (decision === 'CHANGES_REQUESTED') blockers.push('changes requested by a reviewer');
+-  const green = (c) => (hostEnum(c?.status) === 'COMPLETED' && GREEN_CONCLUSIONS.includes(hostEnum(c?.conclusion))) || hostEnum(c?.state) === 'SUCCESS';
+   const checks = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
+-  for (const c of checks.filter((x) => !green(x)).slice(0, 10)) blockers.push(String(c?.name ?? c?.context ?? 'an unnamed check').replace(LINE_BREAKERS, ' ').slice(0, 100));
++  for (const c of checks.filter((x) => !green(x)).slice(0, 10)) blockers.push(checkName(c));
+   return blockers.length ? blockers : ['a ruleset or another branch rule'];
+ }
+ 
+-/** Will the host merge the pinned head? view: `gh pr view`'s parsed JSON, or null. when: 'approve' or 'merge'. */
+-export function decideHostMerge(view, pinned, when) {
++/**
++ * A BLOCKED pull request: does it wait for checks that are only still running (`pending`), or stop for a person?
++ * facts: `{ now, pushed, since }` from job.mjs; a head the factory pushed less than hostWaitMinutes ago with no check
++ * reported yet also waits, and a wait that began hostWaitMinutes ago (or whose start cannot be read) stops.
++ */
++function blockedByHost(view, pinned, facts, cfg) {
++  const blockers = hostBlockers(view);
++  const stop = (rule, reason, names = blockers) => ({ next: 'wait', rule, reason, nextStep: HOST_NEXT_STEP[rule], blockers: names });
++  const blocked = stop('host-blocked', `The host blocks the merge: ${blockers.join(', ')}.`);
++  const rollup = view.statusCheckRollup ?? [];
++  const states = Array.isArray(rollup) ? Array.from(rollup, checkState) : ['red'];
++  const ms = waitMs(cfg);
++  if (ms === null || states.includes('red') || ['REVIEW_REQUIRED', 'CHANGES_REQUESTED'].includes(hostEnum(view.reviewDecision))) return blocked;
++  const f = isPlain(facts) ? facts : {};
++  const pushedAge = isPlain(f.pushed) && readSha(f.pushed.head) === readSha(pinned) ? ageOf(f.now, f.pushed.at) : NaN;
++  const runningNames = rollup.filter((_, i) => states[i] === 'running').slice(0, 10).map(checkName);
++  if (!runningNames.length && !(pushedAge >= 0 && pushedAge < ms)) return blocked;
++  const names = runningNames.length ? runningNames : ['checks the host has not reported yet'];
++  const age = ageOf(f.now, f.since);
++  if (f.since === null || f.since === undefined || (age >= 0 && age < ms)) {
++    return { next: 'pending', rule: 'host-pending', reason: `The host's checks are still running: ${names.join(', ')}.`, nextStep: HOST_NEXT_STEP['host-pending'], blockers: names };
++  }
++  if (age >= ms) return stop('host-slow-checks', `The host's checks are still running after ${Math.floor(age / 60_000)} minutes: ${names.join(', ')}.`, names);
++  return stop('host-slow-checks', `The host's checks are still running, and when the factory began waiting for them cannot be read: ${names.join(', ')}.`, names);
++}
++
++/** How long one `merge` run waits now: at most HOST_WATCH_SLICE_MS, and never past the wait's deadline. arg: `{ now, since }`. */
++export function hostWaitSlice(arg, cfg = DEFAULT_CONFIG) {
++  const ms = waitMs(cfg);
++  const since = isPlain(arg) ? readTime(arg.since) : null;
++  if (ms === null || since === null || !Number.isFinite(arg.now) || arg.now < since) return 0;
++  return Math.min(HOST_WATCH_SLICE_MS, Math.max(0, since + ms - arg.now));
++}
++
++/** When a wait that began at `since` goes to a person (ISO), or null when waiting is off or that cannot be worked out. */
++export function hostWaitDeadline(since, cfg = DEFAULT_CONFIG) {
++  const [ms, t] = [waitMs(cfg), readTime(since)];
++  const end = ms === null || t === null ? NaN : t + ms;
++  return Number.isFinite(end) && Number.isFinite(new Date(end).getTime()) ? new Date(end).toISOString() : null;
++}
++
++/** Is this job's merge approved and waiting for the host's checks, so `merge` may run it without the approver deciding again? */
++export function waitingOnChecks(job) {
++  return isPlain(job) && job.stage === 'approve' && job.waitingFor === 'checks' && isPlain(job.checksWait) && ['factory', 'human'].includes(job.checksWait.by);
++}
++
++/** Does a live `merge` run hold this job's merge.lock? text: the lock file; alive(pid): is that process running. Never throws. */
++export function mergeLockHeld(text, now, alive) {
++  if (typeof text !== 'string' || typeof alive !== 'function') return false;
++  let lock;
++  try { lock = JSON.parse(text); } catch { return false; }
++  if (!isPlain(lock) || !Number.isInteger(lock.pid) || lock.pid <= 0) return false;
++  const age = ageOf(now, lock.at);
++  if (!(age >= 0 && age < MERGE_LOCK_MAX_MS)) return false;
++  try { return alive(lock.pid) === true; } catch { return false; }
++}
++
++/**
++ * Will the host merge the pinned head? view: `gh pr view`'s parsed JSON, or null. when: 'approve' or 'merge'.
++ * facts `{ now, pushed, since }` and cfg (hostWaitMinutes) decide whether a BLOCKED view only waits for running checks.
++ */
++export function decideHostMerge(view, pinned, when, facts, cfg = DEFAULT_CONFIG) {
+   if (view === null || view === undefined) return { next: 'merge', note: 'the host could not be read' };
+   const wait = (rule, reason, blockers = []) => ({ next: 'wait', rule, reason, nextStep: HOST_NEXT_STEP[rule], blockers });
+   const plain = typeof view === 'object' && !Array.isArray(view);
+@@ -790,8 +881,7 @@ export function decideHostMerge(view, pinned, when) {
+   if (hostEnum(view.mergeable) === 'CONFLICTING' || status === 'DIRTY') return wait('host-conflict', 'The pull request conflicts with its base on the host.');
+   if (status === 'BEHIND' && when === 'approve') return { next: 'merge', note: 'the base check will bring the branch up to date' };
+   if (status === 'BEHIND') return wait('host-behind', 'The host requires the branch to be up to date with its base, and it is behind.');
+-  const blockers = status === 'BLOCKED' ? hostBlockers(view) : null;
+-  if (blockers) return wait('host-blocked', `The host blocks the merge: ${blockers.join(', ')}.`, blockers);
++  if (status === 'BLOCKED') return blockedByHost(view, pinned, facts, cfg);
+   if (status === 'UNSTABLE') return { next: 'merge', note: 'checks that are not required are failing' };
+   if (status === 'UNKNOWN') return { next: 'merge', note: 'the host has not worked out mergeability yet' };
+   return { next: 'merge' };
+@@ -1848,7 +1938,7 @@ const SPEC_FAILURE = /^✖ (.+) \(\d+(?:\.\d+)?ms\)$/;
+ const TAP_FAILURE = /^( *)not ok \d+ - (.*)$/;
+ const OPTIONAL_COUNTS = ['cancelled', 'skipped', 'todo'];
+ // Line breaks any reader might split on, and other control characters: never inside a rendered line.
+-const LINE_BREAKERS = /[\x00-\x1f\x7f\x85\u2028\u2029]/g;
++export const LINE_BREAKERS = /[\x00-\x1f\x7f\x85\u2028\u2029]/g;
+ 
+ // The one summary block holding tests, pass and fail, as a Map; null when there is not exactly one.
+ function summaryBlock(lines) {
+diff --git a/factory/lib/env.mjs b/factory/lib/env.mjs
+index abacc8c..487537a 100644
+--- a/factory/lib/env.mjs
++++ b/factory/lib/env.mjs
+@@ -70,11 +70,13 @@ export function gitRaw(args, cwd = ROOT) {
+   return { ok: r.status === 0, code: r.status, out: r.stdout || '', err: (r.stderr || '').trim() };
+ }
+ 
+-export function gh(args, { input } = {}) {
++/** Runs gh. `timeout` (ms, when a finite number above 0) kills it and throws, so ghTry returns ok: false. */
++export function gh(args, { input, timeout } = {}) {
+   if (!GH_ENABLED) throw new Error('GitHub is disabled (FACTORY_NO_GH is set)');
+   // FACTORY_GH names a Node script that stands in for gh, so tests can play the host on every OS.
+   const [cmd, pre] = process.env.FACTORY_GH ? [process.execPath, [process.env.FACTORY_GH]] : ['gh', []];
+-  return execFileSync(cmd, [...pre, ...args], { cwd: ROOT, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
++  const limit = Number.isFinite(timeout) && timeout > 0 ? { timeout } : {};
++  return execFileSync(cmd, [...pre, ...args], { cwd: ROOT, encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...limit }).trim();
+ }
+ 
+ export function ghTry(args, opts) {
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index e8fb55d..c87f70d 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -12,9 +12,12 @@ import {
+   BUILTIN_RULES,
+   CHECK_OUTPUT_LINES,
+   DEFAULT_CONFIG,
++  HOST_NEXT_STEP,
++  HOST_WATCH_SLICE_MS,
+   LESSON_AGENTS,
+   MAX_SLOP_RULES,
+   MECHANICAL_KINDS,
++  MERGE_LOCK_MAX_MS,
+   PR_SECTIONS,
+   SCAN_PATTERNS,
+   STAGES,
+@@ -61,6 +64,8 @@ import {
+   globToRegExp,
+   grillFormatProblems,
+   headAndTail,
++  hostWaitDeadline,
++  hostWaitSlice,
+   installCommand,
+   isBlocking,
+   isDependencyManifest,
+@@ -73,6 +78,7 @@ import {
+   localSplitStatus,
+   matchesAny,
+   mergeConfig,
++  mergeLockHeld,
+   missingBoundaryProbes,
+   missingIoTrace,
+   missingProbesBeyond,
+@@ -126,6 +132,7 @@ import {
+   usageRecords,
+   validatePrDescription,
+   validateTickets,
++  waitingOnChecks,
+   waivedNote,
+ } from '../factory/lib/core.mjs';
+ import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
+@@ -753,6 +760,201 @@ test('decideHostMerge: the Boundary probes rows S4 and S9 (#37)', () => {
+   assert.deepEqual(decideApproval({ job: { ...job, hostCheck: hostWait }, recommendation: 'merge' }, noAudit).reasons, ['The host will refuse the merge: The pull request is a draft.']);
+   assert.deepEqual(decideApproval({ job: { ...job, hostCheck: { next: 'merge', note: 'the host could not be read' } }, recommendation: 'merge' }, noAudit).reasons, []);
+ });
++// The spec's fixed clock and views for #211: a BLOCKED pull request whose checks may only still be running.
++const NOW = Date.parse('2026-12-08T12:00:00.000Z');
++const iso = (ms) => new Date(ms).toISOString();
++const running = (name) => ({ __typename: 'CheckRun', name, status: 'IN_PROGRESS' });
++const BLOCKED_VIEW = { state: 'OPEN', headRefOid: G, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED' };
++const NOT_REPORTED = ['checks the host has not reported yet'];
++const RULESET = ['a ruleset or another branch rule'];
++
++test('decideHostMerge: waiting for running checks, the Boundary probes rows (#211)', () => {
++  const [P, Q] = [G, 'b'.repeat(40)];
++  const RUN = running('ci/test');
++  const W = { now: NOW, pushed: null, since: null };
++  const fresh = { pushed: { head: P, at: iso(NOW - 60000) } };
++  const pushedAt = (at, head = P) => ({ pushed: { head, at } });
++  const minutes = (v) => ({ ...cfg, hostWaitMinutes: v });
++  const one = (entry) => ({ statusCheckRollup: [entry] });
++  const run = (status, extra) => one({ name: 'ci/test', status, ...extra });
++  const ctx = (state, extra) => ({ context: 'ci/required', state, ...extra });
++  const { mergeStateStatus, ...noStatus } = BLOCKED_VIEW;
++  const [pending, blocked, slow] = ['pending host-pending', 'wait host-blocked', 'wait host-slow-checks'];
++  const decide = ({ view = {}, wait = {}, cfg: c = cfg, when = 'merge', args }) => (args
++    ? decideHostMerge(...args)
++    : decideHostMerge({ ...BLOCKED_VIEW, statusCheckRollup: [RUN], ...view }, P, when, { ...W, ...wait }, c));
++  for (const [probe, row, want, blockers, reason] of [
++    ['S1 missing', { args: [{ ...noStatus, statusCheckRollup: [RUN] }, P, 'merge', W] }, 'merge'],
++    ['S1 twice', { when: 'approve' }, pending, ['ci/test']],
++    ['S1 stray', { view: { autoMergeRequest: { enabledBy: 'x' } } }, pending],
++    ['rollup default with BLOCKED padded', { view: { mergeStateStatus: 'BLOCKED ' } }, pending],
++    ['review_decision any', { view: { reviewDecision: 'APPROVED' } }, pending],
++    ['review_decision required', { view: { reviewDecision: 'REVIEW_REQUIRED' } }, blocked, ['a required review', 'ci/test']],
++    ['review_decision changes', { view: { reviewDecision: 'CHANGES_REQUESTED' } }, blocked],
++    ['review_decision lower', { view: { reviewDecision: 'review_required' } }, blocked],
++    ['review_decision object', { view: { reviewDecision: {} } }, pending],
++    ['review_decision required fresh', { view: { reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [] }, wait: fresh }, blocked, ['a required review']],
++    ['rollup object', { view: { statusCheckRollup: {} }, wait: fresh }, blocked, RULESET],
++    ['rollup null', { view: { statusCheckRollup: null }, wait: fresh }, pending, NOT_REPORTED],
++    ['rollup string', { view: { statusCheckRollup: 'IN_PROGRESS' }, wait: fresh }, blocked],
++    ['rollup red past the tenth', { view: { statusCheckRollup: [...Array.from({ length: 11 }, (_, i) => running(`ci/r${i + 1}`)), { name: 'ci/bad', status: 'COMPLETED', conclusion: 'FAILURE' }] } },
++      blocked, Array.from({ length: 10 }, (_, i) => `ci/r${i + 1}`)],
++    ['S2 missing', { args: [BLOCKED_VIEW, P, 'merge', { ...W, ...fresh }] }, pending, NOT_REPORTED],
++    ['S2 twice', { view: { statusCheckRollup: [{ name: 'ci/a', status: 'QUEUED' }, { name: 'ci/b', status: 'IN_PROGRESS' }] } }, pending, ['ci/a', 'ci/b']],
++    ['S2 stray', { view: { statusCheckRollup: [RUN, 'ci/x'] } }, blocked, ['ci/test', 'an unnamed check']],
++    ['beyond: a hole in the rollup', { view: { statusCheckRollup: Object.assign([], { 1: RUN }) } }, blocked],
++    ['beyond: a numeric status', { view: run(1) }, blocked],
++    ['run_status any', { view: run('WAITING') }, pending],
++    ['run_status lower', { view: run('in_progress') }, pending],
++    ['run_status padded', { view: run(' in_progress ') }, pending],
++    ['run_status running with state', { view: run('IN_PROGRESS', { state: 'FAILURE' }) }, pending],
++    ['run_status unlisted', { view: run('SOMETHING_NEW') }, blocked],
++    ['run_status spaced', { view: run('IN PROGRESS') }, blocked],
++    ['run_status completed pending state', { view: run('COMPLETED', { state: 'PENDING' }) }, blocked],
++    ['run_status running green state', { view: run('IN_PROGRESS', { state: 'SUCCESS' }) }, blocked],
++    ['run_status running green conclusion', { view: run('IN_PROGRESS', { conclusion: 'SUCCESS' }) }, pending],
++    ['run_status absent', { view: one({ name: 'ci/test', conclusion: 'FAILURE' }) }, blocked],
++    ['conclusion any', { view: run('COMPLETED', { conclusion: 'FAILURE' }) }, blocked],
++    ['conclusion mixed', { view: { statusCheckRollup: [{ name: 'ci/lint', status: 'COMPLETED', conclusion: 'FAILURE' }, RUN] } }, blocked, ['ci/lint', 'ci/test']],
++    ['conclusion cancelled', { view: run('COMPLETED', { conclusion: 'CANCELLED' }) }, blocked],
++    ['conclusion absent', { view: run('COMPLETED') }, blocked],
++    ['conclusion green beside running', { view: { statusCheckRollup: [{ name: 'ci/ok', status: 'COMPLETED', conclusion: 'SUCCESS' }, RUN] } }, pending, ['ci/test']],
++    ['conclusion all green fresh', { view: one({ name: 'ci/ok', status: 'COMPLETED', conclusion: 'SUCCESS' }), wait: fresh }, pending, NOT_REPORTED],
++    ['conclusion all green stale', { view: one({ name: 'ci/ok', status: 'COMPLETED', conclusion: 'SUCCESS' }) }, blocked, RULESET],
++    ['S3 missing', {}, pending],
++    ['S3 twice', { view: { statusCheckRollup: [{ context: 'ci/p', state: 'PENDING' }, { context: 'ci/e', state: 'EXPECTED' }] } }, pending, ['ci/p', 'ci/e']],
++    ['S3 stray', { view: one(ctx('PENDING', { status: 'COMPLETED' })) }, blocked],
++    ['ctx_state any', { view: one(ctx('EXPECTED')) }, pending, ['ci/required']],
++    ['ctx_state error', { view: one(ctx('ERROR')) }, blocked],
++    ['ctx_state unlisted', { view: one(ctx('WHATEVER')) }, blocked],
++    ['S4 missing', { view: { statusCheckRollup: [] } }, blocked, RULESET],
++    ['S4 twice', { view: { statusCheckRollup: [] }, wait: fresh }, pending],
++    ['S4 stray', { view: { statusCheckRollup: [] }, wait: { pushed: P } }, blocked],
++    ['pushed_head any', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 60000), Q) }, blocked],
++    ['pushed_head upper', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 60000), P.toUpperCase()) }, pending],
++    ['pushed_head newline', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 60000), `${P}\n`) }, pending],
++    ['pushed_at_ms any', { view: { statusCheckRollup: [] }, wait: pushedAt('yesterday') }, blocked],
++    ['pushed_at_ms array', { view: { statusCheckRollup: [] }, wait: pushedAt([iso(NOW - 60000)]) }, blocked],
++    ['pushed_at_ms number', { view: { statusCheckRollup: [] }, wait: pushedAt(NOW - 60000) }, blocked],
++    ['pushed_at_ms future', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW + 60000)) }, blocked],
++    ['pushed_at_ms=0', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(0)) }, blocked],
++    ['pushed_at_ms=max', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(8.64e15)) }, blocked],
++    ['S5 missing', { args: [{ ...BLOCKED_VIEW, statusCheckRollup: [RUN] }, P, 'merge'] }, pending],
++    ['S5 twice', { wait: { since: iso(NOW) } }, pending],
++    ['S5 stray', { args: [{ ...BLOCKED_VIEW, statusCheckRollup: [RUN] }, P, 'merge', null] }, pending],
++    ['now_ms=0', { wait: { now: 0 } }, pending],
++    ['now_ms=max', { wait: { now: 8.64e15, since: iso(NOW) } }, slow, null, /^The host's checks are still running after \d+ minutes: ci\/test\.$/],
++    ['now_ms text', { wait: { now: 'x', since: iso(NOW) } }, slow, null, /cannot be read: ci\/test\.$/],
++    ['now_ms numeric text', { wait: { now: String(NOW), since: iso(NOW) } }, slow, null, /cannot be read/],
++    ['since_ms any', { wait: { since: iso(NOW - 600000) } }, pending],
++    ['since_ms unparsable', { wait: { since: 'soon' } }, slow, null, /cannot be read/],
++    ['since_ms future', { wait: { since: iso(NOW + 60000) } }, slow, null, /cannot be read/],
++    ['since_ms number', { wait: { since: NOW } }, slow, null, /cannot be read/],
++    ['since_ms=0', { wait: { since: iso(0) } }, slow, null, /after \d+ minutes/],
++    ['since_ms=max', { wait: { since: iso(8.64e15) } }, slow, null, /cannot be read/],
++    ['S6 missing', { cfg: (({ hostWaitMinutes, ...rest }) => rest)(cfg) }, blocked, ['ci/test']],
++    ['S6 twice', { cfg: mergeConfig(cfg, { hostWaitMinutes: 5 }), wait: { since: iso(NOW - 6 * 60000) } }, slow, null, /after 6 minutes: ci\/test\.$/],
++    ['S6 stray', { cfg: minutes('30') }, blocked],
++    ['wait_min boxed', { cfg: minutes(new Number(30)) }, blocked],
++    ['wait_min array cfg', { cfg: [] }, blocked],
++    ['wait_min=0', { cfg: minutes(0) }, blocked],
++    ['wait_min=max', { cfg: minutes(Number.MAX_VALUE), wait: { since: iso(NOW - 10 * 86400000) } }, pending],
++    ['wait_min=max+1', { cfg: minutes(Infinity) }, blocked],
++    ['wait_min fraction', { cfg: minutes(0.5), wait: { since: iso(NOW - 20000) } }, pending],
++    ['wait_min tiny', { cfg: minutes(0.000001) }, pending],
++    ['wait_min negative', { cfg: minutes(-1) }, blocked],
++    ['wait_min null', { cfg: null }, blocked],
++    ['R1 edge', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 1799999)) }, pending],
++    ['R1 past', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 1800000)) }, blocked],
++    ['R2 edge', { wait: { since: iso(NOW - 1799999) } }, pending],
++    ['R2 past', { wait: { since: iso(NOW - 1800000) } }, slow, null, /after 30 minutes: ci\/test\.$/],
++  ]) {
++    const d = decide(row);
++    assert.equal(`${d.next} ${d.rule ?? ''}`.trim(), want, probe);
++    if (blockers) assert.deepEqual(d.blockers, blockers, probe);
++    if (reason) assert.match(d.reason, reason, probe);
++  }
++});
++
++test('decideHostMerge: the shape of a wait for running checks, and when waiting is off (#211, AC2 to AC7)', () => {
++  const view = (rollup) => ({ ...BLOCKED_VIEW, statusCheckRollup: rollup });
++  const W = { now: NOW, pushed: null, since: null };
++  assert.deepEqual(decideHostMerge(view([{ name: 'ci/lint', status: 'COMPLETED', conclusion: 'FAILURE' }, running('ci/test')]), G, 'merge', W), {
++    next: 'wait', rule: 'host-blocked', reason: 'The host blocks the merge: ci/lint, ci/test.', nextStep: HOST_NEXT_STEP['host-blocked'], blockers: ['ci/lint', 'ci/test'],
++  });
++  assert.deepEqual(decideHostMerge(view([running('ci/test')]), G, 'merge'), {
++    next: 'pending', rule: 'host-pending', reason: "The host's checks are still running: ci/test.", nextStep: HOST_NEXT_STEP['host-pending'], blockers: ['ci/test'],
++  });
++  assert.deepEqual(decideHostMerge(view([running('ci\ntest')]), G, 'merge').blockers, ['ci test']);
++  assert.deepEqual(decideHostMerge(view(Array.from({ length: 12 }, (_, i) => running(`c${i}`))), G, 'merge').blockers.length, 10);
++  const nothing = decideHostMerge(view(null), G, 'merge', { ...W, pushed: { head: G, at: iso(NOW - 60000) } });
++  assert.deepEqual([nothing.next, nothing.reason, nothing.blockers], ['pending', "The host's checks are still running: checks the host has not reported yet.", NOT_REPORTED]);
++  assert.equal(decideHostMerge(view([]), G, 'merge', W).reason, 'The host blocks the merge: a ruleset or another branch rule.');
++  const slow = decideHostMerge(view([running('ci/test')]), G, 'merge', { ...W, since: iso(NOW - 31 * 60000) });
++  assert.deepEqual(slow, { next: 'wait', rule: 'host-slow-checks', reason: "The host's checks are still running after 31 minutes: ci/test.", nextStep: HOST_NEXT_STEP['host-slow-checks'], blockers: ['ci/test'] });
++  assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', { ...W, since: 'soon' }).reason,
++    "The host's checks are still running, and when the factory began waiting for them cannot be read: ci/test.");
++  assert.equal(HOST_NEXT_STEP['host-pending'], 'Wait: `merge <id>` merges once the checks pass.');
++  assert.equal(HOST_NEXT_STEP['host-slow-checks'], 'Find out why the checks have not finished; once they pass, approve-human to retry.');
++  assert.equal(DEFAULT_CONFIG.hostWaitMinutes, 30);
++  const off = decideHostMerge(view([running('slow')]), G, 'merge', W, { ...cfg, hostWaitMinutes: 0 });
++  assert.deepEqual([off.rule, off.blockers], ['host-blocked', ['slow']]);
++  // Never throws and never reads the clock: Date.now throws while it decides.
++  const realNow = Date.now;
++  Date.now = () => { throw new Error('decideHostMerge read the clock'); };
++  try {
++    for (const wait of [undefined, null, 'x', [null], { now: 'x' }]) assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', wait).next, 'pending', String(wait));
++    assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', W, null).rule, 'host-blocked');
++  } finally { Date.now = realNow; }
++});
++
++test('hostWaitSlice and hostWaitDeadline: one slice of the wait, and when it ends (#211, AC8)', () => {
++  assert.equal(HOST_WATCH_SLICE_MS, 480000);
++  assert.equal(hostWaitSlice({ now: NOW, since: iso(NOW) }), 480000);
++  assert.equal(hostWaitSlice({ now: NOW, since: iso(NOW - 29 * 60000) }), 60000);
++  assert.equal(hostWaitSlice({ now: NOW, since: iso(NOW - 31 * 60000) }), 0);
++  assert.equal(hostWaitSlice({ now: NOW - 1, since: iso(NOW) }), 0, 'a wait that has not begun');
++  for (const [arg, c] of [[{ now: String(NOW), since: iso(NOW) }], [null], [undefined], [[null]], [{ now: NOW, since: NOW }], [{ now: NOW, since: iso(NOW) }, null], [{ now: NOW, since: iso(NOW) }, { ...cfg, hostWaitMinutes: 0 }]]) {
++    assert.equal(hostWaitSlice(arg, ...(c === undefined ? [] : [c])), 0, JSON.stringify([arg, c]));
++  }
++  assert.equal(hostWaitDeadline(iso(NOW)), iso(NOW + 30 * 60000));
++  for (const [since, c] of [[iso(NOW), null], [iso(NOW), { ...cfg, hostWaitMinutes: Number.MAX_VALUE }], [null, cfg], [undefined, cfg], [[null], cfg], [NOW, cfg], ['soon', cfg]]) {
++    assert.equal(hostWaitDeadline(since, c), null, JSON.stringify([since, c]));
++  }
++  const job = { id: 'j1', risk: 'low', lastGate: { none: false } };
++  assert.deepEqual(decideApproval({ job: { ...job, hostCheck: { next: 'pending', rule: 'host-pending', reason: 'x' } }, recommendation: 'merge' }, noAudit).reasons, [], 'AC9');
++});
++
++test('waitingOnChecks: the Boundary probes rows (#211)', () => {
++  const JOB = { id: 'j', stage: 'approve', waitingFor: 'checks', checksWait: { by: 'factory', since: iso(NOW) } };
++  const wait = (over) => ({ ...JOB, checksWait: { ...JOB.checksWait, ...over } });
++  const { checksWait, ...noWait } = JOB;
++  for (const [probe, job, want] of [
++    ['S7 missing', null, false], ['S7 twice', JOB, true], ['S7 twice reloaded', JSON.parse(JSON.stringify(JOB)), true], ['S7 stray', wait({ note: 'x' }), true],
++    ['job_stage any', { ...JOB, stage: 'needs-human' }, false], ['job_stage merged', { ...JOB, stage: 'merged' }, false],
++    ['waiting_for any', { ...JOB, waitingFor: 'host' }, false], ['waiting_for null', { ...JOB, waitingFor: null }, false],
++    ['wait_by any', wait({ by: 'human' }), true], ['wait_by robot', wait({ by: 'robot' }), false], ['wait_by upper', wait({ by: 'FACTORY' }), false],
++    ['wait_by no checksWait', noWait, false], ['wait_by checksWait null', { ...JOB, checksWait: null }, false], ['wait_by checksWait array', { ...JOB, checksWait: [] }, false],
++    ['wait_by unreadable since', wait({ since: 'soon' }), true],
++    ['undefined', undefined, false], ['array', [], false], ['string', 'x', false],
++  ]) assert.equal(waitingOnChecks(job), want, probe);
++});
++
++test('mergeLockHeld: held only for a live, recent, readable lock (#211)', () => {
++  const L = (pid, at) => JSON.stringify({ pid, at });
++  const yes = () => true;
++  // The run's own liveness test, as factory/bin/job.mjs writes it.
++  const alive = (pid) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
++  assert.equal(MERGE_LOCK_MAX_MS, 3600000);
++  for (const [text, now, check, want] of [
++    [L(123, iso(NOW)), NOW, yes, true], [L(123, iso(NOW)), NOW, () => false, false], [L(123, iso(NOW)), NOW, () => { throw new Error('x'); }, false],
++    [L(123, iso(NOW)), NOW, undefined, false], [L(123, iso(NOW - 3599999)), NOW, yes, true], [L(123, iso(NOW - 3600000)), NOW, yes, false],
++    [L(123, iso(NOW + 1)), NOW, yes, false], ...[0, -1, 1.5, '123'].map((pid) => [L(pid, iso(NOW)), NOW, yes, false]),
++    [L(123, 'soon'), NOW, yes, false], [L(123, NOW), NOW, yes, false], [L(123, iso(NOW)), 'x', yes, false],
++    ...['not json', '', 'null', '[]', '7', null, undefined].map((t) => [t, NOW, yes, false]),
++    [L(2 ** 53, iso(NOW)), NOW, alive, false], [String.fromCharCode(0xfeff) + L(123, iso(NOW)), NOW, yes, false],
++  ]) assert.equal(mergeLockHeld(text, now, check), want, JSON.stringify([text, now]));
++});
+ 
+ test('jobRules: the Boundary probes rows S5 and S6, and combineRuleSets: S8 (#32)', () => {
+   const MAIN = [{ name: 'test', cmd: 'node --test test/' }];
+@@ -4424,6 +4626,8 @@ const REQUIRED_ANCHORS = [
+   'roundsUsed',
+   'maxBaseRounds',
+   'decideHostMerge',
++  'hostWaitMinutes',
++  'waitingOnChecks',
+   'jobRules',
+   'combineRuleSets',
+   'decideGateBase',
+@@ -4518,6 +4722,7 @@ const REQUIRED_TRACE_ANCHORS = [
+   'doMerge',
+   'openPr',
+   'commands.verdict',
++  'commands.merge',
+   'commands.queue',
+   'commands.split',
+   'commands.gate',
+diff --git a/test/job.test.mjs b/test/job.test.mjs
+index f0bcf4e..88299dc 100644
+--- a/test/job.test.mjs
++++ b/test/job.test.mjs
+@@ -850,7 +850,14 @@ function hostStub() {
+     console.log(`https://example.invalid/o/r/issues/${created + 1}`);
+   }
+   if (call === 'pr create') console.log('https://example.invalid/o/r/pull/7');
+-  if (call === 'pr view') console.log(JSON.stringify({ state: 'OPEN', headRefOid: tip, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', ...st.view }));
++  // `views` answers the next reads in turn, each over the same default as `view`; `checks` acts once on `pr checks`.
++  if (call === 'pr view' && st.views?.length) fs.writeFileSync(file, JSON.stringify({ ...st, views: st.views.slice(1) }));
++  if (call === 'pr view') console.log(JSON.stringify({ state: 'OPEN', headRefOid: tip, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', ...(st.views?.length ? st.views[0] : st.view) }));
++  if (call === 'pr checks') {
++    if (st.checks?.write) fs.writeFileSync(st.checks.write.file, st.checks.write.text);
++    if (st.checks?.view !== undefined) fs.writeFileSync(file, JSON.stringify({ ...st, view: st.checks.view, checks: undefined }));
++    if (st.checks?.hangMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, st.checks.hangMs);
++  }
+   if (call !== 'pr merge') return;
+   if (st.merge?.code) { process.stderr.write(st.merge.stderr || 'refused'); process.exit(st.merge.code); }
+   if (!st.merge?.queue) fs.writeFileSync(file, JSON.stringify({ ...st, view: { ...st.view, state: 'MERGED', headRefOid: tip } }));
+@@ -986,6 +993,186 @@ test('host: a blocked pull request waits in host, approve-human retries, and a q
+     assert.deepEqual(r.state(id).history.filter((e) => e.stage === 'gate' || e.stage === 'review').length, 2, 'no stage re-ran');
+   } finally { r.cleanup(); }
+ });
++// #211: an approved merge waits in approve for the host's checks that are still running, and `merge <id>` merges it.
++const RUN = { __typename: 'CheckRun', name: 'ci/test', status: 'IN_PROGRESS' };
++const RUNNING = { mergeStateStatus: 'BLOCKED', statusCheckRollup: [RUN] };
++const iso = (ms) => new Date(ms).toISOString();
++const lockFile = (r, id) => join(r.root, 'factory', 'jobs', id, 'merge.lock');
++const editJob = (r, id, change) => { const s = r.state(id); change(s); r.jobFile(id, 'job.json', `${JSON.stringify(s, null, 2)}\n`); };
++const NOT_WAITING = (id) => `Job ${id} is not waiting for the host's checks, so there is nothing to merge.`;
++// Runs a command that must refuse (exit 1) and leave job.json byte for byte as it was; returns its output.
++function refuses(r, id, ...args) {
++  const before = jobText(r, id, 'job.json');
++  const out = r.job(...args);
++  assert.equal(out.code, 1, out.out);
++  assert.equal(jobText(r, id, 'job.json'), before, `${args[0]} left job.json as it was`);
++  return out.out;
++}
++// The job for issue 7 approved by the factory, and waiting for one running check.
++function toWait(r, h) {
++  h.host({ view: RUNNING });
++  const id = toApprove(r, 7, 'a.txt', 'a\n');
++  assert.match(r.job('approve', id, '--decision', 'merge', '--reason', 'ok').out, /Waiting for the host's checks \(ci\/test\)\./);
++  return id;
++}
++
++test('host: running checks wait in approve and merge once they pass (#211)', () => {
++  const r = makeRepo();
++  const h = makeHost(r);
++  try {
++    h.host({ view: { mergeStateStatus: 'BLOCKED', statusCheckRollup: [] } });
++    const id = toBuild(r, 7);
++    specDone(r, id);
++    r.commit(id, 'a.txt', 'a\n');
++    assert.match(r.job('gate', id).out, /Gate PASSED/);
++    assert.match(refuses(r, id, 'merge', id), new RegExp(`Job ${id} is in "review", but this command needs: approve\\.`));
++    passAllReviews(r, id);
++    let s = r.state(id);
++    assert.equal(s.pr.pushed.head, s.lastGate.head, 'the pushed head is recorded');
++    assert.ok(Number.isFinite(Date.parse(s.pr.pushed.at)));
++    assert.deepEqual([s.stage, s.checksWait, s.hostCheck.when, s.hostCheck.next, s.hostCheck.rule], ['approve', undefined, 'approve', 'pending', 'host-pending']);
++    assert.match(h.log(), /reviews all passed[^\n]* The host's checks are still running; the merge will wait for them\.\n/);
++    assert.doesNotMatch(h.log(), /will refuse/);
++    assert.ok(refuses(r, id, 'merge', id).includes(NOT_WAITING(id)));
++    const out = r.job('approve', id, '--decision', 'merge', '--reason', 'ok').out;
++    s = r.state(id);
++    assert.deepEqual([s.stage, s.waitingFor, s.prevStage, s.blockedReason, s.checksWait.by], ['approve', 'checks', 'review', null, 'factory']);
++    assert.deepEqual([s.hostCheck.when, s.hostCheck.next, s.hostCheck.nextStep], ['merge', 'pending', `Wait: \`merge ${id}\` merges once the checks pass.`]);
++    assert.match(h.log(), /the merge is approved \(by the factory\); waiting for the host's checks \(checks the host has not reported yet\), up to 30 minutes\./);
++    const hint = `NEXT: node factory/bin/job.mjs merge ${id}   (the host's checks are still running: checks the host has not reported yet; each run waits up to 8 minutes, until ${iso(Date.parse(s.checksWait.since) + 30 * 60000)} at the latest)`;
++    assert.ok(out.includes(`Waiting for the host's checks (checks the host has not reported yet).\n[${id}] stage=approve round=1\n${hint}`), out);
++    assert.ok(r.job('next', id).out.includes(hint));
++    const approved = `Job ${id} is waiting for the host's checks, and its merge is already approved (by factory). Run: node factory/bin/job.mjs merge ${id}`;
++    assert.ok(refuses(r, id, 'approve', id, '--decision', 'merge').includes(approved));
++    assert.ok(refuses(r, id, 'approve', id).includes(approved));
++    r.env.FACTORY_NO_GH = '1';
++    assert.ok(refuses(r, id, 'merge', id).includes(`Job ${id} is waiting for the host's checks, but the host cannot be read here (GitHub is off or there is no pull request). Run merge where gh works, or reject the job.`));
++    delete r.env.FACTORY_NO_GH;
++    assert.equal(r.job('feedback', id, 'looks fine').code, 0);
++    assert.deepEqual([r.state(id).stage, r.state(id).waitingFor, r.state(id).checksWait], ['approve', 'checks', s.checksWait]);
++    refuses(r, id, 'gate', id);
++    h.host({ view: { mergeStateStatus: 'BLOCKED', statusCheckRollup: [] }, checks: { view: {} } });
++    assert.match(r.job('merge', id).out, /Merged \(factory\)/);
++    const [watched, merged] = ['pr checks 7 --required --watch --fail-fast --interval 15\n', `pr merge 7 --squash --match-head-commit ${s.lastGate.head}\n`].map((line) => h.log().indexOf(line));
++    assert.ok(watched >= 0 && merged > watched, h.log());
++    assert.deepEqual([r.state(id).stage, r.state(id).mergedBy, r.state(id).checksWait, existsSync(lockFile(r, id))], ['merged', 'factory', undefined, false]);
++  } finally { r.cleanup(); }
++});
++
++test('host: a human-approved wait keeps its start, goes to a human on a red or slow check, and retries (#211)', () => {
++  const r = makeRepo();
++  const h = makeHost(r);
++  const entries = () => h.log().match(/the merge is approved \(by a human\)/g)?.length ?? 0;
++  try {
++    h.host({ view: RUNNING });
++    const id = toApprove(r, 7, 'a.txt', 'a\n');
++    r.job('approve', id, '--decision', 'escalate', '--reason', 'look');
++    assert.deepEqual([r.state(id).stage, r.state(id).waitingFor], ['needs-human', 'approval']);
++    r.job('approve-human', id);
++    const { since } = r.state(id).checksWait;
++    assert.deepEqual([r.state(id).stage, r.state(id).prevStage, r.state(id).checksWait.by, entries()], ['approve', 'needs-human', 'human', 1]);
++    h.host({ view: RUNNING, views: [{}] });
++    assert.match(r.job('merge', id).out, /NEXT: node factory\/bin\/job\.mjs merge /);
++    assert.deepEqual([r.state(id).waitingFor, r.state(id).checksWait.since, entries()], ['checks', since, 1], 'still pending: the same wait, no second comment');
++    h.host({ view: { mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ name: 'ci/lint', status: 'COMPLETED', conclusion: 'FAILURE' }, RUN] } });
++    r.job('merge', id);
++    let s = r.state(id);
++    assert.deepEqual([s.stage, s.waitingFor, s.prevStage, s.hostCheck.rule, s.checksWait], ['needs-human', 'host', 'approve', 'host-blocked', undefined]);
++    h.host({ view: RUNNING });
++    r.job('approve-human', id);
++    assert.deepEqual([r.state(id).stage, r.state(id).checksWait.by], ['approve', 'human']);
++    editJob(r, id, (j) => { j.checksWait.since = iso(Date.now() - 31 * 60000); });
++    let before = h.log().length;
++    r.job('merge', id);
++    s = r.state(id);
++    assert.doesNotMatch(h.log().slice(before), /pr checks/, 'a slice of 0 watches nothing');
++    assert.deepEqual([s.stage, s.waitingFor, s.hostCheck.rule], ['needs-human', 'host', 'host-slow-checks']);
++    assert.match(s.blockedReason, /^The host's checks are still running after \d+ minutes: ci\/test\. Next: Find out why the checks have not finished; once they pass, approve-human to retry\.$/);
++    r.job('approve-human', id);
++    assert.notEqual(r.state(id).checksWait.since, since, 'a new wait');
++    editJob(r, id, (j) => { j.checksWait.since = iso(Date.now() - 30 * 60000 + 5000); });
++    h.host({ view: RUNNING, checks: { hangMs: 60000 } });
++    before = h.log().length;
++    const started = Date.now();
++    r.job('merge', id);
++    assert.ok(Date.now() - started < 20000, `merge took ${Date.now() - started} ms`);
++    assert.match(h.log().slice(before), /pr checks 7 --required --watch --fail-fast --interval 15\n/);
++    assert.equal(r.state(id).hostCheck.rule, 'host-slow-checks');
++    h.host({ view: {} });
++    assert.match(r.job('approve-human', id).out, /Merged \(human\)/);
++    assert.equal(r.state(id).mergedBy, 'human');
++  } finally { r.cleanup(); }
++});
++
++test('host: a merge run whose job changed, or that finds another run, merges nothing (#211)', () => {
++  const inRepo = (drive) => { const r = makeRepo(); const h = makeHost(r); try { drive(r, h, toWait(r, h)); } finally { r.cleanup(); } };
++  inRepo((r, h, id) => {
++    for (const change of [(j) => { j.checksWait.since = iso(Date.now() - 60000); }, (j) => { j.stage = 'rejected'; }]) {
++      const s = r.state(id);
++      change(s);
++      const text = `${JSON.stringify(s, null, 2)}\n`;
++      h.host({ view: RUNNING, checks: { write: { file: join(r.root, 'factory', 'jobs', id, 'job.json'), text }, view: {} } });
++      const before = h.log().length;
++      const out = r.job('merge', id);
++      assert.equal(out.code, 0, out.out);
++      assert.match(out.out, /The job changed while merge was waiting; nothing was merged\./);
++      assert.equal(jobText(r, id, 'job.json'), text);
++      assert.doesNotMatch(h.log().slice(before), /pr merge/);
++      assert.equal(existsSync(lockFile(r, id)), false);
++    }
++  });
++  inRepo((r, h, id) => {
++    const at = iso(Date.now());
++    writeFileSync(lockFile(r, id), JSON.stringify({ pid: process.pid, at }));
++    const [job, lock, before] = [jobText(r, id, 'job.json'), readFileSync(lockFile(r, id), 'utf8'), h.log().length];
++    const out = r.job('merge', id);
++    assert.equal(out.code, 0, out.out);
++    assert.match(out.out, /^Another merge run is already waiting for this job's checks; nothing was done\./);
++    assert.equal(out.out.trim().split('\n').at(-1), `NEXT: another merge run is already waiting for this job's checks (started ${at}). Advance other jobs; run node factory/bin/job.mjs merge ${id} again once that run has ended.`);
++    assert.ok(!out.out.includes('NEXT: node factory/bin/job.mjs merge'));
++    assert.deepEqual([jobText(r, id, 'job.json'), readFileSync(lockFile(r, id), 'utf8')], [job, lock]);
++    assert.doesNotMatch(h.log().slice(before), /pr checks/);
++    writeFileSync(lockFile(r, id), JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, at }));
++    h.host({ view: RUNNING, checks: { view: {} } });
++    assert.match(r.job('merge', id).out, /Merged \(factory\)/, 'a dead run leaves a stale lock');
++    assert.match(h.log().slice(before), /pr checks/);
++    assert.equal(existsSync(lockFile(r, id)), false);
++  });
++  inRepo((r, h, id) => {
++    writeFileSync(lockFile(r, id), 'not json');
++    h.host({ view: RUNNING, checks: { view: {} } });
++    assert.match(r.job('merge', id).out, /Merged \(factory\)/);
++    assert.equal(existsSync(lockFile(r, id)), false);
++  });
++  inRepo((r, h, id) => {
++    assert.equal(r.job('block', id, '--reason', 'stop').code, 0);
++    const s = r.state(id);
++    assert.deepEqual([s.stage, s.waitingFor, s.prevStage, s.checksWait], ['needs-human', null, 'approve', undefined]);
++  });
++});
++
++test('host: a partly present waiting state is an ordinary approve job (#211)', () => {
++  const r = makeRepo();
++  const h = makeHost(r);
++  try {
++    const id = toApprove(r, 7, 'a.txt', 'a\n');
++    const approver = /NEXT: delegate to agent "factory-approver"/;
++    for (const checksWait of [undefined, null, [], { by: 'robot', since: iso(Date.now()) }]) {
++      editJob(r, id, (j) => Object.assign(j, { waitingFor: 'checks', checksWait }));
++      assert.match(r.job('next', id).out, approver, JSON.stringify(checksWait));
++      const queue = r.job('queue');
++      assert.equal(queue.code, 0, queue.out);
++      assert.match(JSON.parse(queue.out).running.find((j) => j.id === id).next, approver);
++      assert.ok(refuses(r, id, 'merge', id).includes(NOT_WAITING(id)));
++    }
++    editJob(r, id, (j) => Object.assign(j, { checksWait: { by: 'factory', since: iso(Date.now()) }, hostCheck: { blockers: null } }));
++    assert.match(r.job('next', id).out, /NEXT: node factory\/bin\/job\.mjs merge \S+ {3}\(the host's checks are still running: checks the host has not reported yet; each run waits up to 8 minutes, until \S+ at the latest\)/);
++    editJob(r, id, (j) => Object.assign(j, { checksWait: null }));
++    r.job('approve', id, '--decision', 'escalate', '--reason', 'look');
++    const s = r.state(id);
++    assert.deepEqual([s.stage, s.waitingFor, 'checksWait' in s], ['needs-human', 'approval', false]);
++  } finally { r.cleanup(); }
++});
+ 
+ test("job's own rules: the branch config's checks and slop run on top of main's, and a bad file is named (#32)", () => {
+   const r = makeRepo();

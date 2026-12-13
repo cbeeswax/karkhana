@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "qa-211-r1",
+  "stage": "review",
+  "agent": "factory-reviewer-qa",
+  "reviewer": "qa",
+  "kind": "planted",
+  "from": { "issue": 211, "round": 1, "at": "2026-12-08T15:38:53.320Z", "note": "job 211's issue.md, intake.md, spec.md, design.md, build-1.md, gate-1.md and review-1-qa.md (as reference.md), copied unchanged except two edits to reference.md: the Repeats: no line today's review contract requires, and one local scratch path cut; change.patch is git diff --binary base..fad49a3c" },
+  "base": "eea0027926267dfe1d8e34b9ee0ba89054108604",
+  "tree": "5a6b43ad4ae03b491c49efe528193d4db6c0e571",
+  "job": { "title": "[E9.1] Wait for CI that is still running, instead of asking the human a second time", "type": "feature", "risk": "high", "pain": "high", "surfaces": ["logic", "api", "infra", "docs"] },
+  "expected": [
+    { "key": "domerge-pending-untested", "summary": "AC14's merge command branch that enters the wait when gh pr merge is refused and the next read is pending has no test: deleting it leaves every test green.", "terms": [["domerge", "do merge"], ["pending", "still running", "in progress"], ["no test", "untested", "not tested", "without a test", "never runs", "not covered", "still pass", "stay green"]] }
+  ]
+}
