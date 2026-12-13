@@ -1,7 +1,7 @@
 // End-to-end tests of the job lifecycle against a real throwaway git repository, with GitHub off.
 // The tests run in SHARDS processes so they finish in parallel: this file is shard 0, and test/job-shard-<k>.test.mjs
-// imports it as shard k, so each process declares every SHARDS-th test. Running this file alone runs only shard 0, a
-// quarter of the job tests; to run them all, name this file and every test/job-shard-*.test.mjs file.
+// imports it as shard k, so each process declares every SHARDS-th test. Running this file alone runs only shard 0, one
+// shard of the job tests; to run them all, name this file and every test/job-shard-*.test.mjs file.
 import nodeTest, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -39,7 +39,21 @@ import {
 import { readCommitted, staleProblems } from '../bench/bench.mjs';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
 
-const SHARDS = 4;
+/**
+ * The job test shards for the names in a directory: `shards` is 1 (this file) plus each job-shard-<k>.test.mjs name,
+ * `missing` the names job-shard-1 to job-shard-<shards - 1> that are absent, and `extra` every other job-shard- name.
+ * A gap (files 1, 2 and 4) would leave one shard's tests running nowhere, so the guard test asserts both lists empty.
+ */
+function shardLayout(names) {
+  const shards = 1 + names.filter((name) => /^job-shard-\d+\.test\.mjs$/.test(name)).length;
+  const expected = Array.from({ length: shards - 1 }, (_, i) => `job-shard-${i + 1}.test.mjs`);
+  return {
+    shards,
+    missing: expected.filter((name) => !names.includes(name)),
+    extra: names.filter((name) => name.startsWith('job-shard-') && !expected.includes(name)),
+  };
+}
+const SHARDS = shardLayout(readdirSync(dirname(fileURLToPath(import.meta.url)))).shards;
 const rawShard = new URL(import.meta.url).searchParams.get('shard');
 if (rawShard !== null && !(/^[0-9]+$/.test(rawShard) && Number(rawShard) < SHARDS)) {
   throw new Error(`test/job.test.mjs: shard must be a whole number from 0 to ${SHARDS - 1}, got "${rawShard}".`);
@@ -136,14 +150,21 @@ function makeRepo(config = {}) {
 
 if (shard === 0) nodeTest('test harness: the job test shards are complete and each repository is a fresh copy', () => {
   const dir = dirname(fileURLToPath(import.meta.url));
-  const expected = Array.from({ length: SHARDS - 1 }, (_, i) => `job-shard-${i + 1}.test.mjs`);
-  const found = readdirSync(dir).filter((name) => name.startsWith('job-shard-'));
-  const missing = expected.filter((name) => !found.includes(name));
-  const extra = found.filter((name) => !expected.includes(name));
+  for (const [names, want] of [
+    [['job-shard-1.test.mjs', 'job-shard-2.test.mjs', 'job-shard-4.test.mjs'], { shards: 4, missing: ['job-shard-3.test.mjs'], extra: ['job-shard-4.test.mjs'] }],
+    [['job-shard-1.test.mjs', 'job-shard-x.test.mjs'], { shards: 2, missing: [], extra: ['job-shard-x.test.mjs'] }],
+    [['job-shard-01.test.mjs'], { shards: 2, missing: ['job-shard-1.test.mjs'], extra: ['job-shard-01.test.mjs'] }],
+    [['core.test.mjs', 'job.test.mjs'], { shards: 1, missing: [], extra: [] }],
+    [[], { shards: 1, missing: [], extra: [] }],
+  ]) assert.deepEqual(shardLayout(names), want, names.join(', '));
+  const { missing, extra } = shardLayout(readdirSync(dir));
   assert.deepEqual({ missing, extra }, { missing: [], extra: [] }, `shard files missing: ${missing.join(', ') || 'none'}; extra: ${extra.join(', ') || 'none'}`);
-  expected.forEach((name, i) => assert.ok(readFileSync(join(dir, name), 'utf8').includes(`import('./job.test.mjs?shard=${i + 1}')`), `${name} imports its own shard`));
+  for (let k = 1; k < SHARDS; k++) {
+    const name = `job-shard-${k}.test.mjs`;
+    assert.ok(readFileSync(join(dir, name), 'utf8').includes(`import('./job.test.mjs?shard=${k}')`), `${name} imports its own shard`);
+  }
   const href = pathToFileURL(fileURLToPath(new URL('job.test.mjs', import.meta.url))).href;
-  for (const raw of ['4', '']) {
+  for (const raw of [String(SHARDS), '']) {
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(`${href}?shard=${raw}`)});`], { encoding: 'utf8' });
     assert.notEqual(child.status, 0, `shard "${raw}" must not load`);
     assert.ok(child.stderr.includes(`test/job.test.mjs: shard must be a whole number from 0 to ${SHARDS - 1}, got "${raw}".`), child.stderr);
@@ -168,9 +189,17 @@ if (shard === 0) nodeTest('test harness: the job test shards are complete and ea
   }
 });
 
+/** Runs `create` and returns the new job's id with the output. create prints the id, so no `job list` launch is needed. */
+function createJob(r, ...args) {
+  const created = r.job('create', ...args);
+  assert.equal(created.code, 0, created.out);
+  const id = /^Created job (\S+) on branch /m.exec(created.out)?.[1];
+  assert.ok(id, `create printed no job id:\n${created.out}`);
+  return { id, out: created.out };
+}
+
 function toBuild(r, title, intake = ['--risk', 'low', '--surfaces', 'logic'], type = 'chore') {
-  assert.equal(r.job('create', ...(typeof title === 'number' ? [String(title)] : ['--title', title]), '--no-setup').code, 0);
-  const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+  const { id } = createJob(r, ...(typeof title === 'number' ? [String(title)] : ['--title', title]), '--no-setup');
   r.jobFile(id, 'intake.md', '# Intake\n');
   assert.equal(r.job('intake', id, '--decision', 'accept', '--type', type, ...intake, '--reason', 'fine').code, 0);
   if (r.state(id).stage === 'design') { r.jobFile(id, 'design.md', '# Design\n'); assert.equal(r.job('design-done', id).code, 0); }
@@ -2508,8 +2537,7 @@ test('a verdict its review contradicts, or a review that checked nothing, is ref
 test('intake and approve are refused until their agent has written its file', () => {
   const r = makeRepo();
   try {
-    r.job('create', '--title', 'No intake', '--no-setup');
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, '--title', 'No intake', '--no-setup').id;
     let before = jobText(r, id, 'job.json');
     const intake = r.job('intake', id, '--decision', 'accept', '--type', 'chore', '--risk', 'low', '--reason', 'fine');
     assert.equal(intake.code, 1);
@@ -2562,8 +2590,7 @@ test('design triggers: intake accept forces the design stage from the issue titl
   const url = (repo, n) => `https://example.invalid/${repo}/issues/${n}`;
   const accept = (n, issue, surfaces = 'logic', before = () => {}) => {
     h.host({ issue: { number: n, url: url('o/r', n), ...issue } });
-    assert.equal(r.job('create', String(n), '--no-setup').code, 0);
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, String(n), '--no-setup').id;
     before(id);
     r.jobFile(id, 'intake.md', '# Intake\n');
     const out = r.job('intake', id, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', surfaces, '--reason', 'fine');
@@ -2593,8 +2620,7 @@ test('design triggers: intake accept forces the design stage from the issue titl
     for (const { s } of [nine, ten]) assert.deepEqual(s.plan.designTriggers, [{ kind: 'surface', match: 'data', by: 'classification' }], s.id);
 
     // A local job has no URL, so nothing is removed and its title is read.
-    assert.equal(r.job('create', '--title', SCHEMA.title, '--body', SCHEMA.body, '--no-setup').code, 0);
-    const local = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const local = createJob(r, '--title', SCHEMA.title, '--body', SCHEMA.body, '--no-setup').id;
     assert.equal(r.state(local).url, null);
     r.jobFile(local, 'intake.md', '# Intake\n');
     assert.equal(r.job('intake', local, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', 'logic', '--reason', 'fine').code, 0);
@@ -2745,8 +2771,7 @@ test('commands refuse to run out of order', () => {
 test('intake can reject, and the queue reports free slots', () => {
   const r = makeRepo({ concurrency: 2 });
   try {
-    r.job('create', '--title', 'Bad idea', '--no-setup');
-    const id = JSON.parse(r.job('list', '--json').out)[0].id;
+    const id = createJob(r, '--title', 'Bad idea', '--no-setup').id;
     assert.equal(JSON.parse(r.job('queue').out).freeSlots, 1);
     r.job('intake', id, '--decision', 'reject', '--reason', 'out of scope');
     assert.equal(r.state(id).stage, 'rejected');
@@ -3634,8 +3659,7 @@ test('front page: intake accept reads the intake, else the issue, for the expect
   const r = makeRepo();
   try {
     const accept = (title, intake, type = 'docs') => {
-      assert.equal(r.job('create', '--title', title, '--no-setup').code, 0);
-      const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+      const id = createJob(r, '--title', title, '--no-setup').id;
       if (intake === null) mkdirSync(join(r.root, 'factory', 'jobs', id, 'intake.md'));
       else r.jobFile(id, 'intake.md', intake);
       const out = r.job('intake', id, '--decision', 'accept', '--type', type, '--risk', 'low', '--surfaces', 'docs', '--reason', 'fine');
@@ -3791,8 +3815,7 @@ test('role briefs: written with the full brief, printed by --role, and filled in
   try {
     const files = ['brief.md', ...BRIEF_ROLES.map((role) => `brief-${role}.md`)];
     const has = (id) => files.filter((f) => existsSync(join(r.root, 'factory', 'jobs', id, f)));
-    assert.equal(r.job('create', '--title', 'Role briefs', '--no-setup').code, 0);
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, '--title', 'Role briefs', '--no-setup').id;
     assert.deepEqual(has(id), files, 'before intake');
     r.jobFile(id, 'intake.md', '# Intake\n');
     assert.equal(r.job('intake', id, '--decision', 'accept', '--type', 'bug', '--risk', 'low', '--surfaces', 'logic', '--reason', 'ok').code, 0);
@@ -3823,8 +3846,7 @@ test('role briefs: written with the full brief, printed by --role, and filled in
 test('the kind of job decides the pipeline: a risky feature is designed first, a bug is not', () => {
   const r = makeRepo();
   try {
-    r.job('create', '--title', 'Add teams', '--no-setup');
-    const feature = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const feature = createJob(r, '--title', 'Add teams', '--no-setup').id;
     assert.equal(r.job('intake', feature, '--decision', 'accept', '--risk', 'low').code, 1, 'a type is required');
     r.jobFile(feature, 'intake.md', '# Intake\n');
     r.job('intake', feature, '--decision', 'accept', '--type', 'feature', '--risk', 'medium', '--surfaces', 'api', '--reason', 'ok');
@@ -3834,8 +3856,7 @@ test('the kind of job decides the pipeline: a risky feature is designed first, a
     assert.equal(r.job('design-done', feature).code, 0);
     assert.equal(r.state(feature).stage, 'spec');
 
-    r.job('create', '--title', 'Fix crash on empty list', '--no-setup');
-    const bug = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const bug = createJob(r, '--title', 'Fix crash on empty list', '--no-setup').id;
     r.jobFile(bug, 'intake.md', '# Intake\n');
     r.job('intake', bug, '--decision', 'accept', '--type', 'bug', '--risk', 'medium', '--surfaces', 'logic', '--reason', 'ok');
     assert.equal(r.state(bug).stage, 'spec', 'bugs skip design');
@@ -3982,8 +4003,7 @@ test('the gate requires a pull request description in the fixed format', () => {
 test('a job too big for one run goes to decompose, and its tickets are checked before filing', () => {
   const r = makeRepo();
   try {
-    r.job('create', '--title', 'Rebuild billing', '--no-setup');
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, '--title', 'Rebuild billing', '--no-setup').id;
     assert.match(r.job('intake', id, '--decision', 'split', '--reason', 'three separate pieces').out, /factory-decompose/);
     assert.equal(r.state(id).stage, 'decompose');
     assert.match(r.job('split', id).out, /tickets\.json is missing/);
@@ -4016,8 +4036,7 @@ const jobCount = (r) => JSON.parse(r.job('list', '--json').out).length;
 
 /** A local job decomposed and split into local tickets. Returns its id. */
 function splitLocally(r, title, tickets, beforeSplit = () => {}) {
-  assert.equal(r.job('create', '--title', title, '--no-setup').code, 0);
-  const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+  const id = createJob(r, '--title', title, '--no-setup').id;
   assert.equal(r.job('intake', id, '--decision', 'split', '--reason', 'separate pieces').code, 0);
   r.jobFile(id, 'tickets.json', JSON.stringify(tickets));
   beforeSplit(id);
@@ -6177,8 +6196,7 @@ test('memory: a lesson seen three times waits for a check, and draft, landed and
 test('memory: every refusal of the new lesson flags and actions leaves the memory alone (#152)', () => {
   const r = makeRepo();
   try {
-    assert.equal(r.job('create', '--title', 'A job to name', '--no-setup').code, 0);
-    const jobId = JSON.parse(r.job('list', '--json').out)[0].id;
+    const jobId = createJob(r, '--title', 'A job to name', '--no-setup').id;
     r.job('lesson', 'add', '--agents', 'builder', '--text', FORMAT_LESSON);
     r.job('lesson', 'seen', 'L1');
     r.job('lesson', 'seen', 'L1');
@@ -6390,8 +6408,7 @@ const withL2Row = (grill) => withLessonRow(grill).replace('| L1 | met |', '| L2 
 
 /** A job created and waiting at intake, with its intake.md written. */
 function atIntake(r, title) {
-  assert.equal(r.job('create', '--title', title, '--no-setup').code, 0);
-  const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+  const id = createJob(r, '--title', title, '--no-setup').id;
   r.jobFile(id, 'intake.md', '# Intake\n');
   return id;
 }
@@ -6469,9 +6486,7 @@ test('lesson set: a pre-scoped ticket and a tracker child are frozen at create, 
     assert.ok(broken.out.trim().startsWith(MEMORY_UNREADABLE), broken.out);
     assert.deepEqual([readdirSync(jobsDir), r.g('worktree', 'list')], [folders, worktrees], 'nothing claimed');
     writeFileSync(memoryPath(r), memory);
-    const api = r.job('create', '--parent', parent, '--ticket', 'api', '--no-setup');
-    assert.equal(api.code, 0, api.out);
-    const child = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const child = createJob(r, '--parent', parent, '--ticket', 'api', '--no-setup').id;
     assert.equal(r.state(child).stage, 'spec');
     assertFrozen(r, child, { type: 'bug', surfaces: ['logic'] }, ['L1']);
 
@@ -6701,8 +6716,7 @@ test('memory: learned saves the job and warns, with exit 0, when lessons.json ca
 function pendingJobs(r, count, from = 1) {
   const ids = [];
   for (let i = from; i < from + count; i++) {
-    assert.equal(r.job('create', '--title', `Batch job ${i}`, '--no-setup').code, 0);
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, '--title', `Batch job ${i}`, '--no-setup').id;
     assert.equal(r.job('reject', id, '--reason', 'not needed').code, 0);
     const s = r.state(id);
     s.learn = 'pending';
@@ -7882,9 +7896,7 @@ const pointing = (r, id) => BRIEF_FILES.filter((f) => linesOf(readFileSync(jobPa
 const noteLines = (out) => linesOf(out).filter((l) => l.startsWith('atlas.md not written') || l.startsWith('An earlier atlas.md'));
 /** Creates a job in `r` and returns its id and create's output. */
 function atlasJob(r) {
-  const created = r.job('create', '--title', 'Atlas delivery', '--no-setup');
-  assert.equal(created.code, 0, created.out);
-  return { id: JSON.parse(r.job('list', '--json').out).at(-1).id, out: created.out };
+  return createJob(r, '--title', 'Atlas delivery', '--no-setup');
 }
 /** Runs intake on job `id` (accept), as the role-briefs test does. */
 function atlasIntake(r, id) {
@@ -8219,9 +8231,7 @@ const notesReport = (out) => linesOf(out).filter((l) => l.startsWith('notes.md n
 const notesMd = (r, id) => linesOf(readFileSync(jobPath(r, id, 'notes.md'), 'utf8'));
 /** Creates a job in `r` and returns its id and create's output. */
 function notesJob(r, ...extra) {
-  const created = r.job('create', '--title', 'Notes delivery', ...extra, '--no-setup');
-  assert.equal(created.code, 0, created.out);
-  return { id: JSON.parse(r.job('list', '--json').out).at(-1).id, out: created.out };
+  return createJob(r, '--title', 'Notes delivery', ...extra, '--no-setup');
 }
 
 test('create writes notes.md with the fresh notes and points the four role briefs and brief.md to it (#324 AC17)', () => {
@@ -8249,9 +8259,7 @@ test('notes.md ranks the notes whose topic words are in the title and issue firs
   try {
     const dayEarlier = new Date(Date.parse(NOTES_NOW) - 86_400_000).toISOString();
     writeNotes(r, notesStore(deliveredNote('N1', 'git/log', NOTES_NOW), deliveredNote('N2', 'mermaid/edge-text', dayEarlier)));
-    const created = r.job('create', '--title', 'Diagram fix', '--body', 'The mermaid edge text is cut', '--no-setup');
-    assert.equal(created.code, 0, created.out);
-    const id = JSON.parse(r.job('list', '--json').out).at(-1).id;
+    const id = createJob(r, '--title', 'Diagram fix', '--body', 'The mermaid edge text is cut', '--no-setup').id;
     const notes = notesMd(r, id);
     const [n2, n1] = [notes.indexOf('## N2 `mermaid/edge-text`'), notes.indexOf('## N1 `git/log`')];
     assert.ok(n2 > 0 && n1 > n2, notes.join('\n'));
@@ -8612,8 +8620,7 @@ const mustFixItems = (text) => text.split('\n## Must fix\n\n')[1].split('\n\n')[
 test('a new job records attribution with no exempt head, directly after pr (#105 AC10)', () => {
   const r = makeRepo();
   try {
-    assert.equal(r.job('create', '--title', 'Attribute it', '--no-setup').code, 0);
-    const s = r.state(JSON.parse(r.job('list', '--json').out).at(-1).id);
+    const s = r.state(createJob(r, '--title', 'Attribute it', '--no-setup').id);
     assert.deepEqual(s.attribution, { exemptHead: null });
     const keys = Object.keys(s);
     assert.deepEqual(keys.slice(keys.indexOf('pr'), keys.indexOf('pr') + 3), ['pr', 'attribution', 'createdAt']);
