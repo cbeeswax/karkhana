@@ -13,6 +13,7 @@ import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
   adfToText,
   hostChoice,
+  pickTransition,
   trustedComment,
 } from '../factory/lib/core.mjs';
 
@@ -404,9 +405,9 @@ test('jira: without the account it is disabled and calls nothing, and writes are
   const r = withJira([{ status: 200, body: {} }], (t) => {
     assert.deepEqual([t.name, t.enabled], ['jira', true]);
     assert.deepEqual(Object.keys(t).sort(), ['enabled', 'name', ...TRACKER_METHODS].sort());
-    return ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
+    return ['create', 'edit'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
   });
-  assert.deepEqual(r.value, ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => `${m} is not supported on Jira yet`));
+  assert.deepEqual(r.value, ['create', 'edit'].map((m) => `${m} is not supported on Jira yet`));
   assert.deepEqual(r.log, []);
 });
 
@@ -420,7 +421,7 @@ test('jira: hostChoice accepts tracker.type jira only with a usable tracker.jira
   assert.deepEqual(choice({ baseUrl: `https://${PLANTED_EMAIL.replace('@', '%40')}:${PLANTED_TOKEN}@example.atlassian.net`, project: 'PROJ' }).problems, [url('a URL with a user or password')]);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'proj' }).problems, ['tracker.jira.project must be a Jira project key such as PROJ (it is "proj").']);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', jql: 'labels = x ORDER BY created' }).problems, ['tracker.jira.jql must be null or one line of JQL of at most 1000 characters, without ORDER BY (it is "labels = x ORDER BY created").']);
-  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project, jql and trusted. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project, jql, trusted and transitions. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
   assert.throws(() => openTracker({ tracker: { type: 'jira' } }), { message: 'tracker.jira must be an object with baseUrl and project when tracker.type is jira.' });
 });
 
@@ -462,6 +463,56 @@ test('trustedComment: on Jira only listed account ids, and nothing when none are
   assert.deepEqual([trustedComment({ role: 'MEMBER' }, gh), trustedComment({ role: 'NONE' }, gh), trustedComment({ role: 'MEMBER' }, { tracker: { trusted: [] } })], [true, false, false]);
   for (const odd of [[null, gh], [ann, null], [ann, {}], ['x', gh]]) assert.equal(trustedComment(...odd), false);
   assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', trusted: ['ok', 'not ok'] } } }).problems, ['tracker.jira.trusted must be a list of Jira account ids, such as ["5b10ac8d82e05b22cc7d4ef5"] (it is ["ok","not ok"]).']);
+});
+
+const TRANSITIONS = { status: 200, body: { transitions: [
+  { id: '11', name: 'Start progress', to: { statusCategory: { key: 'indeterminate' } } },
+  { id: '21', name: 'Reopen issue', to: { statusCategory: { key: 'new' } } },
+  { id: '31', name: 'Done', to: { statusCategory: { key: 'done' } } },
+] } };
+
+test('jira: labels are Jira labels changed in place, and ensureLabel does nothing (#376)', () => {
+  const r = withJira([{ status: 204, body: null }], (t) => { t.addLabel('PROJ-7', 'factory:running'); t.removeLabel('PROJ-7', 'factory'); t.ensureLabel('factory:needs-human'); });
+  assert.equal(r.threw, null);
+  assert.deepEqual(r.log, [
+    { method: 'PUT', url: `${JIRA_SITE}/rest/api/3/issue/PROJ-7`, body: { update: { labels: [{ add: 'factory:running' }] } } },
+    { method: 'PUT', url: `${JIRA_SITE}/rest/api/3/issue/PROJ-7`, body: { update: { labels: [{ remove: 'factory' }] } } },
+  ]);
+  assert.equal(withJira([{ status: 400, body: {} }], (t) => t.addLabel('PROJ-7', 'x')).threw, null, 'a failed label change is not thrown, as with gh');
+});
+
+test('jira: reopen sends the configured transition, then the comment, and names what is available when it is missing (#376)', () => {
+  const cfg = (transitions) => ({ ...JIRA_CFG, tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', ...(transitions ? { transitions } : {}) } } });
+  const r = withJira([TRANSITIONS, { status: 204, body: null }, { status: 201, body: {} }], (t) => t.reopen('PROJ-7', 'Again'), { cfg: cfg({ reopen: 'reopen issue' }) });
+  assert.equal(r.threw, null);
+  assert.deepEqual(r.log.map((q) => [q.method, q.url.slice(JIRA_SITE.length), q.body ?? null]), [
+    ['GET', '/rest/api/3/issue/PROJ-7/transitions', null],
+    ['POST', '/rest/api/3/issue/PROJ-7/transitions', { transition: { id: '21' } }],
+    ['POST', '/rest/api/3/issue/PROJ-7/comment', { body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Again' }] }] } }],
+  ]);
+  const unnamed = withJira([TRANSITIONS, { status: 204, body: null }], (t) => t.reopen('PROJ-7', 'x'), { cfg: cfg(null) });
+  assert.deepEqual(unnamed.log[1].body, { transition: { id: '11' } }, 'with no name, the first transition out of Done');
+  const missing = withJira([TRANSITIONS], (t) => t.reopen('PROJ-7', 'x'), { cfg: cfg({ reopen: 'Back to work' }) });
+  assert.ok(missing.threw instanceof HostError);
+  assert.equal(missing.threw.err, 'Jira PROJ-7: No Jira transition named "Back to work" is available for this issue (available: "Start progress", "Reopen issue", "Done").');
+  assert.equal(missing.log.length, 1, 'nothing is sent when no transition fits');
+  assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', transitions: { reopen: 'Reopen', done: null } } } }).problems, []);
+  assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', transitions: { close: 'Done' } } } }).problems, ['tracker.jira.transitions must be an object with reopen and done, each null or a transition name of at most 100 characters (it is {"close":"Done"}).']);
+});
+
+test('pickTransition matches a name exactly first, then ignoring case, else by target category (#376)', () => {
+  const offered = TRANSITIONS.body.transitions;
+  assert.deepEqual(pickTransition(offered, { name: 'Done' }), { id: '31', name: 'Done' });
+  assert.deepEqual(pickTransition(offered, { name: '  done ' }), { id: '31', name: 'Done' });
+  const twins = [{ id: 1, name: 'done', to: {} }, { id: 2, name: 'Done', to: {} }];
+  assert.deepEqual(pickTransition(twins, { name: 'Done' }), { id: '2', name: 'Done' }, 'an exact match wins over a case match');
+  assert.deepEqual(pickTransition(offered, { toDone: true }), { id: '31', name: 'Done' });
+  assert.deepEqual(pickTransition(offered, {}), { id: '11', name: 'Start progress' });
+  assert.deepEqual(pickTransition(offered, { name: 'Close' }), { problem: 'No Jira transition named "Close" is available for this issue (available: "Start progress", "Reopen issue", "Done").' });
+  for (const none of [[], null, 'x', [null, { id: {}, name: 'x' }]]) {
+    assert.deepEqual(pickTransition(none, { toDone: true }), { problem: 'No Jira transition to a status in the Done category is available for this issue (available: none).' }, JSON.stringify(none));
+  }
+  assert.deepEqual(pickTransition([{ id: '5', name: 'Odd' }], { toDone: false }), { problem: 'No Jira transition to a status outside the Done category is available for this issue (available: "Odd").' }, 'a transition with no target category is never guessed');
 });
 
 test('adfToText keeps the words and lines of an ADF description, and never throws (#374)', () => {

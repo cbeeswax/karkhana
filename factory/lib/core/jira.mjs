@@ -8,13 +8,15 @@ const PROJECT_KEY = /^[A-Z][A-Z0-9_]*$/;
 // A Jira Cloud account id: 24 hex characters, or a numeric prefix, a colon and a UUID (712020:...).
 const ACCOUNT_ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const JQL_MAX = 1000;
+const TRANSITION_MAX = 100;
 const ORDER_BY = /\border\s+by\b/i;
 
 /**
  * What is wrong with `tracker.jira` for tracker.type jira: { baseUrl, project, jql? }. baseUrl is the site's https
  * address with no user, password, query or fragment, so no credential can sit in the config; project is a Jira project
  * key; jql, when set, replaces the default filter for ready tickets and may not sort (the adapter adds ORDER BY);
- * trusted lists the account ids whose ticket comments the factory acts on (trustedComment). [] when usable.
+ * trusted lists the account ids whose ticket comments the factory acts on (trustedComment); transitions names the
+ * workflow transitions to reopen a ticket and to finish it ({ reopen?, done? }, pickTransition). [] when usable.
  */
 export function jiraConfigProblems(tracker) {
   const jira = isPlain(tracker) ? tracker.jira : undefined;
@@ -38,8 +40,14 @@ export function jiraConfigProblems(tracker) {
   if (jira.trusted !== undefined && !(Array.isArray(jira.trusted) && jira.trusted.every((id) => typeof id === 'string' && ACCOUNT_ID.test(id)))) {
     problems.push(`tracker.jira.trusted must be a list of Jira account ids, such as ["5b10ac8d82e05b22cc7d4ef5"] (it is ${shown(jira.trusted)}).`);
   }
+  if (jira.transitions !== undefined) {
+    const t = jira.transitions;
+    const ok = isPlain(t) && Object.keys(t).every((k) => ['reopen', 'done'].includes(k))
+      && Object.values(t).every((v) => v === null || (typeof v === 'string' && v.trim() && v.length <= TRANSITION_MAX && v.search(LINE_BREAKERS) < 0));
+    if (!ok) problems.push(`tracker.jira.transitions must be an object with reopen and done, each null or a transition name of at most ${TRANSITION_MAX} characters (it is ${shown(t)}).`);
+  }
   for (const key of Object.keys(jira)) {
-    if (!['baseUrl', 'project', 'jql', 'trusted'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project, jql and trusted. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
+    if (!['baseUrl', 'project', 'jql', 'trusted', 'transitions'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project, jql, trusted and transitions. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
   }
   return problems;
 }
@@ -219,4 +227,27 @@ export function markdownToAdf(markdown) {
   }
   flush();
   return { type: 'doc', version: 1, content: content.length ? content : [{ type: 'paragraph', content: [] }] };
+}
+
+/**
+ * The workflow transition to send, from the ones Jira offers an issue now (GET .../transitions: [{ id, name, to }]).
+ * With a configured `name`, the one whose name matches it, compared after trimming and ignoring letter case (Jira shows
+ * names as the workflow's author typed them; an exact match wins over one that differs only in case). With no name, the
+ * first that leads to a status in the Done category when `toDone`, else the first that leads outside it. Returns
+ * { id, name }, or { problem } naming what was wanted and every transition available. Never throws.
+ */
+export function pickTransition(available, { name = null, toDone = false } = {}) {
+  const list = (Array.isArray(available) ? available : []).filter((t) => isPlain(t) && (typeof t.id === 'string' || Number.isInteger(t.id)) && typeof t.name === 'string');
+  const names = list.length ? list.map((t) => JSON.stringify(t.name)).join(', ') : 'none';
+  const wanted = typeof name === 'string' && name.trim() ? name.trim() : null;
+  let hit;
+  if (wanted) {
+    hit = list.find((t) => t.name.trim() === wanted) ?? list.find((t) => t.name.trim().toLowerCase() === wanted.toLowerCase());
+  } else {
+    const category = (t) => (isPlain(t.to) && isPlain(t.to.statusCategory) ? t.to.statusCategory.key : null);
+    hit = list.find((t) => (category(t) === 'done') === toDone && category(t) !== null);
+  }
+  if (hit) return { id: String(hit.id), name: hit.name };
+  const what = wanted ? `named ${JSON.stringify(wanted)}` : `to a status ${toDone ? 'in' : 'outside'} the Done category`;
+  return { problem: `No Jira transition ${what} is available for this issue (available: ${names}).` };
 }

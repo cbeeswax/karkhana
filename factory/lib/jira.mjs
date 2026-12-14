@@ -2,13 +2,15 @@
 // through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
 // for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
 // from the environment, and no error message repeats either. This adapter reads tickets and their comments and posts
-// comments; labels, transitions and new tickets are not supported yet and throw a HostError.
+// comments, sets the factory's labels as Jira labels and reopens through a workflow transition; new tickets are not
+// supported yet and throw a HostError.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   adfToText,
   jiraQueries,
   markdownToAdf,
+  pickTransition,
 } from './core.mjs';
 import { HostError } from './hosts.mjs';
 
@@ -18,7 +20,7 @@ const REQUEST = fileURLToPath(new URL('./jira-request.mjs', import.meta.url));
 const PAGE = 100;
 const PAGES_MAX = 50;
 const DETAIL_MAX = 200;
-const WRITES = ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'];
+const WRITES = ['create', 'edit'];
 const SOURCE_FIELDS = ['description', 'status'];
 const TICKET_FIELDS = ['summary', 'description', 'labels'];
 
@@ -80,6 +82,15 @@ export function jiraTracker(cfg, env = process.env) {
   const keyPath = (id) => `/rest/api/3/issue/${encodeURIComponent(String(id))}`;
   const issuePath = (id, fields) => `${keyPath(id)}?fields=${fields.join(',')}`;
 
+  const quiet = (fn) => { try { fn(); } catch (e) { if (!(e instanceof HostError)) throw e; } };
+  /** Sends the transition pickTransition chooses from those the issue offers now; throws a HostError when none fits. */
+  function transition(id, want) {
+    const offered = call('GET', `${keyPath(id)}/transitions`);
+    const pick = pickTransition(offered?.transitions, want);
+    if (pick.problem) fail(`Jira ${id}: ${pick.problem}`);
+    call('POST', `${keyPath(id)}/transitions`, { transition: { id: pick.id } });
+  }
+
   const tracker = {
     name: 'jira',
     enabled,
@@ -110,6 +121,17 @@ export function jiraTracker(cfg, env = process.env) {
       } catch (e) {
         if (!(e instanceof HostError)) throw e;
       }
+    },
+    // The factory's labels are Jira labels, changed in place; as with gh, a failure is not thrown.
+    addLabel: (id, name) => quiet(() => call('PUT', keyPath(id), { update: { labels: [{ add: name }] } })),
+    removeLabel: (id, name) => quiet(() => call('PUT', keyPath(id), { update: { labels: [{ remove: name }] } })),
+    // A Jira label exists once an issue carries it: there is nothing to create.
+    ensureLabel: () => {},
+    // Back to an open status through the workflow transition tracker.jira.transitions.reopen names (or, with none
+    // named, the first that leads outside Done), then the comment. A missing transition throws, naming what is available.
+    reopen: (id, comment) => {
+      transition(id, { name: jira.transitions?.reopen ?? null, toDone: false });
+      tracker.comment(id, comment);
     },
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
