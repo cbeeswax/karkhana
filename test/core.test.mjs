@@ -219,6 +219,8 @@ import {
   mergeMessage,
   mergedAt,
   missingBoundaryProbes,
+  missingBudgetBasis,
+  missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
   missingIoTrace,
@@ -22734,4 +22736,19 @@ test('coordinator: worker tokens, permissions by stage, model and label, and the
     'coordinator.workers.bad name has an unknown key "role"; it takes tokenSha256, stages, models and labels.',
   ]);
   assert.deepEqual(coordinatorConfigProblems({ coordinator: { workers: {} } }), ['coordinator.workers must map each worker name to { tokenSha256, stages, models, labels }.']);
+});
+
+test('missingBudgetBasis refuses a line that counts the diff budget with slop.ignorePaths, outside code blocks only (lesson L3)', () => {
+  const spec = ['The diff budget leaves out slop.ignorePaths.', '```', 'maxDiffLines minus ignorePaths', '```', 'The line budget leaves out slop.generated paths.'].join('\n');
+  const { problems } = missingBudgetBasis(spec);
+  assert.deepEqual(problems.map((p) => p.rule), ['budget-basis']);
+  assert.match(problems[0].message, /^Line 1 counts the diff budget with slop\.ignorePaths/);
+  assert.deepEqual(missingBudgetBasis(null).problems, []);
+});
+
+test('missingClosedSpans refuses a criterion line whose code span is not closed on that line, pairing runs by length (lesson L37)', () => {
+  const spec = ['## Acceptance criteria', '- [ ] AC1: prints `a', 'b` and stops', '- [ ] AC2: ``x ` y`` and `z`', '- [ ] AC3: ``open` only', 'Prose with a lone ` is not a criterion.'].join('\n');
+  const { problems } = missingClosedSpans(spec);
+  assert.deepEqual(problems.map((p) => p.message.slice(0, 13)), ['AC1 (line 2) ', 'AC3 (line 5) ']);
+  assert.deepEqual(missingClosedSpans(42).problems, []);
 });

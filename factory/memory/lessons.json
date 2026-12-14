@@ -40,13 +40,13 @@
     "createdAt": "2026-12-03T05:22:29.125Z",
     "updatedAt": "2026-12-13T09:56:34.783Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "missingBudgetBasis in factory/lib/core.mjs, run by spec-done: a spec.md sentence that names slop.ignorePaths together with the diff budget (maxDiffLines, diff budget, line budget) is refused with 'the diff budget counts every changed file except slop.generated paths; slop.ignorePaths only exempts files from slop rules. Count the budget as scanDiff does.' A sentence naming slop.generated passes.",
       "issue": 290,
       "filedAt": "2026-12-10T09:57:49.919Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingBudgetBasis in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:04:04.422Z",
       "since": "2026-12-10T09:57:13.434Z"
     },
     "seenAt": "2026-12-13T09:56:34.783Z"
@@ -623,13 +623,13 @@
     "createdAt": "2026-12-06T14:29:35.901Z",
     "updatedAt": "2026-12-10T09:57:00.631Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec.md in which a criterion line (- [ ] ACn) holds a code span that opens but does not close on that line, pairing backtick runs by length as spanRanges in factory/lib/core.mjs does, naming the line: a backslash-n decoded to a real line break splits a JS literal across two lines (job 243 AC18). Add the check beside specCriteria in factory/lib/core.mjs and call it from the spec-done problems in factory/bin/job.mjs.",
       "issue": 262,
       "filedAt": "2026-12-09T09:38:00.997Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingClosedSpans in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:04:04.547Z",
       "since": "2026-12-09T09:37:57.442Z"
     }
   },
@@ -2658,13 +2658,13 @@
     "createdAt": "2026-12-10T19:58:14.037Z",
     "updatedAt": "2026-12-13T09:56:56.901Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "gate-check",
       "draft": "gate-check: recordVerdict in factory/bin/job.mjs refuses a review, as it refuses an empty 'What I checked', when unbackedRunClaims({ document: 'review', text, checks }) in factory/lib/core.mjs returns any item; the refusal names each line and asks for the count, exit code or printed line of the reviewer's own run (RUN_EVIDENCE), and the reviewer is run again. Add one sentence giving that evidence form to factory/REVIEW_CONTRACT.md beside the narrow re-run rule.",
       "issue": 309,
       "filedAt": "2026-12-10T19:59:58.829Z",
-      "check": null,
-      "landedAt": null,
+      "check": "verdict in factory/bin/job.mjs refuses a review whose What I checked has an unbackedRunClaims line",
+      "landedAt": "2026-12-14T15:04:04.301Z",
       "since": "2026-12-10T19:58:24.014Z"
     },
     "seenAt": "2026-12-13T09:56:56.901Z"

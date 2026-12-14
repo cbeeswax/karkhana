@@ -7444,7 +7444,7 @@ test('run claims: the base check records nothing new (#243 AC19)', () => {
   } finally { r.cleanup(); }
 });
 
-test('run claims: verdict judges a reviewer\'s first accepted review in a round, and only counts (#243 AC20)', () => {
+test('run claims: verdict refuses a review whose run claim shows no run, and accepts it once the claim shows one (#243 AC20, lesson L117)', () => {
   const r = makeRepo();
   try {
     const id = toBuild(r, 'Review claims');
@@ -7459,10 +7459,15 @@ test('run claims: verdict judges a reviewer\'s first accepted review in a round,
 
     r.jobFile(id, 'review-1-code.md', `# Review, round 1: PASS\n\n${checked}The gate ran \`node check.js\` and it passed.\n`);
     let out = r.job('verdict', id, 'code', 'pass');
-    assert.equal(out.code, 0);
-    assert.match(out.out, /Recorded code: pass\. Waiting on: qa\./);
+    assert.equal(out.code, 1, 'an unbacked run claim refuses the review');
+    assert.match(out.err + out.out, /line 4 claims a command ran: give the count, the exit code or a printed line/);
     const claim = ['review-run-claim-unbacked', 'review', 1, 'code: 1 claim, line 4'];
     assert.deepEqual(sloppyOf(r, id), [refused, claim]);
+
+    r.jobFile(id, 'review-1-code.md', `# Review, round 1: PASS\n\n## What I checked\nRan \`node other.js\`: exit code 0.\nThe gate ran \`node check.js\` and it passed.\n`);
+    out = r.job('verdict', id, 'code', 'pass');
+    assert.equal(out.code, 0);
+    assert.match(out.out, /Recorded code: pass\. Waiting on: qa\./);
 
     out = r.job('verdict', id, 'code', 'pass');
     assert.equal(out.code, 0);

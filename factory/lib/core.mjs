@@ -270,6 +270,8 @@ export {
   ioTraceSteps,
   knownGapsPath,
   missingBoundaryProbes,
+  missingBudgetBasis,
+  missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
   missingIoTrace,

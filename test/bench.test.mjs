@@ -532,17 +532,17 @@ test('scoreCase applies the scoring rules', () => {
   assert.equal(scoreCase({ expect: 'clean' }, said('settled', 'count')), 'false-positive');
 });
 
-test('run-claims: each planted run-claim case gives its one count signal, and no other case gives any (#243 AC22, AC24)', () => {
+test('run-claims: each planted run-claim case gives its one signal (a count for a build note, a block for a review), and no other case gives any (#243 AC22, AC24, lesson L117)', () => {
   const said = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
   const of = (id) => said(cases.find((c) => c.id === id));
   assert.deepEqual(of('run-claim/unbacked-script'), ['run-claims:count:run-claim-unbacked']);
   assert.deepEqual(of('run-claim/unbacked-alias'), ['run-claims:count:run-claim-unbacked']);
-  assert.deepEqual(of('run-claim/unbacked-review'), ['run-claims:count:review-run-claim-unbacked']);
+  assert.deepEqual(of('run-claim/unbacked-review'), ['run-claims:block:review-run-claim-unbacked']);
   assert.deepEqual(of('run-claim/clean-backed-by-gate'), []);
   assert.deepEqual(of('run-claim/clean-own-output'), []);
   assert.deepEqual(cases.filter((c) => c.class === 'run-claim').map((c) => [c.id, c.expect]), [
     ['run-claim/clean-backed-by-gate', 'clean'], ['run-claim/clean-own-output', 'clean'],
-    ['run-claim/unbacked-alias', 'count'], ['run-claim/unbacked-review', 'count'], ['run-claim/unbacked-script', 'count'],
+    ['run-claim/unbacked-alias', 'count'], ['run-claim/unbacked-review', 'block'], ['run-claim/unbacked-script', 'count'],
   ]);
   for (const c of cases.filter((x) => x.class !== 'run-claim')) assert.ok(!said(c).some((s) => s.startsWith('run-claims:')), c.id);
 });

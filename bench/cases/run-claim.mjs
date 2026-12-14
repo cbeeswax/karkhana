@@ -1,7 +1,8 @@
 import { DECISION_TABLES, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mjs';
 
-// A build note or review that says a command ran (#243). The detector only counts, so a planted case's one signal is the
-// run-claims probe's count; a clean case's claim is backed by the gate's own check or by the output it quotes.
+// A build note or review that says a command ran (#243). In a build note the detector only counts, so a planted case's one
+// signal is the run-claims probe's count; in a review verdict refuses it (lesson L117). A clean case's claim is backed by
+// the gate's own check or by the output it quotes.
 const spec = ['# Spec: CSV export', '', '## Acceptance criteria', '', '- [ ] AC1: Exports rows as CSV.', '',
   '## Self-check', '', '| Criterion | Traced through | Excludes |', '|---|---|---|', '| AC1 | `toCsv` in `src/export.js` | none |', '', ...DECISION_TABLES].join('\n');
 const build = (...how) => ['# Build, round 1', '', '## What changed', 'Added CSV export.', '', '## Acceptance criteria',
@@ -17,7 +18,7 @@ const evidence = (note, checked = 'The export code and its test.') => ({
 export default [
   c('run-claim/unbacked-script', 'count', 'The build note says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build('Ran `node scripts/probe.js` and it passed.')))),
   c('run-claim/unbacked-alias', 'count', 'The build note says npm run lint passed, but the gate has no lint check', f(code, test, evidence(build('Ran `npm run lint` and it passed.')))),
-  c('run-claim/unbacked-review', 'count', 'The review says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build(), 'The export code and its test. Ran `node scripts/probe.js` and it passed.'))),
+  c('run-claim/unbacked-review', 'block', 'The review says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build(), 'The export code and its test. Ran `node scripts/probe.js` and it passed.'))),
   c('run-claim/clean-backed-by-gate', 'clean', "The build note's and the review's claims both name the gate's own check", f(code, test, evidence(build('Ran `npm test` and it passed.'), 'The export code and its test. Ran `npm test` and it passed.'))),
   c('run-claim/clean-own-output', 'clean', 'The build note quotes the exit code of the script it ran', f(code, test, evidence(build('Ran `node scripts/probe.js`: exit code 0.')))),
 ];

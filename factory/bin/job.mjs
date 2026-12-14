@@ -139,6 +139,8 @@ import {
   mergeLockHeld,
   mergeMessage,
   missingBoundaryProbes,
+  missingBudgetBasis,
+  missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
   missingIoTrace,
@@ -1601,6 +1603,8 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Decision tables', lesson: 'L41', scope: 'every spec with acceptance criteria', ...missingDecisionTables(spec) },
     { title: 'Known gaps', lesson: 'L119', scope: 'every spec, when probes.knownGaps names a file with a ## Known gaps heading', ...missingKnownGaps({ spec, design: knownGapsText(job) }, cfg) },
     { title: 'Root cause', key: 'root-cause', scope: 'bug jobs', ...missingRootCause(spec, job.type) },
+    { title: 'Budget basis', lesson: 'L3', scope: 'every spec', ...missingBudgetBasis(spec) },
+    { title: 'Closed code spans', lesson: 'L37', scope: 'every spec with acceptance criteria', ...missingClosedSpans(spec) },
   ].filter((c) => c.problems.length);
   if (failed.length) {
     const file = writeProbes(job, failed);
@@ -2510,8 +2514,9 @@ commands.verdict = ({ _, flags }) => {
   if (refused.length) refuseSloppy(job, detectedSloppy('verdict', { reviewer: name, problems: refused }), `${file} cannot be recorded as ${verdict}:\n${refused.map((p) => `- ${p.message}`).join('\n')}\nRe-run the ${name} reviewer, or record the verdict its file states.`);
   // Only a reviewer's first accepted file in a round is judged: a repeated verdict would count the same file again.
   if (!Object.hasOwn(job.verdicts?.[job.round] ?? {}, name)) {
+    // A claim that a run happened, with nothing behind it, is refused like an empty "What I checked" (lesson L117).
     const claims = unbackedRunClaims({ document: 'review', text, checks: job.lastGate?.checks ?? null });
-    recordSloppy(job, detectedSloppy('run-claims', { document: 'review', reviewer: name, claims }));
+    if (claims.length) refuseSloppy(job, detectedSloppy('run-claims', { document: 'review', reviewer: name, claims }), `${file} cannot be recorded: its "What I checked" says something ran with nothing to show it did:\n${claims.map((c) => `- line ${c.line} claims ${c.kind === 'tests' ? 'tests' : 'a command'} ran: give the count, the exit code or a printed line of your own run in the same item, or a fenced block of its output right after it`).join('\n')}\nRe-run the ${name} reviewer.`);
     const head = job.lastGate?.head;
     if (typeof head === 'string' && !job.lastGate.conflict) {
       const tree = gitRaw(['ls-tree', '-r', '-z', '--full-tree', '--name-only', head]);

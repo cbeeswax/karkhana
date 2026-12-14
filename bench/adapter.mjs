@@ -50,6 +50,8 @@ import {
   markSeen,
   mergeConfig,
   missingBoundaryProbes,
+  missingBudgetBasis,
+  missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
   missingIoTrace,
@@ -158,7 +160,7 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       : [];
     const evidence = [...noteProblems];
     if (fixture.spec !== undefined) {
-      for (const p of [...missingBoundaryProbes(fixture.spec, cfg, callerSources(fixture.blobs, cfg)).problems, ...missingIoTrace(fixture.spec, cfg).problems, ...missingSelfCheck(fixture.spec).problems, ...missingTestImpact(fixture.spec, cfg).problems, ...missingTestPlan(fixture.spec).problems, ...missingNullSafety(fixture.spec, cfg).problems, ...missingDocImpact(fixture.spec, cfg).problems, ...missingDecisionTables(fixture.spec).problems, ...missingKnownGaps({ spec: fixture.spec, design: knownGapsBlob(fixture.blobs, cfg) }, cfg).problems, ...missingRootCause(fixture.spec, fixture.job.type).problems]) signals.push({ probe: 'spec', outcome: 'block', rule: p.rule });
+      for (const p of [...missingBoundaryProbes(fixture.spec, cfg, callerSources(fixture.blobs, cfg)).problems, ...missingIoTrace(fixture.spec, cfg).problems, ...missingSelfCheck(fixture.spec).problems, ...missingTestImpact(fixture.spec, cfg).problems, ...missingTestPlan(fixture.spec).problems, ...missingNullSafety(fixture.spec, cfg).problems, ...missingDocImpact(fixture.spec, cfg).problems, ...missingDecisionTables(fixture.spec).problems, ...missingKnownGaps({ spec: fixture.spec, design: knownGapsBlob(fixture.blobs, cfg) }, cfg).problems, ...missingRootCause(fixture.spec, fixture.job.type).problems, ...missingBudgetBasis(fixture.spec).problems, ...missingClosedSpans(fixture.spec).problems]) signals.push({ probe: 'spec', outcome: 'block', rule: p.rule });
     }
     // The pull request description, as the gate and pr-preview check pr.md: every problem blocks.
     if (fixture.pr !== undefined) signals.push(...validatePrDescription(fixture.pr).map(() => ({ probe: 'pr', outcome: 'block', rule: 'pr-description' })));
@@ -197,11 +199,12 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       signals.push({ probe: 'gate', outcome: 'flag', rule: line.includes(': baseline ignored,') ? 'baseline-ignored' : 'slow-check' });
     }
     const job = { id: 'bench', title: 'bench', ...fixture.job, lastGate: fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] }, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
-    // Run claims (#243), as the gate and verdict judge them: the detector only counts, so each item is a `count` signal.
-    // The gate judges the build note only when it reached its checks, and verdict only an accepted review.
+    // Run claims (#243), as the gate and verdict judge them: in a build note the detector only counts (a `count` signal);
+    // in a review verdict refuses the file (lesson L117), a `block`. The gate judges the build note only when it reached
+    // its checks, and verdict only an accepted review.
     const checks = job.lastGate.checks ?? null;
     const runClaims = (document, text, reviewer) => detectedSloppy('run-claims', { document, reviewer, claims: unbackedRunClaims({ document, text, checks }) })
-      .map((f) => ({ probe: 'run-claims', outcome: 'count', rule: f.kind }));
+      .map((f) => ({ probe: 'run-claims', outcome: document === 'review' ? 'block' : 'count', rule: f.kind }));
     if (typeof fixture.build === 'string' && !noteProblems.length) signals.push(...runClaims('build-note', fixture.build));
     for (const r of fixture.reviews ?? []) if (!checkReview(r.text, r.verdict).length) signals.push(...runClaims('review', r.text, r.name));
     // Citations (#244), judged as the gate and verdict judge them and only counted: the tree, the branch diff (both

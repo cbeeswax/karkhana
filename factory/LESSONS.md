@@ -4,32 +4,6 @@ What this factory has learned from its own mistakes on this codebase. Generated 
 
 ## Waiting for a check
 
-### Turn lesson L3 into a check (spec-done): Budget a spec at slop.maxDiffLines (800), the target, counte...
-
-Ticket: #290
-
-A lesson in the factory's memory has gone wrong 7 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L3, for spec)
-
-```
-Budget a spec at slop.maxDiffLines (800), the target, counted as scanDiff does: added plus removed, minus slop.generated paths. Count generated files line by line and aim about 40 under the target. Going over is only a reviewer flag; slop.diffCeiling (default 2x) blocks, so never cut needed scope or tests to fit.
-```
-
-**Seen in jobs:** `23-measure-the-factory-a-seeded-defect-benc`, `30-merge-exactly-the-commit-that-was-review`, `155-e8-8-resume-the-same-agent-for-a-revisio`, `220-e9-10-let-agents-run-the-real-mermaid-pa`, `150-e8-3-explain-overspending-say-why-a-job`, `113-e2-6-gardener-job-propose-deleting-dead`, `158-e8-11-agent-eval-set-replay-past-jobs-to`
-
-**Drafted check (spec-done)**
-
-```
-missingBudgetBasis in factory/lib/core.mjs, run by spec-done: a spec.md sentence that names slop.ignorePaths together with the diff budget (maxDiffLines, diff budget, line budget) is refused with 'the diff budget counts every changed file except slop.generated paths; slop.ignorePaths only exempts files from slop rules. Count the budget as scanDiff does.' A sentence naming slop.generated passes.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L3 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L3:20261203052229125
-
 ### Turn lesson L30 into a check (spec-done): Every regex scanDiff in factory/lib/core.mjs runs reads untr...
 
 Ticket: #219
@@ -53,32 +27,6 @@ Add a reader in `factory/lib/core.mjs`, called by `spec-done` beside `missingIoT
 ---
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L30:20261205220016620
-
-### Turn lesson L37 into a check (spec-done): Tool calls can decode a backslash escape to its character wh...
-
-Ticket: #262
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L37, for spec, grill, builder)
-
-```
-Tool calls can decode a backslash escape to its character when writing a file: job 22 wrote a bare A for backslash-u-0041, job 243 a real line break for backslash-n inside AC18's JS literal, splitting the criterion. After writing, grep the file for each escape; if gone, spell it in words, and in tests build it at runtime: String.fromCharCode(92) + 'n'.
-```
-
-**Seen in jobs:** `22-let-a-project-add-its-own-slop-rules-in`, `87-skip-protected-path-holds-on-automatic-a`, `243-detect-a-claim-that-a-test-or-command-ra`, `275-write-the-approval-decision-in-code-when`
-
-**Drafted check (spec-done)**
-
-```
-spec-done refuses a spec.md in which a criterion line (- [ ] ACn) holds a code span that opens but does not close on that line, pairing backtick runs by length as spanRanges in factory/lib/core.mjs does, naming the line: a backslash-n decoded to a real line break splits a JS literal across two lines (job 243 AC18). Add the check beside specCriteria in factory/lib/core.mjs and call it from the spec-done problems in factory/bin/job.mjs.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L37 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L37:20261206142935901
 
 ### Turn lesson L50 into a check (spec-done): A spec reading items under a heading in factory Markdown reu...
 
@@ -418,32 +366,6 @@ spec-done: missingCriterionCitations in factory/lib/core.mjs, run by spec-done i
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L116:20261210095635061
 
-### Turn lesson L117 into a check (gate-check): In a review's '## What I checked', a line saying you ran a c...
-
-Ticket: #309
-
-A lesson in the factory's memory has gone wrong 15 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L117, for reviewers)
-
-```
-In a review's '## What I checked', a line saying you ran a command or test carries its result in the same list item: counts ('4 tests, 4 passed'), 'exit 0', or 'printed: `<line>`' (RUN_EVIDENCE in factory/lib/core.mjs). A bare 'passes' or 'in sync' after a run you did is recorded as review-run-claim-unbacked sloppy work.
-```
-
-**Seen in jobs:** `223-e9-13-agents-must-not-leave-background-s`, `220-e9-10-let-agents-run-the-real-mermaid-pa`, `212-e9-2-let-the-approver-send-fixable-must`, `293-tracker-split-never-files-a-ticket-keyed`, `219-e9-9-promote-l30-lint-regex-literals-in`, `217-e9-7-promote-l43-give-the-builder-the-ga`, `283-builder-reviewers-and-approver-start-fro`, `215-turn-lesson-l51-into-a-check-spec-done-w`, `320-store-research-notes-with-source-date-an`, `106-e1-4-job-timeline-view-in-the-dashboard`, `109-e2-2-gate-check-a-bug-fix-s-regression-t`, `104-e1-2-record-the-identity-of-every-agent`, `112-e2-5-recurring-bugs-link-a-new-bug-to-ea`, `361-eval-set-add-a-clean-spec-check-case`, `159-e8-12-choose-the-cheapest-model-that-kee-r2`
-
-**Drafted check (gate-check)**
-
-```
-gate-check: recordVerdict in factory/bin/job.mjs refuses a review, as it refuses an empty 'What I checked', when unbackedRunClaims({ document: 'review', text, checks }) in factory/lib/core.mjs returns any item; the refusal names each line and asks for the count, exit code or printed line of the reviewer's own run (RUN_EVIDENCE), and the reviewer is run again. Add one sentence giving that evidence form to factory/REVIEW_CONTRACT.md beside the narrow re-run rule.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L117 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L117:20261210195814037
-
 ### Turn lesson L118 into a check (spec-done): When a spec appends names to DEFAULT_CONFIG.probes.anchors i...
 
 Ticket: #353
@@ -524,9 +446,11 @@ Factory-Source: lesson:L121:20261211195413295
 
 ## Checks that landed
 
+- [L3] missingBudgetBasis in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L7] slop rule map-lookup-by-variable (flag) in factory/factory.config.json slop.rules (landed 2026-12-14)
 - [L14] missingIoTrace in factory/lib/core.mjs, run by spec-done (landed 2026-12-08)
 - [L26] hostText in factory/bin/job.mjs and the body-sink scan in test/core.test.mjs (landed 2026-12-10)
+- [L37] missingClosedSpans in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L39] spec-done refuses a spec whose ## Self-check table lacks a traced row per criterion (missingSelfCheck, #214) (landed 2026-12-09)
 - [L41] missingDecisionTables in factory/lib/core.mjs, run by spec-done (#216, merged in #325) (landed 2026-12-11)
 - [L43] node factory/bin/job.mjs note-check <job> (factory/bin/job.mjs), run by the builder before hand-back (.claude/agents/factory-builder.md) (landed 2026-12-10)
@@ -537,6 +461,7 @@ Factory-Source: lesson:L121:20261211195413295
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
+- [L117] verdict in factory/bin/job.mjs refuses a review whose What I checked has an unbackedRunClaims line (landed 2026-12-14)
 - [L119] missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341) (landed 2026-12-11)
 
 ## All lessons
