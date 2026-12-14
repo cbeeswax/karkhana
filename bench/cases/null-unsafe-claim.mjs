@@ -40,4 +40,9 @@ export default [
     claimed('- [ ] AC1: `toCsv(rows)` exports rows; its doc says `never throws`.', PLAIN2)),
   c('null-unsafe-claim/clean-io-trace', 'clean', 'A claim in the I/O trace is exempt',
     claimed(PLAIN1, PLAIN2, [...PLAN, '## I/O trace', '', '1. `toCsv(rows)` never throws; it reads the rows and writes a string.', ''])),
+  // Lesson L120: "never throws for any value" needs a Symbol() input and a throwing getter, or a claim narrowed to JSON values.
+  c('null-unsafe-claim/any-value-unprobed', 'block', 'AC1 says toCsv never throws for any value, with no Symbol() or throwing getter anywhere',
+    claimed('- [ ] AC1: `toCsv(rows)` exports rows as CSV and never throws for any value.', AC2)),
+  c('null-unsafe-claim/clean-any-json-value', 'clean', 'The same claim narrowed to any JSON value',
+    claimed('- [ ] AC1: `toCsv(rows)` exports rows as CSV and never throws for any JSON value.', AC2)),
 ];

@@ -2204,13 +2204,13 @@
     "updatedAt": "2026-12-13T09:56:29.788Z",
     "seenAt": "2026-12-13T09:56:29.788Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "Extend missingNullSafety in factory/lib/core.mjs (run by spec-done when probes.throwClaims is set): when the spec says a function's whole call falls back (archives nothing, gives null, returns the input) if any field read throws, refuse it unless ## Boundary probes has a row whose argument is built with Object.defineProperty and a getter that throws, expecting that fallback, and a row where a helper the function calls catches its own throw. Refusal: 'whole-call fallback claimed but no row puts a throwing getter behind a helper that catches (L101)'.",
       "issue": 326,
       "filedAt": "2026-12-11T01:46:36.661Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingHostileValues (rule fallback-unprobed) in factory/lib/core/spec-checks.mjs, run by spec-done when probes.throwClaims is set",
+      "landedAt": "2026-12-14T15:31:38.771Z",
       "since": "2026-12-11T01:46:22.105Z"
     }
   },
@@ -2770,13 +2770,13 @@
     "updatedAt": "2026-12-13T09:56:39.669Z",
     "seenAt": "2026-12-13T09:56:39.669Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "When probes.throwClaims is set, missingNullSafety in factory/lib/core.mjs also refuses a spec whose criterion says a function never throws for any value unless that criterion or a Boundary probes row gives a Symbol() input and an object whose getter or toString throws; a spec may instead narrow the claim to 'any JSON value' (jobs 215, 320, 104).",
       "issue": 354,
       "filedAt": "2026-12-12T17:38:36.774Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingHostileValues (rule any-value-unprobed) in factory/lib/core/spec-checks.mjs, run by spec-done when probes.throwClaims is set",
+      "landedAt": "2026-12-14T15:31:38.623Z",
       "since": "2026-12-12T17:37:40.618Z"
     }
   },

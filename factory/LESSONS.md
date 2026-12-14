@@ -132,32 +132,6 @@ Gate check in test/bench.test.mjs (run by npm test): for every case under bench/
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L94:20261208202450076
 
-### Turn lesson L101 into a check (spec-done): A core.mjs function promising a whole-call fallback when a j...
-
-Ticket: #326
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L101, for spec, grill)
-
-```
-A core.mjs function promising a whole-call fallback when a job's getter throws must read each field once inside its own try and pass plain snapshots ({ history, sloppyWork }) to helpers: sloppyRates and other never-throw helpers catch their own throws and return zeros, so the outer catch never fires (job 242, AC6).
-```
-
-**Seen in jobs:** `242-show-the-sloppy-work-rate-over-time-and`, `222-e9-12-spec-check-report-every-gap-in-one`, `237-e9-15-retire-lessons-that-stop-firing-so`, `112-e2-5-recurring-bugs-link-a-new-bug-to-ea`
-
-**Drafted check (spec-done)**
-
-```
-Extend missingNullSafety in factory/lib/core.mjs (run by spec-done when probes.throwClaims is set): when the spec says a function's whole call falls back (archives nothing, gives null, returns the input) if any field read throws, refuse it unless ## Boundary probes has a row whose argument is built with Object.defineProperty and a getter that throws, expecting that fallback, and a row where a helper the function calls catches its own throw. Refusal: 'whole-call fallback claimed but no row puts a throwing getter behind a helper that catches (L101)'.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L101 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L101:20261209031532200
-
 ### Turn lesson L106 into a check (spec-done): When a spec changes what a field, fact or label means (LoopR...
 
 Ticket: #306
@@ -236,32 +210,6 @@ spec-done: missingCriterionCitations in factory/lib/core.mjs, run by spec-done i
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L116:20261210095635061
 
-### Turn lesson L120 into a check (spec-done): A criterion saying a function never throws "for any value" c...
-
-Ticket: #354
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L120, for spec, grill)
-
-```
-A criterion saying a function never throws "for any value" covers values beyond null: run Symbol(), 10n, an object whose getter or valueOf throws and a Proxy through every coercion and field read in node (Date.parse(Symbol()) and new Date(10n) throw; cfg?.probes?.x runs a getter). Pin a Symbol and a throwing-getter row, or narrow the claim to JSON values (jobs 215, 320).
-```
-
-**Seen in jobs:** `215-turn-lesson-l51-into-a-check-spec-done-w`, `320-store-research-notes-with-source-date-an`, `104-e1-2-record-the-identity-of-every-agent`, `117-e3-3-stack-presets-with-detection-rails`
-
-**Drafted check (spec-done)**
-
-```
-When probes.throwClaims is set, missingNullSafety in factory/lib/core.mjs also refuses a spec whose criterion says a function never throws for any value unless that criterion or a Boundary probes row gives a Symbol() input and an object whose getter or toString throws; a spec may instead narrow the claim to 'any JSON value' (jobs 215, 320, 104).
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L120 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L120:20261211195406178
-
 ## Checks that landed
 
 - [L3] missingBudgetBasis in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
@@ -281,12 +229,14 @@ Factory-Source: lesson:L120:20261211195406178
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
 - [L96] missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
+- [L101] missingHostileValues (rule fallback-unprobed) in factory/lib/core/spec-checks.mjs, run by spec-done when probes.throwClaims is set (landed 2026-12-14)
 - [L104] missingFixtures in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L108] growth tests in test/core.test.mjs pin codeSpans, spanRanges and blankCode linear on unclosed backtick runs of distinct lengths (landed 2026-12-14)
 - [L113] missingRiskCriteria (rule token-rows-missing) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L117] verdict in factory/bin/job.mjs refuses a review whose What I checked has an unbackedRunClaims line (landed 2026-12-14)
 - [L118] missingTestImpact in factory/lib/core/spec-checks.mjs, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change (landed 2026-12-14)
 - [L119] missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341) (landed 2026-12-11)
+- [L120] missingHostileValues (rule any-value-unprobed) in factory/lib/core/spec-checks.mjs, run by spec-done when probes.throwClaims is set (landed 2026-12-14)
 - [L121] missingFreshTestNames in factory/lib/core/spec-checks.mjs, run by spec-done with the test files the spec names (landed 2026-12-14)
 
 ## All lessons

@@ -276,6 +276,7 @@ export {
   missingDocImpact,
   missingFixtures,
   missingFreshTestNames,
+  missingHostileValues,
   missingIoTrace,
   missingKnownGaps,
   missingNullSafety,

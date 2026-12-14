@@ -225,6 +225,7 @@ import {
   missingDocImpact,
   missingFixtures,
   missingFreshTestNames,
+  missingHostileValues,
   missingIoTrace,
   missingKnownGaps,
   missingLessonRows,
@@ -22796,4 +22797,19 @@ test('missingRiskCriteria asks for a second-run criterion, odd-whitespace probe 
   assert.deepEqual(rules(spec(['1. Add a new field `learnedAt` to job.json.'], ['- [ ] AC1: The round trip holds for each writer.'])), []);
   assert.deepEqual(rules('```\n## Plan\nrenameSync\n```'), [], 'a fenced Plan is not read');
   assert.deepEqual(missingRiskCriteria(7).problems, []);
+});
+
+test('missingHostileValues asks for a Symbol and a throwing getter behind any-value and whole-fallback claims, only with probes.throwClaims set (lessons L120, L101)', () => {
+  const cfg = mergeConfig(DEFAULT_CONFIG, { probes: { throwClaims: ['never throw'] } });
+  const spec = (criteria, probes = []) => ['## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
+  const rules = (s, c = cfg) => missingHostileValues(s, c).problems.map((p) => p.rule);
+  const ANY = '- [ ] AC1: `f(x)` never throws for any value.';
+  assert.deepEqual(rules(spec([ANY])), ['any-value-unprobed']);
+  assert.deepEqual(rules(spec([ANY], ['| `Symbol()` | null |', '| an object whose getter throws | null |'])), []);
+  assert.deepEqual(rules(spec(['- [ ] AC1: `f(x)` never throws for any JSON value.'])), []);
+  assert.deepEqual(rules(spec([ANY]), DEFAULT_CONFIG), [], 'off without throwClaims');
+  const FALLBACK = '- [ ] AC2: `archive(job)` archives nothing if any field read throws.';
+  assert.deepEqual(rules(spec([FALLBACK])), ['fallback-unprobed']);
+  assert.deepEqual(rules(spec([FALLBACK], ['| Object.defineProperty with a getter that throws | nothing archived |', '| a helper catches its own throw | nothing archived |'])), []);
+  assert.deepEqual(missingHostileValues(null, cfg).problems, []);
 });
