@@ -393,7 +393,9 @@ export {
   RESULT_SHAPES,
   RUNNER_COMMANDS,
   afterCommand,
+  agentInstructions,
   allowedRunnerCommand,
+  briefingPrompt,
   cliStartProblem,
   decideAgentRetry,
   failureKey,
@@ -417,6 +419,7 @@ export {
   stepHoldsTask,
   transientCliError,
   usageArgs,
+  versionIn,
   watchAgain,
   withFailure,
 } from './core/next.mjs';

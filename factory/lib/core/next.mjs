@@ -301,7 +301,7 @@ export const decideAgentRetry = (count) => (count < 2 ? 'retry' : 'block');
 
 // Words a CLI failure uses when the model service is only briefly out of reach: a rate or usage limit, an overload, a
 // gateway error or the network. Such a failure is the service's, not the agent's, so the runner waits instead of stopping.
-const TRANSIENT = /\b(?:429|529|50[234]|rate[ _-]?limit(?:ed)?|usage limit|too many requests|overloaded|service unavailable|bad gateway|gateway time-?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network error|fetch failed)\b/i;
+const TRANSIENT = /\b(?:429|529|50[234]|rate[ _-]?limit(?:ed)?|usage limit|too many requests|overloaded|service unavailable|bad gateway|gateway time-?out|RESOURCE_EXHAUSTED|quota exceeded|throttl\w*|ThrottlingException|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network error|fetch failed)\b/i;
 
 /** Does a CLI failure's `detail` say the service is briefly unavailable (see TRANSIENT)? */
 export const transientCliError = (detail) => typeof detail === 'string' && TRANSIENT.test(detail);
@@ -343,6 +343,28 @@ export function readRunnerState(text, now) {
     ? { reason: run.stopped.reason, detail: typeof run.stopped.detail === 'string' ? run.stopped.detail : null } : null;
   const lastRun = isPlain(run) && typeof run.at === 'string' ? { at: run.at, stopped } : null;
   return { failures, outage, lastRun };
+}
+
+// ------------------------------------------------ CLI adapters that cannot load a factory agent (#121 to #125)
+
+/** An agent file's instructions: its text without the YAML front matter between the first two `---` lines. */
+export function agentInstructions(text) {
+  if (typeof text !== 'string') return '';
+  const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  return (front ? text.slice(front[0].length) : text).trim();
+}
+
+/**
+ * The one prompt a CLI gets when it cannot load a factory agent by name: the agent file's instructions, then the
+ * task prompt the runner would have sent, so the run follows the same instructions as a Claude Code subagent.
+ */
+export function briefingPrompt(agentText, prompt) {
+  return `${agentInstructions(agentText)}\n\n---\n\nYour task:\n${typeof prompt === 'string' ? prompt : ''}`;
+}
+
+/** The first version number in a CLI's `--version` output (`1.0.125`, `0.73.0-preview.1`), or null. */
+export function versionIn(text) {
+  return typeof text === 'string' ? /\b\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?\b/.exec(text)?.[0] ?? null : null;
 }
 
 /** The key one task's failures are counted under: a new round or spec round starts the count again. */

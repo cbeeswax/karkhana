@@ -10101,6 +10101,38 @@ test('headless run: an outage past its waits stops the run, and queue says why (
   } finally { s.cleanup(); r.cleanup(); }
 });
 
+test('headless run: an adapter that asks for a prompt file gets one, removed after the run (#125)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ final: 'RESULT: blocked reason="read the file"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Prompt file', '--no-setup');
+    const opts = runOpts(r, s, { only: id });
+    const fake = opts.adapter;
+    // The fake CLI as a CLI that reads no stdin: the prompt goes in a file, as the grok adapter asks.
+    const adapter = { ...fake, invocation: (req) => { const inv = fake.invocation(req); return { ...inv, args: [...inv.args, '--prompt-file', '{promptFile}'], stdin: undefined, promptFile: `FILE:${req.prompt}` }; } };
+    const res = await runFactory({ ...opts, adapter });
+    assert.deepEqual(res.blocked, [{ job: id, reason: 'read the file' }]);
+    const call = s.calls().find((c) => c.argv.includes('factory-intake'));
+    assert.ok(call.stdin.startsWith(`FILE:Job ${id}.`), call.stdin);
+    const path = call.argv[call.argv.indexOf('--prompt-file') + 1];
+    assert.ok(path.startsWith(join(r.root, '.factory', 'runs', 'prompt-')), path);
+    assert.ok(!existsSync(path), 'the prompt file is removed when the run ends');
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: an adapter that cannot read its agent file stops the run (#121 to #125)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r);
+  try {
+    const { id } = createJob(r, '--title', 'No agent file', '--no-setup');
+    const opts = runOpts(r, s, { only: id });
+    const adapter = { ...opts.adapter, invocation: () => ({ file: process.execPath, args: [], problem: 'cannot read the agent file for factory-intake (ENOENT)' }) };
+    const res = await runFactory({ ...opts, adapter });
+    assert.deepEqual([res.stopped, res.blocked], [{ reason: 'cli-error', detail: 'cannot read the agent file for factory-intake (ENOENT)' }, []]);
+    assert.equal(r.state(id).stage, 'intake');
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
 test('headless run: a restarted run keeps its failure counts (#127)', async () => {
   const r = makeRepo(RUN_REPO);
   const s = runSetup(r, { 'factory-intake': [{ final: 'no result line' }] });

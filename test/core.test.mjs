@@ -22165,15 +22165,15 @@ test('usageArgs records transcripts, else one token total per model (#120 AC14)'
 test('runnerChoice: every invalid field falls back to its own default with one problem (#120 AC15)', () => {
   assert.deepEqual(DEFAULT_CONFIG.runner, { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null });
   assert.equal(Object.keys(DEFAULT_CONFIG).at(-1), 'runner');
-  assert.deepEqual(ADAPTER_NAMES, ['claude-code']);
+  assert.deepEqual(ADAPTER_NAMES, ['claude-code', 'codex', 'copilot', 'gemini', 'grok', 'kiro']);
   const choice = (runner) => runnerChoice(mergeConfig(DEFAULT_CONFIG, { runner }));
   for (const [runner, problem] of [
     [undefined, null], [{}, null], [{ foo: 1 }, null],
     ['x', 'runner must be an object (it is "x").'],
     [null, 'runner must be an object (it is null).'],
     [[], 'runner must be an object (it is []).'],
-    [{ adapter: 'copilot' }, 'runner.adapter must be one of: claude-code (it is "copilot").'],
-    [{ adapter: 7 }, 'runner.adapter must be one of: claude-code (it is 7).'],
+    [{ adapter: 'cursor' }, 'runner.adapter must be one of: claude-code, codex, copilot, gemini, grok, kiro (it is "cursor").'],
+    [{ adapter: 7 }, 'runner.adapter must be one of: claude-code, codex, copilot, gemini, grok, kiro (it is 7).'],
     [{ command: 7 }, 'runner.command must be null or a non-empty string without control characters (it is 7).'],
     [{ permissionMode: 7 }, 'runner.permissionMode must be one of: auto, acceptEdits, dontAsk (it is 7).'],
     [{ timeoutMinutes: 'x' }, 'runner.timeoutMinutes must be an object of minutes by stage (it is "x").'],
@@ -22194,9 +22194,9 @@ test('runnerChoice: every invalid field falls back to its own default with one p
     assert.deepEqual(r.problems, problem === null ? [] : [problem], JSON.stringify(runner));
     assert.deepEqual(r.runner, DEFAULT_CONFIG.runner, JSON.stringify(runner));
   }
-  assert.deepEqual(choice({ adapter: 'copilot', permissionMode: 'plan', timeoutMinutes: { build: 'x', review: 30 }, maxBudgetUsd: 2 }), {
+  assert.deepEqual(choice({ adapter: 'cursor', permissionMode: 'plan', timeoutMinutes: { build: 'x', review: 30 }, maxBudgetUsd: 2 }), {
     runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120, review: 30 }, maxBudgetUsd: 2 },
-    problems: ['runner.adapter must be one of: claude-code (it is "copilot").', 'runner.permissionMode must be one of: auto, acceptEdits, dontAsk (it is "plan").', 'runner.timeoutMinutes.build must be a number of minutes above 0 and at most 1440 (it is "x").'],
+    problems: ['runner.adapter must be one of: claude-code, codex, copilot, gemini, grok, kiro (it is "cursor").', 'runner.permissionMode must be one of: auto, acceptEdits, dontAsk (it is "plan").', 'runner.timeoutMinutes.build must be a number of minutes above 0 and at most 1440 (it is "x").'],
   });
   assert.deepEqual(choice({ command: '/opt/claude', permissionMode: 'dontAsk', timeoutMinutes: { intake: 0.02 } }).runner, { ...DEFAULT_CONFIG.runner, command: '/opt/claude', permissionMode: 'dontAsk', timeoutMinutes: { default: 45, build: 120, intake: 0.02 } });
 });
@@ -22277,7 +22277,7 @@ test('the Claude Code adapter starts claude -p with the agent, model, session an
   for (const r of [req, { ...req, maxBudgetUsd: 5 }]) assert.deepEqual(a.invocation(r).args.filter((x) => never.includes(x)), []);
   assert.deepEqual(a.version(), { file: 'claude', args: ['--version'] });
   assert.deepEqual([a.readVersion('2.1.345 (Claude Code)\n'), a.readVersion('weird version!')], ['2.1.345', null]);
-  assert.throws(() => openAdapter('copilot', {}), { message: 'Unknown CLI adapter "copilot". Known: claude-code.' });
+  assert.throws(() => openAdapter('cursor', {}), { message: 'Unknown CLI adapter "cursor". Known: claude-code, codex, copilot, gemini, grok, kiro.' });
 });
 
 test('the Claude Code adapter reads how a run went, row by row (#120 AC18)', () => {

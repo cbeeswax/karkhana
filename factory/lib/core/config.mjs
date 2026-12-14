@@ -473,7 +473,7 @@ export function hostChoice(cfg) {
 }
 
 /** The CLI adapters the headless orchestrator can start agents with (runner.adapter; factory/lib/adapters.mjs). */
-export const ADAPTER_NAMES = ['claude-code'];
+export const ADAPTER_NAMES = ['claude-code', 'codex', 'copilot', 'gemini', 'grok', 'kiro'];
 const PERMISSION_MODES = ['auto', 'acceptEdits', 'dontAsk'];
 const TIMEOUT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'review', 'approve'];
 const CONTROL = new RegExp(LINE_BREAKERS.source);

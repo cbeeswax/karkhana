@@ -13,7 +13,8 @@ const here = dirname(planFile);
 const plan = JSON.parse(readFileSync(planFile, 'utf8'));
 const callsFile = join(here, 'calls.jsonl');
 const earlier = existsSync(callsFile) ? readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-const stdin = argv.includes('--version') ? '' : readFileSync(0, 'utf8');
+// A CLI that reads no stdin (grok) gets its prompt from --prompt-file, which the runner writes for the run.
+const stdin = argv.includes('--version') ? '' : flag('prompt-file') ? readFileSync(flag('prompt-file'), 'utf8') : readFileSync(0, 'utf8');
 appendFileSync(callsFile, `${JSON.stringify({ argv, stdin, cwd: process.cwd(), factoryRoot: process.env.FACTORY_ROOT ?? null, pid: process.pid })}\n`);
 
 /** Starts a node process that never ends and records its pid, then never ends either. */

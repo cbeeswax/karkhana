@@ -13,7 +13,8 @@ import {
 
 test('transientCliError knows a rate limit, an overload, a gateway error and the network, and nothing else', () => {
   for (const d of ['API Error: 429 {"type":"rate_limit_error"}', 'Rate limited, try later', 'Claude usage limit reached', 'API Error: 529 Overloaded',
-    '502 Bad Gateway', 'Service Unavailable', 'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND api.anthropic.com', 'socket hang up', 'TypeError: fetch failed']) {
+    '502 Bad Gateway', 'Service Unavailable', 'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND api.anthropic.com', 'socket hang up', 'TypeError: fetch failed',
+    '[429] RESOURCE_EXHAUSTED', 'Quota exceeded for quota metric', 'ThrottlingException: Rate exceeded', 'THROTTLING']) {
     assert.equal(transientCliError(d), true, d);
   }
   for (const d of ['not signed in', 'Credit balance is too low', 'the CLI exited 1', 'invalid model name', 'port 4290 in use', '', null, 42]) {

@@ -228,10 +228,23 @@ export async function runFactory(options) {
 
   // ------------------------------------------------ the CLI
   let cliVersion = null;
-  const startCli = (inv, timeoutMs) => {
+  /**
+   * Starts the CLI an adapter's invocation names. An invocation with a `problem` (an agent file it cannot read) stops
+   * the run. One with `promptFile` gets that text in a file under .factory/runs for the run, its path in place of the
+   * `{promptFile}` argument, for a CLI that reads no stdin; the file is removed when the process ends.
+   */
+  const startCli = async (inv, timeoutMs) => {
+    if (typeof inv.problem === 'string') return stop('cli-error', inv.problem), null;
     const problem = cliStartProblem(inv.file, process.platform);
     if (problem) return stop('cli-error', problem), null;
-    return runProcess({ file: inv.file, args: inv.args, stdin: inv.stdin, timeoutMs, kind: 'cli' });
+    if (typeof inv.promptFile !== 'string') return runProcess({ file: inv.file, args: inv.args, stdin: inv.stdin, timeoutMs, kind: 'cli' });
+    const path = join(root, '.factory', 'runs', `prompt-${process.pid}-${randomUUID()}.md`);
+    writeFileSync(path, inv.promptFile);
+    try {
+      return await runProcess({ file: inv.file, args: inv.args.map((a) => (a === '{promptFile}' ? path : a)), stdin: inv.stdin, timeoutMs, kind: 'cli' });
+    } finally {
+      try { unlinkSync(path); } catch { /* already gone */ }
+    }
   };
 
   // ------------------------------------------------ workers: one per job
@@ -290,7 +303,7 @@ export async function runFactory(options) {
         const proc = await startCli(inv, minutes * 60_000);
         if (!proc || halted) return;
         if (proc.error !== undefined) return void stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
-        const outcome = proc.timedOut ? { status: 'timeout', finalText: null, models: null, sessionId: null, detail: null } : adapter.readOutcome(proc);
+        const outcome = proc.timedOut ? { status: 'timeout', finalText: null, models: null, sessionId: null, detail: null } : adapter.readOutcome(proc, inv);
         for (const argv of usageArgs(current, outcome, adapter.transcripts(outcome, env), { job: id, cli: adapter.name, cliVersion, ms: proc.ms })) {
           if (!await jobCall(argv, id)) return;
         }

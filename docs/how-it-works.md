@@ -152,6 +152,21 @@ To run the queue with no chat window, start the headless orchestrator: `node fac
 
 To keep it running unattended, run `node factory/bin/run.mjs --watch`: after each pass over the queue it waits 10 minutes and passes again, and it keeps going after an outage that outlasted its waits or a failed job script call; it ends only when you stop it, another run holds the lock, or the CLI cannot run. A rate limit or an outage makes it wait and retry, from 1 minute up to 30, for about five hours. Its retry counts and why it last stopped survive a restart, in `.factory/runner-state.json`, and `queue` shows that last stop under `lastHeadlessRun`. To have it come back after a reboot, start it from your system's scheduler (Task Scheduler, launchd or a systemd unit). Or combine it with your harness's own scheduling, for example `/loop 30m /factory run` in Claude Code or a scheduled `node factory/bin/run.mjs`.
 
+### Other agent CLIs
+
+The headless orchestrator can start agents with another CLI: set `runner.adapter` in `factory/factory.config.json`, and set `models` to model names that CLI accepts. Each adapter was built from its CLI's documentation, not from a run, so try one job with it before you leave it unattended.
+
+| `runner.adapter` | CLI | How it gets the agent | Tokens recorded | What the permission mode does |
+|---|---|---|---|---|
+| `claude-code` | `claude` | by name, `--agent` | yes, from its transcripts | passed on as it is |
+| `copilot` | GitHub Copilot CLI, `copilot` | by name, from the generated `.github/agents/` | no: its JSON output is not documented | `auto`: assisted approval; `acceptEdits`: file writes; `dontAsk`: nothing more |
+| `gemini` | Gemini CLI, `gemini` | its instructions and the task on stdin | yes, per model | `auto` and `acceptEdits`: file edits only, so shell commands, the tests among them, are refused; `dontAsk`: nothing |
+| `codex` | OpenAI Codex CLI, `codex exec` | its instructions and the task on stdin; it also reads `AGENTS.md` | yes | `auto` and `acceptEdits`: the `workspace-write` sandbox (no network); `dontAsk`: read-only |
+| `kiro` | Kiro CLI, `kiro-cli` (it replaced the Amazon Q Developer CLI) | its instructions and the task on stdin | no: its JSON success events are not documented | `auto`: every tool is trusted, as Kiro has no reviewed mode; the others: no tool, so the agent can only read |
+| `grok` | xAI's Grok Build, `grok` | its instructions and the task in a prompt file the run writes under `.factory/runs/` | yes | passed on as it is |
+
+A run that records no tokens still shows in the job's history, with no cost. A rate limit or an outage is recognised from the words of each CLI's error, as for Claude Code.
+
 ## What makes this more than a prompt
 
 **Code decides, agents recommend.** `factory/bin/job.mjs` is the only thing that writes job state. An agent cannot move a job forward by saying it is done:
