@@ -309,6 +309,13 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
         previous.push(signature);
       }
     }
+    // Spec rounds spent on gaps (#399): one spec check through afterGrill, as `grill` routes it. Another spec round is
+    // counted; a round whose gaps the builder can close goes to build and counts nothing.
+    if (fixture.specRoute) {
+      const { grill, result = 'revise' } = fixture.specRoute;
+      const next = afterGrill({ ...job, specRound: 1, specSignatures: [], history: [] }, result, cfg, parseGrill(grill), [], fixture.files ?? files, '# Spec\n', []);
+      if (next.stage === 'spec') signals.push({ probe: 'routing', outcome: 'count', rule: 'spec-round' });
+    }
     if (Array.isArray(fixture.specRuns)) {
       // Spec-check rounds of one job, each through earlierGapAnswers, missingSectionsChecked, parseGrill and afterGrill as
       // `grill` runs them: a round that leaves an earlier item unanswered or has no readable Sections checked table is

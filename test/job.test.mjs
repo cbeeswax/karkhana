@@ -3028,6 +3028,22 @@ test('next --json prints the step as data, and queue carries it and a live headl
   } finally { sleeper.kill(); r.cleanup(); }
 });
 
+test('spec check: gaps the builder can close go to build in builder-gaps.md, with no spec round (#399)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Builder gaps', undefined, 'feature');
+    r.job('spec-done', id);
+    r.jobFile(id, 'grill-1.md', READABLE_GRILL.replace('**Needs a human:** no', '**Needs a human:** no\n  **Builder can close:** yes'));
+    const out = r.job('grill', id, '--result', 'revise', '--summary', 'one small gap');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /only gaps the builder can close: see builder-gaps\.md/);
+    assert.deepEqual([r.state(id).stage, r.state(id).specRound], ['build', 1], 'no further spec round');
+    const gaps = jobText(r, id, 'builder-gaps.md');
+    assert.match(gaps, /^# Gaps the builder closes\n/);
+    assert.match(gaps, /\n## G1\.1\n\n- \*\*Gap:\*\* what an empty list returns\.\n/);
+  } finally { r.cleanup(); }
+});
+
 test('spec check: gaps go back to the spec writer, then to a human when they persist', () => {
   const r = makeRepo();
   try {

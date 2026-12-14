@@ -42,6 +42,7 @@ export {
 } from './core/paths.mjs';
 export {
   afterGrill,
+  builderClosable,
   changedPaths,
   combineRuleSets,
   decideFastLane,
@@ -335,6 +336,7 @@ export {
   missingLessonRows,
   missingSectionsChecked,
   parseGrill,
+  renderBuilderGaps,
   renderEvidence,
   restatedSettledItems,
   reviewFindingDetails,

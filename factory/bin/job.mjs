@@ -173,6 +173,7 @@ import {
   renderBacklog,
   renderBrief,
   renderBriefs,
+  renderBuilderGaps,
   renderCheck,
   renderCheckOutput,
   renderCheckPace,
@@ -1563,6 +1564,8 @@ commands.grill = ({ _, flags }) => {
   // Committed paths, so a recommendation naming a protected file without its folder still holds.
   const files = job.worktree && existsSync(job.worktree) ? git(['ls-files', '-z'], job.worktree).split('\0').filter(Boolean) : null;
   const next = afterGrill(job, flags.result, cfg, grill, probes.problems, files, spec, earlierGaps.open);
+  // builder-gaps.md belongs to the round that wrote it: every later spec check writes it again or leaves none.
+  rmSync(join(jobDir(job.id), 'builder-gaps.md'), { force: true });
   // What this accepted round raised, kept whatever the outcome below: nothing clears it, so stats can count gaps per round.
   const checked = specCheckRecord({ round: job.specRound, result: flags.result, grill, open: earlierGaps.open, at: new Date().toISOString() });
   if (checked) job.specCheckRounds = [...(Array.isArray(job.specCheckRounds) ? job.specCheckRounds : []), checked];
@@ -1580,6 +1583,11 @@ commands.grill = ({ _, flags }) => {
     const note = waivedNote(next.waived, file, 'feedback-' + n + '.md');
     comment(job, "accepted the spec check's recommended answers in " + file + ' itself; no item needed a human. Plan review and approval still apply.' + note.comment);
     return report(job, "The factory accepted the spec check's recommended answers (no item needed a human). The spec writer will fold them in from feedback-" + n + '.md.' + note.report);
+  }
+  if (next.builderGaps) {
+    writeJobFile(job, 'builder-gaps.md', renderBuilderGaps(grill, job.specRound));
+    comment(job, 'the spec check found only gaps the builder can close while building, so the job goes on without another spec round. They are in builder-gaps.md in the job folder.');
+    return specAccepted(job, 'Spec check found only gaps the builder can close: see builder-gaps.md. No further spec round.');
   }
   const see = probeFile || file;
   if (next.stage === 'spec') {

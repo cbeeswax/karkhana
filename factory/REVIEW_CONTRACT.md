@@ -49,6 +49,8 @@ Fail only for a finding that would make a careful senior engineer refuse to merg
 - **Blocker**: wrong behaviour, an unmet acceptance criterion, a security hole, data loss, a broken build.
 - **Major**: a defect a user would hit, a missing test for behaviour the spec requires, a design that will force a rewrite.
 
+Judge every risk against how this project is really used (the product charter files the brief lists, such as a `CONTEXT.md` at the root, and the README), not against every project. A finding counts only when this project will meet it in practice: a race needs two writers the project really runs at once, a scale problem needs data it really holds, an attack needs input an attacker can really reach. A risk the project will not meet is at most a minor note, never a fail.
+
 Do not fail for **minor** findings (naming, style the linter allows, a refactor you would have preferred) or for anything outside your angle. List them; they do not change the verdict. A reviewer that fails good work costs the factory more than one that passes a nit, because every failure buys another full round.
 
 If the build is good, say so and pass. An empty findings list is a valid review.

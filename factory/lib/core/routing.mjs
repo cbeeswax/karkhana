@@ -397,6 +397,11 @@ export function afterGrill(job, result, cfg = DEFAULT_CONFIG, grill = null, prob
   // The stall brake comes before every other stop, so a round that repeats the last one is never auto-answered.
   const { stall, rules } = decideLoopStall(job.specSignatures, record);
   if (stall) return { stage: 'needs-human', waitingFor: 'answers', stall: { rules, reason: renderLoopStall('spec', record, job.specSignatures.at(-1), rules, [`grill-${round}.md`]) }, record };
+  // Gaps the builder can close while building cost no spec round (#399): the job goes on as a clear spec would, and
+  // job.mjs hands the gaps to the builder in builder-gaps.md.
+  if (result === 'revise' && builderClosable(job, cfg, grill, files)) {
+    return { ...(planReviewAhead(job, cfg) ? { stage: 'needs-human', waitingFor: 'plan' } : { stage: 'build' }), builderGaps: true, record };
+  }
   const exhausted = result !== 'ask';
   if (exhausted && round < cfg.maxSpecRounds) return { stage: 'spec', specRound: round + 1, record };
   if (probed) return { stage: 'needs-human', waitingFor: 'answers', exhausted: true, held: probes.map((p) => p.message), record };
@@ -405,6 +410,25 @@ export function afterGrill(job, result, cfg = DEFAULT_CONFIG, grill = null, prob
   const { held, waived } = autoAnswerHeld(job, cfg, grill, files);
   if (held.length) return { ...stop, held };
   return { stage: 'spec', specRound: round + 1, autoAnswered: true, ...(waived.length ? { waived } : {}), record };
+}
+
+/**
+ * Can the builder close every gap of this spec check while building, so the spec writer need not take another round?
+ * True only when the file reads cleanly and holds at least one item; every item is a gap (a question waits for a person);
+ * each gap is marked "Builder can close: yes" and "Needs a human: no"; and nothing else would hold an automatic answer
+ * (a protected or absolute path, a front-page docs job, a missing recommendation). The automatic-answer budget is not
+ * spent by this route, so it is left out of that last test. Pure; never throws.
+ */
+export function builderClosable(job, cfg = DEFAULT_CONFIG, grill = null, files = null) {
+  try {
+    const items = Array.isArray(grill?.items) ? grill.items : [];
+    if (!items.length || !items.every((it) => it?.section === 'gap' && it.builderCanClose === true && it.needsHuman === false)) return false;
+    // autoAnswerHeld with an unspent budget of one: only the reasons that are about the items and the job remain.
+    const { held } = autoAnswerHeld({ ...job, history: [] }, { ...cfg, maxAutoAnswers: 1 }, grill, files);
+    return held.length === 0;
+  } catch {
+    return false;
+  }
 }
 
 /** 16 hex of spec.md with what an editor may change unseen removed: a leading BOM, CR line ends, trailing spaces and blank lines. null without a spec. */

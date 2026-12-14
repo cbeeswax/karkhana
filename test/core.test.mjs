@@ -619,8 +619,8 @@ test('parseGrill never throws and handles a BOM and CRLF', () => {
 test('parseGrill reads items, recommendations, markers and paths from the real file shapes', () => {
   assert.deepEqual(parseGrill(JOB7), {
     items: [
-      { section: 'gap', n: 1, recommendation: 'do A.', needsHuman: false, reason: '', repeats: false, paths: [], text: 'do A.', absolute: false, quote: '- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mjs` line 3.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'one.' },
-      { section: 'gap', n: 2, recommendation: 'update ``./README.md`` and `factory/DESIGN.md`.', needsHuman: false, reason: '', repeats: false, paths: ['README.md', 'factory/DESIGN.md'], text: 'update ./README.md and factory/DESIGN.md.', absolute: false, quote: '- **Gap:** docs.\n  **Answer:** update ``./README.md`` and `factory/DESIGN.md`.\n  **Evidence:** conventional default.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'docs.' },
+      { section: 'gap', n: 1, recommendation: 'do A.', needsHuman: false, reason: '', repeats: false, builderCanClose: null, paths: [], text: 'do A.', absolute: false, quote: '- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mjs` line 3.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'one.' },
+      { section: 'gap', n: 2, recommendation: 'update ``./README.md`` and `factory/DESIGN.md`.', needsHuman: false, reason: '', repeats: false, builderCanClose: null, paths: ['README.md', 'factory/DESIGN.md'], text: 'update ./README.md and factory/DESIGN.md.', absolute: false, quote: '- **Gap:** docs.\n  **Answer:** update ``./README.md`` and `factory/DESIGN.md`.\n  **Evidence:** conventional default.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'docs.' },
     ],
     stray: 0,
     unclaimed: 0,
@@ -628,7 +628,7 @@ test('parseGrill reads items, recommendations, markers and paths from the real f
     unread: [],
     unclosedFence: false,
   });
-  assert.deepEqual(parseGrill(QUESTION).items, [{ section: 'question', n: 1, recommendation: 'A', needsHuman: true, reason: 'scope', repeats: null, paths: ['factory/lib/core.mjs'], text: 'A\nA edit factory/lib/core.mjs / B leave it', absolute: false, quote: '1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mjs / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope', subject: 'Which one?' }]);
+  assert.deepEqual(parseGrill(QUESTION).items, [{ section: 'question', n: 1, recommendation: 'A', needsHuman: true, reason: 'scope', repeats: null, builderCanClose: null, paths: ['factory/lib/core.mjs'], text: 'A\nA edit factory/lib/core.mjs / B leave it', absolute: false, quote: '1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mjs / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope', subject: 'Which one?' }]);
   assert.deepEqual(parseGrill(QUESTION.replace('factory/lib/core.mjs', '`factory/lib/core.mjs`')).items[0].paths, ['factory/lib/core.mjs'], 'backticks give the same path');
   assert.equal(gapItem('  **Answer (sensible default):** use 2.\n  **Needs a human:** no\n').recommendation, 'use 2.');
   assert.equal(gapItem('  **Answer** (x): use 3.\n  **Needs a human**: NO\n').needsHuman, false);
@@ -658,8 +658,8 @@ test('parseGrill reports what it cannot attribute, so the decision can fail clos
   const misnamed = parseGrill(`## Questions for a human (round 2)\n1. **Q?**\n   - Recommended: A\n   - Needs a human: yes, scope\n\n${allNo}`);
   assert.deepEqual([misnamed.items.length, misnamed.stray], [1, 1]);
   assert.deepEqual(parseGrill('## Questions for a human\n### Question 1\n- Recommended: A\n- Needs a human: yes, risk\n').items, [
-    { section: 'question', n: 1, recommendation: 'A', needsHuman: null, reason: '', repeats: null, paths: [], text: 'A', absolute: false, quote: '- Recommended: A', subject: '' },
-    { section: 'question', n: 2, recommendation: null, needsHuman: true, reason: 'risk', repeats: null, paths: [], text: '', absolute: false, quote: '- Needs a human: yes, risk', subject: '' },
+    { section: 'question', n: 1, recommendation: 'A', needsHuman: null, reason: '', repeats: null, builderCanClose: null, paths: [], text: 'A', absolute: false, quote: '- Recommended: A', subject: '' },
+    { section: 'question', n: 2, recommendation: null, needsHuman: true, reason: 'risk', repeats: null, builderCanClose: null, paths: [], text: '', absolute: false, quote: '- Needs a human: yes, risk', subject: '' },
   ]);
   const column0 = parseGrill('## Gaps the spec writer should close\n- **Gap:** g\n  **Answer:** a\n**Needs a human:** yes, risk\n');
   assert.deepEqual([column0.items[0].needsHuman, column0.stray], [null, 1]);

@@ -332,7 +332,7 @@ export function reviewFindingDetails(text) {
 export const AUTO_ANSWER_NOTE = 'factory accepted the recommended answers';
 
 const GRILL_SECTIONS = [['question', 'Questions for a human'], ['gap', 'Gaps the spec writer should close']];
-const GRILL_LABEL = '(Gap|Answer|Recommended|Evidence|Needs a human|Repeats|Why it matters|Options)';
+const GRILL_LABEL = '(Gap|Answer|Recommended|Evidence|Needs a human|Builder can close|Repeats|Why it matters|Options)';
 const PAREN = '(?: \\([^)]*\\))?';
 // `**Label:**`, `**Label (x):**`, `**Label**:` or `**Label** (x):` anywhere; `Label:` only at the start of a line or list item.
 const BOLD_LABEL = new RegExp(`\\*\\*${GRILL_LABEL}(?:${PAREN}:\\*\\*|\\*\\*${PAREN}:)`, 'gi');
@@ -441,13 +441,16 @@ function grillItem(section, n, lines) {
   const needsHuman = yes !== undefined ? true : markers.length && markers.every((v) => /^no\.?$/i.test(v)) ? false : null;
   const reason = yes === undefined ? '' : yes.slice(3).replace(/^[\s,:;.\-–—]+/, '');
   const repeats = repeatsValue(values('repeats').map(markerValue));
+  // A gap's "Builder can close:" marker (#399): yes when closing it changes no interface, data shape or decision, so the
+  // builder can close it while building instead of the job taking another spec round. Read like Repeats: true, false or null.
+  const builderCanClose = repeatsValue(values('builder can close').map(markerValue));
   const { paths, text: named, absolute } = grillPaths([recommendation || '', ...values('options')].join('\n'));
   // What the item raises, as restatedSettledItems compares it: a question's first line up to its first label, a gap's
   // first Gap value. Code spans keep their words; marks' offsets are valid on the unblanked line, as blankCode keeps positions.
   const first = lines[0].line;
   const asked = section === 'question' ? first.slice(0, marks.find((m) => m.at < first.length)?.at ?? first.length).replace(LIST_ITEM, '') : values('gap')[0] ?? '';
   const subject = asked.replace(/\*/g, '').replace(/\s+/g, ' ').trim();
-  return { section, n, recommendation, needsHuman, reason, repeats, paths, text: named, absolute, quote: text.trimEnd(), subject };
+  return { section, n, recommendation, needsHuman, reason, repeats, builderCanClose, paths, text: named, absolute, quote: text.trimEnd(), subject };
 }
 
 // The one thing a section may hold besides its items: a line saying it has none.
@@ -812,6 +815,21 @@ export function grillFormatProblems(grill) {
     if (it?.repeats === true) problems.push(`${it.section} ${it.n} is marked "Repeats: yes", but an earlier item that is still open is marked "no" in the "## Earlier gaps" table instead; remove the Repeats: line`);
   }
   return problems;
+}
+
+/**
+ * builder-gaps.md (#399): the gaps of spec check round `round` that the builder closes while building, each with its id
+ * (G<round>.<n>) and the item's text as the spec check wrote it. Pure; never throws.
+ */
+export function renderBuilderGaps(grill, round) {
+  const items = Array.isArray(grill?.items) ? grill.items.filter((it) => it?.section === 'gap') : [];
+  const lines = [
+    '# Gaps the builder closes',
+    '',
+    `The spec check (grill-${round}.md) found only gaps that change no interface, data shape or decision, so the job went to build instead of another spec round. Close each one while you build, as its recommendation says. In your build note, name each gap's id and say how you closed it, or why you recorded it as a known gap instead.`,
+  ];
+  for (const it of items) lines.push('', `## G${round}.${it.n}`, '', String(it.quote ?? '').trim());
+  return `${lines.join('\n')}\n`;
 }
 
 /** How many times the factory has accepted the recommended answers on this job, from its history. */
