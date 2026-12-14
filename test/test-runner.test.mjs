@@ -54,7 +54,7 @@ test('npm test and the gate both run the runner script, with no directory or glo
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
   const config = JSON.parse(readFileSync(join(REPO, 'factory', 'factory.config.json'), 'utf8'));
   assert.equal(pkg.scripts.test, 'node scripts/test.mjs');
-  assert.deepEqual(config.checks, [{ name: 'test', cmd: 'npm test', baselineMs: 670000 }]);
+  assert.deepEqual(config.checks, [{ name: 'test', cmd: 'npm test', baselineMs: 370000 }]);
   assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mjs {files}', paths: ['test/*.test.mjs'] });
 });
 
