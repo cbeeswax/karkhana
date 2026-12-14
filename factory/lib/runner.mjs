@@ -24,7 +24,10 @@ import {
   usageArgs,
   withFailure,
 } from './core.mjs';
-import { alive, readRunnerLock } from './env.mjs';
+import {
+  alive,
+  readRunnerLock,
+} from './env.mjs';
 
 const SELF = 'node factory/bin/job.mjs';
 const OUTPUT_CAP = 16 * 1024 * 1024;
