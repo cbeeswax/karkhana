@@ -1902,13 +1902,13 @@
     "restoredAt": "2026-12-11T19:53:57.797Z",
     "seenAt": "2026-12-13T09:56:51.967Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "missingBranchTest in factory/lib/core.mjs, run by spec-done: for each acceptance criterion or I/O trace step marked NEW that states an error result (reason error, exit 1 with an ERROR line, a catch), refuse unless the Test plan row citing it names the test file and the input or stub that produces that result, or marks it Verified by hand with how. The refusal names the criterion id.",
       "issue": 340,
       "filedAt": "2026-12-11T19:55:03.203Z",
-      "check": null,
-      "landedAt": null,
+      "check": "spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399)",
+      "landedAt": "2026-12-14T08:12:39.065Z",
       "since": "2026-12-11T19:54:00.074Z"
     }
   },

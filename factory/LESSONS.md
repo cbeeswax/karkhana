@@ -262,32 +262,6 @@ missingOverlap in factory/lib/core.mjs, run by spec-done: when the Plan or I/O t
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L87:20261208160144236
 
-### Turn lesson L88 into a check (spec-done): Each branch a criterion or I/O trace step names gets a test ...
-
-Ticket: #340
-
-A lesson in the factory's memory has gone wrong 13 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L88, for spec, grill, builder)
-
-```
-Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mjs function returns its error shape (buildAtlas reason error) has no input in test/job.test.mjs: test it on that shape in core.mjs or drop it (jobs 211, 319, 321, 324).
-```
-
-**Seen in jobs:** `211-e9-1-wait-for-ci-that-is-still-running-i`, `319-build-a-hash-stamped-repo-atlas-with-a-j`, `321-regenerate-only-the-stale-atlas-entries`, `324-give-agents-fresh-research-notes-and-hav`, `103-e1-1-publish-each-job-s-record-where-the`, `111-e2-4-a-simplification-reviewer-that-pref`, `115-e3-1-force-a-design-stage-by-rule-not-on`, `116-e3-2-a-surprise-found-during-the-build-s`, `104-e1-2-record-the-identity-of-every-agent`, `158-e8-11-agent-eval-set-replay-past-jobs-to`, `369-stack-preset-for-django`, `370-stack-preset-for-net-with-project-file-d`, `159-e8-12-choose-the-cheapest-model-that-kee-r2`
-
-**Drafted check (spec-done)**
-
-```
-missingBranchTest in factory/lib/core.mjs, run by spec-done: for each acceptance criterion or I/O trace step marked NEW that states an error result (reason error, exit 1 with an ERROR line, a catch), refuse unless the Test plan row citing it names the test file and the input or stub that produces that result, or marks it Verified by hand with how. The refusal names the criterion id.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L88 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L88:20261208160144371
-
 ### Turn lesson L94 into a check (gate-check): Each new bench/cases case must fail without the new rule. A ...
 
 Ticket: #291
@@ -636,6 +610,7 @@ Factory-Source: lesson:L121:20261211195413295
 - [L51] missingDocImpact in factory/lib/core.mjs, run by spec-done (landed 2026-12-11)
 - [L69] missingBoundaryProbes in factory/lib/core.mjs, run by spec-done: it refused job 319's spec when its Plan named stringList, a helper of anchors (landed 2026-12-11)
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)
+- [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
 - [L119] missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341) (landed 2026-12-11)
 

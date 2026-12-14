@@ -275,6 +275,7 @@ export {
   missingRootCause,
   missingSelfCheck,
   missingTestImpact,
+  missingTestPlan,
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,

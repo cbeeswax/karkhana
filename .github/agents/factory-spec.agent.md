@@ -241,7 +241,9 @@ Ordered, small tasks. Each names the files it touches and the test that proves i
 
 ## Test plan
 Which criteria are proven by unit tests, which by integration tests, and which need a browser or a
-manual check. Prefer the lowest level that proves the behaviour.
+manual check. Prefer the lowest level that proves the behaviour. Name every criterion by its id
+(a range such as AC1 to AC4 counts for each one in it): `spec-done` refuses a spec whose Test plan
+leaves a criterion out.
 
 ## Self-check
 (One row per acceptance criterion; see "Self-check" above.)
