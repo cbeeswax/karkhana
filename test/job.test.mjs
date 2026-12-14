@@ -10077,6 +10077,41 @@ test('deploy: a url smoke check retries until it answers 2xx, and a bad deploy b
   } finally { server.close(); r.cleanup(); }
 });
 
+test('watch: a production error after a release becomes a ticket naming the job whose change it ran through, once (#145)', () => {
+  const errors = "console.log(JSON.stringify([" +
+    "{ key: 'e1', title: 'TypeError: total is undefined', body: 'at charge (' + process.cwd() + '/src/pay.js:3)', firstSeen: new Date(Date.now() + 1000).toISOString(), files: ['webpack:///./src/pay.js', 'node_modules/x.js'] }," +
+    "{ key: 'e0', title: 'Old error', firstSeen: '2000-01-01T00:00:00Z', files: ['src/pay.js'] }]));\n";
+  const cfg = { ...STATIONS_CFG, deploy: { production: { ...STATIONS_CFG.deploy.production, watch: { minutes: 1, health: [{ name: 'up', cmd: 'node smoke.js watch' }], errors: { type: 'command', cmd: 'node errors.js' } } } } };
+  const r = makeRepo(cfg);
+  try {
+    for (const [name, text] of Object.entries({ ...STATION_SCRIPTS, 'errors.js': errors })) writeFileSync(join(r.root, name), text);
+    fakeState(r, { next: 100, tickets: [], calls: [] });
+    const pay = createJob(r, '--title', 'Charge the card', '--no-setup').id;
+    mkdirSync(join(r.state(pay).worktree, 'src'), { recursive: true });
+    mergeAs(r, pay, 'src/pay.js', 'chore');
+    const docs = createJob(r, '--title', 'Tidy pay notes', '--no-setup').id;
+    mergeAs(r, docs, 'pay.js', 'chore');
+    assert.match(release(r, 'cut').out, /^Released v0\.1\.0/);
+    assert.match(release(r, 'watch', 'v0.1.0', '--once').out, /v0\.1\.0 is not what production runs \(nothing yet\)\./);
+    assert.match(release(r, 'promote', 'v0.1.0').out, /v0\.1\.0 is on production and passed its checks\./);
+    writeFileSync(join(r.root, 'BAD_watch'), '');
+    let out = release(r, 'watch', 'v0.1.0', '--once');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /Deploy of v0\.1\.0 to production failed at watch health check up\. Filed ticket 101\./);
+    assert.match(out.out, /Fix: TypeError: total is undefined\. Filed ticket 102\./);
+    assert.match(out.out, /Watched v0\.1\.0 in production: 1 round\(s\), 1 new error\(s\), 1 failed health check\(s\)\./, 'the error first seen before the deploy is not new');
+    const ticket = fakeState(r).tickets.find((x) => x.id === 102);
+    assert.ok(ticket.body.includes(`## Cause\n\nCaused by job \`${pay}\`: the stack trace names \`src/pay.js\`, which it changed.`), ticket.body);
+    assert.ok(ticket.body.includes(`## Jobs in v0.1.0\n\n- \`${pay}\`\n- \`${docs}\``), 'every job the release took is listed');
+    assert.ok(ticket.body.includes('at charge (<root>/src/pay.js:3)'), 'the error text has the checkout blanked');
+    assert.ok(ticket.body.endsWith('Factory-Source: watch-command:e1'));
+    out = release(r, 'watch', 'v0.1.0', '--once');
+    assert.match(out.out, /Fix: TypeError: total is undefined\. Already filed as ticket 102\./);
+    assert.match(out.out, /watch health check up\. Already filed as ticket 101\./);
+    assert.equal(fakeState(r).tickets.length, 2, 'a second watch files nothing new');
+  } finally { r.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

@@ -383,13 +383,16 @@ export {
   lastDeployed,
   latestRelease,
   mergedAt,
+  newErrors,
   nextVersion,
   parseVersion,
   releaseBump,
   releaseConfigProblems,
   releaseNotes,
   releasedJobIds,
+  suspectJobs,
   unreleasedJobs,
+  watchErrorTicket,
 } from './core/release.mjs';
 export {
   gitlabPullView,

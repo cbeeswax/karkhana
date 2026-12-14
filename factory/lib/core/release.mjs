@@ -111,7 +111,24 @@ export function releaseNotes({ tag, date, jobs }) {
 // ---------------------------------------------------------------- deploy stations (E7.2, E7.3)
 
 export const STATIONS = ['staging', 'production'];
+const CHECK_KEYS = ['name', 'url', 'cmd', 'attempts', 'waitSeconds'];
 const EVIDENCE_LINES = 60;
+
+/** A station's watch block: minutes and intervalSeconds, health checks as smoke checks, and an errors source. */
+function watchProblems(at, w, command) {
+  if (!isPlain(w)) return [`${at}.watch must be an object with minutes, health and errors.`];
+  const problems = [];
+  if (w.minutes !== undefined && !(Number.isInteger(w.minutes) && w.minutes >= 1 && w.minutes <= 1440)) problems.push(`${at}.watch.minutes must be a whole number of minutes from 1 to 1440 (it is ${JSON.stringify(w.minutes)}).`);
+  if (w.intervalSeconds !== undefined && !(Number.isInteger(w.intervalSeconds) && w.intervalSeconds >= 10 && w.intervalSeconds <= 3600)) problems.push(`${at}.watch.intervalSeconds must be a whole number from 10 to 3600 (it is ${JSON.stringify(w.intervalSeconds)}).`);
+  if (w.health !== undefined && !(Array.isArray(w.health) && w.health.every((c) => isPlain(c) && ((typeof c.url === 'string' && /^https?:\/\/\S+$/.test(c.url)) !== command(c.cmd)) && Object.keys(c).every((k) => CHECK_KEYS.includes(k))))) {
+    problems.push(`${at}.watch.health must be a list of checks, each with a name and exactly one of url or cmd.`);
+  }
+  const e = w.errors;
+  const ok = e === undefined || (isPlain(e) && ((e.type === 'sentry' && typeof e.org === 'string' && e.org && typeof e.project === 'string' && e.project) || (e.type === 'command' && command(e.cmd))));
+  if (!ok) problems.push(`${at}.watch.errors must be { "type": "sentry", "org", "project" } (with SENTRY_AUTH_TOKEN in the environment) or { "type": "command", "cmd" } printing a JSON list of { key, title, body, firstSeen, files }.`);
+  for (const key of Object.keys(w)) if (!['minutes', 'intervalSeconds', 'health', 'errors'].includes(key)) problems.push(`${at}.watch has an unknown key ${JSON.stringify(key)}; it takes minutes, intervalSeconds, health and errors.`);
+  return problems;
+}
 
 /** One station's problems: a deploy command, smoke checks each with exactly one url or cmd, and for production a rollback. */
 function stationProblems(name, s) {
@@ -124,11 +141,12 @@ function stationProblems(name, s) {
     const ok = Array.isArray(s.smoke) && s.smoke.every((c) => isPlain(c)
       && (c.name === undefined || (typeof c.name === 'string' && c.name.trim()))
       && ((typeof c.url === 'string' && /^https?:\/\/\S+$/.test(c.url)) !== (command(c.cmd)))
-      && Object.keys(c).every((k) => ['name', 'url', 'cmd', 'attempts', 'waitSeconds'].includes(k))
+      && Object.keys(c).every((k) => CHECK_KEYS.includes(k))
       && (c.attempts === undefined || (Number.isInteger(c.attempts) && c.attempts >= 1 && c.attempts <= 20))
       && (c.waitSeconds === undefined || (Number.isInteger(c.waitSeconds) && c.waitSeconds >= 0 && c.waitSeconds <= 300)));
     if (!ok) problems.push(`${at}.smoke must be a list of checks, each with a name and exactly one of url (an http or https address that must answer 2xx) or cmd (a command that must exit 0), and optionally attempts (1 to 20) and waitSeconds (0 to 300).`);
   }
+  if (s.watch !== undefined) problems.push(...watchProblems(at, s.watch, command));
   if (name === 'production' && !command(s.rollback)) problems.push(`${at}.rollback must be the command that puts the previous release back (it gets that tag in FACTORY_RELEASE_TAG and the failed one in FACTORY_FAILED_TAG).`);
   if (name === 'staging' && s.rollback !== undefined && !command(s.rollback)) problems.push(`${at}.rollback must be a command when it is set.`);
   return problems;
@@ -172,7 +190,7 @@ export function decidePromotion(tag, log, { staging }) {
  * what the rollback did, and the jobs the release took, so the cause is traceable. Factory-Source keeps it to one
  * ticket per release and station.
  */
-export function deployFailureTicket({ tag, station, step, evidence, rollback = null, jobs = [] }) {
+export function deployFailureTicket({ tag, station, step, evidence, rollback = null, jobs = [], source = `deploy-${station}-${tag}` }) {
   const tail = String(evidence ?? '').replace(/\r\n/g, '\n').trimEnd().split('\n').slice(-EVIDENCE_LINES).join('\n');
   const fence = '`'.repeat(Math.max(3, ...[...tail.matchAll(/`+/g)].map((m) => m[0].length + 1)));
   const lines = [
@@ -181,6 +199,57 @@ export function deployFailureTicket({ tag, station, step, evidence, rollback = n
   ];
   if (rollback) lines.push('## Rollback', '', rollback.ran ? (rollback.ok ? `Rolled back to ${rollback.to ?? 'the release before'}.` : `The rollback to ${rollback.to ?? 'the release before'} failed too: production needs a person now.`) : 'No rollback ran.', '');
   if (jobs.length) lines.push('## Jobs in this release', '', ...jobs.map((id) => `- \`${id}\``), '');
-  lines.push(`Factory-Source: deploy-${station}-${tag}`);
+  lines.push(`Factory-Source: ${source}`);
   return { title: `Deploy of ${tag} to ${station} failed at ${step}`, body: lines.join('\n') };
+}
+
+// ---------------------------------------------------------------- watching production (E7.4)
+
+/**
+ * A stack frame's file as a repository path: a bundler or app scheme (webpack:///, app:///, file://), a leading ./ and
+ * backslashes are taken off. Absolute paths stay absolute; suspectJobs matches them by their ending.
+ */
+function framePath(file) {
+  return String(file ?? '').replace(/\\/g, '/').replace(/^[a-z][a-z0-9+.-]*:\/\/\/?/i, '').replace(/^(\.\/)+/, '').replace(/\?.*$/, '');
+}
+
+/**
+ * The jobs a production error points at: each job of the release whose changed paths a stack frame's file is, or ends
+ * with as a whole path segment, with the paths matched and a score, the path segments matched in all (so src/pay.js
+ * outweighs a pay.js at the root); highest score first, then release order. Empty when no frame names a changed file.
+ */
+export function suspectJobs(files, jobs) {
+  const frames = [...new Set((Array.isArray(files) ? files : []).map(framePath).filter(Boolean))];
+  const out = [];
+  for (const [order, job] of (Array.isArray(jobs) ? jobs : []).entries()) {
+    const changed = Array.isArray(job?.changedPaths) ? job.changedPaths : [];
+    const paths = changed.filter((p) => typeof p === 'string' && p && frames.some((f) => f === p || f.endsWith(`/${p}`)));
+    if (paths.length) out.push({ id: job.id, paths, score: paths.reduce((n, p) => n + p.split('/').length, 0), order });
+  }
+  return out.sort((a, b) => b.score - a.score || a.order - b.order).map(({ id, paths, score }) => ({ id, paths, score }));
+}
+
+/** The errors not seen before: those first seen at or after the deploy (when they say), whose key is not in `seen`. */
+export function newErrors(errors, deployedAt, seen) {
+  const since = Date.parse(deployedAt);
+  return (Array.isArray(errors) ? errors : []).filter((e) => isPlain(e) && typeof e.key === 'string' && e.key && !seen.has(e.key)
+    && !(Number.isFinite(since) && Number.isFinite(Date.parse(e.firstSeen)) && Date.parse(e.firstSeen) < since));
+}
+
+/**
+ * The bug ticket for a production error after a release: the error, the release and when it was deployed, the job the
+ * stack trace points at (the cause, when one job's changes match best; else every suspect), and every job the release
+ * took. Factory-Source keeps it to one ticket per error.
+ */
+export function watchErrorTicket({ error, tag, deployedAt, jobs, suspects }) {
+  const title = String(error.title ?? error.key).replace(/\s+/g, ' ').trim().slice(0, 200);
+  const lines = [`A production error first seen after ${tag} was deployed (${deployedAt}).`, ''];
+  if (error.body) lines.push(String(error.body).trim(), '');
+  lines.push('## Cause', '');
+  const [top, next] = suspects;
+  if (!top) lines.push(`No job's changes appear in the stack trace. The jobs ${tag} took are listed below.`);
+  else if (!next || next.score < top.score) lines.push(`Caused by job \`${top.id}\`: the stack trace names ${top.paths.map((p) => `\`${p}\``).join(', ')}, which it changed.`);
+  else lines.push('Each of these jobs changed a file the stack trace names:', ...suspects.map((s) => `- \`${s.id}\`: ${s.paths.map((p) => `\`${p}\``).join(', ')}`));
+  lines.push('', `## Jobs in ${tag}`, '', ...jobs.map((id) => `- \`${id}\``), '', `Factory-Source: watch-${error.key}`);
+  return { title: `Fix: ${title}`, body: lines.join('\n') };
 }

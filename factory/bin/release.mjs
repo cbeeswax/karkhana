@@ -14,7 +14,12 @@
 //   node factory/bin/release.mjs cut [--bump major|minor|patch] [--dry-run] [--no-deploy]
 //   node factory/bin/release.mjs deploy <tag>        deploy a release to staging and check it
 //   node factory/bin/release.mjs promote <tag>       a human's approval: deploy a release that passed staging to production
+//   node factory/bin/release.mjs watch <tag> [--once]  watch production after a promote: health, and new errors as tickets
 //   node factory/bin/release.mjs list | status
+//
+// `watch` (E7.4) runs for deploy.production.watch.minutes: each round runs the health checks and reads the errors
+// first seen since the deploy (Sentry, or a command), and files each new error once as a bug ticket that names the job
+// whose changed files its stack trace touches (suspectJobs), with every job the release took.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,13 +33,16 @@ import {
   hostChoice,
   lastDeployed,
   latestRelease,
+  newErrors,
   nextVersion,
   parseVersion,
   releaseBump,
   releaseConfigProblems,
   releaseNotes,
   releasedJobIds,
+  suspectJobs,
   unreleasedJobs,
+  watchErrorTicket,
 } from '../lib/core.mjs';
 import {
   ROOT,
@@ -177,11 +185,22 @@ async function station(tag, name, previous = null) {
     say(back.code === 0 ? `Rolled ${name} back to ${previous ?? 'the release before'}.` : `The rollback on ${name} failed too (exit ${back.code}).`);
   }
   record({ tag, station: name, ok: false, step: failure.step, ...(rollback && { rolledBack: rollback.ok }) });
-  const ticket = deployFailureTicket({ tag, station: name, step: failure.step, evidence: outward(failure.evidence), rollback, jobs: jobsOf(tag) });
-  const tracker = openTracker(cfg);
-  const filed = tracker.enabled ? attempt(() => tracker.create({ ...ticket, labels: [cfg.collect?.label ?? 'factory:triage'] })) : { ok: false, err: 'the tracker is off' };
-  say(`${ticket.title}. ${filed.ok ? `Filed ${filed.value?.url ?? `ticket ${filed.value?.id}`}.` : `No ticket was filed (${filed.err}):\n${ticket.body}`}`);
+  fileTicket(deployFailureTicket({ tag, station: name, step: failure.step, evidence: outward(failure.evidence), rollback, jobs: jobsOf(tag) }));
   process.exitCode = 1;
+}
+
+/**
+ * Files a ticket the line found, labelled for triage (or for the factory with collect.autoQueue), once: a ticket that
+ * already holds its Factory-Source line, open or closed, is not filed again. Says what happened.
+ */
+function fileTicket(ticket) {
+  const tracker = openTracker(cfg);
+  const source = /^Factory-Source: (.+)$/m.exec(ticket.body)?.[1];
+  const known = tracker.enabled && source ? attempt(() => tracker.findBySource(source, 'all')) : { ok: true, value: null };
+  if (known.ok && known.value) return say(`${ticket.title}. Already filed as ticket ${known.value.id}.`);
+  const label = cfg.collect?.autoQueue ? cfg.label ?? 'factory' : cfg.collect?.label ?? 'factory:triage';
+  const filed = tracker.enabled ? attempt(() => tracker.create({ ...ticket, labels: [label] })) : { ok: false, err: 'the tracker is off' };
+  say(`${ticket.title}. ${filed.ok ? `Filed ${filed.value?.url ?? `ticket ${filed.value?.id}`}.` : `No ticket was filed (${filed.err}):\n${ticket.body}`}`);
 }
 
 /** A release tag this factory made, or exit with why not. */
@@ -200,6 +219,79 @@ async function promote(tag) {
   const decision = decidePromotion(releaseTag(tag), readLog(), { staging: Boolean(cfg.deploy.staging) });
   if (decision.problem) fail(decision.problem);
   await station(tag, 'production', decision.previous);
+}
+
+// ---------------------------------------------------------------- watching production
+
+/** The errors the watch's source reports, each `{ key, title, body, firstSeen, files }`, files being stack frame paths. */
+async function readErrors(source, vars) {
+  if (source.type === 'command') {
+    const r = runCommand(source.cmd, vars);
+    if (r.code !== 0) throw new Error(`"${source.cmd}" exited ${r.code}`);
+    const list = JSON.parse(r.out.slice(r.out.indexOf('[')));
+    return list.map((e) => ({ ...e, key: `command:${e.key}` }));
+  }
+  const token = process.env.SENTRY_AUTH_TOKEN;
+  if (!token) throw new Error('SENTRY_AUTH_TOKEN is not set');
+  const base = (source.baseUrl || 'https://sentry.io').replace(/\/$/, '');
+  const get = async (path) => {
+    const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`Sentry returned ${res.status}`);
+    return res.json();
+  };
+  const [org, project] = [encodeURIComponent(source.org), encodeURIComponent(source.project)];
+  const query = encodeURIComponent(`is:unresolved firstSeen:>${vars.FACTORY_DEPLOYED_AT}`);
+  const out = [];
+  for (const i of await get(`/api/0/projects/${org}/${project}/issues/?query=${query}&limit=25`)) {
+    // The latest event's in-app frames say which files the error ran through.
+    let files = [];
+    try {
+      const event = await get(`/api/0/organizations/${org}/issues/${encodeURIComponent(i.id)}/events/latest/`);
+      files = (event.entries ?? []).filter((e) => e.type === 'exception').flatMap((e) => e.data?.values ?? [])
+        .flatMap((v) => v.stacktrace?.frames ?? []).filter((f) => f.inApp !== false).map((f) => f.filename ?? f.absPath).filter(Boolean);
+    } catch { /* without the frames the ticket names every job of the release */ }
+    out.push({ key: `sentry:${i.id}`, title: i.title, firstSeen: i.firstSeen, files,
+      body: [`- **Events:** ${i.count}`, `- **Users affected:** ${i.userCount}`, `- **Where:** ${i.culprit || 'unknown'}`, `- **First seen:** ${i.firstSeen}`, `- **Link:** ${i.permalink}`].join('\n') });
+  }
+  return out;
+}
+
+/** Watches the release production runs: health checks and new errors each round, for the configured minutes. */
+async function watch(tag, flags) {
+  const w = cfg.deploy?.production?.watch;
+  if (!w) fail('Nothing to watch with: add deploy.production.watch to factory/factory.config.json.');
+  releaseTag(tag);
+  const log = readLog();
+  if (lastDeployed(log, 'production') !== tag) fail(`${tag} is not what production runs (${lastDeployed(log, 'production') ?? 'nothing yet'}).`);
+  const deployedAt = [...log].reverse().find((e) => e.station === 'production' && e.tag === tag && e.ok === true).at;
+  const ids = jobsOf(tag);
+  const jobs = listJobs().filter((j) => ids.includes(j.id));
+  const vars = { FACTORY_RELEASE_TAG: tag, FACTORY_DEPLOY_STATION: 'production', FACTORY_DEPLOYED_AT: deployedAt };
+  const seen = new Set();
+  const failedHealth = new Set();
+  const end = Date.now() + (w.minutes ?? 30) * 60_000;
+  let rounds = 0;
+  do {
+    rounds += 1;
+    for (const [i, check] of (w.health ?? []).entries()) {
+      const name = check.name ?? String(i + 1);
+      const result = await smoke({ ...check, attempts: 1 }, vars);
+      if (result.ok || failedHealth.has(name)) continue;
+      failedHealth.add(name);
+      fileTicket(deployFailureTicket({ tag, station: 'production', step: `watch health check ${name}`, evidence: outward(result.out), jobs: ids, source: `watch-production-${tag}-health-${name}` }));
+    }
+    if (w.errors) {
+      let errors = [];
+      try { errors = await readErrors(w.errors, vars); } catch (e) { say(`Could not read the errors: ${e.message}`); }
+      for (const error of newErrors(errors, deployedAt, seen)) {
+        seen.add(error.key);
+        fileTicket(watchErrorTicket({ error: { ...error, body: outward(error.body ?? '') }, tag, deployedAt, jobs: ids, suspects: suspectJobs(error.files, jobs) }));
+      }
+    }
+    if (flags.once || Date.now() >= end) break;
+    await new Promise((done) => setTimeout(done, Math.min((w.intervalSeconds ?? 60) * 1000, Math.max(0, end - Date.now()))));
+  } while (Date.now() < end);
+  say(`Watched ${tag} in production: ${rounds} round(s), ${seen.size} new error(s), ${failedHealth.size} failed health check(s).`);
 }
 
 function status() {
@@ -225,6 +317,7 @@ for (let i = 0; i < rest.length; i++) {
 if (cmd === 'cut') await cut(flags);
 else if (cmd === 'deploy') await deploy(positional[0]);
 else if (cmd === 'promote') await promote(positional[0]);
+else if (cmd === 'watch') await watch(positional[0], flags);
 else if (cmd === 'list') list();
 else if (cmd === 'status') status();
-else say('Usage: release.mjs cut [--bump major|minor|patch] [--dry-run] [--no-deploy]  |  deploy <tag>  |  promote <tag>  |  list  |  status');
+else say('Usage: release.mjs cut [--bump major|minor|patch] [--dry-run] [--no-deploy]  |  deploy <tag>  |  promote <tag>  |  watch <tag> [--once]  |  list  |  status');
