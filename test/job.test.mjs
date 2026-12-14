@@ -9487,6 +9487,48 @@ const createFrom7 = (r) => {
   return '7-add-a';
 };
 
+test('team: two instances on one tracker never build the same ticket, a finished job releases it, and assignedOnly offers only your tickets (#135)', () => {
+  const team = { tracker: { type: 'fake' }, team: { claim: true } };
+  const a = makeRepo(team);
+  const b = makeRepo(team);
+  // Both checkouts read one tracker: copy its state across after each command, as a shared tracker would be.
+  const share = (from, to) => fakeState(to, fakeState(from));
+  try {
+    a.env.FACTORY_INSTANCE = 'alice-laptop';
+    b.env.FACTORY_INSTANCE = 'bob-desk';
+    fakeState(a, { ...FT1, tickets: FT1.tickets.map((x) => ({ ...x, comments: [] })) });
+    const id = createFrom7(a);
+    assert.deepEqual(a.state(id).claim.instance, 'alice-laptop');
+    const claim = fakeTicket(a, 7).comments.at(-2).body;
+    assert.match(claim, /^\*\*Factory\*\* instance `alice-laptop` takes this ticket\.\n\nFactory-Claim: alice-laptop [0-9a-f]{12}$/);
+    share(a, b);
+    const refused = b.job('create', '7', '--no-setup');
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /Ticket #7 is claimed by the factory instance alice-laptop since \S+\. Run queue again\./);
+    assert.ok(!existsSync(join(b.root, 'factory', 'jobs')) || readdirSync(join(b.root, 'factory', 'jobs')).length === 0, 'the refused create writes no job');
+    // A bad instance name stops the create before it touches the ticket.
+    b.env.FACTORY_INSTANCE = 'bob desk';
+    assert.match(b.job('create', '7', '--no-setup').out, /FACTORY_INSTANCE must be 1 to 64 letters, digits/);
+    b.env.FACTORY_INSTANCE = 'bob-desk';
+
+    assert.equal(a.job('reject', id, '--reason', 'not now').code, 0);
+    assert.match(fakeTicket(a, 7).comments.map((c) => c.body).join('\n'), /Factory-Release: alice-laptop [0-9a-f]{12}/);
+    share(a, b);
+    const taken = createJob(b, '7', '--no-setup').id;
+    assert.equal(b.state(taken).claim.instance, 'bob-desk', 'a released ticket can be claimed by another instance');
+
+    // Without FACTORY_INSTANCE an instance names itself once and keeps the name.
+    delete a.env.FACTORY_INSTANCE;
+    fakeState(a, { ...FT1, me: 'alice', tickets: FT1.tickets.map((x) => ({ ...x, comments: [], ...(x.id === 8 ? { body: '', assignee: 'alice' } : {}) })) });
+    writeFileSync(join(a.root, 'factory', 'factory.config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(a.root, 'factory', 'factory.config.json'), 'utf8')), team: { claim: true, assignedOnly: true } }));
+    assert.deepEqual(queueOf(a).pendingIssues, [{ number: 8, title: 'Add b' }], 'only the ticket assigned to this person is offered');
+    const own = createJob(a, '8', '--no-setup').id;
+    const named = readFileSync(join(a.root, '.factory', 'instance'), 'utf8').trim();
+    assert.match(named, /^factory-[0-9a-f]{8}$/);
+    assert.equal(a.state(own).claim.instance, named);
+  } finally { a.cleanup(); b.cleanup(); }
+});
+
 test('job.mjs stops before any command when the config names an unknown tracker or code host (#129 AC12)', () => {
   for (const [config, line] of [
     [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab, azure (it is "linear").'],

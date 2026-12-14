@@ -136,6 +136,7 @@ export function jiraTracker(cfg, env = process.env) {
       if (!tracker.ticketStatus(id).open) return;
       transition(id, { name: jira.transitions?.done ?? null, toDone: true });
     },
+    assignedToMe: () => search(queries.mine, []).map((i) => i.key),
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
       const hit = search(queries.source(key, state), SOURCE_FIELDS).find((i) => adfToText(fieldsOf(i).description).split('\n').some((l) => l.trim() === line));

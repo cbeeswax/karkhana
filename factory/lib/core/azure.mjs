@@ -63,6 +63,7 @@ export function azureQueries(label, closed) {
   return {
     ready: `${base} AND [System.Tags] CONTAINS ${wiqlString(label)}${notClosed} ORDER BY [System.Id] ASC`,
     open: `${base}${notClosed} ORDER BY [System.Id] ASC`,
+    mine: `${base} AND [System.AssignedTo] = @me${notClosed} ORDER BY [System.Id] ASC`,
     source: (key, state) => `${base} AND [System.Description] CONTAINS WORDS ${wiqlString(key)}${state === 'open' ? notClosed : ''} ORDER BY [System.Id] ASC`,
   };
 }

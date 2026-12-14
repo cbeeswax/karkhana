@@ -395,6 +395,14 @@ export {
   watchErrorTicket,
 } from './core/release.mjs';
 export {
+  DEFAULT_CLAIM_HOURS,
+  claimHolder,
+  claimLine,
+  isInstanceName,
+  releaseLine,
+  teamConfigProblems,
+} from './core/team.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';

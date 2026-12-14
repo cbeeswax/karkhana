@@ -99,6 +99,8 @@ import {
   checkSlopScopes,
   checkSpecCriteria,
   citationBlobPaths,
+  claimHolder,
+  claimLine,
   classifyBaseConflict,
   cliStartProblem,
   combineRuleSets,
@@ -182,6 +184,7 @@ import {
   isCodeDecision,
   isDependencyManifest,
   isFlag,
+  isInstanceName,
   jobAtlas,
   jobAtlasNote,
   jobFiles,
@@ -265,6 +268,7 @@ import {
   relativeLinks,
   releaseBump,
   releaseConfigProblems,
+  releaseLine,
   releaseNotes,
   releasedJobIds,
   removeAtlasProse,
@@ -348,6 +352,7 @@ import {
   summarizeUsage,
   surfacesFromPaths,
   suspectJobs,
+  teamConfigProblems,
   touchedSections,
   unarchiveLesson,
   unbackedRunClaims,
@@ -11719,8 +11724,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-69, -60).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the one of team claims (#135), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-70, -61).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -22555,5 +22560,30 @@ test('watch: which job an error points at, which errors are new, and the bug tic
     'deploy.production.watch.health must be a list of checks, each with a name and exactly one of url or cmd.',
     'deploy.production.watch.errors must be { "type": "sentry", "org", "project" } (with SENTRY_AUTH_TOKEN in the environment) or { "type": "command", "cmd" } printing a JSON list of { key, title, body, firstSeen, files }.',
     'deploy.production.watch has an unknown key "rollbackOnError"; it takes minutes, intervalSeconds, health and errors.',
+  ]);
+});
+
+test('team: the earliest live claim holds a ticket, a release frees it, silence makes it stale, and the team block is checked (#135)', () => {
+  const at = (h) => new Date(Date.UTC(2026, 11, 14, h)).toISOString();
+  const c = (h, body) => ({ body, createdAt: at(h) });
+  const now = Date.parse(at(12));
+  assert.equal(claimHolder([], { now }), null);
+  assert.equal(claimHolder(null, { now }), null);
+  const race = [c(1, 'hello'), c(2, `taking it\n\n${claimLine('alice', 'n1')}`), c(3, claimLine('bob', 'n2'))];
+  assert.deepEqual(claimHolder(race, { now }), { instance: 'alice', nonce: 'n1', at: at(2) }, 'the earliest claim wins a race');
+  assert.deepEqual(claimHolder([...race, c(4, releaseLine('alice', 'n1'))], { now }), { instance: 'bob', nonce: 'n2', at: at(3) });
+  assert.equal(claimHolder([...race, c(4, `${releaseLine('alice', 'n1')}\n${releaseLine('bob', 'n2')}`)], { now }), null);
+  assert.equal(claimHolder([c(1, 'quoting: Factory-Claim: x y z')], { now }), null, 'a claim is a whole line');
+  assert.equal(claimHolder(race, { now: Date.parse(at(3)) + 73 * 3_600_000 }), null, 'stale after 72 hours of silence');
+  assert.equal(claimHolder(race, { now: Date.parse(at(3)) + 2 * 3_600_000, claimHours: 1 }), null);
+  assert.equal(claimHolder([{ body: claimLine('a', 'n') }], { now }).instance, 'a', 'an unreadable time never makes a claim stale');
+  assert.deepEqual([isInstanceName('bob-desk.2'), isInstanceName('bob desk'), isInstanceName(''), isInstanceName('x'.repeat(65))], [true, false, false, false]);
+  assert.deepEqual(teamConfigProblems({}), []);
+  assert.deepEqual(teamConfigProblems({ team: { claim: true, claimHours: 24, assignedOnly: false } }), []);
+  assert.deepEqual(teamConfigProblems({ team: [] }), ['team must be an object with claim, claimHours and assignedOnly.']);
+  assert.deepEqual(teamConfigProblems({ team: { claim: 'yes', claimHours: 0, owner: 'x' } }), [
+    'team.claim must be true or false (it is "yes").',
+    'team.claimHours must be a whole number of hours from 1 to 720 (it is 0).',
+    'team has an unknown key "owner"; it takes claim, claimHours and assignedOnly.',
   ]);
 });

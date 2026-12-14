@@ -145,6 +145,7 @@ export function azureTracker(cfg, env = process.env) {
       if (!tracker.ticketStatus(id).open) return;
       moveTo(id, 'done', 'Completed');
     },
+    assignedToMe: () => call('POST', `/${project}/_apis/wit/wiql?${V}`, { query: queries().mine })?.workItems?.map((w) => w.id) ?? [],
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
       const hit = query(queries().source(key, state)).find((i) => ticketOf(i).body.split('\n').some((l) => l.trim() === line));

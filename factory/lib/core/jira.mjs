@@ -74,6 +74,7 @@ export function jiraQueries({ project, jql = null }, label) {
   return {
     ready: `${filter} AND statusCategory != Done ORDER BY key ASC`,
     open: `${scope} AND statusCategory != Done ORDER BY key ASC`,
+    mine: `${scope} AND assignee = currentUser() AND statusCategory != Done ORDER BY key ASC`,
     // Jira's text search matches words, not lines, so the adapter keeps only tickets whose body holds the exact line.
     source: (key, state) => `${scope} AND text ~ ${jqlString(`"Factory-Source: ${key}"`)}${SOURCE_STATES.get(state) ?? ''} ORDER BY key ASC`,
   };

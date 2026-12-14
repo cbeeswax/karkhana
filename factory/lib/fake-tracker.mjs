@@ -120,6 +120,8 @@ export function fakeTracker(cfg, file) {
     resolve: (id, { url }) => {
       call('resolve', [id, { url }], (s) => { need(s, id).open = false; });
     },
+    // The tickets assigned to state.me, the person this fake tracker plays.
+    assignedToMe: () => call('assignedToMe', [], (s) => s.tickets.filter((t) => t.open === true && s.me !== undefined && t.assignee === s.me).map((t) => t.id)),
     findBySource: (key, state) => call('findBySource', [key, state], (s) => {
       const t = s.tickets.find((x) => (state !== 'open' || x.open === true) && holdsSource(x.body, key));
       return t ? { id: t.id, open: t.open === true } : null;

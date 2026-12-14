@@ -58,6 +58,7 @@ export function githubTracker(cfg) {
     // The pull request body's Closes #<n> links the issue and closes it on merge, so neither needs a gh call.
     linkPull: () => {},
     resolve: () => {},
+    assignedToMe: () => JSON.parse(run(['issue', 'list', '--assignee', '@me', '--state', 'open', '--limit', '1000', '--json', 'number'])).map((i) => i.number),
     findBySource: (key, state) => {
       const found = JSON.parse(run(['issue', 'list', '--state', state, '--search', `"Factory-Source: ${key}" in:body`, '--json', 'number,state', '--limit', '1']));
       if (!Array.isArray(found)) throw new Error('the search did not return a list');

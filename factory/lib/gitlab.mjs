@@ -100,6 +100,7 @@ export function gitlabTracker(cfg) {
     resolve: (id) => {
       if (tracker.ticketStatus(id).open) api('PUT', issuePath(id), { body: { state_event: 'close' } });
     },
+    assignedToMe: () => openIssues({ scope: 'assigned_to_me' }).map((i) => i.iid),
     findBySource: (key, state) => {
       const found = listOf(api('GET', 'projects/:id/issues', { query: { search: `Factory-Source: ${key}`, in: 'description', state: state === 'open' ? 'opened' : 'all', per_page: PER_PAGE } }));
       const hit = found.find((i) => holdsSource(i.description, key));

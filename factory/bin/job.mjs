@@ -3,6 +3,7 @@
 // Agents never edit job state. They do their work, then the orchestrator calls a command here,
 // and this script decides what stage the job is in and what happens next.
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import {
   BRIEF_ROLES,
   CITATION_LIMITS,
   COMMIT_LOG_FORMAT,
+  DEFAULT_CLAIM_HOURS,
   HOST_NEXT_STEP,
   HOST_POLL_MS,
   LESSON_AGENTS,
@@ -53,6 +55,8 @@ import {
   checkReview,
   checkSpecCriteria,
   citationBlobPaths,
+  claimHolder,
+  claimLine,
   closingLine,
   combineRuleSets,
   commitRecords,
@@ -110,6 +114,7 @@ import {
   isBlocking,
   isCodeDecision,
   isDependencyManifest,
+  isInstanceName,
   isTicketId,
   jobAtlas,
   jobAtlasNote,
@@ -173,6 +178,7 @@ import {
   recurrenceComment,
   refreshAtlas,
   regressionPlan,
+  releaseLine,
   removeAtlasProse,
   removeNote,
   renderAttribution,
@@ -222,6 +228,7 @@ import {
   stalledJobs,
   summarizeTestOutput,
   summarizeUsage,
+  teamConfigProblems,
   ticketId,
   ticketRef,
   trustedComment,
@@ -299,7 +306,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const { problems: hostProblems } = hostChoice(cfg);
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -319,6 +326,7 @@ function transition(job, stage, note) {
   if (stage === 'needs-human' && was !== 'needs-human') label(job, [LABEL_HUMAN]);
   if (was === 'needs-human' && stage !== 'needs-human') label(job, [], [LABEL_HUMAN]);
   if (TERMINAL.includes(stage)) label(job, [], [LABEL_RUNNING, LABEL_HUMAN]);
+  if (TERMINAL.includes(stage) && job.claim) releaseClaim(job.issue, job.claim);
   // A wait for the host's checks exists only while the job is in approve.
   if (was === 'approve' && stage !== 'approve') {
     delete job.checksWait;
@@ -330,6 +338,56 @@ function transition(job, stage, note) {
   // A finished job that went wrong somewhere (mistakes or sloppy work) owes the factory a lesson.
   // A merged job that went cleanly is still sampled now and then, to catch what every agent missed.
   if (TERMINAL.includes(stage)) job.learn = learnOnFinish(job, stage, cfg.memory.sampleCleanJobs);
+}
+
+// ---------------------------------------------------------------- team claims (E6.1)
+
+/** This factory's instance name: FACTORY_INSTANCE, or one made once and kept in .factory/instance. */
+function instanceName() {
+  const named = process.env.FACTORY_INSTANCE;
+  if (named !== undefined) {
+    if (!isInstanceName(named)) fail('FACTORY_INSTANCE must be 1 to 64 letters, digits, ".", "_" or "-".');
+    return named;
+  }
+  const file = join(ROOT, '.factory', 'instance');
+  const kept = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+  if (isInstanceName(kept)) return kept;
+  const made = `factory-${randomBytes(4).toString('hex')}`;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${made}\n`);
+  return made;
+}
+
+/**
+ * With team.claim on, claims the ticket for this instance before a job starts (E6.1): refuses when another instance
+ * holds it, posts this instance's claim, reads the comments back and keeps the ticket only when that claim is the
+ * earliest live one, releasing it otherwise, so two instances racing for one ticket never both build it. Returns
+ * `{ instance, nonce }`, or null with team.claim off or no tracker.
+ */
+function takeClaim(issue) {
+  if (!cfg.team?.claim || !tracker.enabled) return null;
+  const opts = () => ({ now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
+  const read = () => {
+    const r = attempt(() => tracker.comments(issue));
+    if (!r.ok) fail(`Could not read ticket ${ticketRef(issue)}'s comments to claim it: ${r.err}`);
+    return r.value;
+  };
+  const me = instanceName();
+  const before = claimHolder(read(), opts());
+  if (before && before.instance !== me) fail(`Ticket ${ticketRef(issue)} is claimed by the factory instance ${before.instance}${before.at ? ` since ${before.at}` : ''}. Run queue again.`);
+  // A claim of this instance's own that was never released (its run stopped): release it, so the new one can win.
+  if (before) releaseClaim(issue, before);
+  const nonce = randomBytes(6).toString('hex');
+  tracker.comment(issue, hostText(null, `**Factory** instance \`${me}\` takes this ticket.\n\n${claimLine(me, nonce)}`));
+  const holder = claimHolder(read(), opts());
+  if (holder?.nonce === nonce) return { instance: me, nonce };
+  releaseClaim(issue, { instance: me, nonce });
+  return fail(`Ticket ${ticketRef(issue)} was claimed by the factory instance ${holder?.instance ?? 'another instance'} first. Run queue again.`);
+}
+
+/** Posts the release of a claim; a failure is not thrown, and the claim goes stale after team.claimHours. */
+function releaseClaim(issue, claim) {
+  attempt(() => tracker.comment(issue, hostText(null, `**Factory** instance \`${claim.instance}\` releases this ticket.\n\n${releaseLine(claim.instance, claim.nonce)}`)));
 }
 
 /** Every failure along the way is kept: this is the raw material the factory learns from. */
@@ -861,8 +919,13 @@ commands.queue = () => {
       const all = attempt(() => tracker.openTicketIds());
       const open = new Set(all.ok ? all.value : []);
       const finished = new Set(jobs.filter((j) => TERMINAL.includes(j.stage)).map((j) => j.issue).filter(Boolean));
+      // In team mode each person's factory takes only the tickets assigned to them (E6.1); an unreadable list offers none.
+      const assigned = cfg.team?.assignedOnly ? attempt(() => tracker.assignedToMe()) : null;
+      if (assigned && !assigned.ok) warning = `Could not read the tickets assigned to you, so none is offered: ${assigned.err}`;
+      const mineOnly = assigned ? new Set(assigned.ok ? assigned.value : []) : null;
       for (const i of r.value.sort((a, b) => compareTicketIds(a.id, b.id))) {
         if (mine.has(i.id)) continue;
+        if (mineOnly && !mineOnly.has(i.id)) continue;
         // The tracker's label search lags by a few seconds. For a ticket this factory already
         // finished with, ask for the ticket itself before believing it is queued again.
         if (finished.has(i.id)) {
@@ -1276,6 +1339,7 @@ function createTicketJob({ _, flags }) {
  */
 function startJob({ issue, url, title, issueText, setup, planned = null, extra = {}, wait = null }) {
   const lessons = planned ? freezeLessons(planned.fields) : null;
+  const claim = issue ? takeClaim(issue) : null;
   const idBase = issue ? `${issue}-${slugify(title)}` : nextLocalId(listJobIds(), slugify(title));
   let id = idBase;
   for (let n = 2; existsSync(jobDir(id)); n++) id = `${idBase}-r${n}`;
@@ -1283,6 +1347,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   mkdirSync(JOBS_DIR, { recursive: true });
   let claimError = null;
   try { mkdirSync(jobDir(id)); } catch (e) { claimError = errorCode(e); }
+  if (claimError && claim) releaseClaim(issue, claim);
   if (claimError === 'EEXIST') fail(`Job ${id} is being created by another command. Run queue again.`);
   if (claimError) fail(`Could not claim the job directory for ${id}: ${claimError}`);
   const base = baseBranch();
@@ -1296,6 +1361,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   const wt = gitTry(['worktree', 'add', '-b', branch, worktree, baseRef]);
   if (!wt.ok) {
     try { rmdirSync(jobDir(id)); } catch { /* the claim is best-effort cleanup; the worktree error is what matters */ }
+    if (claim) releaseClaim(issue, claim);
     fail(`Could not create worktree: ${wt.err}`);
   }
 
@@ -1306,6 +1372,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
     stage, prevStage: wait ? 'intake' : null, waitingFor: wait ? wait.waitingFor : null, ...(wait ? { blockedReason: wait.reason } : {}), round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
     type: null, plan: null, mistakes: [], learn: null, verdicts: {}, gateFailures: 0, gateSignatures: [], specSignatures: [], settledSpecRounds: [], specCheckRounds: [], reviewSignatures: [], sloppyWork: [], usage: [], pr: null, attribution: { exemptHead: null }, createdAt: now, updatedAt: now,
     history: [planned || wait ? { stage, at: now, note: wait ? wait.reason : planned.note } : { stage, at: now }], ...planned?.fields, ...extra,
+    ...(claim ? { claim } : {}),
   };
   if (lessons) {
     // Left like an issue.md write error: the claimed directory and the worktree stay, with no job.json.
