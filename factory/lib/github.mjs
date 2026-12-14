@@ -28,6 +28,8 @@ export function githubTracker(cfg) {
     readyTickets: () => JSON.parse(run(['issue', 'list', '--label', cfg.label, '--state', 'open', '--limit', '200', '--json', 'number,title,body,labels']))
       .map((i) => ({ id: i.number, title: i.title, body: i.body, labels: labelNames(i.labels) })),
     openTicketIds: () => JSON.parse(run(['issue', 'list', '--state', 'open', '--limit', '1000', '--json', 'number'])).map((i) => i.number),
+    openTickets: () => JSON.parse(run(['issue', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,title,body,labels,url']))
+      .map((i) => ({ id: i.number, title: i.title, body: i.body, labels: labelNames(i.labels), url: i.url })),
     ticket: (id) => {
       const t = JSON.parse(run(['issue', 'view', String(id), '--json', 'number,title,body,url']));
       return { id: t.number, title: t.title, body: t.body, url: t.url };
