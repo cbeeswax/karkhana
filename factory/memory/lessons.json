@@ -110,13 +110,13 @@
     "updatedAt": "2026-12-13T09:56:47.889Z",
     "seenAt": "2026-12-13T09:56:47.889Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "slop-rule",
       "draft": "{ \"name\": \"map-lookup-by-variable\", \"pattern\": \"\\\\b[A-Z][A-Z0-9_]{2,}\\\\[[a-z][A-Za-z0-9_]*\\\\]\", \"paths\": [\"factory/**/*.mjs\", \"factory/dashboard/**\"], \"message\": \"A constant map indexed by a variable key. If the key comes from job.json, a CLI flag or a label, check Object.hasOwn(MAP, key) first so constructor, toString or __proto__ do not hit an inherited member (lesson L7).\", \"severity\": \"flag\" }",
       "issue": 338,
       "filedAt": "2026-12-11T19:54:58.192Z",
-      "check": null,
-      "landedAt": null,
+      "check": "slop rule map-lookup-by-variable (flag) in factory/factory.config.json slop.rules",
+      "landedAt": "2026-12-14T14:04:20.626Z",
       "since": "2026-12-11T19:53:41.457Z"
     }
   },
@@ -890,13 +890,13 @@
     "restoredAt": "2026-12-13T09:56:14.870Z",
     "seenAt": "2026-12-13T09:56:20.705Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "slop-rule",
       "draft": "{ \"name\": \"error-text-shown\", \"pattern\": \"\\\\b(?:err|error|e)\\\\.(?:message|stderr)\\\\b\", \"paths\": [\"factory/**/*.mjs\", \"evals/**/*.mjs\", \"bench/**/*.mjs\"], \"message\": \"Error text from git or a child process can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).\", \"severity\": \"flag\" }",
       "issue": 388,
       "filedAt": "2026-12-13T09:57:38.889Z",
-      "check": null,
-      "landedAt": null,
+      "check": "slop rule error-text-shown (flag) in factory/factory.config.json slop.rules: error text passed to a comment, a file write or a push",
+      "landedAt": "2026-12-14T14:22:20.235Z",
       "since": "2026-12-13T09:56:19.892Z"
     }
   },
@@ -1286,13 +1286,13 @@
     "createdAt": "2026-12-07T17:44:54.019Z",
     "updatedAt": "2026-12-12T17:37:08.489Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "slop-rule",
       "draft": "{ \"name\": \"agent-text-refusal-examples\", \"pattern\": \"(?:refuses|holds)[^.]*(?:e\\.g\\.|such as|for example|including)\", \"paths\": [\".claude/agents/*.md\", \".claude/skills/factory/SKILL.md\"], \"message\": \"Agent text that says what a reader refuses or holds must list the full set from the core.mjs constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).\", \"severity\": \"flag\" }",
       "issue": 259,
       "filedAt": "2026-12-09T06:37:46.295Z",
-      "check": null,
-      "landedAt": null,
+      "check": "slop rule agent-text-refusal-examples (flag) in factory/factory.config.json slop.rules",
+      "landedAt": "2026-12-14T14:04:20.952Z",
       "since": "2026-12-09T06:37:43.407Z"
     },
     "seenAt": "2026-12-12T17:37:08.489Z"

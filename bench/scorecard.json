@@ -78,7 +78,7 @@
     "atlasDelivery": { "entries": 4, "kept": 3, "staleLeftOut": true, "staleListed": true, "atlasBytes": 612, "pointerBytes": 411, "offGivesNothing": true },
     "notesDelivery": { "notes": 4, "fresh": 3, "shown": 2, "relevantFirst": true, "staleLeftOut": true, "withheld": 1, "notesBytes": 1178, "pointerBytes": 388, "offGivesNothing": true }
   },
-  "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 2, "flagsByRule": { "diff-too-large": 2 } },
+  "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
   "results": {
     "approver-skip/charter": "detected",
     "approver-skip/clean-audit-sampled": "ok",

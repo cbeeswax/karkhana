@@ -9,7 +9,7 @@ Planted problems detected: 228 of 230; false positives: 0 of 180; replay finding
 | Planted problems detected | 228 of 230 (99.1%) |
 | Clean cases that fired (false positives) | 0 of 180 (0.0%) |
 | Replay findings on accepted commits | 1 in 8 commits through cc6580f |
-| Replay flags on accepted commits | 2 in 8 commits through cc6580f |
+| Replay flags on accepted commits | 4 in 8 commits through cc6580f |
 | Probes not wired yet | none |
 
 ## By class

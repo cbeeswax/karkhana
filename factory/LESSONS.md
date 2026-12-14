@@ -30,32 +30,6 @@ missingBudgetBasis in factory/lib/core.mjs, run by spec-done: a spec.md sentence
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L3:20261203052229125
 
-### Turn lesson L7 into a check (slop-rule): When code builds an object keyed by free-text input (CLI fla...
-
-Ticket: #338
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L7, for spec, builder)
-
-```
-When code builds an object keyed by free-text input (CLI flags such as --stage, --model, labels, titles), create each entry only when !Object.hasOwn(obj, key); a key like 'constructor' or 'toString' otherwise hits the inherited member and is lost. Write this into the spec's plan, not just the code.
-```
-
-**Seen in jobs:** `13-total-recorded-tokens-by-stage-and-model`, `34-let-local-jobs-be-split-into-smaller-job`, `106-e1-4-job-timeline-view-in-the-dashboard`, `370-stack-preset-for-net-with-project-file-d`
-
-**Drafted check (slop-rule)**
-
-```
-{ "name": "map-lookup-by-variable", "pattern": "\\b[A-Z][A-Z0-9_]{2,}\\[[a-z][A-Za-z0-9_]*\\]", "paths": ["factory/**/*.mjs", "factory/dashboard/**"], "message": "A constant map indexed by a variable key. If the key comes from job.json, a CLI flag or a label, check Object.hasOwn(MAP, key) first so constructor, toString or __proto__ do not hit an inherited member (lesson L7).", "severity": "flag" }
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L7 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L7:20261203072956679
-
 ### Turn lesson L30 into a check (spec-done): Every regex scanDiff in factory/lib/core.mjs runs reads untr...
 
 Ticket: #219
@@ -105,32 +79,6 @@ spec-done refuses a spec.md in which a criterion line (- [ ] ACn) holds a code s
 ---
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L37:20261206142935901
-
-### Turn lesson L46 into a check (slop-rule): Text the new code did not write itself (git or child-process...
-
-Ticket: #388
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L46, for spec, grill, builder)
-
-```
-Text the new code did not write itself (git or child-process stderr, another job's title, PR url or paths, transcripts, external JSON) is length-bounded and shape-checked, with the repository root and tmpdir() replaced by relative forms, before it is printed, stored in a record or put in a brief. Give each such value a criterion with an over-long and an absolute-path input (jobs 112, 158).
-```
-
-**Seen in jobs:** `148-e8-1-measure-spend-properly-token-kinds`, `211-e9-1-wait-for-ci-that-is-still-running-i`, `112-e2-5-recurring-bugs-link-a-new-bug-to-ea`, `158-e8-11-agent-eval-set-replay-past-jobs-to`
-
-**Drafted check (slop-rule)**
-
-```
-{ "name": "error-text-shown", "pattern": "\\b(?:err|error|e)\\.(?:message|stderr)\\b", "paths": ["factory/**/*.mjs", "evals/**/*.mjs", "bench/**/*.mjs"], "message": "Error text from git or a child process can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).", "severity": "flag" }
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L46 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L46:20261207064039011
 
 ### Turn lesson L50 into a check (spec-done): A spec reading items under a heading in factory Markdown reu...
 
@@ -183,32 +131,6 @@ New reader missingRivalPins(spec) in factory/lib/core.mjs, run by commands['spec
 ---
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L52:20261207143016008
-
-### Turn lesson L61 into a check (slop-rule): When a spec writes agent text describing what a reader refus...
-
-Ticket: #259
-
-A lesson in the factory's memory has gone wrong 11 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L61, for spec, grill)
-
-```
-When a spec writes agent text describing what a reader refuses or holds (factory-grill.md on parseGrill), list the full set from the code constant, e.g. all seven GRILL_LABEL words CLAIM_HELD matches in any case anywhere on the line, never a few examples; an agent avoids only what it is told and writes the rest (job 93, gap 2).
-```
-
-**Seen in jobs:** `93-refuse-a-revise-or-ask-grill-file-the-fa`, `152-e8-5-recurring-mistakes-across-jobs-beco`, `253-spec-check-must-answer-every-earlier-gap`, `244-detect-a-review-or-build-note-that-cites`, `256-turn-lesson-l91-into-a-check-spec-done-w`, `275-write-the-approval-decision-in-code-when`, `276-a-fast-lane-for-trivial-docs-and-config`, `220-e9-10-let-agents-run-the-real-mermaid-pa`, `213-e9-3-stop-bare-file-names-from-holding-a`, `108-e2-1-require-a-root-cause-section-in-eve`, `110-e2-3-track-code-growth-per-job-and-over`
-
-**Drafted check (slop-rule)**
-
-```
-{ "name": "agent-text-refusal-examples", "pattern": "(?:refuses|holds)[^.]*(?:e\.g\.|such as|for example|including)", "paths": [".claude/agents/*.md", ".claude/skills/factory/SKILL.md"], "message": "Agent text that says what a reader refuses or holds must list the full set from the core.mjs constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).", "severity": "flag" }
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L61 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L61:20261207174454019
 
 ### Turn lesson L70 into a check (spec-done): In a spec's ## Boundary probes, state what each row's test a...
 
@@ -602,12 +524,15 @@ Factory-Source: lesson:L121:20261211195413295
 
 ## Checks that landed
 
+- [L7] slop rule map-lookup-by-variable (flag) in factory/factory.config.json slop.rules (landed 2026-12-14)
 - [L14] missingIoTrace in factory/lib/core.mjs, run by spec-done (landed 2026-12-08)
 - [L26] hostText in factory/bin/job.mjs and the body-sink scan in test/core.test.mjs (landed 2026-12-10)
 - [L39] spec-done refuses a spec whose ## Self-check table lacks a traced row per criterion (missingSelfCheck, #214) (landed 2026-12-09)
 - [L41] missingDecisionTables in factory/lib/core.mjs, run by spec-done (#216, merged in #325) (landed 2026-12-11)
 - [L43] node factory/bin/job.mjs note-check <job> (factory/bin/job.mjs), run by the builder before hand-back (.claude/agents/factory-builder.md) (landed 2026-12-10)
+- [L46] slop rule error-text-shown (flag) in factory/factory.config.json slop.rules: error text passed to a comment, a file write or a push (landed 2026-12-14)
 - [L51] missingDocImpact in factory/lib/core.mjs, run by spec-done (landed 2026-12-11)
+- [L61] slop rule agent-text-refusal-examples (flag) in factory/factory.config.json slop.rules (landed 2026-12-14)
 - [L69] missingBoundaryProbes in factory/lib/core.mjs, run by spec-done: it refused job 319's spec when its Plan named stringList, a helper of anchors (landed 2026-12-11)
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
