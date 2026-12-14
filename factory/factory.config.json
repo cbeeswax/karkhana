@@ -12,7 +12,8 @@
   "checks": [
     {
       "name": "test",
-      "cmd": "npm test"
+      "cmd": "npm test",
+      "baselineMs": 670000
     }
   ],
   "regression": { "cmd": "node scripts/regression-test.mjs {files}", "paths": ["test/*.test.mjs"] },
@@ -50,6 +51,7 @@
   "slop": {
     "mode": "fail",
     "maxDiffLines": 800,
+    "diffCeiling": 2400,
     "maxNewFileLines": 500,
     "ignorePaths": [
       "factory/lib/core.mjs",
