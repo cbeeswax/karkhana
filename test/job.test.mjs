@@ -9763,6 +9763,22 @@ test('headless run: one live headless run per checkout, and queue reports it (#1
   } finally { sleeper.kill(); s.cleanup(); r.cleanup(); }
 });
 
+test('headless run: a lock that cannot be rewritten does not stop the run (#120 AC26)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ ...RUN_PLAN['factory-intake'][0], blockLock: true, final: 'RESULT: blocked reason="enough"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Lock in use', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    assert.deepEqual([res.stopped, res.blocked], [null, [{ job: id, reason: 'enough' }]]);
+    const log = s.log(res);
+    assert.equal(log.at(-1).event, 'run-end');
+    const skips = log.filter((e) => e.event === 'skip' && e.who === 'lock');
+    assert.ok(skips.length > 0);
+    for (const e of skips) assert.match(e.why, /^could not rewrite \.factory\/runner\.lock \([A-Z]+\)$/);
+    assert.deepEqual(readdirSync(join(r.root, '.factory')).filter((f) => f.endsWith('.tmp')), []);
+  } finally { rmSync(runLock(r), { recursive: true, force: true }); s.cleanup(); r.cleanup(); }
+});
+
 test('headless run: a stop waits for running job script calls, and force does not (#120 AC27)', async () => {
   const r = makeRepo(RUN_REPO);
   try {

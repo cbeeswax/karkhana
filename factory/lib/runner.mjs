@@ -4,7 +4,7 @@
 // person. The decisions it follows are pure functions in core.mjs (core/next.mjs); this file only runs processes.
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -24,7 +24,7 @@ import {
   usageArgs,
   withFailure,
 } from './core.mjs';
-import { alive } from './env.mjs';
+import { alive, readRunnerLock } from './env.mjs';
 
 const SELF = 'node factory/bin/job.mjs';
 const OUTPUT_CAP = 16 * 1024 * 1024;
@@ -69,17 +69,32 @@ export async function runFactory(options) {
   const wakers = new Set();
 
   // ------------------------------------------------ the lock: one live headless run per checkout
-  const writeLock = (target) => {
-    const tmp = `${lockFile}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ pid: process.pid, at: startedAt, children: [...children.keys()] }));
-    if (target === 'rename') return renameSync(tmp, lockFile);
-    try { linkSync(tmp, lockFile); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { unlinkSync(tmp); }
+  const tmpLock = `${lockFile}.${process.pid}.tmp`;
+  const lockText = () => JSON.stringify({ pid: process.pid, at: startedAt, children: [...children.keys()] });
+  /** Takes the lock: true when this run now holds it, false when it is already there. */
+  const takeLock = () => {
+    writeFileSync(tmpLock, lockText());
+    try { linkSync(tmpLock, lockFile); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { unlinkSync(tmpLock); }
   };
-  const readLock = () => { try { return readFileSync(lockFile, 'utf8'); } catch { return null; } };
+  let released = false;
+  /**
+   * Rewrites the lock's children list, which only the orphan check reads. It never throws: on Windows the rename fails
+   * while another process (a queue call, a virus scanner) has the lock open, and the next start or end rewrites it.
+   */
+  const rewriteLock = () => {
+    if (released) return;
+    try {
+      writeFileSync(tmpLock, lockText());
+      renameSync(tmpLock, lockFile);
+    } catch (e) {
+      try { unlinkSync(tmpLock); } catch { /* never written */ }
+      log('skip', { who: 'lock', why: `could not rewrite .factory/runner.lock (${typeof e?.code === 'string' ? e.code : 'unknown'})` });
+    }
+  };
   const startedAt = new Date().toISOString();
   mkdirSync(join(root, '.factory', 'runs'), { recursive: true });
-  for (let tries = 0; !writeLock('link'); tries++) {
-    const held = runnerLockState(readLock(), alive);
+  for (let tries = 0; !takeLock(); tries++) {
+    const held = runnerLockState(readRunnerLock(root), alive);
     const detail = held.state === 'held' ? `Another headless run (pid ${held.pid}, since ${held.since}) holds .factory/runner.lock.`
       : held.state === 'orphans' ? `Agents of an earlier headless run are still running: ${held.children.join(', ')}. Stop them or wait, then run again.` : null;
     if (detail || tries > 0) return { ended, blocked, stopped: { reason: 'lock-held', detail: detail ?? 'Could not take .factory/runner.lock.' }, log: null };
@@ -122,7 +137,7 @@ export async function runFactory(options) {
       return;
     }
     const out = { stdout: '', stderr: '' };
-    for (const name of ['stdout', 'stderr']) child[name].on('data', (d) => { if (out[name].length < OUTPUT_CAP) out[name] += d; });
+    for (const name of ['stdout', 'stderr']) child[name].setEncoding('utf8').on('data', (d) => { if (out[name].length < OUTPUT_CAP) out[name] += d; });
     let timedOut = false;
     let done = false;
     const timer = timeoutMs ? setTimeout(() => { timedOut = true; killTree(child.pid); }, timeoutMs) : null;
@@ -130,14 +145,14 @@ export async function runFactory(options) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (children.delete(child.pid)) writeLock('rename');
+      if (children.delete(child.pid)) rewriteLock();
       resolve({ ...result, ...out, timedOut, ms: Date.now() - startMs });
     };
     child.on('error', (e) => finish({ error: e.code ?? e.message }));
     child.on('close', (code, sig) => finish({ code, signal: sig }));
     if (child.pid !== undefined) {
       children.set(child.pid, kind);
-      writeLock('rename');
+      rewriteLock();
     }
     if (stdin !== undefined) {
       child.stdin.on('error', () => {});
@@ -382,8 +397,12 @@ export async function runFactory(options) {
     force?.removeEventListener('abort', onForce);
     if (stopped) log('stop', stopped);
     log('run-end', { cliVersion, ended: ended.length, blocked: blocked.length });
+    released = true;
     closeSync(logFd);
-    if (runnerLockState(readLock(), (pid) => pid === process.pid).state === 'held') unlinkSync(lockFile);
+    // A lock left behind names this run's pid, which the next run finds dead and removes.
+    if (runnerLockState(readRunnerLock(root), (pid) => pid === process.pid).state === 'held') {
+      try { unlinkSync(lockFile); } catch { /* left for the next run */ }
+    }
   }
   return { ended, blocked, stopped, log: `.factory/runs/${logName}` };
 }

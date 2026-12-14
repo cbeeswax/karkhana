@@ -3,7 +3,7 @@
 // Every call is appended to calls.jsonl beside the plan first. An agent's n-th call acts on attempt n of its plan
 // entry (the last repeats); the fields are applied in the order of the Fixtures table of job 120's spec.
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -42,6 +42,13 @@ if (argv.includes('--version')) {
   const worktree = read(/Worktree: (\S+)\./);
   const wanted = a.needPrompt === undefined || stdin.includes(a.needPrompt);
   if (wanted && a.copyLock) copyFileSync(join(process.cwd(), '.factory', 'runner.lock'), join(here, 'lock-seen.json'));
+  if (wanted && a.blockLock) {
+    // A folder in the lock's place makes every rewrite of it fail, on every system, as an open file does on Windows.
+    const lock = join(process.cwd(), '.factory', 'runner.lock');
+    rmSync(lock, { force: true });
+    mkdirSync(lock);
+    writeFileSync(join(lock, 'keep'), '');
+  }
   if (wanted) {
     for (const [template, content] of Object.entries(a.files ?? {})) {
       const path = template.replace('{jobDir}', read(/Job dir: (\S+)\./)).replace('{worktree}', worktree).replace('{round}', read(/Round: (\d+)\./)).replace('{id}', id);
