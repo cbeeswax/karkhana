@@ -395,6 +395,17 @@ export {
   watchErrorTicket,
 } from './core/release.mjs';
 export {
+  COORDINATOR_DEFAULTS,
+  coordinatorConfigProblems,
+  coordinatorState,
+  coordinatorView,
+  expireLeases,
+  heartbeat,
+  leaseNext,
+  refreshQueue,
+  releaseLease,
+} from './core/coordinator.mjs';
+export {
   MIN_PASS_GAP_MS,
   SERVE_DEFAULTS,
   nextPassDelay,

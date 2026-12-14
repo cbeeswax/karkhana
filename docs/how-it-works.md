@@ -162,6 +162,8 @@ The Dockerfile's header has the full command.
 
 To run the same service from CI instead, copy a template from `factory/ci/` (GitHub Actions, GitLab CI or Azure Pipelines). Each CI run is one pass (`serve.mjs --once`) as a fixed `FACTORY_INSTANCE`. Turn `team.share` on: a CI run starts from a fresh clone, and the pass restores the jobs the last run shared before it does anything else. Runner minutes are billed, so pick the schedule to match how busy the queue is.
 
+For many machines working one backlog, run a coordinator, `node factory/bin/coordinator.mjs`, where every worker can reach it. Then run `node factory/bin/worker.mjs` on each machine or container. Give each worker its own `FACTORY_INSTANCE`, and give them all the coordinator's URL and `FACTORY_COORDINATOR_TOKEN`. The coordinator hands each worker the oldest queued ticket, and adding a worker adds capacity. If a worker stops sending heartbeats, its ticket goes to the next worker, which resumes the job from where it was last shared.
+
 ### Other agent CLIs
 
 The headless orchestrator can start agents with another CLI: set `runner.adapter` in `factory/factory.config.json`, and set `models` to model names that CLI accepts. Each adapter was built from its CLI's documentation, not from a run, so try one job with it before you leave it unattended.

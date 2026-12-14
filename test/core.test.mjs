@@ -115,6 +115,9 @@ import {
   contextPack,
   contextPackNote,
   contradictedCitations,
+  coordinatorConfigProblems,
+  coordinatorState,
+  coordinatorView,
   countedSpecRounds,
   countsAsRunning,
   decideAgentRetry,
@@ -153,6 +156,7 @@ import {
   editLesson,
   evalCaseProblems,
   evalKeepsQuality,
+  expireLeases,
   explainSpend,
   extendLessonSet,
   failureSignature,
@@ -174,6 +178,7 @@ import {
   growthStats,
   growthStatus,
   headAndTail,
+  heartbeat,
   hostChoice,
   hostWaitDeadline,
   hostWaitSlice,
@@ -200,6 +205,7 @@ import {
   lastReviewed,
   latestRelease,
   learnOnFinish,
+  leaseNext,
   lessonSet,
   lessonsToFile,
   lessonsToPromote,
@@ -267,10 +273,12 @@ import {
   recurrenceComment,
   recurrenceRules,
   refreshAtlas,
+  refreshQueue,
   regressionPlan,
   relativeLinks,
   releaseBump,
   releaseConfigProblems,
+  releaseLease,
   releaseLine,
   releaseNotes,
   releasedJobIds,
@@ -11731,8 +11739,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the three of team mode (#135, #136, #138), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-72, -63).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the four of team mode (#135, #136, #138, #139), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-73, -64).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -22652,4 +22660,42 @@ test('ci: each CI template runs one service pass as a fixed instance, one at a t
   }
   assert.ok(read('github-actions.yml').includes("(github.event_name != 'issue_comment' || startsWith(github.event.comment.body, '/factory'))"));
   assert.ok(readFileSync(new URL('../install.mjs', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
+});
+
+test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse requeues to resume, and a release ends them by stage (#139)', () => {
+  let s = refreshQueue(coordinatorState(null), [10, 7, 'PROJ-2'], 0);
+  assert.deepEqual(coordinatorView(s).map((r) => [r.ticket, r.state]), [[7, 'queued'], [10, 'queued'], ['PROJ-2', 'queued']]);
+  let r = leaseNext(s, 'a', 0, 60);
+  assert.deepEqual(r.lease, { lease: 'L1', ticket: 7, jobId: null, until: 60_000 });
+  s = r.state;
+  assert.deepEqual(heartbeat(s, 'L1', 'b', 1000, 60), { error: 'lease L1 belongs to another worker' });
+  assert.deepEqual(heartbeat(s, 'L9', 'a', 1000, 60), { error: 'lease L9 is not live: it lapsed or was released' });
+  ({ state: s } = heartbeat(s, 'L1', 'a', 30_000, 60, '7-add-a'));
+  assert.equal(s.tickets['7'].until, 90_000);
+  // A ticket no longer ready leaves the queue unless someone holds it.
+  s = refreshQueue(s, [7, 'PROJ-2'], 40_000);
+  assert.deepEqual(coordinatorView(s).map((x) => x.ticket), [7, 'PROJ-2']);
+  assert.equal(expireLeases(s, 89_999).tickets['7'].state, 'leased');
+  s = expireLeases(s, 90_000);
+  assert.deepEqual([s.tickets['7'].state, s.tickets['7'].lapsedFrom, s.tickets['7'].jobId], ['queued', 'a', '7-add-a']);
+  r = leaseNext(s, 'b', 91_000, 60);
+  assert.deepEqual(r.lease, { lease: 'L2', ticket: 7, jobId: '7-add-a', until: 151_000 }, 'the next lease resumes the job');
+  s = r.state;
+  assert.deepEqual(releaseLease(s, 'L1', 'a', 92_000, { stage: 'merged' }), { error: 'lease L1 is not live: it lapsed or was released' }, 'a dead worker cannot release a lease it lost');
+  const held = s;
+  const ended = (stage) => releaseLease(held, 'L2', 'b', 92_000, { stage, jobId: '7-add-a' });
+  assert.deepEqual([ended('merged').to, ended('rejected').to, ended('needs-human').to, ended('build').to, ended(null).to], ['done', 'done', 'waiting', 'queued', 'queued']);
+  s = ended('needs-human').state;
+  assert.equal(expireLeases(s, 92_000 + 29 * 60_000, 30).tickets['7'].state, 'waiting');
+  assert.equal(expireLeases(s, 92_000 + 30 * 60_000, 30).tickets['7'].state, 'queued', 'a waiting ticket is looked at again for a reply');
+  s = ended('merged').state;
+  assert.equal(refreshQueue(s, [7], 100_000).tickets['7'].state, 'done', 'a finished ticket is not queued again');
+  assert.deepEqual(leaseNext(s, 'b', 0, 60, (x) => x.id !== 'PROJ-2').lease, null, 'allow can refuse every queued ticket');
+  assert.deepEqual(coordinatorState({ tickets: { 1: 'x', 2: { id: 2 } }, nextLease: -1 }), { tickets: { 2: { id: 2 } }, nextLease: 1 });
+  assert.deepEqual(coordinatorConfigProblems({ coordinator: { url: 'http://hub:8090', leaseSeconds: 300 } }), []);
+  assert.deepEqual(coordinatorConfigProblems({ coordinator: { url: 'ftp://x', leaseSeconds: 1, queue: [] } }), [
+    'coordinator.leaseSeconds must be a whole number of seconds from 5 to 3600 (it is 1).',
+    'coordinator.url must be the coordinator\'s http or https address (it is "ftp://x").',
+    'coordinator has an unknown key "queue"; it takes url, port, host, leaseSeconds, refreshSeconds, recheckMinutes, workers.',
+  ]);
 });

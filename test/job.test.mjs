@@ -10264,6 +10264,67 @@ test('team: a fresh clone with the same instance restores the jobs it shared, wi
   } finally { a.cleanup(); b.cleanup(); other.cleanup(); }
 });
 
+test('coordinator: a worker that dies loses its lease, and the next worker resumes its job from the shared refs (#139)', async () => {
+  const cfg = { tracker: { type: 'fake' }, team: { share: true }, coordinator: { leaseSeconds: 5, refreshSeconds: 10 } };
+  const hub = makeRepo(cfg);
+  const a = makeRepo(cfg);
+  const b = makeRepo(cfg);
+  const token = ['coordinator', 'token', 'for', 'tests'].join('-');
+  const bin = (name) => resolve(dirname(JOB), name);
+  const procs = [];
+  const start = (r, file, argv, env) => {
+    const p = spawn(process.execPath, [file, ...argv], { cwd: r.root, env: commandEnv(r.root, { ...r.env, FACTORY_COORDINATOR_TOKEN: token, ...env }) });
+    p.out = '';
+    p.stdout.on('data', (c) => { p.out += c; });
+    p.stderr.on('data', (c) => { p.out += c; });
+    procs.push(p);
+    return p;
+  };
+  const until = async (p, re) => { for (let i = 0; i < 250 && !re.test(p.out); i++) await new Promise((d) => setTimeout(d, 100)); assert.match(p.out, re, procs.map((x) => x.out).join('\n----\n')); };
+  // A process killed by a signal has a null exitCode and a signalCode instead.
+  const exited = (p) => new Promise((d) => (p.exitCode !== null || p.signalCode !== null ? d() : p.on('exit', d)));
+  try {
+    const origin = bareOrigin(a);
+    b.g('remote', 'add', 'origin', origin);
+    const tickets = { next: 100, tickets: [{ id: 7, title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] }], calls: [] };
+    for (const r of [hub, a, b]) fakeState(r, tickets);
+    // A run that never ends, writing its pid so the test can kill it with its worker; and a run that finishes the job.
+    writeFileSync(join(a.root, 'hang.mjs'), "import { writeFileSync } from 'node:fs';\nwriteFileSync('hang.pid', String(process.pid));\nsetInterval(() => {}, 1000);\n");
+    writeFileSync(join(b.root, 'finish.mjs'), `import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, [${JSON.stringify(JOB)}, 'reject', process.argv[2], '--reason', 'finished'], { stdio: 'inherit' });\n`);
+
+    const hubProc = start(hub, bin('coordinator.mjs'), ['--port', '0'], {});
+    await until(hubProc, /Factory coordinator: (http:\/\/\S+),/);
+    const url = /Factory coordinator: (http:\/\/\S+),/.exec(hubProc.out)[1];
+    assert.equal((await fetch(`${url}/status`)).status, 401, 'every request needs the token');
+    const status = async () => (await (await fetch(`${url}/status`, { headers: { authorization: `Bearer ${token}` } })).json()).queue;
+    assert.deepEqual((await status()).map((t) => [t.ticket, t.state]), [[7, 'queued']]);
+
+    const wa = start(a, bin('worker.mjs'), [], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-a', FACTORY_WORKER_RUN: join(a.root, 'hang.mjs') });
+    await until(wa, /Leased ticket 7 \(L1\)\./);
+    for (let i = 0; i < 300 && !existsSync(join(a.root, 'hang.pid')); i++) await new Promise((d) => setTimeout(d, 100));
+    const leased = (await status())[0];
+    assert.deepEqual([leased.state, leased.worker], ['leased', 'worker-a']);
+    assert.ok(leased.jobId, 'the first heartbeat names the job');
+    // worker-a dies with its run: no release, no more heartbeats.
+    wa.kill('SIGKILL');
+    process.kill(Number(readFileSync(join(a.root, 'hang.pid'), 'utf8')), 'SIGKILL');
+    await exited(wa);
+    await new Promise((d) => setTimeout(d, 6000));
+
+    const wb = start(b, bin('worker.mjs'), ['--once'], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-b', FACTORY_WORKER_RUN: join(b.root, 'finish.mjs') });
+    await exited(wb);
+    assert.match(wb.out, new RegExp(`Leased ticket 7 \\(L2\\), resuming ${leased.jobId}\\.`), wb.out);
+    assert.match(wb.out, /with \S+ at rejected: the coordinator marks the ticket done\./, wb.out);
+    assert.equal(b.state(leased.jobId).stage, 'rejected', "worker-b finished worker-a's job");
+    assert.deepEqual((await status()).map((t) => [t.ticket, t.state, t.lastWorker]), [[7, 'done', 'worker-b']]);
+    assert.match(hubProc.out, /The lease on 7 lapsed: worker-a stopped sending heartbeats\./);
+  } finally {
+    for (const p of procs) if (p.exitCode === null) p.kill('SIGKILL');
+    await Promise.all(procs.map(exited));
+    for (const r of [hub, a, b]) r.cleanup();
+  }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

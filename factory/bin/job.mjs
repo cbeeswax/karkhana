@@ -68,6 +68,7 @@ import {
   contextPack,
   contextPackNote,
   contradictedCitations,
+  coordinatorConfigProblems,
   countedSpecRounds,
   countsAsRunning,
   currentPick,
@@ -313,7 +314,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -372,7 +373,8 @@ function instanceName() {
  * `{ instance, nonce }`, or null with team.claim off or no tracker.
  */
 function takeClaim(issue) {
-  if (!cfg.team?.claim || !tracker.enabled) return null;
+  // Under a coordinator's lease (FACTORY_LEASE, set by worker.mjs) the coordinator owns the ticket: no tracker claim.
+  if (!cfg.team?.claim || !tracker.enabled || process.env.FACTORY_LEASE) return null;
   const opts = () => ({ now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
   const read = () => {
     const r = attempt(() => tracker.comments(issue));
@@ -3817,7 +3819,7 @@ commands.adopt = ({ _, flags }) => {
   const job = record.job;
   const me = instanceName();
   let claim = null;
-  if (job.issue && cfg.team?.claim && tracker.enabled && !TERMINAL.includes(job.stage)) {
+  if (job.issue && cfg.team?.claim && tracker.enabled && !process.env.FACTORY_LEASE && !TERMINAL.includes(job.stage)) {
     const read = attempt(() => tracker.comments(job.issue));
     if (!read.ok) fail(`Could not read ticket ${ticketRef(job.issue)}'s comments to take its claim: ${read.err}`);
     const holder = claimHolder(read.value, { now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
