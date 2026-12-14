@@ -48,6 +48,7 @@ import { openAdapter } from '../factory/lib/adapters.mjs';
 import { alive } from '../factory/lib/env.mjs';
 import { runFactory } from '../factory/lib/runner.mjs';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
+import { runInProcess } from './run-in-process.mjs';
 
 /**
  * The job test shards for the names in a directory: `shards` is 1 (this file) plus each job-shard-<k>.test.mjs name,
@@ -127,6 +128,29 @@ function buildTemplate(config) {
   }
 }
 
+/**
+ * The env a job.mjs command runs with, on either route: the test process's env, FACTORY_ROOT and the repository's own
+ * overrides, which win. A `node --test` run under a test file inherits NODE_TEST_CONTEXT, and a nested `node --test`
+ * (a check, or the regression check's command) then skips every file and exits 0, so it is left out.
+ */
+function commandEnv(root, env) {
+  const merged = { ...process.env, FACTORY_ROOT: root, ...env };
+  delete merged.NODE_TEST_CONTEXT;
+  return merged;
+}
+
+// Env names whose values a worker takes from the test process, not from its own env copy (test/run-in-process.mjs).
+const PROCESS_ENV_KEYS = new Set(['HOME', 'USERPROFILE', 'NODE_OPTIONS']);
+
+/**
+ * Whether a job.mjs command runs as its own node process rather than in a worker thread: when `value` (the
+ * FACTORY_TEST_OUT_OF_PROCESS switch) is exactly '1', or when the repository's own `env` sets a name a worker cannot
+ * honour, in any letter case.
+ */
+function useProcessRoute(value, env) {
+  return value === '1' || Object.keys(env).some((key) => PROCESS_ENV_KEYS.has(key.toUpperCase()));
+}
+
 function makeRepo(config = {}) {
   const key = JSON.stringify(config);
   if (!templates.has(key)) templates.set(key, buildTemplate(config));
@@ -136,13 +160,15 @@ function makeRepo(config = {}) {
   const g = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
   // The copied index holds the template's file times and inodes; refresh it so git does not see every file as changed.
   g('update-index', '-q', '--refresh');
-  const job = (...args) => {
-    const childEnv = { ...process.env, FACTORY_ROOT: root, ...env };
-    // A `node --test` run under a test file inherits NODE_TEST_CONTEXT, and a nested `node --test` (a check, or the
-    // regression check's command) then skips every file and exits 0.
-    delete childEnv.NODE_TEST_CONTEXT;
-    const r = spawnSync(process.execPath, [JOB, ...args], { cwd: root, encoding: 'utf8', env: childEnv });
+  // jobProcess runs job.mjs as its own node process; job runs it in a worker thread unless useProcessRoute says not to.
+  const jobProcess = (...args) => {
+    const r = spawnSync(process.execPath, [JOB, ...args], { cwd: root, encoding: 'utf8', env: commandEnv(root, env) });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  const job = (...args) => {
+    if (useProcessRoute(process.env.FACTORY_TEST_OUT_OF_PROCESS, env)) return jobProcess(...args);
+    const r = runInProcess(JOB, args, { cwd: root, env: commandEnv(root, env) });
+    return { code: r.code, out: `${r.stdout}${r.stderr}` };
   };
   const state = (id) => JSON.parse(readFileSync(join(root, 'factory', 'jobs', id, 'job.json'), 'utf8'));
   const jobFile = (id, name, text) => writeFileSync(join(root, 'factory', 'jobs', id, name), text);
@@ -155,7 +181,7 @@ function makeRepo(config = {}) {
     execFileSync('git', ['add', '-A'], { cwd: wt });
     execFileSync('git', ['commit', '-q', '-m', msg, '--trailer', 'Factory-Job: ' + id, '--trailer', 'Factory-Stage: build'], { cwd: wt });
   };
-  return { root, env, g, job, state, jobFile, commit, cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }) };
+  return { root, env, g, job, jobProcess, state, jobFile, commit, cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
 if (shard === 0) nodeTest('test harness: the job test shards are complete and each repository is a fresh copy', () => {
@@ -196,6 +222,120 @@ if (shard === 0) nodeTest('test harness: the job test shards are complete and ea
   } finally {
     r1.cleanup();
     r2?.cleanup();
+  }
+});
+
+if (shard === 0) nodeTest('in-process runner: job.mjs gives the same exit code, stdout and stderr in a worker as in a process (#390)', () => {
+  const r = makeRepo();
+  try {
+    const env = commandEnv(r.root, r.env);
+    const both = (args) => {
+      const worker = runInProcess(JOB, args, { cwd: r.root, env });
+      const child = spawnSync(process.execPath, [JOB, ...args], { cwd: r.root, env, encoding: 'utf8' });
+      assert.deepEqual(worker, { code: child.status, stdout: child.stdout, stderr: child.stderr }, args.join(' '));
+      return worker;
+    };
+    const help = both(['help']);
+    assert.equal(help.code, 0);
+    assert.equal(help.stderr, '');
+    assert.equal(help.stdout.split(/\r?\n/)[0], 'Factory job control. The only writer of factory/jobs/<id>/job.json.');
+    assert.deepEqual(both(['no-such-command']), { code: 1, stdout: '', stderr: lf('ERROR: Unknown command "no-such-command". Run: node factory/bin/job.mjs help') });
+    assert.deepEqual(both(['next', 'no-such-job', '--json']), { code: 1, stdout: '', stderr: lf('ERROR: No job matches "no-such-job". Run: node factory/bin/job.mjs list') });
+  } finally { r.cleanup(); }
+});
+
+if (shard === 0) nodeTest('in-process runner: exit codes, output, a crash, isolation, cwd and a hang (#390)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-rip-'));
+  try {
+    const fixtures = {
+      'exitcode.mjs': "console.log('a'); process.exitCode = 3;",
+      'exit4.mjs': "process.stdout.write('x'); console.error('e'); process.exit(4); console.log('never');",
+      'throwit.mjs': "process.exitCode = 3; throw new Error('boom-uncaught');",
+      'reject.mjs': "Promise.reject(new Error('boom-rejected'));",
+      'utf.mjs': 'process.stdout.write(Buffer.from([0xc3])); process.stdout.write(Buffer.from([0xa9]));',
+      'state.mjs': `console.log(JSON.stringify(process.argv.slice(2))); console.log(process.argv[1] === ${JSON.stringify(join(dir, 'state.mjs'))}); globalThis.n = (globalThis.n ?? 0) + 1; console.log(globalThis.n); console.log(process.env.RIP_IN); process.env.RIP_MARK = 'x';`,
+      'cwd.mjs': 'console.log(process.cwd());',
+      'hang.mjs': 'setInterval(() => {}, 1000);',
+    };
+    for (const [name, text] of Object.entries(fixtures)) writeFileSync(join(dir, name), text);
+    const env = commandEnv(dir, {});
+    const inWorker = (name, args = [], options = {}) => runInProcess(join(dir, name), args, { cwd: dir, env, ...options });
+    const inProcess = (name, args = []) => {
+      const child = spawnSync(process.execPath, [join(dir, name), ...args], { cwd: dir, env, encoding: 'utf8' });
+      return { code: child.status, stdout: child.stdout, stderr: child.stderr };
+    };
+
+    for (const [name, want] of [
+      ['exitcode.mjs', { code: 3, stdout: 'a\n', stderr: '' }],
+      ['exit4.mjs', { code: 4, stdout: 'x', stderr: 'e\n' }],
+      ['utf.mjs', { code: 0, stdout: 'é', stderr: '' }],
+    ]) {
+      assert.deepEqual(inWorker(name), want, name);
+      assert.deepEqual(inProcess(name), want, name);
+    }
+
+    for (const [name, message] of [['throwit.mjs', 'boom-uncaught'], ['reject.mjs', 'boom-rejected']]) {
+      for (const [route, got] of [['worker', inWorker(name)], ['process', inProcess(name)]]) {
+        assert.equal(got.code, 1, `${name} on the ${route} route`);
+        assert.equal(got.stdout, '', `${name} on the ${route} route`);
+        assert.ok(got.stderr.includes(message), `${name} on the ${route} route: ${got.stderr}`);
+      }
+    }
+
+    const stateEnv = { ...env, RIP_IN: 'given' };
+    const given = structuredClone(stateEnv);
+    const state = ['a', '--b', 'c d'];
+    for (let call = 0; call < 2; call++) {
+      assert.deepEqual(inWorker('state.mjs', state, { env: stateEnv }), { code: 0, stdout: '["a","--b","c d"]\ntrue\n1\ngiven\n', stderr: '' }, `call ${call + 1}`);
+    }
+    assert.equal(process.env.RIP_MARK, undefined);
+    assert.deepEqual(stateEnv, given);
+
+    const cwdBefore = process.cwd();
+    const printed = inWorker('cwd.mjs');
+    assert.deepEqual(printed, inProcess('cwd.mjs'));
+    assert.equal(printed.code, 0);
+    assert.match(printed.stdout, /^[^\n]+\n$/);
+    assert.equal(realpathSync(printed.stdout.slice(0, -1)), realpathSync(dir));
+    assert.equal(process.cwd(), cwdBefore);
+    assert.throws(() => inWorker('cwd.mjs', [], { cwd: join(dir, 'missing') }), (err) => err.code === 'ENOENT');
+    assert.equal(process.cwd(), cwdBefore);
+
+    const started = Date.now();
+    assert.throws(() => inWorker('hang.mjs', [], { timeoutMs: 500 }), { name: 'Error', message: 'hang.mjs did not report from its worker within 500 ms' });
+    assert.ok(Date.now() - started < 10_000, `the hang returned after ${Date.now() - started} ms`);
+    assert.deepEqual(inWorker('exitcode.mjs'), { code: 3, stdout: 'a\n', stderr: '' });
+    assert.throws(() => inWorker('hang.mjs', ['x'], { timeoutMs: 500 }), { name: 'Error', message: 'hang.mjs x did not report from its worker within 500 ms' });
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+if (shard === 0) nodeTest('in-process runner: the route a value and an env pick, and the env of a command (#390)', () => {
+  for (const [value, env, want] of [
+    ['1', {}, true],
+    [undefined, {}, false],
+    ['', {}, false],
+    ['0', {}, false],
+    ['true', {}, false],
+    [' 1', {}, false],
+    [undefined, { FACTORY_NO_GH: '1', GIT_CEILING_DIRECTORIES: 'x' }, false],
+    [undefined, { HOME: 'x' }, true],
+    [undefined, { UserProfile: 'x' }, true],
+    ['0', { NODE_OPTIONS: '' }, true],
+  ]) assert.equal(useProcessRoute(value, env), want, `${JSON.stringify(value)} ${JSON.stringify(env)}`);
+
+  const saved = process.env.NODE_TEST_CONTEXT;
+  process.env.NODE_TEST_CONTEXT = saved ?? 'child-v8';
+  try {
+    const before = { ...process.env };
+    const env = commandEnv('/r', { FACTORY_NO_GH: '1', FACTORY_ROOT: '/other' });
+    assert.equal(env.FACTORY_ROOT, '/other');
+    assert.equal(env.FACTORY_NO_GH, '1');
+    assert.equal(Object.hasOwn(env, 'NODE_TEST_CONTEXT'), false);
+    assert.equal(commandEnv('/r', {}).FACTORY_ROOT, '/r');
+    assert.deepEqual({ ...process.env }, before);
+  } finally {
+    if (saved === undefined) delete process.env.NODE_TEST_CONTEXT;
+    else process.env.NODE_TEST_CONTEXT = saved;
   }
 });
 
@@ -1287,7 +1427,7 @@ test('host: a merge run whose job changed, or that finds another run, merges not
     const at = iso(Date.now());
     writeFileSync(lockFile(r, id), JSON.stringify({ pid: process.pid, at }));
     const [job, lock, before] = [jobText(r, id, 'job.json'), readFileSync(lockFile(r, id), 'utf8'), h.log().length];
-    const out = r.job('merge', id);
+    const out = r.jobProcess('merge', id);
     assert.equal(out.code, 0, out.out);
     assert.match(out.out, /^Another merge run is already waiting for this job's checks; nothing was done\./);
     assert.equal(out.out.trim().split('\n').at(-1), `NEXT: another merge run is already waiting for this job's checks (started ${at}). Advance other jobs; run node factory/bin/job.mjs merge ${id} again once that run has ended.`);
@@ -1296,7 +1436,7 @@ test('host: a merge run whose job changed, or that finds another run, merges not
     assert.doesNotMatch(h.log().slice(before), /pr checks/);
     writeFileSync(lockFile(r, id), JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid, at }));
     h.host({ view: RUNNING, checks: { view: {} } });
-    assert.match(r.job('merge', id).out, /Merged \(factory\)/, 'a dead run leaves a stale lock');
+    assert.match(r.jobProcess('merge', id).out, /Merged \(factory\)/, 'a dead run leaves a stale lock');
     assert.match(h.log().slice(before), /pr checks/);
     assert.equal(existsSync(lockFile(r, id)), false);
   });
@@ -8203,18 +8343,48 @@ test('note add refuses while a live note command holds the lock, and replaces a 
     mkdirSync(notesDir(r), { recursive: true });
     const live = JSON.stringify({ pid: process.pid, at: new Date().toISOString() });
     writeFileSync(lockPath(r), live);
-    assert.deepEqual(r.job(...NOTE_ADD), { code: 1, out: NOTE_LOCKED });
+    assert.deepEqual(r.jobProcess(...NOTE_ADD), { code: 1, out: NOTE_LOCKED });
     assert.equal(existsSync(notesPath(r)), false);
     assert.equal(readFileSync(lockPath(r), 'utf8'), live);
     assert.deepEqual(readdirSync(notesDir(r)), ['notes.json.lock']);
-    assert.deepEqual(r.job('note', 'list'), { code: 0, out: lf('No research notes yet.') });
+    assert.deepEqual(r.jobProcess('note', 'list'), { code: 0, out: lf('No research notes yet.') });
     for (const lock of [JSON.stringify({ pid: process.pid, at: new Date(Date.now() - 120_000).toISOString() }), 'x']) {
       rmSync(notesPath(r), { force: true });
       writeFileSync(lockPath(r), lock);
-      assert.equal(r.job(...NOTE_ADD).code, 0, lock);
+      assert.equal(r.jobProcess(...NOTE_ADD).code, 0, lock);
       assert.deepEqual(readdirSync(notesDir(r)), ['notes.json']);
     }
   } finally { r.cleanup(); }
+});
+
+if (shard === 0) nodeTest('in-process runner: the job helper takes the route the switch and the env pick, shown by a lock naming the test process (#390)', () => {
+  const r = makeRepo();
+  const saved = process.env.FACTORY_TEST_OUT_OF_PROCESS;
+  delete process.env.FACTORY_TEST_OUT_OF_PROCESS;
+  try {
+    mkdirSync(notesDir(r), { recursive: true });
+    const plantLiveLock = () => {
+      rmSync(notesPath(r), { force: true });
+      writeFileSync(lockPath(r), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    };
+    plantLiveLock();
+    assert.deepEqual(r.jobProcess(...NOTE_ADD), { code: 1, out: NOTE_LOCKED }, 'the process route sees the test process as a live holder');
+    plantLiveLock();
+    assert.equal(r.job(...NOTE_ADD).code, 0, 'the worker route reads its own pid as stale');
+    assert.deepEqual(readdirSync(notesDir(r)), ['notes.json']);
+    plantLiveLock();
+    process.env.FACTORY_TEST_OUT_OF_PROCESS = '1';
+    assert.deepEqual(r.job(...NOTE_ADD), { code: 1, out: NOTE_LOCKED }, 'the switch takes the process route');
+    delete process.env.FACTORY_TEST_OUT_OF_PROCESS;
+    plantLiveLock();
+    r.env.HOME = homedir();
+    assert.deepEqual(r.job(...NOTE_ADD), { code: 1, out: NOTE_LOCKED }, 'HOME in the env takes the process route');
+    delete r.env.HOME;
+  } finally {
+    if (saved === undefined) delete process.env.FACTORY_TEST_OUT_OF_PROCESS;
+    else process.env.FACTORY_TEST_OUT_OF_PROCESS = saved;
+    r.cleanup();
+  }
 });
 
 test('note add reports a lock it cannot take and changes nothing (#320 AC37)', () => {
@@ -8532,7 +8702,7 @@ test('prose set takes the lock, reads the store, lists the files and reads the m
     mkdirSync(notesDir(r), { recursive: true });
     writeFileSync(proseLock(r), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
     writeProse(r, '{');
-    assert.deepEqual(r.job('prose', 'set', 'src/nope.mjs', '--purpose', 'x'), { code: 1, out: PROSE_LOCKED });
+    assert.deepEqual(r.jobProcess('prose', 'set', 'src/nope.mjs', '--purpose', 'x'), { code: 1, out: PROSE_LOCKED });
     rmSync(proseLock(r));
     assert.deepEqual(r.job('prose', 'set', 'src/nope.mjs', '--purpose', 'x'), { code: 1, out: PROSE_UNREADABLE });
     assert.equal(proseBytes(r), '{');
@@ -8604,13 +8774,13 @@ test('prose set refuses while a live prose command holds the lock, and replaces 
     mkdirSync(notesDir(r), { recursive: true });
     const live = JSON.stringify({ pid: process.pid, at: new Date().toISOString() });
     writeFileSync(proseLock(r), live);
-    assert.deepEqual(r.job(...PROSE_SET), { code: 1, out: PROSE_LOCKED });
+    assert.deepEqual(r.jobProcess(...PROSE_SET), { code: 1, out: PROSE_LOCKED });
     assert.equal(readFileSync(proseLock(r), 'utf8'), live);
     assert.deepEqual(readdirSync(notesDir(r)), ['atlas-prose.json.lock']);
     for (const lock of [JSON.stringify({ pid: process.pid, at: new Date(Date.now() - 120_000).toISOString() }), 'x']) {
       rmSync(prosePath(r), { force: true });
       writeFileSync(proseLock(r), lock);
-      assert.equal(r.job(...PROSE_SET).code, 0, lock);
+      assert.equal(r.jobProcess(...PROSE_SET).code, 0, lock);
       assert.deepEqual(readdirSync(notesDir(r)), ['atlas-prose.json']);
     }
     rmSync(prosePath(r));
