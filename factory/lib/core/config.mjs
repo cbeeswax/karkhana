@@ -51,6 +51,7 @@ export const DEFAULT_CONFIG = {
     grill: 'opus',
     builder: 'opus',
     approver: 'opus',
+    planner: 'fable',
     reviewer: { low: 'sonnet', medium: 'sonnet', high: 'opus' },
   },
   routing: {
@@ -356,6 +357,7 @@ export const DEFAULT_CONFIG = {
       'scoreEvalAttempt',
       'RUNNER_COMMANDS',
       'allowedRunnerCommand',
+      'autoPick',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -399,6 +401,8 @@ export const DEFAULT_CONFIG = {
     knownGaps: null,
   },
   collect: { label: 'factory:triage', autoQueue: false, maxPerRun: 5, sources: [] },
+  // The backlog planner (#385, plannerChoice): off by default. An idle queue offers a planning run; code picks one eligible issue.
+  planner: { enabled: false, autoPick: false, priorityLabels: ['priority:P1', 'priority:P2', 'priority:P3'], skipLabels: ['factory:shelved', 'wontfix'], roadmap: null, maxBytes: 60000 },
   skills: {
     autoInstall: true,
     installer: 'npx -y skills add',

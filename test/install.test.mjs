@@ -96,6 +96,16 @@ test('a new install gets no model evidence, though this repository records its m
   });
 });
 
+test('a new install leaves the backlog planner off, though this repository turns it on (#385 AC1)', () => {
+  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
+  assert.deepEqual(own.planner, { enabled: true, autoPick: false, roadmap: 146 });
+  withRepo((dir) => {
+    install(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.equal(Object.hasOwn(cfg, 'planner'), false);
+  });
+});
+
 test('an existing config is left byte for byte as it was', () => {
   withRepo((dir) => {
     mkdirSync(join(dir, 'factory'), { recursive: true });

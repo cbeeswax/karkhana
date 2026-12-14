@@ -76,6 +76,7 @@
       }
     ]
   },
+  "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
   "skills": {
     "autoInstall": true,
     "installer": "npx -y skills add",

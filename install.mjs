@@ -109,6 +109,7 @@ if (!existsSync(join(target, 'factory/factory.config.json'))) {
   delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)
   delete cfg.probes; // this repository opts into the JavaScript-only Never throws check (lesson L78), the Docs that change check (lesson L51) and the Known gaps check (lesson L119); a new project starts with all three off
   delete cfg.modelEvidence; // this repository records its model trials (evals/); a new project has no eval set
+  delete cfg.planner; // this repository plans its own backlog (#385); a new project starts with the backlog planner off
   // This repository's gardener scans itself with its own keep list; a new project would scan the factory's copied code
   // too, so it starts without one and opts in with the keep list docs/configuration.md gives.
   if (Array.isArray(cfg.collect?.sources)) cfg.collect.sources = cfg.collect.sources.filter((s) => s?.type !== 'gardener');
