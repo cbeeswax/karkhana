@@ -1,0 +1,97 @@
+// Jira Cloud (REST v3) behind the tracker interface (hosts.mjs). Each request runs jira-request.mjs as a child process
+// through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
+// for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
+// from the environment, and no error message repeats either. This adapter reads tickets; writing to them (comments,
+// labels, transitions, new tickets) is not supported yet and throws a HostError.
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  adfToText,
+  jiraQueries,
+} from './core.mjs';
+import { HostError } from './hosts.mjs';
+
+export const JIRA_EMAIL = 'FACTORY_JIRA_EMAIL';
+export const JIRA_TOKEN = 'FACTORY_JIRA_TOKEN';
+const REQUEST = fileURLToPath(new URL('./jira-request.mjs', import.meta.url));
+const PAGE = 100;
+const PAGES_MAX = 50;
+const DETAIL_MAX = 200;
+const WRITES = ['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'];
+const SOURCE_FIELDS = ['description', 'status'];
+const TICKET_FIELDS = ['summary', 'description', 'labels'];
+
+/** Jira's own words from an error answer: errorMessages and the values of errors, on one line, cut short. */
+function errorDetail(body) {
+  if (!body || typeof body !== 'object') return '';
+  const words = [...(Array.isArray(body.errorMessages) ? body.errorMessages : []), ...Object.values(body.errors && typeof body.errors === 'object' ? body.errors : {})];
+  const text = words.filter((w) => typeof w === 'string').join(' ').replace(/\s+/g, ' ').trim();
+  return text ? `: ${text.slice(0, DETAIL_MAX)}` : '';
+}
+
+/** A Jira project's issues as the factory's tracker, for a config hostChoice accepted. `env` is read on each call. */
+export function jiraTracker(cfg, env = process.env) {
+  const jira = cfg.tracker.jira;
+  const base = jira.baseUrl.replace(/\/+$/, '');
+  const queries = jiraQueries(jira, cfg.label);
+  const enabled = Boolean(env[JIRA_EMAIL] && env[JIRA_TOKEN]);
+  // Belt and braces: whatever comes back is cleaned of the account before it reaches a message.
+  const secrets = [env[JIRA_EMAIL], env[JIRA_TOKEN]].filter((s) => typeof s === 'string' && s);
+  const clean = (s) => secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), String(s));
+  const fail = (text) => { const msg = clean(text); throw new HostError(msg, msg); };
+
+  /** One request: the parsed body of a 2xx answer, else a HostError naming the method, path and status. */
+  function call(method, path, body) {
+    if (!enabled) fail(`Jira is not set up: set ${JIRA_EMAIL} and ${JIRA_TOKEN} in the environment`);
+    const what = `Jira ${method} ${path}`;
+    let out;
+    try {
+      out = execFileSync(process.execPath, [env.FACTORY_JIRA || REQUEST], { input: JSON.stringify({ method, url: `${base}${path}`, body }), encoding: 'utf8', env, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      fail(`${what} failed: the request did not run (${e.code ?? `exit ${e.status}`})`);
+    }
+    let res;
+    try { res = JSON.parse(out); } catch { fail(`${what} failed: no readable answer`); }
+    if (res && typeof res.error === 'string') fail(`${what} failed: ${res.error}`);
+    if (!res || !Number.isInteger(res.status)) fail(`${what} failed: no readable answer`);
+    if (res.status < 200 || res.status > 299) fail(`${what} failed: HTTP ${res.status}${errorDetail(res.body)}`);
+    return res.body;
+  }
+
+  /** Every issue a JQL query finds, page by page (the /search/jql endpoint pages by token), up to 50 pages. */
+  function search(jql, fields) {
+    const issues = [];
+    let nextPageToken;
+    for (let page = 0; page < PAGES_MAX; page++) {
+      const body = call('POST', '/rest/api/3/search/jql', { jql, fields, maxResults: PAGE, ...(nextPageToken ? { nextPageToken } : {}) });
+      if (!body || !Array.isArray(body.issues)) fail('Jira search failed: the answer has no issues list');
+      issues.push(...body.issues);
+      nextPageToken = body.nextPageToken;
+      if (!nextPageToken || body.isLast === true) break;
+    }
+    return issues;
+  }
+
+  const fieldsOf = (issue) => (issue.fields && typeof issue.fields === 'object' ? issue.fields : {});
+  const open = (issue) => fieldsOf(issue).status?.statusCategory?.key !== 'done';
+  const labels = (issue) => (Array.isArray(fieldsOf(issue).labels) ? fieldsOf(issue).labels : []);
+  const ticket = (issue) => ({ id: issue.key, title: fieldsOf(issue).summary ?? '', body: adfToText(fieldsOf(issue).description), labels: labels(issue), url: `${base}/browse/${issue.key}` });
+  const issuePath = (id, fields) => `/rest/api/3/issue/${encodeURIComponent(String(id))}?fields=${fields.join(',')}`;
+
+  const tracker = {
+    name: 'jira',
+    enabled,
+    readyTickets: () => search(queries.ready, TICKET_FIELDS).map((i) => { const t = ticket(i); return { id: t.id, title: t.title, body: t.body, labels: t.labels }; }),
+    openTicketIds: () => search(queries.open, []).map((i) => i.key),
+    openTickets: () => search(queries.open, TICKET_FIELDS).map(ticket),
+    ticket: (id) => { const t = ticket(call('GET', issuePath(id, TICKET_FIELDS))); return { id: t.id, title: t.title, body: t.body, url: t.url }; },
+    ticketStatus: (id) => { const i = call('GET', issuePath(id, ['status', 'labels'])); return { open: open(i), labels: labels(i) }; },
+    findBySource: (key, state) => {
+      const line = `Factory-Source: ${key}`;
+      const hit = search(queries.source(key, state), SOURCE_FIELDS).find((i) => adfToText(fieldsOf(i).description).split('\n').some((l) => l.trim() === line));
+      return hit ? { id: hit.key, open: open(hit) } : null;
+    },
+  };
+  for (const method of WRITES) tracker[method] = () => fail(`${method} is not supported on Jira yet: the factory reads Jira tickets but cannot write to them`);
+  return tracker;
+}

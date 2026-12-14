@@ -365,6 +365,12 @@ export {
   summarizeEvalRun,
 } from './core/evals.mjs';
 export {
+  adfToText,
+  jiraConfigProblems,
+  jiraQueries,
+  jqlString,
+} from './core/jira.mjs';
+export {
   closingLine,
   compareTicketIds,
   countsAsRunning,

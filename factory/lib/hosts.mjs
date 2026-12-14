@@ -5,6 +5,7 @@ import { hostChoice } from './core.mjs';
 import { ROOT } from './env.mjs';
 import { fakeTracker } from './fake-tracker.mjs';
 import { githubCodeHost, githubTracker } from './github.mjs';
+import { jiraTracker } from './jira.mjs';
 
 /** A tracker or code host call that failed. `err` is the short text a caller shows; `stderr` is the tool's own, when it had one. */
 export class HostError extends Error {
@@ -39,6 +40,7 @@ export function openTracker(cfg) {
   const make = new Map([
     ['github', () => githubTracker(cfg)],
     ['fake', () => fakeTracker(cfg, join(ROOT, '.factory', 'fake-tracker.json'))],
+    ['jira', () => jiraTracker(cfg)],
   ]);
   return make.get(chosen(cfg, 'tracker'))();
 }

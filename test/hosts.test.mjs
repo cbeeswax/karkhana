@@ -9,6 +9,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
 import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
+import { jiraTracker } from '../factory/lib/jira.mjs';
+import {
+  adfToText,
+  hostChoice,
+} from '../factory/lib/core.mjs';
 
 const href = (path) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'findBySource'];
@@ -90,9 +95,9 @@ test('openTracker and openCodeHost give the chosen implementation with exactly t
   const host = openCodeHost({});
   assert.deepEqual(members(host), ['enabled', 'name', ...CODE_HOST_METHODS].sort());
   assert.deepEqual([host.name, host.enabled], ['github', !process.env.FACTORY_NO_GH]);
-  const jira = { tracker: { type: 'jira' } };
+  const jira = { tracker: { type: 'linear' } };
   for (const open of [openTracker, openCodeHost]) {
-    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake (it is "jira").');
+    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake, jira (it is "linear").');
   }
   assert.throws(() => openCodeHost({ codeHost: { type: 'gitlab' } }), { message: 'codeHost.type must be one of: github (it is "gitlab").' });
 });
@@ -275,7 +280,7 @@ test('the fake tracker refuses a file it cannot use, and its ignoring methods le
 test('the collector stops at start when the config names an unknown tracker or code host (#129 AC12)', () => {
   const collector = fileURLToPath(new URL('../factory/bin/collect.mjs', import.meta.url));
   for (const [config, line] of [
-    [{ tracker: { type: 'jira' } }, 'ERROR: tracker.type must be one of: github, fake (it is "jira").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira (it is "linear").'],
     [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
   ]) {
     withDir((dir) => {
@@ -287,4 +292,153 @@ test('the collector stops at start when the config names an unknown tracker or c
       assert.deepEqual([r.status, r.stdout, r.stderr.trim()], [1, '', line]);
     });
   }
+});
+
+// ---------------------------------------------------------------- Jira (#374): the read side, against a stub transport
+
+// The stub transport: logs each request it reads on stdin, then answers with the next of `answers` (the last repeats).
+// An answer is printed as JSON, or `{ raw }` as it is, or `{ exit }` exits with that code.
+function jiraStub() {
+  const fs = require('fs');
+  const file = process.env.STUB_STATE;
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  st.log.push(JSON.parse(fs.readFileSync(0, 'utf8')));
+  const a = st.answers.length > 1 ? st.answers.shift() : st.answers[0];
+  fs.writeFileSync(file, JSON.stringify(st));
+  if (a.exit) process.exit(a.exit);
+  process.stdout.write(a.raw ?? JSON.stringify(a));
+}
+
+const JIRA_SITE = 'https://example.atlassian.net';
+const JIRA_CFG = { label: 'factory', tracker: { type: 'jira', jira: { baseUrl: `${JIRA_SITE}/`, project: 'PROJ' } } };
+// Assembled at runtime so no scanner reads them as a credential.
+const PLANTED_EMAIL = ['ann', 'example.com'].join('@');
+const PLANTED_TOKEN = ['ATATT3x', 'FfGF0', 'planted', 'Zz9'].join('');
+const adf = (...paragraphs) => ({ type: 'doc', version: 1, content: paragraphs.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })) });
+const issue = (key, fields) => ({ id: '1', key, fields });
+
+/** Runs `use(tracker)` with the stub answering `answers`; returns `{ value, threw, log }`. */
+function withJira(answers, use, { env = {}, cfg = JIRA_CFG } = {}) {
+  return withDir((dir) => {
+    const stub = join(dir, 'jira.cjs');
+    const state = join(dir, 'state.json');
+    writeFileSync(stub, `(${jiraStub})();\n`);
+    writeFileSync(state, JSON.stringify({ log: [], answers }));
+    const full = { PATH: process.env.PATH, FACTORY_JIRA: stub, STUB_STATE: state, FACTORY_JIRA_EMAIL: PLANTED_EMAIL, FACTORY_JIRA_TOKEN: PLANTED_TOKEN, ...env };
+    for (const [k, v] of Object.entries(full)) if (v === undefined) delete full[k];
+    let value;
+    let threw = null;
+    try { value = use(jiraTracker(cfg, full)); } catch (e) { threw = e; }
+    return { value, threw, log: JSON.parse(readFileSync(state, 'utf8')).log };
+  });
+}
+
+test('jira: readyTickets pages through the JQL search and maps keys, labels and ADF bodies (#374)', () => {
+  const first = { status: 200, body: { issues: [issue('PROJ-7', { summary: 'Add a', description: adf('Do the thing.', 'Factory-Source: lesson-L1'), labels: ['factory'] })], nextPageToken: 'p2' } };
+  const second = { status: 200, body: { issues: [issue('PROJ-9', { summary: 'Add c', description: null, labels: ['factory', 'factory:running'] })], isLast: true } };
+  const r = withJira([first, second], (t) => t.readyTickets());
+  assert.equal(r.threw, null);
+  assert.deepEqual(r.value, [
+    { id: 'PROJ-7', title: 'Add a', body: `Do the thing.${LF}${LF}Factory-Source: lesson-L1`, labels: ['factory'] },
+    { id: 'PROJ-9', title: 'Add c', body: '', labels: ['factory', 'factory:running'] },
+  ]);
+  const jql = 'project = "PROJ" AND labels = "factory" AND statusCategory != Done ORDER BY key ASC';
+  assert.deepEqual(r.log, [
+    { method: 'POST', url: `${JIRA_SITE}/rest/api/3/search/jql`, body: { jql, fields: ['summary', 'description', 'labels'], maxResults: 100 } },
+    { method: 'POST', url: `${JIRA_SITE}/rest/api/3/search/jql`, body: { jql, fields: ['summary', 'description', 'labels'], maxResults: 100, nextPageToken: 'p2' } },
+  ]);
+  const custom = withJira([{ status: 200, body: { issues: [] } }], (t) => t.readyTickets(), { cfg: { ...JIRA_CFG, tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', jql: 'filter = 10001' } } } });
+  assert.equal(custom.log[0].body.jql, '(filter = 10001) AND statusCategory != Done ORDER BY key ASC');
+});
+
+test('jira: openTicketIds, ticket and ticketStatus read the issue by key (#374)', () => {
+  const ids = withJira([{ status: 200, body: { issues: [issue('PROJ-7', {}), issue('PROJ-9', {})] } }], (t) => t.openTicketIds());
+  assert.deepEqual(ids.value, ['PROJ-7', 'PROJ-9']);
+  assert.deepEqual(ids.log[0].body, { jql: 'project = "PROJ" AND statusCategory != Done ORDER BY key ASC', fields: [], maxResults: 100 });
+  const one = withJira([{ status: 200, body: issue('PROJ-7', { summary: 'Add a', description: adf('Body') }) }], (t) => t.ticket('PROJ-7'));
+  assert.deepEqual(one.value, { id: 'PROJ-7', title: 'Add a', body: 'Body', url: `${JIRA_SITE}/browse/PROJ-7` });
+  assert.deepEqual(one.log, [{ method: 'GET', url: `${JIRA_SITE}/rest/api/3/issue/PROJ-7?fields=summary,description,labels` }]);
+  const status = (key) => ({ status: 200, body: issue('PROJ-7', { status: { statusCategory: { key } }, labels: ['factory'] }) });
+  assert.deepEqual(withJira([status('indeterminate')], (t) => t.ticketStatus('PROJ-7')).value, { open: true, labels: ['factory'] });
+  const done = withJira([status('done')], (t) => t.ticketStatus('PROJ-7'));
+  assert.deepEqual(done.value, { open: false, labels: ['factory'] });
+  assert.equal(done.log[0].url, `${JIRA_SITE}/rest/api/3/issue/PROJ-7?fields=status,labels`);
+});
+
+test('jira: findBySource keeps only a ticket whose body holds the exact Factory-Source line (#374)', () => {
+  const near = issue('PROJ-3', { description: adf('Factory-Source: lesson-L10'), status: { statusCategory: { key: 'new' } } });
+  const exact = issue('PROJ-4', { description: adf('Text', 'Factory-Source: lesson-L1'), status: { statusCategory: { key: 'done' } } });
+  const r = withJira([{ status: 200, body: { issues: [near, exact] } }], (t) => t.findBySource('lesson-L1', 'all'));
+  assert.deepEqual(r.value, { id: 'PROJ-4', open: false });
+  assert.deepEqual(r.log[0].body, { jql: 'project = "PROJ" AND text ~ "\\"Factory-Source: lesson-L1\\"" ORDER BY key ASC', fields: ['description', 'status'], maxResults: 100 });
+  const open = withJira([{ status: 200, body: { issues: [near] } }], (t) => t.findBySource('lesson-L1', 'open'));
+  assert.equal(open.value, null);
+  assert.ok(open.log[0].body.jql.includes(' AND statusCategory != Done ORDER BY'));
+});
+
+test('jira: a failed request is a HostError that names the status and never the account (#374)', () => {
+  const echo = { errorMessages: [`Login failed for ${PLANTED_EMAIL} with ${PLANTED_TOKEN}`] };
+  for (const [answer, says] of [
+    [{ status: 401, body: echo }, 'HTTP 401'],
+    [{ status: 404, body: { errorMessages: ['Issue does not exist'] } }, 'HTTP 404: Issue does not exist'],
+    [{ error: 'ECONNREFUSED' }, 'ECONNREFUSED'],
+    [{ raw: 'not json' }, 'no readable answer'],
+    [{ exit: 3 }, 'the request did not run'],
+  ]) {
+    const r = withJira([answer], (t) => t.ticket('PROJ-7'));
+    assert.ok(r.threw instanceof HostError, JSON.stringify(answer));
+    for (const text of [r.threw.message, r.threw.err]) {
+      assert.ok(text.startsWith('Jira GET /rest/api/3/issue/PROJ-7?fields=summary,description,labels failed: ') && text.includes(says), text);
+      assert.ok(!text.includes(PLANTED_EMAIL) && !text.includes(PLANTED_TOKEN), text);
+    }
+  }
+});
+
+test('jira: without the account it is disabled and calls nothing, and writes are not supported yet (#374)', () => {
+  for (const env of [{ FACTORY_JIRA_EMAIL: undefined }, { FACTORY_JIRA_TOKEN: '' }]) {
+    const r = withJira([{ status: 200, body: { issues: [] } }], (t) => [t.enabled, attempt(() => t.readyTickets())], { env });
+    assert.deepEqual(r.value, [false, { ok: false, err: 'Jira is not set up: set FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN in the environment' }]);
+    assert.deepEqual(r.log, []);
+  }
+  const r = withJira([{ status: 200, body: {} }], (t) => {
+    assert.deepEqual([t.name, t.enabled], ['jira', true]);
+    assert.deepEqual(Object.keys(t).sort(), ['enabled', 'name', ...TRACKER_METHODS].sort());
+    return ['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
+  });
+  assert.ok(r.value.every((err, i) => err.startsWith(`${['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'][i]} is not supported on Jira yet`)), JSON.stringify(r.value));
+  assert.deepEqual(r.log, []);
+});
+
+test('jira: hostChoice accepts tracker.type jira only with a usable tracker.jira (#374)', () => {
+  const choice = (jira) => hostChoice({ tracker: { type: 'jira', ...(jira === undefined ? {} : { jira }) } });
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ' }), { tracker: 'jira', codeHost: 'github', problems: [] });
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', jql: 'project = PROJ AND labels = ready' }).problems, []);
+  assert.deepEqual(choice(undefined).problems, ['tracker.jira must be an object with baseUrl and project when tracker.type is jira.']);
+  const url = (v) => `tracker.jira.baseUrl must be the site's https address, such as https://example.atlassian.net, with no user, password, query or fragment (it is ${v}).`;
+  assert.deepEqual(choice({ baseUrl: 'http://example.atlassian.net', project: 'PROJ' }).problems, [url('"http://example.atlassian.net"')]);
+  assert.deepEqual(choice({ baseUrl: `https://${PLANTED_EMAIL.replace('@', '%40')}:${PLANTED_TOKEN}@example.atlassian.net`, project: 'PROJ' }).problems, [url('a URL with a user or password')]);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'proj' }).problems, ['tracker.jira.project must be a Jira project key such as PROJ (it is "proj").']);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', jql: 'labels = x ORDER BY created' }).problems, ['tracker.jira.jql must be null or one line of JQL of at most 1000 characters, without ORDER BY (it is "labels = x ORDER BY created").']);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project and jql. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
+  assert.throws(() => openTracker({ tracker: { type: 'jira' } }), { message: 'tracker.jira must be an object with baseUrl and project when tracker.type is jira.' });
+});
+
+test('adfToText keeps the words and lines of an ADF description, and never throws (#374)', () => {
+  const doc = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Goal' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Ask ' }, { type: 'mention', attrs: { text: '@ann' } }, { type: 'hardBreak' }, { type: 'text', text: 'then go', marks: [{ type: 'strong' }] }] },
+    { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'one' }] }] }, { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'two' }] }] }] },
+    { type: 'orderedList', attrs: { order: 3 }, content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'three' }] }] }] },
+    { type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'x()' }] },
+    { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'quoted' }] }] },
+    { type: 'mediaSingle', content: [{ type: 'media', attrs: { id: 'm' } }] },
+    { type: 'rule' },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Factory-Source: lesson-L1' }] },
+  ] };
+  assert.equal(adfToText(doc), ['## Goal', '', `Ask @ann${LF}then go`, '', '- one', '- two', '', '3. three', '', '```js', 'x()', '```', '', '> quoted', '', '---', '', 'Factory-Source: lesson-L1'].join(LF));
+  assert.equal(adfToText('h1. wiki text'), 'h1. wiki text');
+  for (const odd of [null, undefined, 7, [], { type: 'doc', content: 'x' }, { type: 'doc', content: [null, 5, { type: 'text' }] }]) assert.equal(adfToText(odd), '', JSON.stringify(odd));
+  let deep = { type: 'text', text: 'bottom' };
+  for (let i = 0; i < 10000; i++) deep = { type: 'paragraph', content: [deep] };
+  assert.equal(typeof adfToText({ type: 'doc', content: [deep] }), 'string');
 });

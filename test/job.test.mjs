@@ -9489,7 +9489,7 @@ const createFrom7 = (r) => {
 
 test('job.mjs stops before any command when the config names an unknown tracker or code host (#129 AC12)', () => {
   for (const [config, line] of [
-    [{ tracker: { type: 'jira' } }, 'ERROR: tracker.type must be one of: github, fake (it is "jira").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira (it is "linear").'],
     [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
   ]) {
     const r = makeRepo(config);
