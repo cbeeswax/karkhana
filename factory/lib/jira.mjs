@@ -2,8 +2,8 @@
 // through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
 // for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
 // from the environment, and no error message repeats either. This adapter reads tickets and their comments and posts
-// comments, sets the factory's labels as Jira labels, reopens through a workflow transition, and files and edits
-// tickets (a split's children as sub-tasks of their parent).
+// comments, sets the factory's labels as Jira labels, reopens through a workflow transition, files and edits tickets
+// (a split's children as sub-tasks of their parent), links a ticket to its pull request and finishes it on merge.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -152,6 +152,15 @@ export function jiraTracker(cfg, env = process.env) {
       return { id: made.key, url: `${base}/browse/${made.key}` };
     },
     edit: (id, { title, body }) => { call('PUT', keyPath(id), { fields: { summary: title, description: markdownToAdf(body) } }); },
+    // A remote link to the pull request. Its globalId is derived from the url, so linking twice updates one link.
+    linkPull: (id, { url, title }) => {
+      call('POST', `${keyPath(id)}/remotelink`, { globalId: `factory-pull:${url}`, object: { url, title: title ?? url } });
+    },
+    // Into Done through tracker.jira.transitions.done (or the first transition into Done); a ticket already done is left alone.
+    resolve: (id) => {
+      if (!tracker.ticketStatus(id).open) return;
+      transition(id, { name: jira.transitions?.done ?? null, toDone: true });
+    },
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
       const hit = search(queries.source(key, state), SOURCE_FIELDS).find((i) => adfToText(fieldsOf(i).description).split('\n').some((l) => l.trim() === line));

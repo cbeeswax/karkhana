@@ -113,6 +113,13 @@ export function fakeTracker(cfg, file) {
     reopen: (id, comment) => {
       call('reopen', [id, comment], (s) => { const t = need(s, id); t.open = true; addComment(t, comment); });
     },
+    // The pull request is kept on the ticket once per url; resolve closes the ticket, as a merge closes a GitHub issue.
+    linkPull: (id, { url, number, title }) => {
+      call('linkPull', [id, { url, number, title }], (s) => { const t = need(s, id); t.pulls = [...new Set([...(Array.isArray(t.pulls) ? t.pulls : []), url])]; });
+    },
+    resolve: (id, { url }) => {
+      call('resolve', [id, { url }], (s) => { need(s, id).open = false; });
+    },
     findBySource: (key, state) => call('findBySource', [key, state], (s) => {
       const t = s.tickets.find((x) => (state !== 'open' || x.open === true) && holdsSource(x.body, key));
       return t ? { id: t.id, open: t.open === true } : null;

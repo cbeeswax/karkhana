@@ -381,6 +381,19 @@ function comment(job, body) {
   tracker.comment(job.issue, hostText(job, `**Factory** (job \`${job.id}\`): ${String(body ?? '')}`));
 }
 
+/**
+ * Tells the job's ticket about its pull request (linkPull) or its merge (resolve). A failure, a tracker that cannot
+ * do it yet included, is said and never thrown: the pull request or the merge it reports is already settled.
+ */
+function tellTicket(job, what, fn) {
+  if (!job.issue || !tracker.enabled) return;
+  try {
+    fn();
+  } catch (e) {
+    say(`Could not ${what} on ticket ${ticketRef(job.issue)}: ${firstLine(e)}.`);
+  }
+}
+
 /** The folders that must not leave the machine: the checkout, any `more` (a job's worktree), the temp folder and the home folder. */
 function localRoots(...more) {
   let home;
@@ -2331,6 +2344,7 @@ function openPr(job) {
   if (job.pr) { recordPush(); codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) }); return; }
   job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: pullTitle(job.title, job.issue), body: hostText(job, prBody(job)) });
   recordPush();
+  tellTicket(job, 'link the pull request', () => tracker.linkPull(job.issue, { url: job.pr.url, number: job.pr.number, title: pullTitle(job.title, job.issue) }));
 }
 
 /** The clock and the push record decideHostMerge needs; `since` is when the wait for the host's checks began. */
@@ -2541,6 +2555,7 @@ function recordMerged(job, by, files = changedFiles(job)) {
   Object.assign(job, filesRecord(files));
   transition(job, 'merged', `merged by ${by}`);
   comment(job, `merged (${by === 'human' ? 'approved by a human' : 'auto-merged by the factory'}).`);
+  tellTicket(job, 'mark the ticket done', () => tracker.resolve(job.issue, { url: job.pr?.url ?? null }));
   return `Merged (${by}).`;
 }
 

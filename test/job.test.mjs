@@ -9705,6 +9705,92 @@ test('jira: queue acts on a ticket comment only from a listed account (#375)', (
   } finally { r.cleanup(); }
 });
 
+test('fake tracker: the pull request is linked to the ticket, and the merge closes it; a failing resolve leaves the job merged (#378)', () => {
+  for (const failing of [false, true]) {
+    const r = makeRepo({ tracker: { type: 'fake' } });
+    const h = makeHost(r);
+    try {
+      fakeState(r, { next: 100, keyPrefix: 'PROJ', tickets: [{ id: 'PROJ-7', title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] }], calls: [] });
+      const { id } = createJob(r, 'PROJ-7', '--no-setup');
+      const url = 'https://example.invalid/o/r/pull/7';
+      if (!failing) {
+        mergeJob(r, id, 'a.txt');
+      } else {
+        // The ticket disappears from the tracker before the merge, so resolve fails.
+        r.jobFile(id, 'intake.md', '# Intake\n');
+        assert.equal(r.job('intake', id, '--decision', 'accept', '--type', 'chore', '--risk', 'low', '--surfaces', 'logic', '--reason', 'fine').code, 0);
+        r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}`);
+        specDone(r, id);
+        r.commit(id, 'a.txt', 'a.txt\n');
+        assert.match(r.job('gate', id).out, /Gate PASSED/);
+        passAllReviews(r, id);
+        const s = fakeState(r);
+        fakeState(r, { ...s, tickets: [] });
+        const merged = r.job('approve', id, '--decision', 'merge', '--reason', 'ok');
+        assert.match(merged.out, /Merged/);
+        assert.match(merged.out, /Could not mark the ticket done on ticket PROJ-7: No ticket PROJ-7 in the fake tracker\./);
+        assert.equal(r.state(id).stage, 'merged');
+        continue;
+      }
+      assert.equal(r.state(id).stage, 'merged');
+      const s = fakeState(r);
+      const ticket = s.tickets.find((x) => x.id === 'PROJ-7');
+      assert.deepEqual([ticket.open, ticket.pulls], [false, [url]]);
+      const linked = s.calls.filter((c) => c.method === 'linkPull');
+      assert.deepEqual(linked, [{ method: 'linkPull', args: ['PROJ-7', { url, number: 7, title: 'Add a (PROJ-7)' }] }]);
+      assert.deepEqual(s.calls.filter((c) => c.method === 'resolve'), [{ method: 'resolve', args: ['PROJ-7', { url }] }]);
+      assert.ok(h.log().includes('Refs PROJ-7'), 'the pull request body refers to the key');
+      assert.ok(!/Closes #/.test(h.log()), 'and never says Closes');
+    } finally { r.cleanup(); }
+  }
+});
+
+// Jira for a whole job (#379): one issue PROJ-1 whose status, labels, comments and links live in STUB_JIRA_STATE.
+const JIRA_FLOW_STUB = `const fs = require('fs');
+const file = process.env.STUB_JIRA_STATE;
+const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+const req = JSON.parse(fs.readFileSync(0, 'utf8'));
+const path = new URL(req.url).pathname;
+st.log.push(req.method + ' ' + path);
+const category = () => ({ statusCategory: { key: st.done ? 'done' : 'indeterminate' } });
+let body = {};
+if (req.method === 'GET' && path === '/rest/api/3/issue/PROJ-1') body = { key: 'PROJ-1', fields: { summary: 'Add a', description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Please add a.' }] }] }, labels: st.labels, status: category() } };
+if (req.method === 'PUT' && path === '/rest/api/3/issue/PROJ-1') for (const op of req.body.update.labels) st.labels = op.add ? [...new Set([...st.labels, op.add])] : st.labels.filter((l) => l !== op.remove);
+if (req.method === 'POST' && path.endsWith('/comment')) st.comments.push(req.body.body);
+if (req.method === 'POST' && path.endsWith('/remotelink')) st.links[req.body.globalId] = req.body.object;
+if (req.method === 'GET' && path.endsWith('/transitions')) body = { transitions: [{ id: '31', name: 'Done', to: { statusCategory: { key: 'done' } } }] };
+if (req.method === 'POST' && path.endsWith('/transitions')) st.done = req.body.transition.id === '31';
+if (path.endsWith('/search/jql')) body = { issues: [] };
+fs.writeFileSync(file, JSON.stringify(st));
+process.stdout.write(JSON.stringify({ status: 200, body }));
+`;
+
+test('jira: a ready ticket PROJ-1 goes through to merge, linked to its pull request and transitioned to Done (#379)', () => {
+  const r = makeRepo({ tracker: { type: 'jira', jira: { baseUrl: 'https://example.atlassian.net', project: 'PROJ' } } });
+  const h = makeHost(r);
+  try {
+    const dir = join(r.root, '.factory');
+    mkdirSync(dir, { recursive: true });
+    const state = join(dir, 'jira-state.json');
+    writeFileSync(join(dir, 'jira-flow.cjs'), JIRA_FLOW_STUB);
+    writeFileSync(state, JSON.stringify({ log: [], labels: ['factory'], comments: [], links: {}, done: false }));
+    Object.assign(r.env, { FACTORY_JIRA: join(dir, 'jira-flow.cjs'), STUB_JIRA_STATE: state, FACTORY_JIRA_EMAIL: 'bot', FACTORY_JIRA_TOKEN: 'secret' });
+    const { id } = createJob(r, 'PROJ-1', '--no-setup');
+    assert.equal(id, 'PROJ-1-add-a');
+    assert.ok(readFileSync(join(r.root, 'factory', 'jobs', id, 'issue.md'), 'utf8').includes('Please add a.'));
+    let s = JSON.parse(readFileSync(state, 'utf8'));
+    assert.deepEqual(s.labels, ['factory', 'factory:running'], 'the ticket is claimed with a Jira label');
+    mergeJob(r, id, 'a.txt');
+    s = JSON.parse(readFileSync(state, 'utf8'));
+    assert.equal(r.state(id).stage, 'merged');
+    assert.deepEqual(s.links, { 'factory-pull:https://example.invalid/o/r/pull/7': { url: 'https://example.invalid/o/r/pull/7', title: 'Add a (PROJ-1)' } });
+    assert.equal(s.done, true, 'the issue is transitioned to Done');
+    assert.ok(!s.labels.includes('factory:running'), 'the running label is gone');
+    assert.ok(s.comments.length >= 2 && s.comments.every((c) => c.type === 'doc'), 'the factory commented in ADF');
+    assert.ok(h.log().includes('Refs PROJ-1') && !/Closes #/.test(h.log()));
+  } finally { r.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

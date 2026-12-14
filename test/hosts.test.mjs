@@ -19,7 +19,7 @@ import {
 } from '../factory/lib/core.mjs';
 
 const href = (path) => new URL(path, import.meta.url).href;
-const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'findBySource'];
+const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource'];
 const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
@@ -558,6 +558,37 @@ test('pickIssueType takes a named type, else the first sub-task type or Task (#3
   assert.deepEqual(pickIssueType(types, { name: 'Sub-task' }), { problem: 'The Jira project has no issue type named "Sub-task" (available: "Story", "Task").' }, 'a sub-task type never files a plain ticket');
   for (const odd of [[], null, [{ id: 7, name: 'Task' }]]) assert.deepEqual(pickIssueType(odd, { subtask: true }), { problem: 'The Jira project has no sub-task type (available: none).' });
   assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', issueType: '', subtaskType: 'Subtask' } } }).problems, ['tracker.jira.issueType must be null or an issue type name of at most 100 characters (it is "").']);
+});
+
+test('the fake tracker keeps a linked pull request once and closes the ticket on resolve (#378)', () => withFake((t, file) => {
+  const url = 'https://example.invalid/o/r/pull/7';
+  t.linkPull(7, { url, number: 7, title: 'Add a (#7)' });
+  t.linkPull(7, { url, number: 7, title: 'Add a (#7)' });
+  t.resolve(7, { url });
+  const s = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual([s.tickets[0].pulls, s.tickets[0].open], [[url], false]);
+  assert.deepEqual(s.calls.map((c) => c.method), ['linkPull', 'linkPull', 'resolve']);
+  assert.deepEqual(s.calls[2].args, [7, { url }]);
+  assert.equal(attempt(() => t.resolve(8, { url })).ok, false, 'an unknown ticket fails');
+}, { next: 100, tickets: [ticketOf(7, '')], calls: [] }));
+
+test('jira: linkPull adds one remote link per url, and resolve sends the done transition unless the ticket is done (#379)', () => {
+  const url = 'https://github.com/o/r/pull/7';
+  const link = withJira([{ status: 201, body: { id: 1 } }], (t) => { t.linkPull('PROJ-7', { url, number: 7, title: 'Add a (PROJ-7)' }); t.linkPull('PROJ-7', { url, number: 7, title: 'Add a (PROJ-7)' }); });
+  const sent = { method: 'POST', url: `${JIRA_SITE}/rest/api/3/issue/PROJ-7/remotelink`, body: { globalId: `factory-pull:${url}`, object: { url, title: 'Add a (PROJ-7)' } } };
+  assert.deepEqual(link.log, [sent, sent], 'the same globalId both times, so Jira keeps one link');
+  const status = (key) => ({ status: 200, body: issue('PROJ-7', { status: { statusCategory: { key } }, labels: [] }) });
+  const cfg = { ...JIRA_CFG, tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', transitions: { done: 'done' } } } };
+  const r = withJira([status('indeterminate'), TRANSITIONS, { status: 204, body: null }], (t) => t.resolve('PROJ-7', { url }), { cfg });
+  assert.equal(r.threw, null);
+  assert.deepEqual(r.log.map((q) => [q.method, q.url.slice(JIRA_SITE.length), q.body ?? null]), [
+    ['GET', '/rest/api/3/issue/PROJ-7?fields=status,labels', null],
+    ['GET', '/rest/api/3/issue/PROJ-7/transitions', null],
+    ['POST', '/rest/api/3/issue/PROJ-7/transitions', { transition: { id: '31' } }],
+  ]);
+  assert.equal(withJira([status('done')], (t) => t.resolve('PROJ-7', { url })).log.length, 1, 'a done ticket is left alone');
+  const missing = withJira([status('new'), { status: 200, body: { transitions: [TRANSITIONS.body.transitions[0]] } }], (t) => t.resolve('PROJ-7', { url }));
+  assert.equal(missing.threw.err, 'Jira PROJ-7: No Jira transition to a status in the Done category is available for this issue (available: "Start progress").');
 });
 
 test('adfToText keeps the words and lines of an ADF description, and never throws (#374)', () => {

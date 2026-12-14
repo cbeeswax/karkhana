@@ -55,6 +55,9 @@ export function githubTracker(cfg) {
     },
     edit: (id, { title, body }) => { run(['issue', 'edit', String(id), '--title', title, '--body-file', '-'], { input: body }); },
     reopen: (id, comment) => { run(['issue', 'reopen', String(id), '--comment', comment]); },
+    // The pull request body's Closes #<n> links the issue and closes it on merge, so neither needs a gh call.
+    linkPull: () => {},
+    resolve: () => {},
     findBySource: (key, state) => {
       const found = JSON.parse(run(['issue', 'list', '--state', state, '--search', `"Factory-Source: ${key}" in:body`, '--json', 'number,state', '--limit', '1']));
       if (!Array.isArray(found)) throw new Error('the search did not return a list');
