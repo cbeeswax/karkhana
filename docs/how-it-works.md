@@ -115,9 +115,11 @@ A local job (one started from a description, or any job with the tracker off) is
 
 The ticket tracker is where people talk to the factory. Each ticket shows what the factory is doing through labels (`factory:running`, `factory:needs-human`) and comments from every stage. When a job is waiting on you, reply on the ticket with a comment that starts with `/factory`:
 
-- `/factory approve` approves the plan, the recommended answers, or the merge, whichever it is waiting for.
+- `/factory approve` approves the plan, the recommended answers, the merge, or a pick the backlog planner made, whichever it is waiting for.
 - `/factory reject <why>` drops the job.
 - `/factory <anything else>` is taken as your answer or feedback.
+
+While a job the backlog planner picked is running, a `/factory reject <why>` on its issue also stops it.
 
 Only comments from the repository's owner, members and collaborators count. The next `/factory run` picks them up. You can also just answer in the session.
 
@@ -129,9 +131,10 @@ The `factory:running` label is also what keeps two factories, on two machines, f
 |---|---|
 | `/factory run` | Processes every open issue labelled `factory`, three at a time by default. |
 | `/factory run 12` | Processes only issue 12. |
+| `/factory plan` | Ranks the open issues you gave a priority label and picks one, which the factory finishes, with every ticket it splits into, before it plans again. Needs `planner.enabled`. |
 | `/factory add a copy button to code blocks` | Builds one feature from your description, with no GitHub issue. Merges locally. |
 | `/factory status` | Shows every job and its stage. |
-| `/factory approve 12` | You approve a plan, the recommended answers, or a merge that was waiting on you. |
+| `/factory approve 12` | You approve a plan, the recommended answers, a merge, or a planner pick that was waiting on you. |
 | `/factory grill 12` | The factory walks you through the open questions on a spec, one round at a time. |
 | `/factory 12: use a separate table instead` | Your feedback is recorded and the job resumes. |
 | `/factory collect` | Files new issues from the configured sources. |
@@ -145,7 +148,7 @@ The `factory:running` label is also what keeps two factories, on two machines, f
 
 The session where you type `/factory run` is the orchestrator. If it dies, type `/factory run` again: job state is on disk, and each job resumes from its current stage. Work an agent had in flight at that moment is redone.
 
-To run the queue with no chat window, start the headless orchestrator: `node factory/bin/run.mjs` (in this repository `npm run factory`), or `node factory/bin/run.mjs 12` for one issue or job. It does what `/factory run` does, starting each agent as a fresh Claude Code process (`claude -p`) with `--permission-mode auto`, and stops when every job is merged, rejected, split or waiting for you. It never approves, answers or gives feedback, and it leaves retros to `/factory learn`. Press Ctrl+C once to stop it after the job script commands already running have finished, or again a second or more later to stop at once (on Windows, Ctrl+C always stops it at once). Each run writes a log to `.factory/runs/`. Only one runs per checkout at a time; while one runs, a chat session leaves the jobs alone.
+To run the queue with no chat window, start the headless orchestrator: `node factory/bin/run.mjs` (in this repository `npm run factory`), or `node factory/bin/run.mjs 12` for one issue or job. It does what `/factory run` does, except planning runs, starting each agent as a fresh Claude Code process (`claude -p`) with `--permission-mode auto`, and stops when every job is merged, rejected, split or waiting for you. It never approves, answers or gives feedback, and it leaves retros to `/factory learn`. Press Ctrl+C once to stop it after the job script commands already running have finished, or again a second or more later to stop at once (on Windows, Ctrl+C always stops it at once). Each run writes a log to `.factory/runs/`. Only one runs per checkout at a time; while one runs, a chat session leaves the jobs alone.
 
 To keep it running unattended, combine it with your harness's own scheduling, for example `/loop 30m /factory run` in Claude Code or a scheduled `node factory/bin/run.mjs`.
 
