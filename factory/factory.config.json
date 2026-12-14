@@ -114,6 +114,7 @@
     ]
   },
   "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
+  "records": { "enabled": true },
   "skills": {
     "autoInstall": true,
     "installer": "npx -y skills add",

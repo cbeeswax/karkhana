@@ -101,7 +101,7 @@ A job reference is a job id or its issue number.
 
 ## The loop
 
-1. Run `node factory/bin/job.mjs queue`. It returns JSON: `running` jobs each with their `next` step (this is how an interrupted factory resumes), `needsHuman`, `pendingIssues`, `freeSlots`, and `startNow` (the create commands that fit in the free slots). It may also list:
+1. Run `node factory/bin/job.mjs record --pending` once at the start of a run (it retries any job record a failed push left pending, and does nothing when records are off), then `node factory/bin/job.mjs queue`. It returns JSON: `running` jobs each with their `next` step (this is how an interrupted factory resumes), `needsHuman`, `pendingIssues`, `freeSlots`, and `startNow` (the create commands that fit in the free slots). It may also list:
    - `fromTracker`: a person answered a waiting job with a `/factory` comment on its ticket, and the script has already acted on it. Tell the user what was applied; those jobs are running again.
    - `blockedByDependencies`: tickets waiting for other tickets to close, tracker issues by `number` and a local split's tickets by `parent` and `key`. Leave them; they become pending by themselves.
    - `pendingTickets`: tickets of a local split whose dependencies all merged. `startNow` offers them as `create --parent <job> --ticket <key>`, before pending issues.

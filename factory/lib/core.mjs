@@ -439,6 +439,19 @@ export {
   teamRows,
 } from './core/team.mjs';
 export {
+  RECORDS_DEFAULTS,
+  RECORD_STAGES,
+  RECORD_SUMMARY_MAX,
+  blankHomes,
+  buildRecord,
+  isNewDecision,
+  isRecordFile,
+  recordLink,
+  recordProjection,
+  recordSummary,
+  recordsConfigProblems,
+} from './core/records.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';

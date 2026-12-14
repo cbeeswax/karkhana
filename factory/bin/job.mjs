@@ -21,6 +21,8 @@ import {
   LESSON_AGENTS,
   LINE_BREAKERS,
   PR_SECTIONS,
+  RECORDS_DEFAULTS,
+  RECORD_STAGES,
   RESUME_STAGES,
   RISKS,
   SHA,
@@ -45,6 +47,7 @@ import {
   blankRoots,
   briefFileFor,
   buildAtlas,
+  buildRecord,
   callerSourcePaths,
   changePromotion,
   changedLines,
@@ -120,6 +123,8 @@ import {
   isDependencyManifest,
   isInstanceName,
   isJobId,
+  isNewDecision,
+  isRecordFile,
   isTicketId,
   jobAtlas,
   jobAtlasNote,
@@ -187,6 +192,8 @@ import {
   readRanking,
   readRunnerState,
   readSizeEstimate,
+  recordLink,
+  recordsConfigProblems,
   recurrenceComment,
   refreshAtlas,
   regressionPlan,
@@ -323,7 +330,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -412,6 +419,87 @@ function takeClaim(issue) {
 /** Posts the release of a claim; a failure is not thrown, and the claim goes stale after team.claimHours. */
 function releaseClaim(issue, claim) {
   attempt(() => tracker.comment(issue, hostText(null, `**Factory** instance \`${claim.instance}\` releases this ticket.\n\n${releaseLine(claim.instance, claim.nonce)}`)));
+}
+
+// ---------------------------------------------------------------- job records (E1.1)
+
+const RECORDS = { ...RECORDS_DEFAULTS, ...(cfg.records ?? {}) };
+
+/**
+ * Puts `files` ([{ name, text }]) at jobs/<id>/ on the records branch, replacing that folder and keeping every other
+ * job's, with git plumbing in this checkout's object store (no checkout, no index). With `push`, builds on origin's tip
+ * and pushes without force, rebuilding on a lost race up to three times. A tree equal to the tip's writes no commit.
+ * Never throws: returns { ok, commit, changed, pushed, err }.
+ */
+function storeRecord(id, files, push) {
+  const ref = `refs/heads/${RECORDS.branch}`;
+  let err = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (push) gitTry(['fetch', '-q', 'origin', `+${ref}:refs/remotes/origin/${RECORDS.branch}`]);
+      const remoteTip = push ? gitTry(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${RECORDS.branch}^{commit}`]) : { ok: false };
+      const localTip = gitTry(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+      const base = remoteTip.ok ? remoteTip.out : localTip.ok ? localTip.out : null;
+      const blob = (text) => gitIn(['hash-object', '-w', '--stdin'], text);
+      const tree = (entries) => gitIn(['mktree'], entries.length ? `${entries.join('\n')}\n` : '');
+      const listed = (spec) => { const r = gitTry(['ls-tree', spec]); return r.ok ? r.out.split('\n').filter(Boolean) : []; };
+      const named = (entry) => entry.split('\t')[1];
+      const jobTree = tree(files.map((f) => `100644 blob ${blob(f.text)}\t${f.name}`));
+      const jobs = tree([...(base ? listed(`${base}:jobs`) : []).filter((e) => named(e) !== id), `040000 tree ${jobTree}\t${id}`]);
+      const root = tree([...(base ? listed(base) : [`100644 blob ${blob('# Factory job records\n\nOne folder per job under jobs/, published when the job reaches a decision. Never merged into the code.\n')}\tREADME.md`]).filter((e) => named(e) !== 'jobs'), `040000 tree ${jobs}\tjobs`]);
+      if (base && gitTry(['rev-parse', `${base}^{tree}`]).out === root) {
+        if (!localTip.ok || localTip.out !== base) gitTry(['update-ref', ref, base]);
+        return { ok: true, commit: base, changed: false, pushed: push, err: '' };
+      }
+      const commit = gitIn(['commit-tree', root, ...(base ? ['-p', base] : []), '-m', `Record of job ${id}`], '');
+      gitIn(['update-ref', ref, commit], '');
+      if (!push) return { ok: true, commit, changed: true, pushed: false, err: '' };
+      const pushed = gitTry(['push', '-q', 'origin', `${commit}:${ref}`]);
+      if (pushed.ok) return { ok: true, commit, changed: true, pushed: true, err: '' };
+      err = pushed.err.split('\n')[0];
+    } catch (e) {
+      return { ok: false, commit: null, changed: false, pushed: false, err: firstLine(e) };
+    }
+  }
+  return { ok: false, commit: null, changed: false, pushed: false, err: err || 'the push lost three races' };
+}
+
+/**
+ * Publishes the job's record (buildRecord, then storeRecord), saves `job.record`, and shows the record on the pull
+ * request, or on the ticket of a finished job without one. Never throws and changes nothing else in the job; returns the
+ * line for the command's output.
+ */
+function publishRecord(job) {
+  const decision = job.history.findLast((h) => RECORD_STAGES.includes(h.stage));
+  const at = new Date().toISOString();
+  const push = Boolean(job.issue && codeHost.enabled && hasOrigin());
+  let line;
+  try {
+    const dir = jobDir(job.id);
+    const files = {};
+    for (const name of existsSync(dir) ? readdirSync(dir).filter(isRecordFile) : []) {
+      try { files[name] = readFileSync(join(dir, name), 'utf8'); } catch { /* unreadable: left out of the record */ }
+    }
+    const link = push ? recordLink(job, RECORDS.branch, cfg.codeHost?.type) : null;
+    const where = link ?? `the branch ${RECORDS.branch} of this repository, at jobs/${job.id}/ (git show ${RECORDS.branch}:jobs/${job.id}/index.md)`;
+    const built = buildRecord(job, files, { blank: (t) => hostText(job, t), scan: scanSecrets, where });
+    const stored = storeRecord(job.id, built.files, push);
+    const error = stored.ok ? null : hostText(job, stored.err).slice(0, 500);
+    job.record = { decisionAt: decision?.at ?? null, at, branch: RECORDS.branch, commit: stored.commit, pushed: stored.pushed, link: stored.pushed ? link : null, withheld: built.withheld, pending: !stored.ok, error };
+    const kept = built.withheld.length ? ` ${built.withheld.length} file(s) withheld by the secrets scan: ${built.withheld.map((w) => w.name).join(', ')}.` : '';
+    line = stored.ok ? `Record published: ${link ?? where}.${kept}` : `Record not published: ${error}. Retry with: ${SELF} record ${job.id}`;
+  } catch (e) {
+    job.record = { decisionAt: decision?.at ?? null, at, branch: RECORDS.branch, commit: null, pushed: false, link: null, withheld: [], pending: true, error: hostText(job, firstLine(e)).slice(0, 500) };
+    line = `Record not published: ${job.record.error}. Retry with: ${SELF} record ${job.id}`;
+  }
+  saveJob(job);
+  if (job.record.pushed) {
+    try {
+      if (job.pr) refreshPullBody(job);
+      else if (TERMINAL.includes(job.stage)) comment(job, `the job record is at ${job.record.link}`);
+    } catch (e) { line += ` The pull request or ticket was not updated: ${firstLine(e)}.`; }
+  }
+  return line;
 }
 
 // ---------------------------------------------------------------- shared job state (E6.2)
@@ -917,8 +1005,10 @@ function writeBrief(job) {
 
 function report(job, headline) {
   saveJob(job);
+  // A decision is saved before its record is published, so a failed publication can never undo or half-write it.
+  const published = RECORDS.enabled && isNewDecision(job) ? `\n${publishRecord(job)}` : '';
   const { problem, atlas, notes } = writeBrief(job);
-  say(`${headline}\n${problem ? `Briefs not rewritten. ${problem}\n` : ''}${atlas ? `${atlas}\n` : ''}${notes ? `${notes}\n` : ''}[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`);
+  say(`${headline}${published}\n${problem ? `Briefs not rewritten. ${problem}\n` : ''}${atlas ? `${atlas}\n` : ''}${notes ? `${notes}\n` : ''}[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`);
 }
 
 // ---------------------------------------------------------------- commands
@@ -2504,6 +2594,7 @@ function prBody(job) {
     finishPrDescription(read('pr.md')),
     `### Checks the factory ran\n\n${when}\n\n| Check | Result | Time |\n|---|---|---|\n${ran.join('\n')}`,
     `### Reviews\n\n${rounds.join('\n') || 'Reviews have not run yet.'}`,
+    RECORDS.enabled ? `### Job record\n\n${job.record?.link ? `Every stage file of this job: ${job.record.link}` : 'Published when the job reaches a decision.'}` : '',
     '---',
     job.issue ? closingLine(job.issue) : '',
     '> This pull request was written and reviewed by AI agents in the software factory. A human owns the decision to ship it.',
@@ -2514,6 +2605,11 @@ function prBody(job) {
   ].filter(Boolean).join('\n\n');
 }
 
+/** Re-renders the open pull request's body from the job folder. */
+function refreshPullBody(job) {
+  codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) });
+}
+
 function openPr(job) {
   if (!job.issue || !codeHost.enabled || !hasOrigin()) return;
   const push = gitTry(['push', '-u', 'origin', job.branch], job.worktree);
@@ -2521,7 +2617,7 @@ function openPr(job) {
   // What was pushed, and when: a head pushed moments ago may have checks the host has not reported yet (decideHostMerge).
   const at = new Date().toISOString();
   const recordPush = () => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); job.pr.pushed = head.ok ? { head: head.out, at } : null; };
-  if (job.pr) { recordPush(); codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) }); return; }
+  if (job.pr) { recordPush(); refreshPullBody(job); return; }
   job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: pullTitle(job.title, job.issue), body: hostText(job, prBody(job)) });
   recordPush();
   tellTicket(job, 'link the pull request', () => tracker.linkPull(job.issue, { url: job.pr.url, number: job.pr.number, title: pullTitle(job.title, job.issue) }));
@@ -3919,6 +4015,15 @@ commands.restore = () => {
   say(mine.length ? `Restored ${mine.length} job(s) of ${me}: ${mine.map((r) => r.id).join(', ')}.` : `Nothing to restore: every job ${me} shared is here.`);
 };
 
+/** record <job> republishes one job's record now; record --pending retries every record a failed push left pending. */
+commands.record = ({ _, flags }) => {
+  if (!RECORDS.enabled) return say('Job records are off (records.enabled in factory/factory.config.json). Nothing published.');
+  const jobs = flags.pending ? listJobs().filter((j) => j.record?.pending) : [loadJob(_[0])];
+  if (!flags.pending && !_[0]) fail(`Usage: ${SELF} record <job> | record --pending`);
+  if (!jobs.length) return say('No record is pending.');
+  for (const job of jobs) say(`[${job.id}] ${publishRecord(job)}`);
+};
+
 commands.help = () => say(`Factory job control. The only writer of factory/jobs/<id>/job.json.
 
   queue                                   What is running, what is waiting, what to start
@@ -3953,6 +4058,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   team [--json]                           Every job any instance shared on origin (team.share), with its stage and who last moved it
   adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
   restore                                 Bring back every job this instance shared and this checkout lacks (a CI run's fresh clone)
+  record <job> | record --pending         Publish a job's record (its stage files) on the records branch now, or retry every pending one (records.enabled)
   status <job>                            One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes
   next <job> [--json] | status [job] | list`);
 

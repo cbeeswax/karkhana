@@ -11552,3 +11552,65 @@ test('planner: a pick whose worktree cannot be made leaves the run picked with n
     assert.deepEqual(queueOf(r).planner, OFFER);
   } finally { r.cleanup(); }
 });
+
+test('records: a decision publishes the job\'s stage files, redacted and scanned, on the local records branch; republishing an unchanged record writes nothing (#103)', () => {
+  const r = makeRepo({ records: { enabled: true } });
+  try {
+    const { id } = createJob(r, '--title', 'Records', '--body', 'b');
+    const key = ['gh', 'p_', 'abcdefghij'.repeat(4)].join('');
+    r.jobFile(id, 'spec.md', `# Spec\nWorks in ${r.root}.\n`);
+    r.jobFile(id, 'build-1.md', `token ${key}\n`);
+    r.jobFile(id, 'brief-spec.md', 'not published\n');
+    const out = r.job('reject', id, '--reason', 'not wanted');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /Record published: the branch factory-records of this repository, at jobs\/\S+\/ \(git show/);
+    assert.match(out.out, /1 file\(s\) withheld by the secrets scan: build-1\.md\./);
+    const files = r.g('ls-tree', '--name-only', `factory-records:jobs/${id}`).trim().split('\n');
+    assert.deepEqual(files.sort(), ['index.md', 'issue.md', 'job.json', 'spec.md']);
+    const spec = r.g('show', `factory-records:jobs/${id}/spec.md`);
+    assert.ok(!spec.includes(r.root) && spec.includes('<root>'), spec);
+    const projected = JSON.parse(r.g('show', `factory-records:jobs/${id}/job.json`));
+    assert.equal(projected.recordVersion, 1);
+    assert.ok(!('worktree' in projected) && !('usage' in projected));
+    assert.match(r.g('show', `factory-records:jobs/${id}/index.md`), /### Withheld[^]*build-1\.md: github-token, line 1/);
+    const record = r.state(id).record;
+    assert.deepEqual([record.pending, record.pushed, record.link, record.withheld.map((w) => w.name)], [false, false, null, ['build-1.md']]);
+    const tip = r.g('rev-parse', 'factory-records').trim();
+    assert.equal(r.job('record', id).code, 0);
+    assert.equal(r.g('rev-parse', 'factory-records').trim(), tip, 'an unchanged record writes no commit');
+    assert.match(r.job('record', '--pending').out, /No record is pending\./);
+    assert.equal(r.g('branch', '--show-current').trim(), 'main', 'the checkout never moved');
+  } finally { r.cleanup(); }
+});
+
+test('records: off by default, and the record command says so (#103)', () => {
+  const r = makeRepo();
+  try {
+    const { id } = createJob(r, '--title', 'Records off', '--body', 'b');
+    const out = r.job('reject', id, '--reason', 'no');
+    assert.ok(!out.out.includes('Record'), out.out);
+    assert.equal(r.state(id).record, undefined);
+    assert.match(r.job('record', id).out, /Job records are off/);
+    assert.equal(r.job('record', id).code, 0);
+  } finally { r.cleanup(); }
+});
+
+test('records: a ticket job with an origin pushes its record to the records branch there, without force (#103)', () => {
+  const r = makeRepo({ tracker: { type: 'fake' }, records: { enabled: true } });
+  try {
+    fakeState(r, FT1);
+    const origin = bareOrigin(r);
+    const stub = join(origin, 'gh.cjs');
+    writeFileSync(stub, "if (process.argv.includes('--body-file')) require('fs').readFileSync(0);\n");
+    delete r.env.FACTORY_NO_GH;
+    r.env.FACTORY_GH = stub;
+    const { id } = createJob(r, '7');
+    const out = r.job('reject', id, '--reason', 'not wanted');
+    assert.equal(out.code, 0, out.out);
+    const record = r.state(id).record;
+    assert.deepEqual([record.pushed, record.pending], [true, false], out.out);
+    const remote = execFileSync('git', ['--git-dir', origin, 'ls-tree', '--name-only', `factory-records:jobs/${id}`], { encoding: 'utf8' });
+    assert.ok(remote.split('\n').includes('index.md'), remote);
+    assert.equal(execFileSync('git', ['--git-dir', origin, 'rev-parse', 'factory-records'], { encoding: 'utf8' }).trim(), record.commit);
+  } finally { r.cleanup(); }
+});
