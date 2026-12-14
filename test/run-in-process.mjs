@@ -34,7 +34,8 @@ export function runInProcess(script, args, options) {
       env: { ...env },
       stdout: false,
       stderr: false,
-      workerData: { runInProcess: true, script, args, port: port2, flag },
+      // spawnSync passes each argument as String(arg), so an undefined one arrives as 'undefined'.
+      workerData: { runInProcess: true, script, args: args.map(String), port: port2, flag },
       transferList: [port2],
     });
     Atomics.wait(flag, 0, 0, timeoutMs);

@@ -290,6 +290,8 @@ if (shard === 0) nodeTest('in-process runner: exit codes, output, a crash, isola
     }
     assert.equal(process.env.RIP_MARK, undefined);
     assert.deepEqual(stateEnv, given);
+    // An argument that is not a string reaches the script as String(arg) on both routes, as `toBuild(r)`'s title does.
+    assert.deepEqual(inWorker('state.mjs', [undefined, 5]), inProcess('state.mjs', [undefined, 5]));
 
     const cwdBefore = process.cwd();
     const printed = inWorker('cwd.mjs');
