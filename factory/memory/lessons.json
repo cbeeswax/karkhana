@@ -977,13 +977,13 @@
     "updatedAt": "2026-12-12T17:36:56.291Z",
     "seenAt": "2026-12-12T17:36:56.291Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec whose Plan adds a reader of list items under a factory Markdown heading (a new function calling sectionLines or matching a list marker) unless the spec names fenced(text, true), commentedLines and grillItems' continuation and blank-line rule as what it reuses, or a Decisions row gives the reason it departs from each. New missingReaderReuse in factory/lib/core.mjs, run by spec-done (jobs 337, 108).",
       "issue": 351,
       "filedAt": "2026-12-12T17:38:28.218Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule reader-reuse-missing) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.647Z",
       "since": "2026-12-12T17:36:44.103Z"
     }
   },
@@ -1082,13 +1082,13 @@
     "createdAt": "2026-12-07T14:30:16.008Z",
     "updatedAt": "2026-12-11T19:53:18.138Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "New reader missingRivalPins(spec) in factory/lib/core.mjs, run by commands['spec-done'] in factory/bin/job.mjs. Each row of '## Decisions that are hard to reverse' whose Rejected cell is not empty or 'None' must have a 'Pinned by' cell naming an acceptance criterion id (AC<n>) that appears under ## Acceptance criteria. Refusal: 'Decision row <n> rejects an option but names no criterion it would fail; add a Pinned by cell naming an AC whose fixture the chosen and rejected options decide differently, with both values stated.'",
       "issue": 257,
       "filedAt": "2026-12-09T05:06:52.037Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule rival-unpinned) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.102Z",
       "since": "2026-12-09T05:06:48.704Z"
     },
     "seenAt": "2026-12-11T19:53:18.138Z"
@@ -1495,13 +1495,13 @@
     "createdAt": "2026-12-07T23:50:34.415Z",
     "updatedAt": "2026-12-10T09:56:59.109Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec whose ## Boundary probes rows call a factory/lib/core.mjs export that the base commit does not export, unless Plan step 1 lists that row among the red tests. Put it beside missingBoundaryProbes in factory/lib/core.mjs, with spec-done in factory/bin/job.mjs passing the base's export names (read with gitRaw from baseRef). Refusal: 'Boundary probes row <tag> uses <name>, which core.mjs does not export yet, so it is red before the fix; list it in Plan step 1's red set.'",
       "issue": 266,
       "filedAt": "2026-12-09T16:31:57.151Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule red-probe-unlisted, with the base's core.mjs exports) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.792Z",
       "since": "2026-12-09T16:31:54.095Z"
     }
   },
@@ -2336,13 +2336,13 @@
     "createdAt": "2026-12-09T06:37:53.036Z",
     "updatedAt": "2026-12-13T09:56:27.346Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done: missingCommentImpact in factory/lib/core.mjs, run by spec-done like missingTestImpact, refuses a spec whose Plan names a function in factory/lib/core.mjs or factory/bin/job.mjs that the change alters unless a '## Comments that change' section lists each such function with the new text of its doc comment, or 'unchanged:' and a reason. The refusal names each function missing from the section.",
       "issue": 306,
       "filedAt": "2026-12-10T19:59:49.764Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule comment-impact-missing) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.505Z",
       "since": "2026-12-10T19:58:57.308Z"
     },
     "seenAt": "2026-12-13T09:56:27.346Z"
@@ -2376,13 +2376,13 @@
     "createdAt": "2026-12-09T08:08:38.617Z",
     "updatedAt": "2026-12-13T09:56:52.780Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done: missingListShape in factory/lib/core.mjs, run by spec-done, refuses a spec whose API section declares a new core.mjs function that returns an array or renders a list unless a criterion naming that function states its order (and which of repeated equal inputs wins), its result for 0 items, and a 2-item result with the separator. The refusal names each function and which of the three is missing.",
       "issue": 307,
       "filedAt": "2026-12-10T19:59:52.636Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule list-shape-missing) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.344Z",
       "since": "2026-12-10T19:59:00.027Z"
     },
     "seenAt": "2026-12-13T09:56:52.780Z"
@@ -2618,13 +2618,13 @@
     "createdAt": "2026-12-10T09:56:35.061Z",
     "updatedAt": "2026-12-13T09:56:54.438Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done: missingCriterionCitations in factory/lib/core.mjs, run by spec-done in factory/bin/job.mjs, refuses a spec in which a quoted message, fallback or backticked value pinned by an acceptance criterion is restated in a Decisions row, an I/O trace step or a Plan step that cites no criterion id (e.g. 'see AC5'). The refusal lists each uncited restatement by line and names the criterion that pins it, so two copies of one rule cannot drift apart.",
       "issue": 308,
       "filedAt": "2026-12-10T19:59:55.670Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingSpecPins (rule restated-uncited) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:45:44.226Z",
       "since": "2026-12-10T19:58:54.626Z"
     },
     "seenAt": "2026-12-13T09:56:54.438Z"

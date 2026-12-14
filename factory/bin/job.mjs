@@ -98,6 +98,7 @@ import {
   earlierGrillItems,
   editLesson,
   explainSpend,
+  exportedNames,
   extendLessonSet,
   failureSignature,
   filedChild,
@@ -155,6 +156,7 @@ import {
   missingRootCause,
   missingSectionsChecked,
   missingSelfCheck,
+  missingSpecPins,
   missingTestImpact,
   missingTestPlan,
   needsRegeneration,
@@ -1613,6 +1615,7 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Closed code spans', lesson: 'L37', scope: 'every spec with acceptance criteria', ...missingClosedSpans(spec) },
     { title: 'Fixtures', lesson: 'L104', scope: 'every spec whose criteria or Boundary probes rows cite a fixture by name', ...missingFixtures(spec, (name) => definedInWorktree(job, name)) },
     { title: 'Plan risks', key: 'plan-risks', scope: 'every spec whose Plan writes through a temporary or lock file, cuts text into tokens, or adds a stored field', ...missingRiskCriteria(spec) },
+    { title: 'Spec pins', key: 'spec-pins', scope: 'every spec with acceptance criteria', ...missingSpecPins(spec, baseCoreExports(job)) },
     { title: 'Fresh test names', lesson: 'L121', scope: 'every spec that names a test file and declares a top-level const', ...missingFreshTestNames(spec, namedTestFiles(job, spec)) },
   ].filter((c) => c.problems.length);
   if (failed.length) {
@@ -1633,6 +1636,12 @@ commands['spec-done'] = ({ _ }) => {
   }
   specAccepted(job, 'Spec written.' + note, sizeLine);
 };
+
+/** What factory/lib/core.mjs exports at the job's base, or null where the base has no such file (another project). */
+function baseCoreExports(job) {
+  const shown = job.baseRef ? gitRaw(['show', `${job.baseRef}:factory/lib/core.mjs`]) : { ok: false };
+  return shown.ok ? exportedNames(shown.out) : null;
+}
 
 /** Whether the job's worktree already names `name` as a whole word under test/ or factory/: a fixture defined in code. */
 function definedInWorktree(job, name) {

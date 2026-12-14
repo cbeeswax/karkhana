@@ -91,7 +91,7 @@ The full table of commands, how to keep the factory running unattended, and how 
 
 ## Benchmark
 
-Planted problems detected: 234 of 236; false positives: 0 of 186; replay findings: 1
+Planted problems detected: 235 of 237; false positives: 0 of 187; replay findings: 1
 
 It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
 

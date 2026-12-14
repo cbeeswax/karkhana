@@ -158,6 +158,7 @@ import {
   evalKeepsQuality,
   expireLeases,
   explainSpend,
+  exportedNames,
   extendLessonSet,
   failureSignature,
   failureText,
@@ -236,6 +237,7 @@ import {
   missingSectionsChecked,
   missingSelfCheck,
   missingSkills,
+  missingSpecPins,
   missingTestImpact,
   modelEvidenceReport,
   modelEvidenceRuns,
@@ -22812,4 +22814,30 @@ test('missingHostileValues asks for a Symbol and a throwing getter behind any-va
   assert.deepEqual(rules(spec([FALLBACK])), ['fallback-unprobed']);
   assert.deepEqual(rules(spec([FALLBACK], ['| Object.defineProperty with a getter that throws | nothing archived |', '| a helper catches its own throw | nothing archived |'])), []);
   assert.deepEqual(missingHostileValues(null, cfg).problems, []);
+});
+
+test('missingSpecPins: each of its six rules fires on its own shape and not on the fixed spec (lessons L52, L116, L107, L106, L50, L70)', () => {
+  const spec = (sections) => Object.entries(sections).map(([h, body]) => [`## ${h}`, ...body, ''].join('\n')).join('\n');
+  const rules = (s, base) => missingSpecPins(s, base).problems.map((p) => p.rule);
+  const DECIDE = ['| Decision | Chosen | Rejected | Why |', '|---|---|---|---|'];
+  assert.deepEqual(rules(spec({ 'Decisions that are hard to reverse': [...DECIDE, '| Times | `visitTimes(job)` | `stageDurations(job, now)` | per visit |'] })), ['rival-unpinned']);
+  assert.deepEqual(rules(spec({ 'Decisions that are hard to reverse': [...DECIDE, '| Times | `visitTimes(job)` | `stageDurations(job, now)` | AC3 tells them apart |'] })), []);
+  assert.deepEqual(rules(spec({ 'Decisions that are hard to reverse': [...DECIDE, '| Store | `job.visits` | a separate file | one record |'] })), [], 'not a method over a method');
+  const MSG = '"the lesson set is missing, so the job is blocked"';
+  assert.deepEqual(rules(spec({ 'Acceptance criteria': [`- [ ] AC1: prints ${MSG}.`], Plan: [`1. Print ${MSG}.`] })), ['restated-uncited']);
+  assert.deepEqual(rules(spec({ 'Acceptance criteria': [`- [ ] AC1: prints ${MSG}.`], Plan: ['1. Print the AC1 message.'] })), []);
+  assert.deepEqual(rules(spec({ 'Acceptance criteria': ['- [ ] AC1: `lessonIds(set)` returns a list of ids.'] })), ['list-shape-missing']);
+  assert.deepEqual(rules(spec({ 'Acceptance criteria': ['- [ ] AC1: `lessonIds(set)` returns a list of ids in file order; empty gives []; two ids are separated by a comma.'] })), []);
+  assert.deepEqual(rules(spec({ Plan: ['1. `repeated` now counts rounds.'], 'Acceptance criteria': ['- [ ] AC1: x.'] })), ['comment-impact-missing']);
+  assert.deepEqual(rules(spec({ Plan: ['1. `repeated` now counts rounds.'], 'Acceptance criteria': ['- [ ] AC1: the doc comment of LoopRecord says rounds.'] })), []);
+  assert.deepEqual(rules(spec({ Plan: ['1. Read the list items under the `## Gaps` heading.'] })), ['reader-reuse-missing']);
+  assert.deepEqual(rules(spec({ Plan: ['1. Read the list items under the `## Gaps` heading with fenced(text, true), commentedLines and grillItems.'] })), []);
+  const RED = { Plan: ['1. Write the tests.', '2. Add `gapRows(text)`.'], 'Boundary probes': ['| Probe | Input | Expected |', '|---|---|---|', '| P1 | `gapRows("")` | [] |'] };
+  assert.deepEqual(rules(spec(RED), new Set(['other'])), ['red-probe-unlisted']);
+  assert.deepEqual(rules(spec(RED), new Set(['gapRows'])), [], 'already exported at the base');
+  assert.deepEqual(rules(spec(RED)), [], 'no base exports: skipped');
+  assert.deepEqual(rules(spec({ ...RED, Plan: ['1. Red first: P1 on `gapRows`.', '2. Add `gapRows(text)`.'] }), new Set()), []);
+  assert.deepEqual(missingSpecPins(undefined).problems, []);
+  assert.deepEqual([...exportedNames('export function a() {}\nexport const b = 1;\nexport {\n  c,\n  d as e,\n} from "./x.mjs";\n')], ['a', 'b', 'c', 'e']);
+  assert.equal(exportedNames(null), null);
 });

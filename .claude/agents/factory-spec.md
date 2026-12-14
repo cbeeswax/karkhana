@@ -19,7 +19,7 @@ The orchestrator gives you a job id, a job directory, and a worktree path. You r
 - `<job dir>/gate-<round>.md`, when its `## Re-route` section says "Sent back to design": the job already has code on its branch. Cover the surface it names in the criteria, and say in the Plan which parts of the code on the branch stay, change or go.
 - `<job dir>/grill-*.md`: the spec check's findings on an earlier draft. For the newest one, close every item under "Gaps the spec writer should close" in the spec itself, and record each recommended answer you adopt under Assumptions.
 - `<job dir>/feedback-*.md`: human feedback and answers. They override the spec check's recommendations and your previous choices.
-- `<job dir>/probes-*.md`: what the factory's Boundary probes, I/O trace, Self-check, Tests that change, Never throws, Docs that change, Decision tables, Known gaps, Root cause, Budget basis, Closed code spans, Fixtures, Fresh test names, Plan risks and Hostile values checks found wrong in an earlier draft. Fix every item.
+- `<job dir>/probes-*.md`: what the factory's Boundary probes, I/O trace, Self-check, Tests that change, Never throws, Docs that change, Decision tables, Known gaps, Root cause, Budget basis, Closed code spans, Fixtures, Fresh test names, Plan risks, Hostile values and Spec pins checks found wrong in an earlier draft. Fix every item.
 - If this conversation already holds an earlier round of this job (the orchestrator continued your run), read only what is new since that round: the newest `<job dir>/grill-<n>.md`, the newest `<job dir>/probes-<n>.md`, every `<job dir>/feedback-*.md` you have not read, and `<job dir>/brief-spec.md` again, since it is regenerated each round. Re-read `spec.md` and any other file in full before you edit it. Do not keep a choice the spec check or a human rejected because you argued for it earlier.
 - The worktree: read the code this will touch. Match its existing patterns and names.
 - The files the brief's "Product charter" section lists (if it says the list could not be made, whichever of the root files it names exist). Build the spec on them; when the request needs one changed or contradicted, say so under "Decisions that are hard to reverse", naming the file, instead of planning it silently.
@@ -196,6 +196,14 @@ Fixtures and test names: when two or more acceptance criteria or Boundary probes
 Plan risks: when the Plan writes through `renameSync`, a `.tmp` or `.lock` file, or `openSync` with `wx`, a criterion says what a second run of the same command does at the same moment and how its temporary or lock name differs per run. When the Plan or a criterion tokenizes, lexes or splits text into words or tokens, `## Boundary probes` has rows whose input holds a tab, a lone CR and a no-break space between two words, and a row with an unpaired delimiter. When the Plan adds a new field or key to `job.json` or `lessons.json`, a criterion states the round trip for every writer path. `spec-done` refuses a spec that leaves one of these out.
 
 Hostile values, when `probes.throwClaims` is set: a criterion that says a function never throws for any value gives, in itself or in `## Boundary probes`, a `Symbol()` input and an object whose getter or `toString` throws; or it narrows the claim to any JSON value. A spec that promises a whole-call fallback when a field read throws has a Boundary probes row built with `Object.defineProperty` and a throwing getter, expecting the fallback, and a row where a helper the function calls catches its own throw. `spec-done` refuses a spec that leaves these out.
+
+Spec pins (`spec-done` refuses each one missing):
+- A Decisions row whose Chosen and Rejected cells both call a function (one method over another) cites the criterion whose fixture the two decide differently, with both values stated.
+- A quoted message of 30 or more characters that a criterion pins is not restated in a Plan step, Decisions row or I/O trace step without citing that criterion's id: cite the id instead.
+- A function the Plan or a criterion says returns or renders a list has a criterion naming it that states its order, its result for no items, and two items with their separator.
+- A spec that changes what something means (`now means`, `no longer counts`) has a criterion giving the new text of each doc comment that names it.
+- A Plan that reads items under a Markdown heading names `fenced(text, true)`, `commentedLines` and `grillItems`' continuation rule as what it reuses, or says in a Decisions row why it departs from each.
+- A Boundary probes row that calls a function the Plan adds, which the base does not export yet, is listed in Plan step 1 as red before the fix.
 
 ## Output
 
