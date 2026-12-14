@@ -58,6 +58,11 @@ export function readRunnerLock(root = ROOT) {
   try { return readFileSync(join(root, '.factory', 'runner.lock'), 'utf8'); } catch { return null; }
 }
 
+/** The text of the headless runner's durable state, `.factory/runner-state.json`, or null when there is none. */
+export function readRunnerStateText(root = ROOT) {
+  try { return readFileSync(join(root, '.factory', 'runner-state.json'), 'utf8'); } catch { return null; }
+}
+
 /** Is process pid running? This process's own pid is not: a lock naming it was left by an earlier process the pid was reused from. */
 export function alive(pid) {
   if (pid === process.pid) return false;

@@ -15,12 +15,14 @@ import {
   CODE_DECISION_TITLE,
   COMMIT_LOG_FORMAT,
   DEFAULT_CONFIG,
+  OUTAGE_MAX_WAITS,
   RUNNER_COMMANDS,
   afterGrill,
   atlasHash,
   atlasProseText,
   buildAtlas,
   commitRecords,
+  failureKey,
   failureText,
   growthRules,
   growthStats,
@@ -10060,6 +10062,61 @@ test('headless run: the run log blanks roots and keeps a tail of a failed run (#
   } finally { s.cleanup(); r.cleanup(); }
 });
 
+test('headless run: a rate limit or outage waits and reruns the same agent, without counting a failure (#127)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const outage = (stderr) => ({ exit: 1, stderr });
+  const s = runSetup(r, {
+    'factory-intake': [outage('API Error: 429 rate limit reached'), outage('API Error: 529 Overloaded'), RUN_PLAN['factory-intake'][0]],
+    'factory-spec': [{ final: 'RESULT: blocked reason="stop here"' }],
+  });
+  try {
+    const { id } = createJob(r, '--title', 'Outage', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id, outageUnitMs: 5 }));
+    assert.deepEqual([res.stopped, res.blocked], [null, [{ job: id, reason: 'stop here' }]]);
+    const intake = s.calls().filter((c) => c.argv.includes('factory-intake'));
+    assert.equal(intake.length, 3, 'two waits, then the agent ran');
+    assert.equal(intake[2].stdin, intake[0].stdin, 'the rerun is the same prompt, with no failure added');
+    const log = s.log(res);
+    assert.deepEqual(log.filter((e) => e.event === 'backoff').map((e) => [e.who, e.waits, e.ms]), [['factory-intake', 1, 5], ['factory-intake', 2, 10]]);
+    assert.equal(log.filter((e) => e.event === 'retry').length, 0, 'an outage is not the agent\'s failure');
+    const state = JSON.parse(readFileSync(join(r.root, '.factory', 'runner-state.json'), 'utf8'));
+    assert.equal(state.outage, 0, 'a run that went through clears the outage count');
+    assert.deepEqual(state.lastRun.stopped, null);
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: an outage past its waits stops the run, and queue says why (#127)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ exit: 1, stderr: 'Error: connect ECONNREFUSED' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Long outage', '--no-setup');
+    const res = await runFactory(runOpts(r, s, { only: id, outageUnitMs: 1 }));
+    assert.deepEqual(res.stopped, { reason: 'outage', detail: `the service stayed unavailable through ${OUTAGE_MAX_WAITS} waits: Error: connect ECONNREFUSED` });
+    assert.equal(s.calls().filter((c) => c.argv.includes('factory-intake')).length, OUTAGE_MAX_WAITS + 1);
+    assert.deepEqual(res.blocked, [], 'no job is blocked for the service\'s outage');
+    assert.equal(r.state(id).stage, 'intake');
+    const q = JSON.parse(r.job('queue').out);
+    assert.deepEqual(q.lastHeadlessRun.stopped, res.stopped);
+    assert.equal(JSON.parse(readFileSync(join(r.root, '.factory', 'runner-state.json'), 'utf8')).outage, 0, 'the next run starts its waits afresh');
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a restarted run keeps its failure counts (#127)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ final: 'no result line' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Restarted', '--no-setup');
+    const { step } = JSON.parse(r.job('next', id, '--json').out);
+    // An earlier run, since killed, had already counted one failure of this task.
+    mkdirSync(join(r.root, '.factory'), { recursive: true });
+    const failures = { [failureKey(id, step, 'factory-intake')]: { n: 1, at: new Date().toISOString() } };
+    writeFileSync(join(r.root, '.factory', 'runner-state.json'), JSON.stringify({ failures, outage: 0, lastRun: null }));
+    const res = await runFactory(runOpts(r, s, { only: id }));
+    assert.equal(s.calls().filter((c) => c.argv.includes('factory-intake')).length, 1, 'no fresh tries after the restart');
+    assert.deepEqual(res.blocked.map((b) => b.job), [id]);
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
 test('headless run: run.mjs refuses bad settings and arguments, and the issue path (#120 AC29)', async () => {
   const r = makeRepo({ ...RUN_REPO, runner: { permissionMode: 'bypassPermissions' } });
   const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
@@ -10067,13 +10124,13 @@ test('headless run: run.mjs refuses bad settings and arguments, and the issue pa
   const env = { ...process.env, FACTORY_ROOT: r.root, FACTORY_NO_GH: '1' };
   delete env.NODE_TEST_CONTEXT;
   const run = (...args) => spawnSync(process.execPath, [RUN, ...args], { cwd: r.root, encoding: 'utf8', env });
-  const usage = 'Usage: node factory/bin/run.mjs [<job id> | <issue number>]';
+  const usage = 'Usage: node factory/bin/run.mjs [--watch | <job id> | <issue number>]';
   const s = runSetup(r);
   try {
     const refused = run();
     assert.equal(refused.status, 1);
     assert.ok(refused.stderr.includes('ERROR: runner.permissionMode cannot be bypassPermissions'), refused.stderr);
-    for (const args of [['--bogus'], ['a', 'b']]) {
+    for (const args of [['--bogus'], ['a', 'b'], ['--watch', '12']]) {
       const out = run(...args);
       assert.deepEqual([out.status, out.stdout.includes(usage) || out.stderr.includes(usage)], [2, true], args.join(' '));
     }

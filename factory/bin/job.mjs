@@ -164,6 +164,7 @@ import {
   readNotes,
   readPlanRun,
   readRanking,
+  readRunnerState,
   readSizeEstimate,
   recurrenceComment,
   refreshAtlas,
@@ -250,6 +251,7 @@ import {
   readConfigAt,
   readNotesFile,
   readRunnerLock,
+  readRunnerStateText,
   saveAtlas,
   saveAtlasProse,
   saveJob,
@@ -880,6 +882,8 @@ commands.queue = () => {
   const batch = retroBatch(jobs, cfg);
   // A live headless orchestrator owns the queue; the skill reads this key and leaves the jobs alone.
   const runner = runnerLockState(readRunnerLock(), alive);
+  // When none is live, why the last one stopped (its durable state, #127), so an idle factory still says why.
+  const lastHeadless = runner.state === 'held' ? null : readRunnerState(readRunnerStateText(), Date.now()).lastRun;
   // At size 1 each job keeps its own hand-off, so the batch's next is the oldest job's.
   const learnBatch = { pending: batch.pending, size: batch.size, cap: batch.cap, due: batch.due, next: batch.due ? retroHandoff(batch.size === 1 ? batch.ids.slice(0, 1) : batch.ids, jobs) : null };
   const idle = !running.length && !plan.starts.length && !pending.length && !pendingTickets.length && batch.due !== true;
@@ -902,6 +906,7 @@ commands.queue = () => {
     startNow: plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
     ...(warning ? { warning } : {}),
     ...(runner.state === 'held' ? { runner: { pid: runner.pid, since: runner.since } } : {}),
+    ...(lastHeadless?.stopped ? { lastHeadlessRun: lastHeadless } : {}),
     ...(plannerKey ? { planner: plannerKey } : {}),
     ...(plannerProblems.length ? { plannerProblems } : {}),
   }, null, 2));

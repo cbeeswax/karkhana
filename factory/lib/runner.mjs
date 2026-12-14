@@ -8,25 +8,31 @@ import { closeSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, write
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  OUTAGE_MAX_WAITS,
   afterCommand,
   allowedRunnerCommand,
   cliStartProblem,
   decideAgentRetry,
+  failureKey,
   failureText,
   followUpArgs,
+  outageWaitMs,
   outsideLine,
   outsideTail,
   parseResultLine,
+  readRunnerState,
   runnerLockState,
   spawnErrorDetail,
   startArgs,
   stepHoldsTask,
+  transientCliError,
   usageArgs,
   withFailure,
 } from './core.mjs';
 import {
   alive,
   readRunnerLock,
+  readRunnerStateText,
 } from './env.mjs';
 
 const SELF = 'node factory/bin/job.mjs';
@@ -55,11 +61,12 @@ const scriptDetail = (name, r) => errorLine(r.stderr) ?? r.stderr.split(/\r?\n/)
 
 /**
  * Runs the whole queue, or one job (`only`) or one issue (`issue`), and resolves with `{ ended, blocked, stopped, log }`.
- * `options`: `{ root, jobScript, runner, adapter, only, issue, env, signal, force, versionTimeoutMs }`; `signal` stops
- * the run gently (running job.mjs calls end on their own), `force` at once.
+ * `options`: `{ root, jobScript, runner, adapter, only, issue, env, signal, force, versionTimeoutMs, outageUnitMs }`;
+ * `signal` stops the run gently (running job.mjs calls end on their own), `force` at once. `outageUnitMs` is the unit
+ * of the waits after a rate limit or outage (a minute; tests shorten it).
  */
 export async function runFactory(options) {
-  const { root, jobScript, runner, adapter, signal, force, versionTimeoutMs = 60_000 } = options;
+  const { root, jobScript, runner, adapter, signal, force, versionTimeoutMs = 60_000, outageUnitMs = 60_000 } = options;
   const roots = [root, tmpdir(), homedir()];
   const env = { ...options.env, FACTORY_ROOT: root };
   const lockFile = join(root, '.factory', 'runner.lock');
@@ -110,6 +117,23 @@ export async function runFactory(options) {
   const log = (event, fields = {}) => writeSync(logFd, `${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
   const line = (v) => outsideLine(v, roots);
   log('run-start', { pid: process.pid, cli: adapter.name });
+
+  // ------------------------------------------------ durable state: failure counts, the outage count, the last run
+  // Kept in .factory/runner-state.json so a run restarted after a crash, a reboot or a stop does not hand a task fresh
+  // tries, and so `job.mjs queue` can say why the last run stopped.
+  const stateFile = join(root, '.factory', 'runner-state.json');
+  const state = readRunnerState(readRunnerStateText(root), Date.now());
+  /** Writes the state through a temporary file and a rename. A failure is logged, never thrown: the run goes on. */
+  const saveState = () => {
+    const tmp = `${stateFile}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+      renameSync(tmp, stateFile);
+    } catch (e) {
+      try { unlinkSync(tmp); } catch { /* never written */ }
+      log('skip', { who: 'state', why: `could not write .factory/runner-state.json (${typeof e?.code === 'string' ? e.code : 'unknown'})` });
+    }
+  };
 
   // ------------------------------------------------ stops
   const wakeAll = () => { for (const w of wakers) w(); wakers.clear(); };
@@ -211,13 +235,33 @@ export async function runFactory(options) {
   };
 
   // ------------------------------------------------ workers: one per job
-  const failures = new Map();
-  /** Counts one failure of `who` in the step and says what to do: 'retry' or 'block'. */
+  /** Counts one failure of `who` in the step, durably, and says what to do: 'retry' or 'block'. */
   const fail = (job, step, who) => {
-    const key = JSON.stringify([job, step.stage, step.round, step.specRound, who]);
-    const n = (failures.get(key) ?? 0) + 1;
-    failures.set(key, n);
+    const key = failureKey(job, step, who);
+    const n = (state.failures[key]?.n ?? 0) + 1;
+    state.failures[key] = { n, at: new Date().toISOString() };
+    saveState();
     return { n, decision: decideAgentRetry(n) };
+  };
+
+  // One outage hits every job at once, so all workers share one wait instead of each counting its own.
+  let pause = null;
+  /**
+   * Waits out a rate limit or an outage the CLI reported: 'again' to rerun the agent, 'halted' when the run is
+   * stopping, 'used-up' once OUTAGE_MAX_WAITS waits in a row have passed (the count starts again for the next run).
+   */
+  const waitOutage = async (job, who, detail) => {
+    if (!pause) {
+      state.outage += 1;
+      const ms = outageWaitMs(state.outage, outageUnitMs);
+      if (ms === null) state.outage = 0;
+      saveState();
+      if (ms === null) return 'used-up';
+      log('backoff', { job, who, waits: state.outage, ms, detail: line(detail) });
+      pause = sleep(ms).finally(() => { pause = null; });
+    }
+    await pause;
+    return halted ? 'halted' : 'again';
   };
 
   async function worker(id) {
@@ -263,7 +307,18 @@ export async function runFactory(options) {
         }
         const tail = outcome.status !== 'ok' || failure ? { tail: outsideTail(outcome.finalText ?? proc.stderr, roots) } : {};
         log('agent-end', { job: id, who: current.agent, status: outcome.status, ms: proc.ms, detail: outcome.detail === null ? null : line(outcome.detail), ...tail });
+        if (outcome.status === 'cli-error' && transientCliError(outcome.detail)) {
+          // The service, not the agent, failed: wait and run the same agent again, without counting a failure.
+          const after = await waitOutage(id, current.agent, outcome.detail);
+          if (after === 'again') continue;
+          if (after === 'used-up') stop('outage', `the service stayed unavailable through ${OUTAGE_MAX_WAITS} waits: ${outcome.detail}`);
+          return;
+        }
         if (outcome.status === 'cli-error') return void stop('cli-error', outcome.detail);
+        if (outcome.status === 'ok' && state.outage) {
+          state.outage = 0;
+          saveState();
+        }
         if (follow?.blocked !== undefined) return void await block(line(follow.blocked), current.agent);
         let retryText = null;
         if (follow) {
@@ -399,6 +454,8 @@ export async function runFactory(options) {
     signal?.removeEventListener('abort', onAbort);
     force?.removeEventListener('abort', onForce);
     if (stopped) log('stop', stopped);
+    state.lastRun = { at: new Date().toISOString(), stopped };
+    saveState();
     log('run-end', { cliVersion, ended: ended.length, blocked: blocked.length });
     released = true;
     closeSync(logFd);
