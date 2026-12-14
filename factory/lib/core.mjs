@@ -452,6 +452,15 @@ export {
   recordsConfigProblems,
 } from './core/records.mjs';
 export {
+  budgetGrant,
+  budgetHold,
+  budgetSettings,
+  chargeUsage,
+  instanceBudget,
+  instanceStop,
+  jobBudget,
+} from './core/budget.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';

@@ -115,6 +115,7 @@
   },
   "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
   "records": { "enabled": true },
+  "budget": { "job": { "default": { "low": 25, "medium": 50, "high": 100 } }, "instance": { "day": 500, "month": 5000 } },
   "skills": {
     "autoInstall": true,
     "installer": "npx -y skills add",

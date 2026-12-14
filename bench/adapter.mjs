@@ -12,6 +12,7 @@ import {
   afterReviews,
   applyPreset,
   archiveLessons,
+  budgetHold,
   callerSourcePaths,
   changedPaths,
   checkBuildNote,
@@ -155,6 +156,8 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     const scanCfg = fixture.slop === undefined ? cfg : mergeConfig(cfg, { slop: fixture.slop });
     const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files });
     for (const f of scan.findings) signals.push({ probe: 'gate', outcome: isFlag(f) ? 'flag' : 'block', rule: f.rule });
+    // Spending caps (#149): a job over its cap waits for a human before its next agent stage.
+    if (fixture.budget && budgetHold(fixture.budget.job, mergeConfig(cfg, { budget: fixture.budget.caps }))) signals.push({ probe: 'budget', outcome: 'human', rule: 'budget-cap' });
     const rows = fixture.nameStatus.split(/\r?\n/).filter(Boolean);
     const files = rows.map((row) => row.split('\t').at(-1));
     // Approval sees both sides of a rename, as touchedPaths gives it in job.mjs.

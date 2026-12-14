@@ -46,6 +46,8 @@ import {
   benchFailure,
   blankRoots,
   briefFileFor,
+  budgetGrant,
+  budgetHold,
   buildAtlas,
   buildRecord,
   callerSourcePaths,
@@ -117,6 +119,8 @@ import {
   hostChoice,
   hostWaitSlice,
   inputTokenStats,
+  instanceBudget,
+  instanceStop,
   isArchived,
   isBlocking,
   isCodeDecision,
@@ -128,6 +132,7 @@ import {
   isTicketId,
   jobAtlas,
   jobAtlasNote,
+  jobBudget,
   jobFiles as filesJobNames,
   jobNotes,
   jobNotesNote,
@@ -1004,6 +1009,9 @@ function writeBrief(job) {
 }
 
 function report(job, headline) {
+  // A job over its spending cap is not handed its next agent stage: it waits for a human (budgetHold).
+  const hold = budgetHold(job, cfg);
+  if (hold) { blockJob(job, hold.reason, 'budget'); headline += `\n${hold.reason}`; }
   saveJob(job);
   // A decision is saved before its record is published, so a failed publication can never undo or half-write it.
   const published = RECORDS.enabled && isNewDecision(job) ? `\n${publishRecord(job)}` : '';
@@ -1065,6 +1073,13 @@ commands.queue = () => {
     const t = readTracker(picked, true);
     if (t) { fromTracker.push(t); jobs = listJobs(); }
   }
+  // A job resumed here after an interruption is held at its cap as report would hold it.
+  for (const j of jobs) {
+    const hold = budgetHold(j, cfg);
+    if (hold) { blockJob(j, hold.reason, 'budget'); saveJob(j); }
+  }
+  const spend = instanceBudget(jobs, cfg);
+  const spent = instanceStop(spend);
   const active = jobs.filter((j) => !TERMINAL.includes(j.stage));
   const running = jobs.filter(countsAsRunning);
   // Local splits work with the tracker off: their tickets become local jobs once every dependency merged.
@@ -1163,7 +1178,9 @@ commands.queue = () => {
     ...(claimedElsewhere.length ? { claimedElsewhere, claimedElsewhereNote: `These carry the "${LABEL_RUNNING}" label but have no job here. Another factory is working on them; if none is, remove the label to release them.` } : {}),
     ...(fromTracker.length ? { fromTracker } : {}),
     ...(plan.heldBack.length ? { heldBack: plan.heldBack } : {}),
-    startNow: plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
+    ...(spend.state === 'warn' || spend.state === 'stop' ? { budget: { state: spend.state, day: spend.day, month: spend.month, note: spent ?? 'Over the warning share of this checkout\'s budget.' } } : {}),
+    ...(spend.problems.length ? { budgetProblems: spend.problems } : {}),
+    startNow: spent ? [] : plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
     ...(warning ? { warning } : {}),
     ...(runner.state === 'held' ? { runner: { pid: runner.pid, since: runner.since } } : {}),
     ...(lastHeadless?.stopped ? { lastHeadlessRun: lastHeadless } : {}),
@@ -1515,6 +1532,8 @@ function createTicketJob({ _, flags }) {
  * Returns the job.
  */
 function startJob({ issue, url, title, issueText, setup, planned = null, extra = {}, wait = null }) {
+  const spent = instanceStop(instanceBudget(listJobs(), cfg));
+  if (spent) fail(spent);
   const lessons = planned ? freezeLessons(planned.fields) : null;
   const claim = issue ? takeClaim(issue) : null;
   const idBase = issue ? `${issue}-${slugify(title)}` : nextLocalId(listJobIds(), slugify(title));
@@ -2605,6 +2624,13 @@ function prBody(job) {
   ].filter(Boolean).join('\n\n');
 }
 
+/** One job's `budget:` line for status: what it spent in its current window against its cap. */
+function budgetLine(job) {
+  const b = jobBudget(job, cfg);
+  if (b.state === 'off') return null;
+  return `budget: ~$${b.windowSpent.toFixed(2)} of $${b.cap.toFixed(2)} (${b.state}${b.grants ? `, ${b.grants} grant${b.grants === 1 ? '' : 's'}` : ''})${b.problems.length ? `; ${b.problems.join(' ')}` : ''}`;
+}
+
 /** Re-renders the open pull request's body from the job folder. */
 function refreshPullBody(job) {
   codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) });
@@ -3098,6 +3124,15 @@ commands['approve-human'] = ({ _ }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'needs-human');
   const waiting = job.waitingFor;
+  if (waiting === 'budget') {
+    // A fresh cap from what the job has spent so far, for the stage that was about to run.
+    job.budgetGrants = [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, cfg)];
+    job.blockedReason = null;
+    job.waitingFor = null;
+    transition(job, job.prevStage, 'budget raised by a human');
+    comment(job, 'spending cap raised by a human. Continuing.');
+    return report(job, 'Budget raised: the job continues with a fresh cap.');
+  }
   if (waiting === 'plan') {
     job.planApproved = true;
     job.blockedReason = null;
@@ -3131,6 +3166,8 @@ commands.feedback = ({ _, flags }) => {
   // Guidance on a pick waiting to start corrects nothing the factory did, so it is no mistake.
   if (job.waitingFor !== 'pick') recordMistake(job, job.stage === 'needs-human' ? job.prevStage : job.stage, job.waitingFor === 'answers' ? 'human-answer' : 'human-correction', text);
   if (job.stage !== 'needs-human') return report(job, `Feedback recorded as feedback-${n}.md.`);
+  // Feedback on a job stopped at its cap resumes it with a fresh cap, so it does not stop again at once.
+  if (job.waitingFor === 'budget') job.budgetGrants = [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, cfg)];
   const prev = job.prevStage;
   const to = flags.to || (prev === 'approve' || prev === 'review' || prev === 'gate' ? 'build' : prev === 'grill' ? 'spec' : prev);
   if (!['intake', 'design', 'spec', 'build'].includes(to)) fail(`Cannot resume into "${to}". Use --to intake, design, spec or build.`);
@@ -3396,6 +3433,7 @@ commands.status = ({ _, flags }) => {
       job.pr ? `pr:    ${job.pr.url}` : null,
       `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
       growthStatus(job, growthRules(cfg.growth)),
+      budgetLine(job),
       ...usageLines(job),
       ...spendLines(Object.hasOwn(report.byJob, job.id) ? report.byJob[job.id] : null, report.rules),
       `files: ${jobFiles(job.id).join(', ')}`,

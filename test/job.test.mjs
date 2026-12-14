@@ -11614,3 +11614,34 @@ test('records: a ticket job with an origin pushes its record to the records bran
     assert.equal(execFileSync('git', ['--git-dir', origin, 'rev-parse', 'factory-records'], { encoding: 'utf8' }).trim(), record.commit);
   } finally { r.cleanup(); }
 });
+
+test('budget: a job over its cap waits for a human at its next hand-out, approval grants a fresh cap, and a spent day stops new jobs (#149)', () => {
+  const r = makeRepo({ budget: { job: { default: { low: 1, medium: 1, high: 1 } }, instance: { day: 5 } } });
+  try {
+    const { id } = createJob(r, '--title', 'Spender', '--body', 'b');
+    // 100,000 legacy tokens at the highest rate of the price list (40 USD per million) is 4 USD: over the 1 USD cap.
+    assert.equal(r.job('usage', id, '--stage', 'intake', '--tokens', '100000').code, 0);
+    const queued = JSON.parse(r.job('queue').out);
+    const held = r.state(id);
+    assert.deepEqual([held.stage, held.waitingFor, held.prevStage], ['needs-human', 'budget', 'intake']);
+    assert.match(held.blockedReason, /^Spending cap reached: ~\$4\.00 spent against the \$1\.00 cap/);
+    assert.ok(queued.needsHuman.some((j) => j.id === id));
+    assert.match(r.job('status', id).out, /budget: ~\$4\.00 of \$1\.00 \(stop\)/);
+
+    const approved = r.job('approve-human', id);
+    assert.equal(approved.code, 0, approved.out);
+    const resumed = r.state(id);
+    assert.deepEqual([resumed.stage, resumed.waitingFor, resumed.budgetGrants.length], ['intake', null, 1]);
+    assert.match(r.job('status', id).out, /budget: ~\$0\.00 of \$1\.00 \(ok, 1 grant\)/);
+    JSON.parse(r.job('queue').out);
+    assert.equal(r.state(id).stage, 'intake', 'a fresh cap holds nothing');
+
+    assert.equal(r.job('usage', id, '--stage', 'intake', '--tokens', '30000').code, 0);
+    const day = JSON.parse(r.job('queue').out).budget;
+    assert.equal(day.state, 'stop');
+    assert.deepEqual(JSON.parse(r.job('queue').out).startNow, []);
+    const refused = r.job('create', '--title', 'Another', '--body', 'b');
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /The day budget of this checkout is spent: ~\$5\.20 of \$5\.00/);
+  } finally { r.cleanup(); }
+});
