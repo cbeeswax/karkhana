@@ -140,6 +140,7 @@ export {
   renderStall,
   resolveHeadline,
   resolveImportList,
+  reusableCheckRun,
   reviewRange,
   roundReviewers,
   scanDiff,

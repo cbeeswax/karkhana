@@ -68,6 +68,7 @@ import {
   renderCheck,
   renderCheckOutput,
   renderCheckPace,
+  reusableCheckRun,
   restatedSettledItems,
   reviewFindings,
   route,
@@ -182,6 +183,13 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       const plan = regressionPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd: fixture.regression.cmd ?? 'node --test {files}' } }));
       const decision = decideRegressionTest({ plan, branch: fixture.regression.branch ?? null, base: fixture.regression.base ?? null, baseRef: 'main', baseSha: null });
       if (!decision.pass) signals.push({ probe: 'regression', outcome: 'block', rule: decision.rule });
+    }
+    // One full run per job (#399): the gate takes a check's result from the builder's recorded run when reusableCheckRun
+    // allows it, and otherwise from its own run (`run`). A failing result blocks.
+    if (fixture.checkReuse) {
+      const { record, head, check, run } = fixture.checkReuse;
+      const result = reusableCheckRun({ record, head, check }) ?? run;
+      if (result?.pass !== true) signals.push({ probe: 'gate', outcome: 'block', rule: 'check-failed' });
     }
     // Check timing (#390): each line the gate writes under `## Check timing` is a flag, never a block.
     for (const line of renderCheckPace(fixture.checkPace).split('\n').filter((l) => l.startsWith('- '))) {

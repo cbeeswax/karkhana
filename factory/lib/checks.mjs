@@ -1,7 +1,53 @@
 // The deterministic checks a build must pass before any reviewer agent spends tokens on it.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { sh } from './env.mjs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import {
+  gitTry,
+  sh,
+} from './env.mjs';
+
+/** The file, inside the checkout's own git folder, where checks.mjs records its last run. Never in the working tree. */
+export const CHECK_RUN_FILE = 'factory-checks.json';
+
+function checkRunPath(dir) {
+  const r = gitTry(['rev-parse', '--git-path', CHECK_RUN_FILE], dir);
+  if (!r.ok || !r.out) return null;
+  return isAbsolute(r.out) ? r.out : join(dir, r.out);
+}
+
+/** HEAD and whether the tree is clean (no change, staged or not, and no untracked file), or null outside a git checkout. */
+export function treeState(dir) {
+  const head = gitTry(['rev-parse', '--verify', 'HEAD'], dir);
+  const status = gitTry(['status', '--porcelain'], dir);
+  return head.ok && status.ok ? { head: head.out, clean: status.out === '' } : null;
+}
+
+/**
+ * Records a checks run against HEAD for reusableCheckRun, when the tree was clean before and after it and HEAD did not
+ * move; otherwise removes any earlier record, so none outlives the run that replaced it. Returns the recorded HEAD or
+ * null. Never throws: a record that cannot be written only means the gate runs the checks itself.
+ */
+export function recordCheckRun(dir, before, after, results) {
+  const file = checkRunPath(dir);
+  if (!file) return null;
+  try {
+    if (!before || !after || !before.clean || !after.clean || before.head !== after.head) {
+      rmSync(file, { force: true });
+      return null;
+    }
+    const kept = results.map(({ cmd, pass, code, ms, out }) => ({ cmd, pass, code, ms, out }));
+    writeFileSync(file, JSON.stringify({ head: after.head, clean: true, at: new Date().toISOString(), results: kept }));
+    return after.head;
+  } catch {
+    return null;
+  }
+}
+
+/** The record checks.mjs last wrote in this checkout, or null when there is none or it cannot be read. */
+export function readCheckRun(dir) {
+  const file = checkRunPath(dir);
+  return file && existsSync(file) ? readJson(file) : null;
+}
 
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }

@@ -1265,10 +1265,29 @@ export function renderFindings({ main = [], job = [] } = {}) {
   ];
 }
 
+const FULL_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/**
+ * The result the gate may take from the builder's own `node factory/bin/checks.mjs` run instead of running `check`
+ * again, or null when it must run it. `record` is what checks.mjs wrote: `{ head, clean, results: [{ cmd, pass, code,
+ * ms, out }] }`. Reused only when the record names `head` (the commit the gate checks, a full hash), says the tree was
+ * clean before and after the run, and holds a passing run (pass true, exit code 0) of exactly `check.cmd`. A failed
+ * run is never reused: the gate runs that check itself, so its own output is what the builder sees. Never throws.
+ */
+export function reusableCheckRun({ record, head, check } = {}) {
+  if (!isPlain(record) || !isPlain(check) || typeof check.cmd !== 'string') return null;
+  if (typeof head !== 'string' || !FULL_SHA.test(head) || record.head !== head || record.clean !== true) return null;
+  if (!Array.isArray(record.results)) return null;
+  const r = record.results.find((x) => isPlain(x) && x.cmd === check.cmd);
+  if (!r || r.pass !== true || r.code !== 0 || !Number.isFinite(r.ms) || r.ms < 0 || typeof r.out !== 'string') return null;
+  return { cmd: r.cmd, pass: true, code: 0, ms: r.ms, out: r.out, reused: true };
+}
+
 /** One check's lines in the gate file. The first starts with `- `, every other with two spaces. */
-export function renderCheck({ cmd, pass, code, ms, out }) {
+export function renderCheck({ cmd, pass, code, ms, out, reused }) {
   const clean = (s) => String(s).replace(LINE_BREAKERS, ' ');
-  const head = `- ${pass ? 'PASS' : 'FAIL'} \`${clean(cmd)}\` (${formatDuration(ms)}). Exit code ${code}.`;
+  const from = reused === true ? " Reused the builder's `node factory/bin/checks.mjs` run on this commit." : '';
+  const head = `- ${pass ? 'PASS' : 'FAIL'} \`${clean(cmd)}\` (${formatDuration(ms)}). Exit code ${code}.${from}`;
   const s = summarizeTestOutput(out);
   if (!s) return `${head} Test counts unavailable: the output has no node --test summary.`;
   const line = `${head} Tests: ${s.tests} run, ${s.pass} passed, ${s.fail} failed${optionalCounts(s)}.`;

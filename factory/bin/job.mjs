@@ -183,6 +183,7 @@ import {
   resolveRunIdentity,
   restatedSettledItems,
   retroBatch,
+  reusableCheckRun,
   reviewFindings,
   reviewRange,
   roundReviewers,
@@ -247,7 +248,7 @@ import {
   worktreeSources,
   writeJobFile,
 } from '../lib/env.mjs';
-import { detectSetup, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
+import { detectSetup, readCheckRun, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
 import { attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
@@ -1458,8 +1459,14 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const ranChecks = !problems.length; // true also when no check is configured: the gate then ran none, and showed it
   if (ranChecks) {
     // Main's checks in main's order; a replacement runs in its main check's place, and main's runs too only when the
-    // replacement proves nothing (decideReplacement). The added checks run last.
-    const run = (set, c) => runChecks(wt, cfg, { set, checks: [c] }).results[0];
+    // replacement proves nothing (decideReplacement). The added checks run last. A check the builder's own checks.mjs
+    // run already passed on this very commit, with a clean tree, is taken from that record (reusableCheckRun).
+    const builderRun = readCheckRun(wt);
+    const run = (set, c) => {
+      const reused = reusableCheckRun({ record: builderRun, head: gated, check: c });
+      if (!reused) return runChecks(wt, cfg, { set, checks: [c] }).results[0];
+      return { name: c.name, ...reused, set, ...(Object.hasOwn(c, 'baselineMs') && { baselineMs: c.baselineMs }) };
+    };
     const ran = new Map(); // each branch check -> its result
     const decisions = new Map(); // each replacement -> decideReplacement's answer
     const mainRan = [];
@@ -1533,7 +1540,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     const { failing, ...counts } = summary;
     return counts;
   };
-  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...paceFields(r) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
+  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };

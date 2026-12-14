@@ -75,6 +75,7 @@ let declared = 0;
 const test = (...args) => (declared++ % SHARDS === shard ? nodeTest(...args) : undefined);
 
 const JOB = resolve(dirname(fileURLToPath(import.meta.url)), '../factory/bin/job.mjs');
+const CHECKS = resolve(dirname(fileURLToPath(import.meta.url)), '../factory/bin/checks.mjs');
 
 const PR_DESCRIPTION = "## Summary\n\n### What\nPeople can now switch the app to a dark colour scheme from the settings page.\n\n### Why\nSeveral users asked for it because the bright screen is tiring to read at night.\n\n### How\nThe settings page saves the choice through a new preferences service, and the page reads it on load.\n\n## Component diagram\n\n```mermaid\nflowchart LR\n  ui[Settings page]:::changed --> api[Preferences service]:::added\n  api --> store[(User store)]:::unchanged\n```\n\n## Sequence diagram\n\n```mermaid\nsequenceDiagram\n  actor User\n  User->>Settings page: turns on dark mode\n  Settings page-->>User: page switches to dark\n```\n\n## Tests\n- Saving and reading the preference: automated tests.\n- Switching themes in the browser: checked by hand.\n";
 
@@ -1550,6 +1551,42 @@ test('check timing: a check over twice its baselineMs, or with a bad one, is nam
     const [record] = bad.state(other).lastGate.checks;
     assert.deepEqual([Object.hasOwn(record, 'baselineMs'), Object.hasOwn(record, 'slow')], [false, false]);
   } finally { r.cleanup(); bad.cleanup(); }
+});
+
+test('one full run per job: the gate reuses a passing checks.mjs run of the gated commit, and runs the check itself once HEAD moves (#399)', () => {
+  // The check counts its runs in a file outside the worktree, so the test sees whether the gate ran it.
+  const r = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js' }] });
+  try {
+    // Each job's check counts its runs in a file outside the worktree; checks.mjs runs it once and records the run.
+    const recorded = (title) => {
+      const id = toBuild(r, title);
+      specDone(r, id);
+      r.commit(id, 'a.txt', 'a\n');
+      const wt = r.state(id).worktree;
+      const runs = join(r.root, `runs-${id}.txt`);
+      writeFileSync(join(wt, 'check.js'), `require('fs').appendFileSync(${JSON.stringify(runs)}, 'x');\n`);
+      execFileSync('git', ['commit', '-qam', 'count runs', '--trailer', `Factory-Job: ${id}`, '--trailer', 'Factory-Stage: build'], { cwd: wt });
+      const checks = spawnSync(process.execPath, [CHECKS, wt], { cwd: r.root, encoding: 'utf8', env: commandEnv(r.root, r.env) });
+      assert.equal(checks.status, 0, checks.stdout + checks.stderr);
+      assert.match(checks.stdout, /Recorded for commit [0-9a-f]{12}/);
+      assert.equal(readFileSync(runs, 'utf8'), 'x', 'checks.mjs ran the check once');
+      return { id, runs: () => readFileSync(runs, 'utf8') };
+    };
+
+    const same = recorded('Reuse');
+    assert.match(r.job('gate', same.id).out, /Gate PASSED/);
+    assert.equal(same.runs(), 'x', 'the gate reused that run');
+    assert.match(jobText(r, same.id, 'gate-1.md'), /\n## Checks\n\n- PASS `node check\.js` \(\d+s\)\. Exit code 0\. Reused the builder's `node factory\/bin\/checks\.mjs` run on this commit\./);
+    assert.equal(r.state(same.id).lastGate.checks[0].reused, true);
+
+    // A commit after the run: the record names the old HEAD, so the gate runs the check itself.
+    const moved = recorded('Moved');
+    r.commit(moved.id, 'b.txt', 'b\n');
+    assert.match(r.job('gate', moved.id).out, /Gate PASSED/);
+    assert.equal(moved.runs(), 'xx', 'the gate ran the check on the new commit');
+    assert.ok(!jobText(r, moved.id, 'gate-1.md').includes('Reused'));
+    assert.equal(Object.hasOwn(r.state(moved.id).lastGate.checks[0], 'reused'), false);
+  } finally { r.cleanup(); }
 });
 
 // A replacement that prints a node --test summary itself: a nested `node --test` prints nothing under the test runner.
