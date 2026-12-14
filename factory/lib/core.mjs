@@ -274,6 +274,8 @@ export {
   missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
+  missingFixtures,
+  missingFreshTestNames,
   missingIoTrace,
   missingKnownGaps,
   missingNullSafety,
@@ -285,6 +287,7 @@ export {
   planCallers,
   ruleAnchors,
   specSectionDiff,
+  specTestPaths,
   touchedSections,
   unbackedRunClaims,
 } from './core/spec-checks.mjs';

@@ -2279,13 +2279,13 @@
     "createdAt": "2026-12-09T05:06:59.036Z",
     "updatedAt": "2026-12-13T09:56:33.143Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "missingFixtures in factory/lib/core.mjs, run by spec-done: collect every UPPER_CASE name of 3+ characters in a code span (e.g. GRILL_1, CRITERIA) that two or more Acceptance criteria or Boundary probes rows cite; each must head a fenced block in spec.md (the name alone, or as a heading, on the line above the fence). Refuse with 'fixture NAME is cited by AC<n> but not written out in full under its name'. Names defined in test/ or factory/ source (grep) are exempt.",
       "issue": 292,
       "filedAt": "2026-12-10T09:57:55.391Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingFixtures in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:17:15.024Z",
       "since": "2026-12-10T09:57:12.618Z"
     },
     "seenAt": "2026-12-13T09:56:33.143Z"
@@ -2690,13 +2690,13 @@
     "updatedAt": "2026-12-12T17:37:27.508Z",
     "seenAt": "2026-12-12T17:37:27.508Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec whose Plan or a criterion adds a name to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mjs unless its ## Tests that change lists the test 'boundary probes: the Markdown readers are anchors' and every test in test/core.test.mjs that deep-equals a slice of probes.anchors. New missingAnchorTests in factory/lib/core.mjs, run by spec-done (jobs 224, 237, 115).",
       "issue": 353,
       "filedAt": "2026-12-12T17:38:33.946Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingTestImpact in factory/lib/core/spec-checks.mjs, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change",
+      "landedAt": "2026-12-14T15:17:15.706Z",
       "since": "2026-12-12T17:37:27.508Z"
     }
   },
@@ -2802,13 +2802,13 @@
     "updatedAt": "2026-12-13T09:56:37.227Z",
     "seenAt": "2026-12-13T09:56:37.227Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done reads every top-level const name the spec's fenced fixture blocks and Plan declare for a file under test/, searches that file in the worktree for a line starting 'const <name>' followed by a space or '=', and refuses with 'test/<file> already declares const <name> at line <n>; rename it'. New missingFreshTestNames in factory/lib/core.mjs, run by spec-done (jobs 109, 111).",
       "issue": 355,
       "filedAt": "2026-12-12T17:38:39.590Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingFreshTestNames in factory/lib/core/spec-checks.mjs, run by spec-done with the test files the spec names",
+      "landedAt": "2026-12-14T15:17:15.350Z",
       "since": "2026-12-12T17:36:57.616Z"
     }
   },

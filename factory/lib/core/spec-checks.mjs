@@ -1694,16 +1694,19 @@ export function missingRootCause(spec, type) {
 
 const BUDGET_WORDS = /\b(?:maxDiffLines|diff budget|line budget)\b/i;
 const IGNORE_PATHS = /\b(?:slop\.)?ignorePaths\b/;
+// Words that leave files out of a count. A line that also names slop.generated states the real basis, and passes.
+const LEAVES_OUT = /\b(?:do(?:es)? not count|do(?:es)?n['’]t count|not count(?:ed|ing)|left out|leaves? out|excluded?|minus)\b/i;
 
 /**
- * What stops a spec for lesson L3: a line outside code blocks that counts the diff budget with slop.ignorePaths. The
- * budget counts every changed file except slop.generated paths; ignorePaths only exempts files from slop rules.
+ * What stops a spec for lesson L3: a line outside code blocks that names the diff budget and slop.ignorePaths, says files
+ * are left out of a count, and does not name slop.generated. The budget counts every changed file except slop.generated
+ * paths; ignorePaths only exempts files from slop rules.
  * Pure; never throws.
  */
 export function missingBudgetBasis(spec) {
   if (typeof spec !== 'string') return { problems: [] };
   const lines = fenced(spec, true);
-  const problems = lines.flatMap((l, i) => (!l.inFence && IGNORE_PATHS.test(l.line) && BUDGET_WORDS.test(l.line)
+  const problems = lines.flatMap((l, i) => (!l.inFence && IGNORE_PATHS.test(l.line) && BUDGET_WORDS.test(l.line) && LEAVES_OUT.test(l.line) && !/\bgenerated\b/.test(l.line)
     ? [probe('budget-basis', `Line ${i + 1} counts the diff budget with slop.ignorePaths: the diff budget counts every changed file except slop.generated paths; slop.ignorePaths only exempts files from slop rules. Count the budget as scanDiff does.`)]
     : []));
   return { problems };
@@ -1726,4 +1729,98 @@ export function missingClosedSpans(spec) {
     if (loose) problems.push(probe('criterion-span-unclosed', `${id} (line ${i + 1}) opens a code span it does not close on the same line: a literal line break may have split it. Keep each code span on one line; write a line break inside code as \\n.`));
   });
   return { problems };
+}
+
+// ---------------------------------------------------------------- fixtures written out (lesson L104) and fresh test names (lesson L121)
+
+// A fixture name: upper case, digits and underscores, at least three characters, with a digit or an underscore or at
+// least five characters, so short words such as JSON or HTTP in a code span are not taken for fixtures.
+const FIXTURE_NAME = /^[A-Z][A-Z0-9_]{2,}$/;
+const fixtureLike = (name) => FIXTURE_NAME.test(name) && !/^AC\d+$/.test(name) && (/[\d_]/.test(name) || name.length >= 5) && !FIXTURE_WORDS.has(name);
+const FIXTURE_WORDS = new Set(['RESULT', 'README', 'LICENSE', 'CHANGELOG', 'AGENTS', 'CLAUDE', 'LESSONS', 'DESIGN', 'CONTEXT', 'CONSTRAINTS', 'NEXT', 'TRACKING', 'DONE', 'BLOCKED', 'FAILED', 'PASSED', 'SKIPPED', 'RAN_BOTH', 'TODO', 'FIXME']);
+
+/**
+ * What stops a spec for lesson L104: a fixture that two or more units (an acceptance criterion, with its continuation
+ * lines, or a Boundary probes row) cite by name in a code span, but that no fenced block in the spec writes out. A block
+ * is a fixture's when the last non-blank line above its fence is the name alone, as a heading, in bold or a code span,
+ * or followed by a colon. `defined(name)` says whether the repository already defines the name (a test constant, say),
+ * which exempts it. Pure apart from `defined`; never throws.
+ */
+export function missingFixtures(spec, defined = () => false) {
+  if (typeof spec !== 'string') return { problems: [] };
+  const lines = fenced(spec, true);
+  const written = new Set();
+  lines.forEach((l, i) => {
+    if (!l.opens) return;
+    let j = i - 1;
+    while (j >= 0 && !lines[j].line.trim()) j--;
+    if (j < 0 || lines[j].inFence) return;
+    const head = lines[j].line.replace(/^#+\s*/, '').replace(/[*`:]/g, '').trim();
+    if (FIXTURE_NAME.test(head)) written.add(head);
+  });
+  // Each citing unit: an acceptance criterion (its item and the lines up to the next item) or one Boundary probes row.
+  const units = [];
+  let unit = null;
+  let section = '';
+  for (const l of lines) {
+    if (l.inFence) continue;
+    const heading = /^##\s+(.*?)\s*$/.exec(l.line);
+    if (heading) { section = heading[1].toLowerCase(); unit = null; continue; }
+    if (section === 'acceptance criteria') {
+      const id = CRITERION_ITEM.exec(l.line)?.[1];
+      if (id) units.push(unit = { id: id.toUpperCase(), text: l.line });
+      else if (unit) unit.text += `\n${l.line}`;
+    } else if (section === 'boundary probes' && l.line.trimStart().startsWith('|')) {
+      units.push({ id: 'a Boundary probes row', text: l.line });
+    }
+  }
+  const citers = new Map();
+  for (const u of units) {
+    for (const s of spanRanges(u.text.replace(/\n/g, ' '))) {
+      const name = s.body.trim();
+      if (!fixtureLike(name)) continue;
+      if (!citers.has(name)) citers.set(name, []);
+      if (!citers.get(name).includes(u.id)) citers.get(name).push(u.id);
+    }
+  }
+  const problems = [];
+  for (const [name, ids] of citers) {
+    if (ids.length < 2 || written.has(name)) continue;
+    let known = false;
+    try { known = Boolean(defined(name)); } catch { /* an unreadable repository exempts nothing */ }
+    if (!known) problems.push(probe('fixture-not-written', `Fixture ${name} is cited by ${ids.join(', ')} but not written out in full under its name: put the name alone on the line above a fenced block holding the whole fixture (title, every section, blank lines), and let the rows state only what they change in it.`));
+  }
+  return { problems };
+}
+
+/**
+ * What stops a spec for lesson L121: a top-level `const` a fenced block of the spec declares that a test file the spec
+ * names already declares, which would be a SyntaxError. `files` is [{ path, text }] of the test files the spec names
+ * (paths under test/). A block line identical to the file's own line is a quote of existing code, not a new name.
+ * Pure; never throws.
+ */
+export function missingFreshTestNames(spec, files = []) {
+  if (typeof spec !== 'string' || !Array.isArray(files)) return { problems: [] };
+  const declared = new Map();
+  for (const l of fenced(spec, true)) {
+    const name = l.inFence && !l.opens ? /^const ([A-Za-z_$][\w$]*)\s*=/.exec(l.line)?.[1] : null;
+    if (name && !declared.has(name)) declared.set(name, l.line.trim());
+  }
+  const problems = [];
+  for (const f of files) {
+    if (typeof f?.path !== 'string' || typeof f.text !== 'string') continue;
+    f.text.split(/\r?\n/).forEach((line, i) => {
+      const name = /^const ([A-Za-z_$][\w$]*)[ =]/.exec(line)?.[1];
+      if (name && declared.has(name) && declared.get(name) !== line.trim()) {
+        problems.push(probe('test-name-taken', `${f.path} already declares const ${name} at line ${i + 1}; rename the spec's ${name}, since a second top-level const is a SyntaxError.`));
+      }
+    });
+  }
+  return { problems };
+}
+
+/** The test files a spec names (`test/...` paths ending in .mjs, .js, .cjs or .ts), each once, in order. */
+export function specTestPaths(spec) {
+  if (typeof spec !== 'string') return [];
+  return [...new Set([...spec.matchAll(/(?<![\w./-])test\/[\w./-]+\.(?:mjs|cjs|js|ts)\b/g)].map((m) => m[0]))];
 }

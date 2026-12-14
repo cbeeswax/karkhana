@@ -223,6 +223,8 @@ import {
   missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
+  missingFixtures,
+  missingFreshTestNames,
   missingIoTrace,
   missingKnownGaps,
   missingLessonRows,
@@ -355,6 +357,7 @@ import {
   specCodeNames,
   specSectionDiff,
   specSubstance,
+  specTestPaths,
   splitTime,
   stackPreset,
   stackReads,
@@ -22751,4 +22754,22 @@ test('missingClosedSpans refuses a criterion line whose code span is not closed 
   const { problems } = missingClosedSpans(spec);
   assert.deepEqual(problems.map((p) => p.message.slice(0, 13)), ['AC1 (line 2) ', 'AC3 (line 5) ']);
   assert.deepEqual(missingClosedSpans(42).problems, []);
+});
+
+test('missingFixtures refuses a fixture two units cite but no fenced block writes out; one written, defined or cited once passes (lesson L104)', () => {
+  const spec = (...extra) => ['## Acceptance criteria', '- [ ] AC1: `GRILL_1` without its gap is refused.', '- [ ] AC2: `GRILL_1` as written passes;', '  `JSON` and `ONLY_ONCE` are not fixtures here.',
+    '## Boundary probes', '| Input | Expect |', '|---|---|', '| `GRILL_1` | pass |', ...extra].join('\n');
+  assert.deepEqual(missingFixtures(spec()).problems.map((p) => p.message.split(' but')[0]), ['Fixture GRILL_1 is cited by AC1, AC2, a Boundary probes row']);
+  assert.deepEqual(missingFixtures(spec('', '### GRILL_1:', '', '```', '# Spec check', '```')).problems, []);
+  assert.deepEqual(missingFixtures(spec(), (n) => n === 'GRILL_1').problems, []);
+  assert.deepEqual(missingFixtures(spec(), () => { throw new Error('no repo'); }).problems.length, 1);
+  assert.deepEqual(missingFixtures(null).problems, []);
+});
+
+test('missingFreshTestNames refuses a top-level const a named test file already declares, unless the block quotes its line (lesson L121)', () => {
+  const spec = ['Tests go in `test/core.test.mjs`.', '```js', 'const swap = (a) => a;', 'const counts = [];', 'const fresh = 1;', '```'].join('\n');
+  assert.deepEqual(specTestPaths(spec), ['test/core.test.mjs']);
+  const file = { path: 'test/core.test.mjs', text: 'const swap = 2;\nconst counts = [];\n  const fresh = 3;\n' };
+  assert.deepEqual(missingFreshTestNames(spec, [file]).problems.map((p) => p.message.split(';')[0]), ['test/core.test.mjs already declares const swap at line 1']);
+  assert.deepEqual(missingFreshTestNames(spec, 'nope').problems, []);
 });

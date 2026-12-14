@@ -143,6 +143,8 @@ import {
   missingClosedSpans,
   missingDecisionTables,
   missingDocImpact,
+  missingFixtures,
+  missingFreshTestNames,
   missingIoTrace,
   missingKnownGaps,
   missingLessonRows,
@@ -231,6 +233,7 @@ import {
   slugify,
   sourceKeyOf,
   specCheckRecord,
+  specTestPaths,
   splitTime,
   stageDurations,
   stalledJobs,
@@ -1605,6 +1608,8 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Root cause', key: 'root-cause', scope: 'bug jobs', ...missingRootCause(spec, job.type) },
     { title: 'Budget basis', lesson: 'L3', scope: 'every spec', ...missingBudgetBasis(spec) },
     { title: 'Closed code spans', lesson: 'L37', scope: 'every spec with acceptance criteria', ...missingClosedSpans(spec) },
+    { title: 'Fixtures', lesson: 'L104', scope: 'every spec whose criteria or Boundary probes rows cite a fixture by name', ...missingFixtures(spec, (name) => definedInWorktree(job, name)) },
+    { title: 'Fresh test names', lesson: 'L121', scope: 'every spec that names a test file and declares a top-level const', ...missingFreshTestNames(spec, namedTestFiles(job, spec)) },
   ].filter((c) => c.problems.length);
   if (failed.length) {
     const file = writeProbes(job, failed);
@@ -1624,6 +1629,19 @@ commands['spec-done'] = ({ _ }) => {
   }
   specAccepted(job, 'Spec written.' + note, sizeLine);
 };
+
+/** Whether the job's worktree already names `name` as a whole word under test/ or factory/: a fixture defined in code. */
+function definedInWorktree(job, name) {
+  return Boolean(job.worktree) && gitTry(['grep', '-q', '-w', '-F', '-e', name, '--', 'test', 'factory'], job.worktree).ok;
+}
+
+/** The test files the spec names that exist in the job's worktree, as [{ path, text }]; one that cannot be read is skipped. */
+function namedTestFiles(job, spec) {
+  if (!job.worktree) return [];
+  return specTestPaths(spec).flatMap((path) => {
+    try { return [{ path, text: readFileSync(join(job.worktree, path), 'utf8') }]; } catch { return []; }
+  });
+}
 
 /**
  * Writes context.md, the context pack, for the accepted spec, or removes a stale one when no pack is built. Never

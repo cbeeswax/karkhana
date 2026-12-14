@@ -210,32 +210,6 @@ Extend missingNullSafety in factory/lib/core.mjs (run by spec-done when probes.t
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L101:20261209031532200
 
-### Turn lesson L104 into a check (spec-done): Write every fixture that criteria or Boundary probes rows re...
-
-Ticket: #292
-
-A lesson in the factory's memory has gone wrong 9 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L104, for spec, grill)
-
-```
-Write every fixture that criteria or Boundary probes rows reuse or edit (a grill-N.md, a spec.md, a job.json) out in full in a fenced block under its name: title, every section, blank lines. Rows then state only what they change in it. A fixture given as a few quotes leaves the builder to invent the rest, and rows that edit unwritten text pin nothing (job 252, GRILL1).
-```
-
-**Seen in jobs:** `252-snapshot-each-round-s-spec-and-list-the`, `253-spec-check-must-answer-every-earlier-gap`, `214-turn-lesson-l39-into-a-check-spec-done-r`, `221-e9-11-find-the-rule-functions-a-spec-tou`, `103-e1-1-publish-each-job-s-record-where-the`, `105-e1-3-attribute-factory-commits-to-their`, `111-e2-4-a-simplification-reviewer-that-pref`, `112-e2-5-recurring-bugs-link-a-new-bug-to-ea`, `158-e8-11-agent-eval-set-replay-past-jobs-to`
-
-**Drafted check (spec-done)**
-
-```
-missingFixtures in factory/lib/core.mjs, run by spec-done: collect every UPPER_CASE name of 3+ characters in a code span (e.g. GRILL_1, CRITERIA) that two or more Acceptance criteria or Boundary probes rows cite; each must head a fenced block in spec.md (the name alone, or as a heading, on the line above the fence). Refuse with 'fixture NAME is cited by AC<n> but not written out in full under its name'. Names defined in test/ or factory/ source (grep) are exempt.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L104 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L104:20261209050659036
-
 ### Turn lesson L106 into a check (spec-done): When a spec changes what a field, fact or label means (LoopR...
 
 Ticket: #306
@@ -366,32 +340,6 @@ spec-done: missingCriterionCitations in factory/lib/core.mjs, run by spec-done i
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L116:20261210095635061
 
-### Turn lesson L118 into a check (spec-done): When a spec appends names to DEFAULT_CONFIG.probes.anchors i...
-
-Ticket: #353
-
-A lesson in the factory's memory has gone wrong 3 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L118, for spec, grill)
-
-```
-When a spec appends names to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mjs, add them in the same order to the LATER array of the test 'boundary probes: the Markdown readers are anchors' in test/core.test.mjs, and list that test in Tests that change: it deepEquals the whole anchor order, so a name left out of LATER fails it (jobs 224, 237).
-```
-
-**Seen in jobs:** `224-e9-14-run-the-spec-check-for-docs-jobs-t`, `237-e9-15-retire-lessons-that-stop-firing-so`, `115-e3-1-force-a-design-stage-by-rule-not-on`
-
-**Drafted check (spec-done)**
-
-```
-spec-done refuses a spec whose Plan or a criterion adds a name to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mjs unless its ## Tests that change lists the test 'boundary probes: the Markdown readers are anchors' and every test in test/core.test.mjs that deep-equals a slice of probes.anchors. New missingAnchorTests in factory/lib/core.mjs, run by spec-done (jobs 224, 237, 115).
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L118 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L118:20261211014627691
-
 ### Turn lesson L120 into a check (spec-done): A criterion saying a function never throws "for any value" c...
 
 Ticket: #354
@@ -418,32 +366,6 @@ When probes.throwClaims is set, missingNullSafety in factory/lib/core.mjs also r
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L120:20261211195406178
 
-### Turn lesson L121 into a check (spec-done): Before a spec adds a top-level name or a new file under test...
-
-Ticket: #355
-
-A lesson in the factory's memory has gone wrong 5 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L121, for spec, grill, builder)
-
-```
-Before a spec adds a top-level name or a new file under test/, grep test/ for the name and for tests that read every test file: test/core.test.mjs already declares short top-level consts such as swap, counts and edited (a second const is a SyntaxError), and its import-lists test reads every .mjs under test/, so new files keep one imported name per line (jobs 321, 106).
-```
-
-**Seen in jobs:** `321-regenerate-only-the-stale-atlas-entries`, `106-e1-4-job-timeline-view-in-the-dashboard`, `109-e2-2-gate-check-a-bug-fix-s-regression-t`, `111-e2-4-a-simplification-reviewer-that-pref`, `117-e3-3-stack-presets-with-detection-rails`
-
-**Drafted check (spec-done)**
-
-```
-spec-done reads every top-level const name the spec's fenced fixture blocks and Plan declare for a file under test/, searches that file in the worktree for a line starting 'const <name>' followed by a space or '=', and refuses with 'test/<file> already declares const <name> at line <n>; rename it'. New missingFreshTestNames in factory/lib/core.mjs, run by spec-done (jobs 109, 111).
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L121 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L121:20261211195413295
-
 ## Checks that landed
 
 - [L3] missingBudgetBasis in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
@@ -461,8 +383,11 @@ Factory-Source: lesson:L121:20261211195413295
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
+- [L104] missingFixtures in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L117] verdict in factory/bin/job.mjs refuses a review whose What I checked has an unbackedRunClaims line (landed 2026-12-14)
+- [L118] missingTestImpact in factory/lib/core/spec-checks.mjs, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change (landed 2026-12-14)
 - [L119] missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341) (landed 2026-12-11)
+- [L121] missingFreshTestNames in factory/lib/core/spec-checks.mjs, run by spec-done with the test files the spec names (landed 2026-12-14)
 
 ## All lessons
 
