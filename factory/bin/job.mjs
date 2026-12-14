@@ -3,9 +3,9 @@
 // Agents never edit job state. They do their work, then the orchestrator calls a command here,
 // and this script decides what stage the job is in and what happens next.
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
   AUTO_ANSWER_NOTE,
   BENCH_COMMAND,
@@ -62,6 +62,7 @@ import {
   contradictedCitations,
   countedSpecRounds,
   countsAsRunning,
+  currentPick,
   decideApproval,
   decideApprover,
   decideAttribution,
@@ -71,6 +72,8 @@ import {
   decideHeadPin,
   decideHostMerge,
   decidePanel,
+  decidePick,
+  decidePlanner,
   decideRegressionTest,
   decideReplacement,
   decideReroute,
@@ -146,15 +149,20 @@ import {
   parseTrackerCommand,
   parseTranscriptUsage,
   pathsIn,
+  pickState,
+  planCandidates,
   planReviewAhead,
   planReviewReason,
   planStarts,
+  plannerChoice,
   promotionOf,
   promotionTicket,
   prosePathShown,
   readAtlasProse,
   readLessonSet,
   readNotes,
+  readPlanRun,
+  readRanking,
   readSizeEstimate,
   recurrenceComment,
   refreshAtlas,
@@ -162,6 +170,7 @@ import {
   removeAtlasProse,
   removeNote,
   renderAttribution,
+  renderBacklog,
   renderBrief,
   renderBriefs,
   renderCheck,
@@ -174,6 +183,9 @@ import {
   renderNextStep,
   renderNote,
   renderNoteList,
+  renderPickComment,
+  renderPlan,
+  renderPlannerHandoff,
   renderPrescopedIntake,
   renderReroute,
   renderResolvedConflicts,
@@ -248,7 +260,7 @@ import {
   writeJobFile,
 } from '../lib/env.mjs';
 import { detectSetup, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
-import { attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
+import { HostError, attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';
@@ -750,22 +762,30 @@ function quietly(name, args) {
   try { commands[name](args); return { ok: true, out: out.join('\n') }; } catch (e) { return { ok: false, out: String(e.message) }; } finally { sink = null; }
 }
 
-/** A trusted human answered a waiting job in a ticket comment: act on it. */
-function readTracker(job) {
+/**
+ * A trusted human answered a waiting job, or vetoed a running pick, in a ticket comment: act on it. With `veto`, only a
+ * reject is acted on, read from every comment after the job's first own comment; other commands are left unmarked.
+ */
+function readTracker(job, veto = false) {
   const r = attempt(() => tracker.comments(job.issue));
   if (!r.ok) return null;
   const comments = r.value;
-  // Only what was said after the factory last spoke on the ticket. Going by position in the thread
-  // avoids trusting this machine's clock to agree with the tracker's.
-  const lastOwn = comments.findLastIndex((c) => c.body.startsWith('**Factory**'));
-  const since = Date.parse(job.history.at(-1).at);
-  for (const c of comments.slice(lastOwn + 1)) {
-    if (lastOwn < 0 && Date.parse(c.createdAt) <= since) continue;
+  // Only what was said after the factory last spoke on the ticket (for a veto, after its first comment for this job, so
+  // a reject between two steps is not hidden). Going by position avoids trusting this machine's clock to agree with the tracker's.
+  const own = veto ? comments.findIndex((c) => c.body.startsWith(`**Factory** (job \`${job.id}\`)`)) : comments.findLastIndex((c) => c.body.startsWith('**Factory**'));
+  const since = Date.parse((veto ? job.history[0] : job.history.at(-1)).at);
+  for (const c of comments.slice(own + 1)) {
+    if (own < 0 && Date.parse(c.createdAt) <= since) continue;
     if (c.id === job.trackerSeen || !cfg.tracker.trusted.includes(c.role)) continue;
     const cmd = parseTrackerCommand(c.body, cfg.tracker.commandPrefix);
-    if (!cmd) continue;
-    job.trackerSeen = c.id;
-    saveJob(job);
+    if (!cmd || (veto && cmd.action !== 'reject')) continue;
+    // A veto is read after other commands may have saved the job: mark the comment seen on the job as it is now.
+    let seen = job;
+    if (veto) {
+      try { seen = loadJob(job.id); } catch { return null; }
+    }
+    seen.trackerSeen = c.id;
+    saveJob(seen);
     const args = { _: cmd.action === 'feedback' ? [job.id, cmd.text] : [job.id], flags: cmd.action === 'reject' ? { reason: cmd.text || 'Rejected on the ticket' } : {} };
     const done = quietly(cmd.action === 'approve' ? 'approve-human' : cmd.action, args);
     return { job: job.id, by: c.author, action: cmd.action, ok: done.ok, result: done.out.split('\n')[0] };
@@ -778,6 +798,13 @@ commands.queue = () => {
   const fromTracker = [];
   if (tracker.enabled) for (const j of jobs.filter((x) => x.stage === 'needs-human' && x.issue)) { const t = readTracker(j); if (t) fromTracker.push(t); }
   jobs = listJobs();
+  const planner = plannerChoice(cfg);
+  // The ticket veto of a running pick (#385): a reject on its issue stops it in any stage but approve.
+  const picked = planner.planner.enabled && tracker.enabled ? currentPick(jobs) : null;
+  if (picked?.issue && !TERMINAL.includes(picked.stage) && picked.stage !== 'approve') {
+    const t = readTracker(picked, true);
+    if (t) { fromTracker.push(t); jobs = listJobs(); }
+  }
   const active = jobs.filter((j) => !TERMINAL.includes(j.stage));
   const running = jobs.filter(countsAsRunning);
   // Local splits work with the tracker off: their tickets become local jobs once every dependency merged.
@@ -852,6 +879,8 @@ commands.queue = () => {
   const runner = runnerLockState(readRunnerLock(), alive);
   // At size 1 each job keeps its own hand-off, so the batch's next is the oldest job's.
   const learnBatch = { pending: batch.pending, size: batch.size, cap: batch.cap, due: batch.due, next: batch.due ? retroHandoff(batch.size === 1 ? batch.ids.slice(0, 1) : batch.ids, jobs) : null };
+  const idle = !running.length && !plan.starts.length && !pending.length && !pendingTickets.length && batch.due !== true;
+  const { key: plannerKey, problems: plannerProblems } = plannerQueue(planner, jobs, idle);
   say(JSON.stringify({
     concurrency: cfg.concurrency,
     freeSlots: slots,
@@ -870,6 +899,8 @@ commands.queue = () => {
     startNow: plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
     ...(warning ? { warning } : {}),
     ...(runner.state === 'held' ? { runner: { pid: runner.pid, since: runner.since } } : {}),
+    ...(plannerKey ? { planner: plannerKey } : {}),
+    ...(plannerProblems.length ? { plannerProblems } : {}),
   }, null, 2));
 };
 
@@ -878,6 +909,251 @@ function lessonsWithoutTicket() {
   let lessons;
   try { lessons = loadLessons(); } catch { return []; }
   return lessonsToFile(lessons, cfg).map((l) => ({ id: l.id, title: promotionTicket(l, cfg).title }));
+}
+
+// ---------------------------------------------------------------- the backlog planner (#385)
+
+// Planning runs live in .factory/plans/P<n>/ (uncommitted): plan.json (written only here), backlog.md, the agent's
+// ranking.json and plan.md. plan.lock keeps two plan commands apart, and a run's apply.lock two plan apply commands.
+const PLANS_DIR = join(ROOT, '.factory', 'plans');
+const RUN_NAME = /^P[1-9][0-9]{0,5}$/;
+const PLAN_USAGE = 'Usage: plan  |  plan apply <run, such as P1> [--no-setup]';
+const RANKING_MAX_BYTES = 262144;
+const runDir = (id) => join(PLANS_DIR, id);
+const shownPath = (path) => relative(ROOT, path).replaceAll('\\', '/');
+const readTextOrNull = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+const unreadableRun = (id) => `Planning run ${id} has no readable plan.json; it is skipped.`;
+const plannerHandoff = (id) => renderPlannerHandoff({ run: id, dir: `.factory/plans/${id}`, model: cfg.models.planner }, NEXT_CTX);
+
+/** A tracker error the planner prints or stores: one line, local folders blanked, at most 300 code units. */
+function trackerError(e) {
+  const text = e instanceof HostError ? e.err : e?.message ?? e;
+  return hostText(null, String(text).replace(LINE_BREAKERS, ' ')).slice(0, 300);
+}
+
+/**
+ * The planning runs: `{ open, last, unreadable, applying, next }`: the open run, the highest-numbered closed run, the ids
+ * whose plan.json cannot be read, the ids whose folder holds apply.lock, and the next id. A missing .factory/plans, or one
+ * that is not a folder, holds no runs; any other read error is thrown.
+ */
+function planRuns() {
+  let entries = [];
+  try {
+    entries = readdirSync(PLANS_DIR, { withFileTypes: true });
+  } catch (e) {
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+  }
+  const ids = entries.filter((d) => d.isDirectory() && RUN_NAME.test(d.name)).map((d) => d.name).sort((a, b) => a.slice(1) - b.slice(1));
+  const runs = { open: null, last: null, unreadable: [], applying: [], next: `P${ids.length ? Number(ids.at(-1).slice(1)) + 1 : 1}` };
+  for (const id of ids) {
+    if (existsSync(join(runDir(id), 'apply.lock'))) runs.applying.push(id);
+    const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
+    if (!run) runs.unreadable.push(id);
+    else if (run.state === 'open') runs.open ??= { ...run, id };
+    else runs.last = { ...run, id };
+  }
+  return runs;
+}
+
+/** The open run `id`'s record; throws when it cannot be read or is already closed. */
+function openRun(id) {
+  const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
+  if (!run) throw new Error(`Planning run ${id} has no readable plan.json.`);
+  if (run.state !== 'open') throw new Error(`Planning run ${id} is already closed (${run.state}).`);
+  return run;
+}
+
+function writePlanRun(dir, record) {
+  const tmp = join(dir, `plan.json.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
+  renameSync(tmp, join(dir, 'plan.json'));
+}
+
+/** The agent's ranking.json in `dir`: `{ text }` to give readRanking (null when missing), or `{ problem }`. */
+function readRankingFile(dir) {
+  const file = join(dir, 'ranking.json');
+  let st;
+  try {
+    st = statSync(file);
+  } catch (e) {
+    return e.code === 'ENOENT' ? { text: null } : { problem: 'ranking.json cannot be read.' };
+  }
+  if (!st.isFile() || st.size > RANKING_MAX_BYTES) return { problem: `ranking.json is larger than ${RANKING_MAX_BYTES} bytes or not a regular file.` };
+  try {
+    return { text: readFileSync(file, 'utf8') };
+  } catch {
+    return { problem: 'ranking.json cannot be read.' };
+  }
+}
+
+/**
+ * Creates the lock file `path` (its folder first) and returns the function that removes it, or null when the lock is
+ * already there. Any other failure ends the command with no lock left. An exit handler removes the lock if a fail
+ * inside the command exits before its finally runs; a command killed by a signal leaves it for a person to delete.
+ */
+function holdLock(path) {
+  const cannot = (e) => fail(`Could not create ${shownPath(path)} (${errorCode(e)}).`);
+  try { mkdirSync(dirname(path), { recursive: true }); } catch (e) { cannot(e); }
+  try {
+    writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+  } catch (e) {
+    if (e.code === 'EEXIST') return null;
+    cannot(e);
+  }
+  const drop = () => rmSync(path, { force: true });
+  process.once('exit', drop);
+  return () => { process.removeListener('exit', drop); drop(); };
+}
+
+/** The planner's facts for an idle check: the candidates and the current pick, from one openTickets read. */
+function plannerFacts(planner, jobs, tickets) {
+  return { pick: pickState({ jobs, tickets, label: cfg.label }), candidates: planCandidates({ tickets, jobs, planner, label: cfg.label }) };
+}
+
+/** queue's `planner` key and `plannerProblems`. The open issues are read only when the queue is idle and no run is open; queue never fails on a planner read. */
+function plannerQueue(choice, jobs, idle) {
+  if (!choice.planner.enabled) return { key: null, problems: choice.problems };
+  let runs;
+  try {
+    runs = planRuns();
+  } catch (e) {
+    return { key: null, problems: [`.factory/plans cannot be read (${errorCode(e)}).`, ...choice.problems] };
+  }
+  const problems = [...runs.unreadable.map(unreadableRun), ...choice.problems];
+  const facts = { planner: choice.planner, trackerOn: tracker.enabled, idle, forced: false, run: runs.open?.id ?? null, last: runs.last };
+  let d = decidePlanner(facts);
+  if (d.action === 'offer') {
+    let tickets;
+    try {
+      tickets = tracker.openTickets();
+    } catch (e) {
+      return { key: { warning: `Could not read open issues: ${trackerError(e)}` }, problems };
+    }
+    const { pick, candidates } = plannerFacts(choice.planner, jobs, tickets);
+    d = decidePlanner({ ...facts, pick, key: candidates.key });
+    if (d.action === 'pick-open') return { key: { pick: { job: pick.job, issue: pick.issue, summary: pick.summary } }, problems };
+  }
+  const keys = {
+    'run-open': () => ({ run: runs.open.id, next: plannerHandoff(runs.open.id) }),
+    unchanged: () => ({ unchanged: runs.last.id }),
+    'none-eligible': () => ({ eligible: 0 }),
+    offer: () => ({ offer: `${SELF} plan` }),
+  };
+  return { key: Object.hasOwn(keys, d.action) ? keys[d.action]() : null, problems };
+}
+
+commands.plan = ({ _, flags }) => {
+  if (_[0] === 'apply') {
+    if (_.length !== 2 || !RUN_NAME.test(_[1])) fail(PLAN_USAGE);
+    return applyPlan(_[1], flags);
+  }
+  if (_.length) fail(PLAN_USAGE);
+  return startPlan();
+};
+
+/** plan: opens a planning run (backlog.md and plan.json in a new run folder), or shows the open one, or says why not. */
+function startPlan() {
+  const choice = plannerChoice(cfg);
+  let runs = null;
+  if (choice.planner.enabled) {
+    try { runs = planRuns(); } catch (e) { fail(`Could not read .factory/plans (${errorCode(e)}).`); }
+  }
+  for (const line of [...(runs?.unreadable ?? []).map(unreadableRun), ...choice.problems]) say(`Planner problem: ${line}`);
+  const off = decidePlanner({ planner: choice.planner, trackerOn: tracker.enabled, forced: true });
+  if (off.action === 'off') return say(`Nothing to plan: ${off.why}.`);
+  const lock = join(PLANS_DIR, 'plan.lock');
+  const release = holdLock(lock);
+  if (!release) fail(`Planning run ${runs.next} is being created by another command (${shownPath(lock)}). If none is running, delete that file and run plan again.`);
+  try {
+    runs = planRuns();
+    const applying = runs.applying[0];
+    if (applying) throw new Error(`Planning run ${applying} is being applied by another command (.factory/plans/${applying}/apply.lock). If none is running, delete that file and run plan again.`);
+    if (runs.open) return say(`Planning run ${runs.open.id} is open.\n${plannerHandoff(runs.open.id)}`);
+    let tickets;
+    try { tickets = tracker.openTickets(); } catch (e) { throw new Error(`Could not read open issues: ${trackerError(e)}`); }
+    const jobs = listJobs();
+    const { pick, candidates } = plannerFacts(choice.planner, jobs, tickets);
+    const d = decidePlanner({ planner: choice.planner, trackerOn: true, idle: true, forced: true, run: null, pick, last: runs.last, key: candidates.key });
+    if (d.action !== 'offer') return say(`Nothing to plan: ${d.why}.`);
+    const id = runs.next;
+    const roadmapIssue = choice.planner.roadmap;
+    const road = roadmapIssue === null ? undefined : tickets.find((t) => t.id === roadmapIssue);
+    const roadmap = roadmapIssue === null ? null : road ? { issue: roadmapIssue, title: road.title, body: road.body } : { issue: roadmapIssue, missing: true };
+    // The run folder appears whole: built under a temporary name, then renamed.
+    const tmp = join(PLANS_DIR, `${id}.tmp`);
+    rmSync(tmp, { recursive: true, force: true });
+    mkdirSync(tmp);
+    writePlanRun(tmp, {
+      version: 1, id, createdAt: new Date().toISOString(), state: 'open', key: candidates.key,
+      candidates: candidates.eligible.map(({ issue, tier }) => ({ issue, tier })), appliedAt: null, pick: null, job: null, why: null,
+    });
+    writeFileSync(join(tmp, 'backlog.md'), renderBacklog({ run: id, eligible: candidates.eligible, ineligible: candidates.ineligible, roadmap, priorityLabels: choice.planner.priorityLabels, maxBytes: choice.planner.maxBytes }));
+    try {
+      renameSync(tmp, runDir(id));
+    } catch {
+      rmSync(tmp, { recursive: true, force: true });
+      throw new Error(`Planning run ${id} already exists. Run plan again.`);
+    }
+    return say(`Planning run ${id} started with ${candidates.eligible.length} candidates.\n${plannerHandoff(id)}`);
+  } finally {
+    release();
+  }
+}
+
+/**
+ * plan apply <run>: code picks from the agent's ranking among the run's candidates that are still eligible, closes the
+ * run, creates the pick's job (waiting for a person unless planner.autoPick), comments on the issue and labels it.
+ */
+function applyPlan(id, flags) {
+  openRun(id);
+  const choice = plannerChoice(cfg);
+  const { autoPick } = choice.planner;
+  if (!choice.planner.enabled) fail(`The planner is off (planner.enabled is false); planning run ${id} stays open.`);
+  if (!tracker.enabled) fail(`The tracker is off; planning run ${id} stays open.`);
+  const dir = runDir(id);
+  const lock = join(dir, 'apply.lock');
+  const release = holdLock(lock);
+  if (!release) fail(`Planning run ${id} is being applied by another command (${shownPath(lock)}). If none is running, delete that file and run plan apply again.`);
+  try {
+    const run = openRun(id);
+    const close = (decision, problems, over = {}) => {
+      writeFileSync(join(dir, 'plan.md'), renderPlan({ run: id, decision, problems }));
+      rmSync(join(dir, 'backlog.md'), { force: true });
+      const closed = { ...run, state: decision.pick ? 'picked' : 'none', appliedAt: new Date().toISOString(), pick: decision.pick?.issue ?? null, job: null, why: decision.why, ...over };
+      writePlanRun(dir, closed);
+      if (!decision.pick) say(`Planning run ${id} closed with no pick: ${decision.why}.`);
+      return closed;
+    };
+    let tickets;
+    try {
+      tickets = tracker.openTickets();
+    } catch (e) {
+      // The candidates cannot be read again, so this run never counts as the same candidates for the brake.
+      return close({ pick: null, order: [], why: `could not read open issues: ${trackerError(e)}` }, [], { key: null });
+    }
+    const file = readRankingFile(dir);
+    const { ranking, problems } = file.problem ? { ranking: [], problems: [file.problem] } : readRanking(file.text, localRoots());
+    const inRun = new Set(run.candidates.map((c) => c.issue));
+    const eligible = planCandidates({ tickets, jobs: listJobs(), planner: choice.planner, label: cfg.label }).eligible.filter((e) => inRun.has(e.issue));
+    const decision = decidePick({ eligible, ranking });
+    const closed = close(decision, problems);
+    if (!decision.pick) return undefined;
+    const { issue } = decision.pick;
+    say(`Planning run ${id} picked #${issue}.${decision.why ? ` Code's rule: ${decision.why}.` : ''}`);
+    const t = tickets.find((x) => x.id === issue);
+    const url = t.url ?? null;
+    const job = startJob({
+      issue, url, title: t.title, issueText: `# ${t.title}\n\n${url ? `${url}\n\n` : ''}${t.body || '(no description)'}`,
+      setup: !flags['no-setup'], planned: null, extra: { pick: { plan: id, at: new Date().toISOString(), autoPick } },
+      wait: autoPick ? null : { waitingFor: 'pick', reason: `Picked by planning run ${id}. Approve to start it, or reject to drop it.` },
+    });
+    writePlanRun(dir, { ...closed, job: job.id });
+    comment(job, renderPickComment({ run: id, pick: decision.pick, total: decision.order.length, autoPick, why: decision.why, prefix: cfg.tracker.commandPrefix }));
+    tracker.addLabel(issue, cfg.label);
+    return undefined;
+  } finally {
+    release();
+  }
 }
 
 const CREATE_USAGE = 'Usage: create <issue-number>  |  create --title "..." [--body "..."]  |  create --parent <job> --ticket <key>';
@@ -965,8 +1241,10 @@ function createTicketJob({ _, flags }) {
  * Claims the job's directory, cuts its worktree, and saves it in intake (or, for a pre-scoped ticket, planned at design or spec) before setup runs, and last, refreshes an existing repo atlas (refreshAtlasFile), whose failure adds one sentence to the report and never stops the job. A planned job's lesson set is made from the memory before the directory is claimed, and written with the job.
  * planned: null, or decideTicketIntake's stage and fields with the history note and the generated intake.md text.
  * It records the issue text's Factory-Source key as sourceKey (sourceKeyOf).
+ * With `wait` ({ waitingFor, reason }), the job is saved in needs-human from its first save, with prevStage intake: a planner pick waiting for approval.
+ * Returns the job.
  */
-function startJob({ issue, url, title, issueText, setup, planned = null, extra = {} }) {
+function startJob({ issue, url, title, issueText, setup, planned = null, extra = {}, wait = null }) {
   const lessons = planned ? freezeLessons(planned.fields) : null;
   const idBase = issue ? `${issue}-${slugify(title)}` : nextLocalId(listJobIds(), slugify(title));
   let id = idBase;
@@ -992,12 +1270,12 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   }
 
   const now = new Date().toISOString();
-  const stage = planned ? planned.stage : 'intake';
+  const stage = wait ? 'needs-human' : planned ? planned.stage : 'intake';
   const job = {
     id, issue, url, title, source: issue ? 'issue' : 'local', sourceKey: sourceKeyOf(issueText), branch, base, baseRef, worktree,
-    stage, prevStage: null, waitingFor: null, round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
+    stage, prevStage: wait ? 'intake' : null, waitingFor: wait ? wait.waitingFor : null, ...(wait ? { blockedReason: wait.reason } : {}), round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
     type: null, plan: null, mistakes: [], learn: null, verdicts: {}, gateFailures: 0, gateSignatures: [], specSignatures: [], settledSpecRounds: [], specCheckRounds: [], reviewSignatures: [], sloppyWork: [], usage: [], pr: null, attribution: { exemptHead: null }, createdAt: now, updatedAt: now,
-    history: [planned ? { stage, at: now, note: planned.note } : { stage, at: now }], ...planned?.fields, ...extra,
+    history: [planned || wait ? { stage, at: now, note: wait ? wait.reason : planned.note } : { stage, at: now }], ...planned?.fields, ...extra,
   };
   if (lessons) {
     // Left like an issue.md write error: the claimed directory and the worktree stay, with no job.json.
@@ -1013,10 +1291,11 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
     const failed = cmds.map((cmd) => ({ cmd, ...sh(cmd, worktree) })).filter((r) => r.code !== 0);
     if (failed.length) writeJobFile(job, 'setup-failed.md', failed.map((f) => `## \`${f.cmd}\` exited ${f.code}\n\n\`\`\`\n${tail(f.out, 60)}\n\`\`\``).join('\n\n'));
   }
-  label(job, [LABEL_RUNNING]);
-  comment(job, `picked up. Starting ${job.stage}. To answer the factory while it waits on you, comment here starting with \`${cfg.tracker.commandPrefix}\`: \`${cfg.tracker.commandPrefix} approve\`, \`${cfg.tracker.commandPrefix} reject <why>\`, or \`${cfg.tracker.commandPrefix} <your answer or feedback>\`.`);
+  label(job, wait ? [LABEL_RUNNING, LABEL_HUMAN] : [LABEL_RUNNING]);
+  comment(job, `picked up. ${wait ? 'Waiting for a person before intake.' : `Starting ${job.stage}.`} To answer the factory while it waits on you, comment here starting with \`${cfg.tracker.commandPrefix}\`: \`${cfg.tracker.commandPrefix} approve\`, \`${cfg.tracker.commandPrefix} reject <why>\`, or \`${cfg.tracker.commandPrefix} <your answer or feedback>\`.`);
   const atlasNote = refreshAtlasFile();
   report(job, `Created job ${id} on branch ${branch}.` + atlasNote);
+  return job;
 }
 
 commands.intake = ({ _, flags }) => {
@@ -2509,6 +2788,13 @@ commands['approve-human'] = ({ _ }) => {
     return report(job, 'Recommended answers accepted. The spec writer will fold them in.');
   }
   if ((waiting === 'approval' || waiting === 'host') && job.prevStage === 'approve') return tryMerge(job, 'human');
+  if (waiting === 'pick') {
+    job.blockedReason = null;
+    job.waitingFor = null;
+    transition(job, 'intake', 'pick approved by human');
+    comment(job, 'pick approved by a human. Starting intake.');
+    return report(job, 'Pick approved.');
+  }
   fail(`This job was blocked during "${job.prevStage}", so there is nothing to approve. Reply with: ${SELF} feedback ${job.id} "<guidance>"`);
 };
 
@@ -2519,7 +2805,8 @@ commands.feedback = ({ _, flags }) => {
   if (TERMINAL.includes(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
   const n = jobFiles(job.id).filter((f) => f.startsWith('feedback-')).length + 1;
   writeJobFile(job, `feedback-${n}.md`, `# Human feedback ${n}\n\nGiven while the job was in: ${job.stage}${job.blockedReason ? ` (${job.blockedReason})` : ''}\n\n${text}`);
-  recordMistake(job, job.stage === 'needs-human' ? job.prevStage : job.stage, job.waitingFor === 'answers' ? 'human-answer' : 'human-correction', text);
+  // Guidance on a pick waiting to start corrects nothing the factory did, so it is no mistake.
+  if (job.waitingFor !== 'pick') recordMistake(job, job.stage === 'needs-human' ? job.prevStage : job.stage, job.waitingFor === 'answers' ? 'human-answer' : 'human-correction', text);
   if (job.stage !== 'needs-human') return report(job, `Feedback recorded as feedback-${n}.md.`);
   const prev = job.prevStage;
   const to = flags.to || (prev === 'approve' || prev === 'review' || prev === 'gate' ? 'build' : prev === 'grill' ? 'spec' : prev);
@@ -3336,11 +3623,13 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   gate <job>                              Run the deterministic checks on the build
   verdict <job> <reviewer> <pass|fail>    Record one reviewer's verdict
   approve <job> --decision <merge|escalate> --reason
-  approve-human <job>                     A human approved the plan, the recommended answers, or the merge
+  approve-human <job>                     A human approved the plan, the recommended answers, the merge, or a planner pick
   merge <job>                             Wait for the host's checks on an approved merge, then merge (queue offers it)
   feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job
   block <job> --reason "..."              Stop and wait for a human
   reject <job> --reason "..."             Drop the job
+  plan                                    Start a planning run of the backlog planner, or show the open one
+  plan apply <run> [--no-setup]           Apply the planner's ranking: pick, create the job, comment, label
   usage <job> --stage --transcript <f>    Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)
   lesson add|seen|edit|draft|landed|file|remove|list|unarchive  The factory's memory of its own mistakes
   learn                                   Offer the retro now over the oldest jobs waiting to be learned, at most max(memory.retroBatch, 15)
