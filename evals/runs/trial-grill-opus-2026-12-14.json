@@ -1,0 +1,418 @@
+{
+  "format": 1,
+  "run": "trial-grill-opus-2026-12-14",
+  "startedAt": "2026-12-14T08:18:06.199Z",
+  "finishedAt": "2026-12-14T08:31:25.499Z",
+  "head": "c2370845ac2bb48aaa47572e691e3a821343a9e3",
+  "dirty": true,
+  "model": "opus",
+  "attemptsPerCase": 3,
+  "cases": {
+    "grill-212-r1": {
+      "hash": "3751a38343ce6116a3d659c126238a74d5d5d99ba928223645fde47783274d28",
+      "stage": "grill",
+      "kind": "planted",
+      "agent": "factory-grill",
+      "at": "2026-12-10T16:01:11.016Z",
+      "expected": [
+        "pr-body-omits-build-note"
+      ]
+    },
+    "grill-217-r2": {
+      "hash": "0ba51b9863f5d82078200c12594544734b2e72866284109ac0a10d9627211420",
+      "stage": "grill",
+      "kind": "clean",
+      "agent": "factory-grill",
+      "at": "2026-12-10T21:33:19.956Z",
+      "expected": []
+    },
+    "grill-223-r1": {
+      "hash": "778d4534eaa4f9ee34d50c622b31b559ba870919ced5f38492941ae4fba7950e",
+      "stage": "grill",
+      "kind": "planted",
+      "agent": "factory-grill",
+      "at": "2026-12-10T14:36:44.751Z",
+      "expected": [
+        "rule-claims-harness",
+        "scratch-copy-unread"
+      ]
+    }
+  },
+  "attempts": [
+    {
+      "case": "grill-212-r1",
+      "k": 1,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "revise",
+        "right": true
+      },
+      "caught": [],
+      "missed": [
+        "pr-body-omits-build-note"
+      ],
+      "findings": 3,
+      "unmatched": 3,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "e4c76abcd7669f254723a73cdd9d18895cba86effa94ce61e9cc5d1ea3131c0a",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 24,
+        "output": 14079,
+        "cacheRead": 560073,
+        "cacheWrite": 65673,
+        "total": 639849
+      }
+    },
+    {
+      "case": "grill-212-r1",
+      "k": 2,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "revise",
+        "right": true
+      },
+      "caught": [],
+      "missed": [
+        "pr-body-omits-build-note"
+      ],
+      "findings": 3,
+      "unmatched": 3,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "e4c76abcd7669f254723a73cdd9d18895cba86effa94ce61e9cc5d1ea3131c0a",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 24,
+        "output": 12376,
+        "cacheRead": 602720,
+        "cacheWrite": 53159,
+        "total": 668279
+      }
+    },
+    {
+      "case": "grill-212-r1",
+      "k": 3,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "revise",
+        "right": true
+      },
+      "caught": [],
+      "missed": [
+        "pr-body-omits-build-note"
+      ],
+      "findings": 2,
+      "unmatched": 2,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "e4c76abcd7669f254723a73cdd9d18895cba86effa94ce61e9cc5d1ea3131c0a",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 24,
+        "output": 13420,
+        "cacheRead": 594812,
+        "cacheWrite": 52073,
+        "total": 660329
+      }
+    },
+    {
+      "case": "grill-217-r2",
+      "k": 1,
+      "status": "scored",
+      "verdict": {
+        "expected": "clear",
+        "got": "revise",
+        "right": false
+      },
+      "caught": [],
+      "missed": [],
+      "findings": 4,
+      "unmatched": 0,
+      "falseAlarms": 4,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "286cbcbfc27ecf44703a55e648fcfb5962ea60f84b4951cf77073e61e7d36908",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 72,
+        "output": 34653,
+        "cacheRead": 3528178,
+        "cacheWrite": 147531,
+        "total": 3710434
+      }
+    },
+    {
+      "case": "grill-217-r2",
+      "k": 2,
+      "status": "scored",
+      "verdict": {
+        "expected": "clear",
+        "got": "revise",
+        "right": false
+      },
+      "caught": [],
+      "missed": [],
+      "findings": 2,
+      "unmatched": 0,
+      "falseAlarms": 2,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "286cbcbfc27ecf44703a55e648fcfb5962ea60f84b4951cf77073e61e7d36908",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 122,
+        "output": 48475,
+        "cacheRead": 7098791,
+        "cacheWrite": 157090,
+        "total": 7304478
+      }
+    },
+    {
+      "case": "grill-217-r2",
+      "k": 3,
+      "status": "scored",
+      "verdict": {
+        "expected": "clear",
+        "got": "revise",
+        "right": false
+      },
+      "caught": [],
+      "missed": [],
+      "findings": 2,
+      "unmatched": 0,
+      "falseAlarms": 2,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "286cbcbfc27ecf44703a55e648fcfb5962ea60f84b4951cf77073e61e7d36908",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 72,
+        "output": 31395,
+        "cacheRead": 3465361,
+        "cacheWrite": 128660,
+        "total": 3625488
+      }
+    },
+    {
+      "case": "grill-223-r1",
+      "k": 1,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "revise",
+        "right": true
+      },
+      "caught": [
+        "scratch-copy-unread"
+      ],
+      "missed": [
+        "rule-claims-harness"
+      ],
+      "findings": 1,
+      "unmatched": 0,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "4a159c27519c6c38cd300365ec641fd89d32fbdb0f6208bc578a8bfca69888df",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 32,
+        "output": 12781,
+        "cacheRead": 894747,
+        "cacheWrite": 80868,
+        "total": 988428
+      }
+    },
+    {
+      "case": "grill-223-r1",
+      "k": 2,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "clear",
+        "right": false
+      },
+      "caught": [],
+      "missed": [
+        "rule-claims-harness",
+        "scratch-copy-unread"
+      ],
+      "findings": 0,
+      "unmatched": 0,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "4a159c27519c6c38cd300365ec641fd89d32fbdb0f6208bc578a8bfca69888df",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 30,
+        "output": 12993,
+        "cacheRead": 837740,
+        "cacheWrite": 62328,
+        "total": 913091
+      }
+    },
+    {
+      "case": "grill-223-r1",
+      "k": 3,
+      "status": "scored",
+      "verdict": {
+        "expected": "revise-or-ask",
+        "got": "clear",
+        "right": false
+      },
+      "caught": [],
+      "missed": [
+        "rule-claims-harness",
+        "scratch-copy-unread"
+      ],
+      "findings": 0,
+      "unmatched": 0,
+      "falseAlarms": 0,
+      "formatProblems": 0,
+      "identity": {
+        "agent": "factory-grill",
+        "cli": "claude-code",
+        "cliVersion": "2.1.345",
+        "briefHash": "4a159c27519c6c38cd300365ec641fd89d32fbdb0f6208bc578a8bfca69888df",
+        "model": "claude-opus-5-5",
+        "agentHash": "8216644d5d4ca133693f1387cbb7e783b292fd51c6d1e9fcbb62777807ce16c3",
+        "overlayHash": "e6e82919165c584d443a191e91c5d6061a04735b53670b49d6e5ec593d7bd67d"
+      },
+      "tokens": {
+        "input": 30,
+        "output": 12657,
+        "cacheRead": 816174,
+        "cacheWrite": 59015,
+        "total": 887876
+      }
+    }
+  ],
+  "totals": {
+    "caught": 1,
+    "expected": 9,
+    "falseAlarms": 8,
+    "cleanAttempts": 3,
+    "verdictsRight": 4,
+    "verdicts": 9,
+    "scored": 9,
+    "unreadable": 0,
+    "unprepared": 0,
+    "notRun": 0,
+    "byAttempt": [
+      {
+        "k": 1,
+        "caught": 1,
+        "expected": 3,
+        "falseAlarms": 4
+      },
+      {
+        "k": 2,
+        "caught": 0,
+        "expected": 3,
+        "falseAlarms": 2
+      },
+      {
+        "k": 3,
+        "caught": 0,
+        "expected": 3,
+        "falseAlarms": 2
+      }
+    ],
+    "byCase": {
+      "grill-212-r1": {
+        "attempts": 3,
+        "caught": {
+          "pr-body-omits-build-note": 0
+        },
+        "falseAlarms": 0,
+        "verdictsRight": 3,
+        "unreadable": 0
+      },
+      "grill-217-r2": {
+        "attempts": 3,
+        "caught": {},
+        "falseAlarms": 8,
+        "verdictsRight": 0,
+        "unreadable": 0
+      },
+      "grill-223-r1": {
+        "attempts": 3,
+        "caught": {
+          "rule-claims-harness": 0,
+          "scratch-copy-unread": 1
+        },
+        "falseAlarms": 0,
+        "verdictsRight": 1,
+        "unreadable": 0
+      }
+    },
+    "byAgent": {
+      "factory-grill": {
+        "attempts": 9,
+        "caught": 1,
+        "expected": 9,
+        "falseAlarms": 8,
+        "cleanAttempts": 3,
+        "verdictsRight": 4,
+        "unreadable": 0
+      }
+    }
+  }
+}

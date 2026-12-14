@@ -31,7 +31,11 @@
       "high": "opus"
     }
   },
-  "modelEvidence": {},
+  "modelEvidence": {
+    "grill": {
+      "factory-grill": { "baseline": "trial-grill-opus-2026-12-14", "candidate": "trial-grill-sonnet-2026-12-14" }
+    }
+  },
   "approval": {
     "autoMerge": false,
     "mergeMethod": "squash",
