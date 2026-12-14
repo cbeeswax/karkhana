@@ -5,6 +5,7 @@ import { hostChoice } from './core.mjs';
 import { ROOT } from './env.mjs';
 import { fakeTracker } from './fake-tracker.mjs';
 import { githubCodeHost, githubTracker } from './github.mjs';
+import { gitlabCodeHost, gitlabTracker } from './gitlab.mjs';
 import { jiraTracker } from './jira.mjs';
 
 /** A tracker or code host call that failed. `err` is the short text a caller shows; `stderr` is the tool's own, when it had one. */
@@ -41,11 +42,12 @@ export function openTracker(cfg) {
     ['github', () => githubTracker(cfg)],
     ['fake', () => fakeTracker(cfg, join(ROOT, '.factory', 'fake-tracker.json'))],
     ['jira', () => jiraTracker(cfg)],
+    ['gitlab', () => gitlabTracker(cfg)],
   ]);
   return make.get(chosen(cfg, 'tracker'))();
 }
 
 export function openCodeHost(cfg) {
-  const make = new Map([['github', () => githubCodeHost(cfg)]]);
+  const make = new Map([['github', () => githubCodeHost(cfg)], ['gitlab', () => gitlabCodeHost(cfg)]]);
   return make.get(chosen(cfg, 'codeHost'))();
 }

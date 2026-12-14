@@ -9,9 +9,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
 import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
+import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mjs';
 import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
   adfToText,
+  decideHostMerge,
+  gitlabPullView,
+  gitlabRole,
   hostChoice,
   pickIssueType,
   pickTransition,
@@ -100,9 +104,9 @@ test('openTracker and openCodeHost give the chosen implementation with exactly t
   assert.deepEqual([host.name, host.enabled], ['github', !process.env.FACTORY_NO_GH]);
   const jira = { tracker: { type: 'linear' } };
   for (const open of [openTracker, openCodeHost]) {
-    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake, jira (it is "linear").');
+    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake, jira, gitlab (it is "linear").');
   }
-  assert.throws(() => openCodeHost({ codeHost: { type: 'gitlab' } }), { message: 'codeHost.type must be one of: github (it is "gitlab").' });
+  assert.throws(() => openCodeHost({ codeHost: { type: 'bitbucket' } }), { message: 'codeHost.type must be one of: github, gitlab (it is "bitbucket").' });
 });
 
 test('the GitHub tracker maps gh answers to tickets, and its search reads a list (#129 AC7)', () => {
@@ -283,8 +287,8 @@ test('the fake tracker refuses a file it cannot use, and its ignoring methods le
 test('the collector stops at start when the config names an unknown tracker or code host (#129 AC12)', () => {
   const collector = fileURLToPath(new URL('../factory/bin/collect.mjs', import.meta.url));
   for (const [config, line] of [
-    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira (it is "linear").'],
-    [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab (it is "linear").'],
+    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab (it is "bitbucket").'],
   ]) {
     withDir((dir) => {
       mkdirSync(join(dir, 'factory'));
@@ -609,4 +613,160 @@ test('adfToText keeps the words and lines of an ADF description, and never throw
   let deep = { type: 'text', text: 'bottom' };
   for (let i = 0; i < 10000; i++) deep = { type: 'paragraph', content: [deep] };
   assert.equal(typeof adfToText({ type: 'doc', content: [deep] }), 'string');
+});
+
+// ---------------------------------------------------------------- GitLab, through a stub glab
+
+// glab, played by a Node script: it logs each call's arguments and stdin, and prints the next answer in turn
+// ({ out } printed as JSON, or { code, stderr } to fail).
+function glabStub() {
+  const fs = require('fs');
+  const file = process.env.STUB_GLAB_STATE;
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const input = fs.readFileSync(0, 'utf8');
+  st.log.push({ args: process.argv.slice(2), body: input ? JSON.parse(input) : null });
+  const answer = st.answers.shift() ?? { out: null };
+  fs.writeFileSync(file, JSON.stringify(st));
+  if (answer.code) { process.stderr.write(answer.stderr ?? 'glab: 404 Not Found'); process.exit(answer.code); }
+  if (answer.out !== null) process.stdout.write(JSON.stringify(answer.out));
+}
+
+/** Runs use(tracker, codeHost) against the stub glab with these answers; returns { value, threw, log }. */
+function withGlab(answers, use, cfg = { label: 'factory' }) {
+  return withDir((dir) => {
+    const stub = join(dir, 'glab.cjs');
+    const state = join(dir, 'state.json');
+    writeFileSync(stub, `(${glabStub})();\n`);
+    writeFileSync(state, JSON.stringify({ log: [], answers }));
+    const saved = { FACTORY_GLAB: process.env.FACTORY_GLAB, STUB_GLAB_STATE: process.env.STUB_GLAB_STATE, FACTORY_NO_GLAB: process.env.FACTORY_NO_GLAB };
+    Object.assign(process.env, { FACTORY_GLAB: stub, STUB_GLAB_STATE: state });
+    delete process.env.FACTORY_NO_GLAB;
+    let value;
+    let threw = null;
+    try { value = use(gitlabTracker(cfg), gitlabCodeHost(cfg)); } catch (e) { threw = e; } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    return { value, threw, log: JSON.parse(readFileSync(state, 'utf8')).log };
+  });
+}
+const glabIssue = (iid, more = {}) => ({ iid, title: `T${iid}`, description: 'Do it.', labels: ['factory'], state: 'opened', web_url: `https://gitlab.example/o/r/-/issues/${iid}`, ...more });
+
+test('gitlab: the tracker reads issues by iid, takes comment trust from project membership, and files, labels, reopens and resolves (#131)', () => {
+  const r = withGlab([
+    { out: [glabIssue(7), glabIssue(9, { description: null, labels: ['factory', 'factory:running'] })] },
+    { out: glabIssue(7) },
+    { out: [
+      { id: 1, body: 'added ~factory label', system: true, author: { username: 'ann' }, created_at: 't0' },
+      { id: 2, body: '/factory approve', system: false, author: { username: 'ann' }, created_at: 't1' },
+      { id: 3, body: '/factory approve', system: false, author: { username: 'bob' }, created_at: 't2' },
+      { id: 4, body: '/factory approve', system: false, author: { username: 'eve' }, created_at: 't3' },
+    ] },
+    { out: [{ username: 'ann', access_level: 40 }, { username: 'bob', access_level: 20 }] },
+    { out: { iid: 12, web_url: 'https://gitlab.example/o/r/-/issues/12' } },
+    { out: {} },
+    { out: {} },
+    { out: {} },
+    { out: glabIssue(7) },
+    { out: {} },
+    { out: glabIssue(7, { state: 'closed' }) },
+    { out: [glabIssue(5, { description: 'x\nFactory-Source: lesson-L1-extra' }), glabIssue(6, { description: 'x\nFactory-Source: lesson-L1', state: 'closed' })] },
+  ], (t) => [
+    t.readyTickets(),
+    t.ticket(7),
+    t.comments(7),
+    t.create({ title: 'Lesson', body: 'B', labels: ['factory', 'factory:collected'], parent: 3 }),
+    t.addLabel(7, 'factory:running'),
+    t.reopen(7, 'again'),
+    t.resolve(7, { url: 'u' }),
+    t.resolve(7, { url: 'u' }),
+    t.findBySource('lesson-L1', 'all'),
+  ]);
+  assert.equal(r.threw, null, String(r.threw?.stack));
+  const [ready, one, notes, filed, , , , , found] = r.value;
+  assert.deepEqual(ready, [{ id: 7, title: 'T7', body: 'Do it.', labels: ['factory'] }, { id: 9, title: 'T9', body: '', labels: ['factory', 'factory:running'] }]);
+  assert.deepEqual(one, { id: 7, title: 'T7', body: 'Do it.', url: 'https://gitlab.example/o/r/-/issues/7' });
+  assert.deepEqual(notes.map((c) => [c.id, c.author, c.role]), [[2, 'ann', 'MEMBER'], [3, 'bob', 'NONE'], [4, 'eve', 'NONE']], 'system notes are dropped; only members count');
+  assert.deepEqual(notes.map((c) => trustedComment(c, { tracker: { trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'] } })), [true, false, false]);
+  assert.deepEqual(filed, { id: 12, url: 'https://gitlab.example/o/r/-/issues/12' });
+  assert.deepEqual(found, { id: 6, open: false }, 'only an exact source line counts');
+  assert.deepEqual(r.log.map((c) => [c.args.slice(0, 4).join(' '), c.body]), [
+    ['api -X GET projects/:id/issues', null],
+    ['api -X GET projects/:id/issues/7', null],
+    ['api -X GET projects/:id/issues/7/notes', null],
+    ['api -X GET projects/:id/members/all', null],
+    ['api -X POST projects/:id/issues', { title: 'Lesson', description: 'B', labels: 'factory,factory:collected' }],
+    ['api -X PUT projects/:id/issues/7', { add_labels: 'factory:running' }],
+    ['api -X PUT projects/:id/issues/7', { state_event: 'reopen' }],
+    ['api -X POST projects/:id/issues/7/notes', { body: 'again' }],
+    ['api -X GET projects/:id/issues/7', null],
+    ['api -X PUT projects/:id/issues/7', { state_event: 'close' }],
+    ['api -X GET projects/:id/issues/7', null],
+    ['api -X GET projects/:id/issues', null],
+  ], 'a resolve of a closed issue only reads it');
+  assert.deepEqual(r.log[0].args.slice(4), ['-f', 'state=opened', '-f', 'per_page=100', '-f', 'labels=factory', '--paginate']);
+  assert.deepEqual(r.log[11].args.slice(4), ['-f', 'search=Factory-Source: lesson-L1', '-f', 'in=description', '-f', 'state=all', '-f', 'per_page=100']);
+  const failed = withGlab([{ code: 1, stderr: 'glab: 404 Not Found (HTTP 404)\nmore' }, { code: 1 }], (t) => [attempt(() => t.ticket(8)), t.comment(8, 'x')]);
+  assert.deepEqual(failed.value, [{ ok: false, err: 'glab: 404 Not Found (HTTP 404)' }, undefined], 'a failed comment is swallowed, as on GitHub');
+});
+
+test('gitlab: the code host opens, reads, merges at the pinned head, watches the pipeline and closes merge requests (#131)', () => {
+  const sha = 'a'.repeat(40);
+  const mr = (more) => ({ iid: 4, state: 'opened', sha, draft: false, has_conflicts: false, detailed_merge_status: 'mergeable', web_url: 'https://gitlab.example/o/r/-/merge_requests/4', ...more });
+  const r = withGlab([
+    { out: mr() },
+    { out: {} },
+    { out: mr({ detailed_merge_status: 'ci_still_running', head_pipeline: { id: 9, status: 'running' } }) },
+    { out: {} },
+    { out: {} },
+    { out: mr({ head_pipeline: { id: 9, status: 'running' } }) },
+    { out: mr({ head_pipeline: { id: 9, status: 'success' } }) },
+    { code: 1 },
+  ], (_, h) => [
+    h.openPull({ head: 'factory/x', base: 'main', title: 'Add a (#7)', body: 'Closes #7' }),
+    h.updatePull(4, { body: 'new' }),
+    h.pull(4),
+    h.merge(4, { method: 'squash', head: sha, body: 'msg' }),
+    h.merge(4, { method: 'rebase', head: sha, body: 'msg' }),
+    h.watchChecks(4, { intervalSeconds: 0, timeoutMs: 60_000 }),
+    h.pull(4),
+  ]);
+  assert.equal(r.threw, null, String(r.threw?.stack));
+  const [opened, , view, , , , unread] = r.value;
+  assert.deepEqual(opened, { url: 'https://gitlab.example/o/r/-/merge_requests/4', number: 4 });
+  assert.deepEqual(view, { state: 'OPEN', headRefOid: sha, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: '', statusCheckRollup: [{ name: 'pipeline 9', status: 'IN_PROGRESS' }] });
+  assert.equal(unread, null, 'a failed read is null, as gh pr view is');
+  assert.deepEqual(r.log.map((c) => [c.args.slice(0, 4).join(' '), c.body]), [
+    ['api -X POST projects/:id/merge_requests', { source_branch: 'factory/x', target_branch: 'main', title: 'Add a (#7)', description: 'Closes #7' }],
+    ['api -X PUT projects/:id/merge_requests/4', { description: 'new' }],
+    ['api -X GET projects/:id/merge_requests/4', null],
+    ['api -X PUT projects/:id/merge_requests/4/merge', { sha, should_remove_source_branch: false, squash: true, squash_commit_message: 'msg' }],
+    ['api -X PUT projects/:id/merge_requests/4/merge', { sha, should_remove_source_branch: false }],
+    ['api -X GET projects/:id/merge_requests/4', null],
+    ['api -X GET projects/:id/merge_requests/4', null],
+    ['api -X GET projects/:id/merge_requests/4', null],
+  ], 'watchChecks polls until the pipeline stops running');
+  const refused = withGlab([{ code: 1, stderr: 'glab: 405 Method Not Allowed' }], (_, h) => attempt(() => h.merge(4, { method: 'merge', head: sha, body: 'm' })));
+  assert.deepEqual(refused.value, { ok: false, err: 'glab: 405 Method Not Allowed' });
+  assert.deepEqual(refused.log[0].body, { sha, should_remove_source_branch: false, squash: false, merge_commit_message: 'm' });
+});
+
+test('gitlabPullView maps a merge request onto the merge rules, and an unknown status waits for a person (#131)', () => {
+  const sha = 'b'.repeat(40);
+  const decide = (mr) => decideHostMerge(gitlabPullView({ state: 'opened', sha, has_conflicts: false, ...mr }), sha, 'merge', { now: Date.now(), since: null }).next;
+  assert.equal(decide({ detailed_merge_status: 'mergeable', head_pipeline: { status: 'success' } }), 'merge');
+  assert.equal(decide({ detailed_merge_status: 'checking' }), 'merge');
+  assert.equal(decide({ detailed_merge_status: 'ci_still_running', head_pipeline: { id: 3, status: 'pending' } }), 'pending');
+  for (const detail of ['not_approved', 'requested_changes', 'discussions_not_resolved', 'ci_must_pass', 'something_new']) assert.equal(decide({ detailed_merge_status: detail }), 'wait', detail);
+  assert.equal(decide({ detailed_merge_status: 'ci_must_pass', head_pipeline: { status: 'failed' } }), 'wait');
+  assert.equal(decide({ detailed_merge_status: 'ci_must_pass', head_pipeline: { status: 'manual' } }), 'wait', 'a manual pipeline needs a person');
+  const rule = (mr) => decideHostMerge(gitlabPullView({ state: 'opened', sha, ...mr }), sha, 'merge', {}).rule;
+  assert.equal(rule({ draft: true, detailed_merge_status: 'draft_status' }), 'host-draft');
+  assert.equal(rule({ has_conflicts: true, detailed_merge_status: 'conflict' }), 'host-conflict');
+  assert.equal(rule({ detailed_merge_status: 'need_rebase' }), 'host-behind');
+  assert.equal(rule({ state: 'closed' }), 'host-closed');
+  assert.deepEqual(decideHostMerge(gitlabPullView({ state: 'merged', sha }), sha, 'merge', {}), { next: 'merge', merged: true, note: 'already merged' });
+  assert.equal(decideHostMerge(gitlabPullView({ state: 'opened', sha: 'c'.repeat(40), detailed_merge_status: 'mergeable' }), sha, 'merge', {}).next, 'head-moved');
+  assert.equal(rule({ state: 'weird' }), 'host-unreadable');
+  for (const odd of [null, [], 'x']) assert.equal(gitlabPullView(odd), null);
+  assert.deepEqual([50, 40, 30, 20, undefined, '50'].map(gitlabRole), ['OWNER', 'MEMBER', 'COLLABORATOR', 'NONE', 'NONE', 'NONE']);
 });

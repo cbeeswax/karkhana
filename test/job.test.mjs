@@ -9489,8 +9489,8 @@ const createFrom7 = (r) => {
 
 test('job.mjs stops before any command when the config names an unknown tracker or code host (#129 AC12)', () => {
   for (const [config, line] of [
-    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira (it is "linear").'],
-    [{ codeHost: { type: 'gitlab' } }, 'ERROR: codeHost.type must be one of: github (it is "gitlab").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab (it is "linear").'],
+    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab (it is "bitbucket").'],
   ]) {
     const r = makeRepo(config);
     try {
@@ -9788,6 +9788,67 @@ test('jira: a ready ticket PROJ-1 goes through to merge, linked to its pull requ
     assert.ok(!s.labels.includes('factory:running'), 'the running label is gone');
     assert.ok(s.comments.length >= 2 && s.comments.every((c) => c.type === 'doc'), 'the factory commented in ADF');
     assert.ok(h.log().includes('Refs PROJ-1') && !/Closes #/.test(h.log()));
+  } finally { r.cleanup(); }
+});
+
+// GitLab for a whole job (#131): issue 7 and merge request 3, whose state lives in STUB_GLAB_STATE. The merge request's
+// head is the bare origin's factory branch, and a merge succeeds only at that sha.
+const GLAB_FLOW_STUB = `const fs = require('fs');
+const { execFileSync } = require('child_process');
+const file = process.env.STUB_GLAB_STATE;
+const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+const args = process.argv.slice(2);
+const input = fs.readFileSync(0, 'utf8');
+const body = input ? JSON.parse(input) : {};
+const [method, path] = [args[2], args[3]];
+st.log.push(method + ' ' + path);
+const tip = execFileSync('git', ['for-each-ref', '--format=%(objectname)', 'refs/heads/factory/'], { cwd: process.env.STUB_GLAB_ORIGIN, encoding: 'utf8' }).trim();
+let out = {};
+if (path === 'projects/:id/issues/7' && method === 'GET') out = { iid: 7, title: 'Add a', description: 'Please add a.', labels: st.labels, state: st.closed ? 'closed' : 'opened', web_url: 'https://gitlab.example/o/r/-/issues/7' };
+if (path === 'projects/:id/issues/7' && method === 'PUT') {
+  if (body.add_labels) st.labels = [...new Set([...st.labels, body.add_labels])];
+  if (body.remove_labels) st.labels = st.labels.filter((l) => l !== body.remove_labels);
+  if (body.state_event === 'close') st.closed = true;
+}
+if (path.endsWith('/notes') && method === 'POST') st.notes.push(body.body);
+if (path.endsWith('/notes') || path.endsWith('/members/all') || path === 'projects/:id/issues') out = [];
+if (path === 'projects/:id/merge_requests') { st.mr = body; out = { iid: 3, web_url: 'https://gitlab.example/o/r/-/merge_requests/3' }; }
+if (path === 'projects/:id/merge_requests/3' && method === 'GET') out = { iid: 3, state: st.merged ? 'merged' : 'opened', sha: tip, has_conflicts: false, detailed_merge_status: 'mergeable', head_pipeline: { id: 1, status: 'success' } };
+if (path === 'projects/:id/merge_requests/3/merge') {
+  if (body.sha !== tip) { fs.writeFileSync(file, JSON.stringify(st)); process.stderr.write('glab: 409 SHA does not match HEAD'); process.exit(1); }
+  st.merged = true;
+  st.mergeBody = body;
+}
+fs.writeFileSync(file, JSON.stringify(st));
+process.stdout.write(JSON.stringify(out));
+`;
+
+test('gitlab: issue 7 becomes a reviewed merge request through the factory, merged at the reviewed head (#131)', () => {
+  const r = makeRepo({ tracker: { type: 'gitlab' }, codeHost: { type: 'gitlab' } });
+  const h = makeHost(r);
+  try {
+    const dir = join(r.root, '.factory');
+    mkdirSync(dir, { recursive: true });
+    const state = join(dir, 'glab-state.json');
+    writeFileSync(join(dir, 'glab-flow.cjs'), GLAB_FLOW_STUB);
+    writeFileSync(state, JSON.stringify({ log: [], labels: ['factory'], notes: [], closed: false, merged: false }));
+    delete r.env.FACTORY_NO_GLAB;
+    Object.assign(r.env, { FACTORY_GLAB: join(dir, 'glab-flow.cjs'), STUB_GLAB_STATE: state, STUB_GLAB_ORIGIN: h.origin });
+    const { id } = createJob(r, '7', '--no-setup');
+    assert.equal(id, '7-add-a');
+    let s = JSON.parse(readFileSync(state, 'utf8'));
+    assert.deepEqual(s.labels, ['factory', 'factory:running'], 'the issue is claimed');
+    mergeJob(r, id, 'a.txt');
+    s = JSON.parse(readFileSync(state, 'utf8'));
+    const job = r.state(id);
+    assert.deepEqual([job.stage, job.pr.number, job.pr.url], ['merged', 3, 'https://gitlab.example/o/r/-/merge_requests/3']);
+    assert.deepEqual([s.mr.source_branch, s.mr.target_branch, s.mr.title], [job.branch, 'main', 'Add a (#7)']);
+    assert.match(s.mr.description, /Closes #7/);
+    assert.deepEqual([s.merged, s.mergeBody.sha, s.mergeBody.squash], [true, job.lastGate.head, true], 'merged at the reviewed head');
+    assert.equal(s.closed, true, 'resolve closes the issue, since the stub does not act on Closes #7');
+    assert.ok(!s.labels.includes('factory:running'));
+    assert.ok(s.notes.some((n) => n.includes('merged')), 'the factory commented on the issue');
+    assert.equal(h.log(), '', 'gh was never called');
   } finally { r.cleanup(); }
 });
 

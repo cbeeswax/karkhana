@@ -365,6 +365,10 @@ export {
   summarizeEvalRun,
 } from './core/evals.mjs';
 export {
+  gitlabPullView,
+  gitlabRole,
+} from './core/gitlab.mjs';
+export {
   adfToText,
   jiraConfigProblems,
   jiraQueries,

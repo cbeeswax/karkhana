@@ -451,8 +451,8 @@ export const DEFAULT_CONFIG = {
 };
 
 /** The tracker and code host implementations a project may choose with `tracker.type` and `codeHost.type` (hostChoice). */
-export const TRACKER_TYPES = ['github', 'fake', 'jira'];
-export const CODE_HOST_TYPES = ['github'];
+export const TRACKER_TYPES = ['github', 'fake', 'jira', 'gitlab'];
+export const CODE_HOST_TYPES = ['github', 'gitlab'];
 
 /**
  * The tracker and code host a config chooses: `{ tracker, codeHost, problems }`. An absent type (or a block that is not a

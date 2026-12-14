@@ -11703,8 +11703,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-65, -56).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-66, -57).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -20642,8 +20642,8 @@ test('design triggers: boundary probes on planJob (Boundary probes)', () => {
 // ---------------------------------------------------------------- the tracker and code host a config chooses (#129)
 
 test('the tracker and code host types and their defaults (#129 AC1)', () => {
-  assert.deepEqual(TRACKER_TYPES, ['github', 'fake', 'jira']);
-  assert.deepEqual(CODE_HOST_TYPES, ['github']);
+  assert.deepEqual(TRACKER_TYPES, ['github', 'fake', 'jira', 'gitlab']);
+  assert.deepEqual(CODE_HOST_TYPES, ['github', 'gitlab']);
   assert.deepEqual(DEFAULT_CONFIG.tracker, { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' });
   assert.deepEqual(DEFAULT_CONFIG.codeHost, { type: 'github' });
   const keys = Object.keys(DEFAULT_CONFIG);
@@ -20654,7 +20654,7 @@ test('the tracker and code host types and their defaults (#129 AC1)', () => {
 
 test('hostChoice reads each type, defaults an absent one to github and names a refused one (#129 AC2)', () => {
   const both = { tracker: 'github', codeHost: 'github', problems: [] };
-  const badTracker = (shown) => ({ tracker: null, codeHost: 'github', problems: [`tracker.type must be one of: github, fake, jira (it is ${shown}).`] });
+  const badTracker = (shown) => ({ tracker: null, codeHost: 'github', problems: [`tracker.type must be one of: github, fake, jira, gitlab (it is ${shown}).`] });
   const rows = [
     [DEFAULT_CONFIG, both],
     [{}, both],
@@ -20665,9 +20665,9 @@ test('hostChoice reads each type, defaults an absent one to github and names a r
     [{ tracker: { type: 'GitHub' } }, badTracker('"GitHub"')],
     [{ tracker: { type: 'constructor' } }, badTracker('"constructor"')],
     [{ tracker: { type: null } }, badTracker('null')],
-    [{ codeHost: { type: 5 } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github (it is 5).'] }],
-    [{ codeHost: { type: 'fake' } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github (it is "fake").'] }],
-    [{ tracker: { type: ['github'] }, codeHost: { type: 'gitlab' } }, { tracker: null, codeHost: null, problems: ['tracker.type must be one of: github, fake, jira (it is ["github"]).', 'codeHost.type must be one of: github (it is "gitlab").'] }],
+    [{ codeHost: { type: 5 } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github, gitlab (it is 5).'] }],
+    [{ codeHost: { type: 'fake' } }, { tracker: 'github', codeHost: null, problems: ['codeHost.type must be one of: github, gitlab (it is "fake").'] }],
+    [{ tracker: { type: ['github'] }, codeHost: { type: 'bitbucket' } }, { tracker: null, codeHost: null, problems: ['tracker.type must be one of: github, fake, jira, gitlab (it is ["github"]).', 'codeHost.type must be one of: github, gitlab (it is "bitbucket").'] }],
   ];
   for (const [cfg, expected] of rows) assert.deepEqual(hostChoice(cfg), expected, JSON.stringify(cfg));
 });
@@ -20681,7 +20681,7 @@ test('hostChoice never throws and reads a value that is not a plain object as gi
 
 test('hostChoice shows a type that holds a line breaker on one line (#129 AC4)', () => {
   const separator = `git${String.fromCharCode(0x2028)}hub`;
-  assert.deepEqual(hostChoice({ tracker: { type: separator } }).problems, ['tracker.type must be one of: github, fake, jira (it is "git hub").']);
+  assert.deepEqual(hostChoice({ tracker: { type: separator } }).problems, ['tracker.type must be one of: github, fake, jira, gitlab (it is "git hub").']);
   const feed = `git${String.fromCharCode(10)}hub`;
   const [problem] = hostChoice({ tracker: { type: feed } }).problems;
   assert.ok(problem.includes(`git${String.fromCharCode(92)}nhub`), problem);
