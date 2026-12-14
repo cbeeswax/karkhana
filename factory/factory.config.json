@@ -9,13 +9,7 @@
   "specReview": true,
   "maxSpecRounds": 2,
   "setup": null,
-  "checks": [
-    {
-      "name": "test",
-      "cmd": "npm test",
-      "baselineMs": 370000
-    }
-  ],
+  "checks": [{ "name": "test", "cmd": "npm test", "baselineMs": 370000 }],
   "regression": { "cmd": "node scripts/regression-test.mjs {files}", "paths": ["test/*.test.mjs"] },
   "models": {
     "intake": "fable",
@@ -25,24 +19,21 @@
     "grill": "opus",
     "builder": "opus",
     "approver": "opus",
-    "reviewer": {
-      "low": "sonnet",
-      "medium": "sonnet",
-      "high": "opus"
-    }
+    "reviewer": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
   },
   "modelEvidence": {
     "grill": {
-      "factory-grill": { "baseline": "trial-grill-opus-2026-12-14", "candidate": "trial-grill-sonnet-2026-12-14" }
+      "factory-grill": {
+        "baseline": "trial-grill-opus-2026-12-14",
+        "candidate": "trial-grill-sonnet-2026-12-14"
+      }
     }
   },
   "approval": {
     "autoMerge": false,
     "mergeMethod": "squash",
     "auditRate": 0.2,
-    "escalateRisk": [
-      "high"
-    ],
+    "escalateRisk": ["high"],
     "escalatePaths": [
       "**/migrations/**",
       "**/billing/**",
@@ -56,66 +47,58 @@
     "mode": "fail",
     "maxDiffLines": 800,
     "maxNewFileLines": 500,
-    "ignorePaths": [
-      "factory/lib/core.mjs",
-      "factory/lib/core/**",
-      "bench/**"
-    ],
+    "ignorePaths": ["factory/lib/core.mjs", "factory/lib/core/**", "bench/**"],
     "rules": [
       {
         "name": "error-text-shown",
         "pattern": "(?:comment|FileSync|\\.push)\\(.*\\be(?:rr)?\\.(?:message|stderr)",
-        "paths": [
-          "factory/**/*.mjs",
-          "evals/**/*.mjs",
-          "bench/**/*.mjs"
-        ],
+        "paths": ["factory/**/*.mjs", "evals/**/*.mjs", "bench/**/*.mjs"],
         "message": "Error text from git or a child process, posted or stored here, can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).",
         "severity": "flag"
       },
       {
         "name": "map-lookup-by-variable",
         "pattern": "\\b[A-Z][A-Z0-9_]{2,}\\[[a-z][A-Za-z0-9_]*\\]",
-        "paths": [
-          "factory/**/*.mjs",
-          "factory/dashboard/**"
-        ],
+        "paths": ["factory/**/*.mjs", "factory/dashboard/**"],
         "message": "A constant map indexed by a variable key. If the key comes from job.json, a CLI flag or a label, check Object.hasOwn(MAP, key) first so constructor, toString or __proto__ do not hit an inherited member (lesson L7).",
         "severity": "flag"
       },
       {
         "name": "agent-text-refusal-examples",
         "pattern": "(?:refuses|holds)[^.]*(?:e\\.g\\.|such as|for example|including)",
-        "paths": [
-          ".claude/agents/*.md",
-          ".claude/skills/factory/SKILL.md"
-        ],
+        "paths": [".claude/agents/*.md", ".claude/skills/factory/SKILL.md"],
         "message": "Agent text that says what a reader refuses or holds must list the full set from the core.mjs constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).",
         "severity": "flag"
       }
     ],
-    "generated": ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "**/*.lock", "**/*.snap", "**/dist/**", "**/*.min.*", "bench/SCORECARD.md", "bench/scorecard.json", "evals/cases/**"]
+    "generated": [
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "**/*.lock",
+      "**/*.snap",
+      "**/dist/**",
+      "**/*.min.*",
+      "bench/SCORECARD.md",
+      "bench/scorecard.json",
+      "evals/cases/**"
+    ]
   },
   "collect": {
     "label": "factory:triage",
     "autoQueue": false,
     "maxPerRun": 5,
     "sources": [
-      {
-        "type": "inbox",
-        "dir": "factory/inbox"
-      },
-      {
-        "type": "gardener",
-        "keep": [
-          "bench/cases/**"
-        ]
-      }
+      { "type": "inbox", "dir": "factory/inbox" },
+      { "type": "gardener", "keep": ["bench/cases/**"] }
     ]
   },
   "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
   "records": { "enabled": true },
-  "budget": { "job": { "default": { "low": 25, "medium": 50, "high": 100 } }, "instance": { "day": 500, "month": 5000 } },
+  "budget": {
+    "job": { "default": { "low": 25, "medium": 50, "high": 100 } },
+    "instance": { "day": 500, "month": 5000 }
+  },
   "skills": {
     "autoInstall": true,
     "installer": "npx -y skills add",
@@ -175,26 +158,20 @@
     ]
   },
   "probes": {
-    "throwClaims": ["never throw", "does not throw", "doesn't throw", "must not throw", "cannot throw", "nothing throws", "without throwing"],
+    "throwClaims": [
+      "never throw",
+      "does not throw",
+      "doesn't throw",
+      "must not throw",
+      "cannot throw",
+      "nothing throws",
+      "without throwing"
+    ],
     "docAnchors": ["job.mjs", "decideLoopStall", "decideFastLane"],
     "knownGaps": "factory/DESIGN.md"
   },
   "pricing": {},
-  "dashboard": {
-    "port": 4317
-  },
-  "memory": {
-    "maxLessonsInBrief": 40,
-    "promoteAfter": 3,
-    "sampleCleanJobs": 0.1,
-    "retroBatch": 10
-  },
-  "tracker": {
-    "commandPrefix": "/factory",
-    "trusted": [
-      "OWNER",
-      "MEMBER",
-      "COLLABORATOR"
-    ]
-  }
+  "dashboard": { "port": 4317 },
+  "memory": { "maxLessonsInBrief": 40, "promoteAfter": 3, "sampleCleanJobs": 0.1, "retroBatch": 10 },
+  "tracker": { "commandPrefix": "/factory", "trusted": ["OWNER", "MEMBER", "COLLABORATOR"] }
 }

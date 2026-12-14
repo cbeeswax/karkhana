@@ -6,74 +6,314 @@
 <title>Software Factory</title>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: #f5f6f8; --panel: #ffffff; --line: #dfe3ea; --text: #1b2330; --muted: #5d6878;
-    --accent: #2f5fd0; --pass: #1f7a4a; --pass-bg: #e2f4ea; --fail: #b3421d; --fail-bg: #fbe7df;
-    --wait: #5d6878; --wait-bg: #eceff4; --human: #8a5a00; --human-bg: #fdf0cf;
+    color-scheme: light;
+    --bg: #f4f5f7; --surface: #ffffff; --surface-2: #f8f9fb; --line: #e3e6eb; --line-strong: #cfd4dc;
+    --text: #191c21; --muted: #5f6774; --faint: #8b93a0; --accent: #2563c9; --accent-bg: #e8effb;
+    --series-1: #257de0; --series-1-soft: #c9ddf6;
+    --good: #12773d; --good-bg: #e3f3e9; --warn: #8a5a00; --warn-bg: #fdf1d3; --bad: #b42318; --bad-bg: #fde7e4;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .06);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12161d; --panel: #1b212b; --line: #2c3542; --text: #e6eaf1; --muted: #9aa6b8;
-      --accent: #8fb0ff; --pass: #7fd6a4; --pass-bg: #173626; --fail: #ffab8c; --fail-bg: #43231a;
-      --wait: #9aa6b8; --wait-bg: #262e3a; --human: #ffd27a; --human-bg: #3d3014;
+      color-scheme: dark;
+      --bg: #0f1115; --surface: #171a20; --surface-2: #1d2128; --line: #2a2f38; --line-strong: #3a414d;
+      --text: #eceef2; --muted: #a2a9b5; --faint: #7b8391; --accent: #7ba7f2; --accent-bg: #1c2a42;
+      --series-1: #338ced; --series-1-soft: #24364f;
+      --good: #5fcf8a; --good-bg: #16301f; --warn: #f2c160; --warn-bg: #352a12; --bad: #ff8a7a; --bad-bg: #3d1d19;
+      --shadow: none;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
-  h1 { font-size: 17px; margin: 0; }
-  .stat { color: var(--muted); } .stat b { color: var(--text); font-variant-numeric: tabular-nums; }
-  main { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 12px; padding: 16px 20px; overflow-x: auto; align-items: start; }
-  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-height: 120px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Top bar and navigation */
+  .topbar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .topbar-inner { max-width: 1440px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 28px; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; white-space: nowrap; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; }
+  nav { display: flex; gap: 2px; height: 100%; overflow-x: auto; }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--muted); cursor: pointer; font-weight: 500; white-space: nowrap; }
+  nav button:hover { color: var(--text); }
+  nav button[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+  .live { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .live.down .dot { background: var(--bad); }
+
+  main { max-width: 1440px; margin: 0 auto; padding: 24px; }
+  .view[hidden] { display: none; }
+  .page-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+  .page-head h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .page-head p { margin: 2px 0 0; color: var(--muted); }
+
+  /* Panels and grids */
+  .grid { display: grid; gap: 16px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+  .two { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 980px) { .two, .halves { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); min-width: 0; }
+  .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px 0; }
+  .panel-head h2 { font-size: 14px; margin: 0; font-weight: 600; }
+  .panel-head .sub { color: var(--muted); font-size: 12.5px; }
+  .panel-body { padding: 12px 18px 16px; }
+  .stack { display: grid; gap: 16px; margin-top: 16px; }
+
+  /* KPI tiles */
+  .kpi { padding: 16px 18px; }
+  button.panel, button.step { text-align: left; cursor: pointer; width: 100%; display: flex; flex-direction: column; justify-content: flex-start; }
+  button.step { align-items: center; }
+  button.step { text-align: center; }
+  button.panel:hover, button.step:hover { border-color: var(--accent); }
+  .kpi .label { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .kpi .value { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .foot { display: flex; gap: 8px; align-items: center; margin-top: 4px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+  .delta { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .delta.up { color: var(--good); } .delta.down { color: var(--bad); } .delta.flat { color: var(--muted); }
+  .meter { height: 6px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; overflow: hidden; margin-top: 10px; }
+  .meter > span { display: block; height: 100%; background: var(--series-1); border-radius: 99px; }
+  .meter.warn > span { background: var(--warn); } .meter.stop > span { background: var(--bad); }
+
+  /* Badges and status */
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .badge.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .badge.info { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+
+  /* Lists */
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows li { border-top: 1px solid var(--line); }
+  .rows li:first-child { border-top: 0; }
+  .row-btn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; text-align: left; background: none; border: 0; padding: 10px 0; cursor: pointer; }
+  .row-btn:hover .row-title { color: var(--accent); }
+  .row-title { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-meta { color: var(--muted); font-size: 12.5px; grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .empty { color: var(--muted); padding: 18px 0; text-align: center; }
+  .empty strong { display: block; color: var(--text); font-weight: 600; }
+
+  /* Pipeline flow */
+  .flow { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
+  .flow .step { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px; text-align: center; }
+  .flow .step b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .flow .step span { color: var(--muted); font-size: 11.5px; }
+  .flow .step.busy { border-color: var(--series-1); background: var(--accent-bg); }
+  @media (max-width: 760px) { .flow { grid-template-columns: repeat(3, 1fr); } }
+
+  /* Charts */
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: 200px; overflow: visible; }
+  .chart .grid-line { stroke: var(--line); stroke-width: 1; }
+  .chart .axis-text { fill: var(--faint); font-size: 11px; }
+  .chart .bar { fill: var(--series-1); }
+  .chart .hit { fill: transparent; cursor: default; }
+  .chart .hit:hover + .bar, .chart .bar.on { fill: var(--accent); }
+  details.table-view { margin-top: 8px; font-size: 12.5px; }
+  details.table-view summary { color: var(--muted); cursor: pointer; }
+  .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--text); color: var(--bg); padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+  .tip[hidden] { display: none; }
+
+  /* Horizontal bars */
+  .hbars { display: grid; gap: 8px; }
+  .hbar { display: grid; grid-template-columns: 140px minmax(0, 1fr) 90px; gap: 10px; align-items: center; font-size: 13px; }
+  .hbars.wide .hbar { grid-template-columns: minmax(160px, 360px) minmax(0, 1fr) 90px; }
+  .hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .hbar .track { height: 10px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+  .hbar .fill { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .val { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Tables */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .input, select.input { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 10px; min-height: 34px; }
+  .input:focus, select.input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .search { flex: 1 1 240px; max-width: 360px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-2); position: sticky; top: 0; }
+  th button { background: none; border: 0; padding: 0; cursor: pointer; font-weight: 600; color: inherit; }
+  th[aria-sort] button::after { content: " ↓"; } th[aria-sort="ascending"] button::after { content: " ↑"; }
+  td.right, th.right { text-align: right; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--surface-2); }
+  td.title-cell { max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+  .table-foot { padding: 10px 18px; color: var(--muted); font-size: 12.5px; }
+
+  /* Pipeline board */
+  .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; align-items: start; padding-bottom: 8px; }
+  .col { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; min-height: 120px; }
   .col h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
-  .col.human h2 { color: var(--human); }
+  .col.human h2 { color: var(--warn); }
   .cards { padding: 8px; display: grid; gap: 8px; }
-  .card { text-align: left; width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; cursor: pointer; }
+  .card { text-align: left; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; cursor: pointer; box-shadow: var(--shadow); }
   .card:hover, .card:focus-visible { border-color: var(--accent); outline: none; }
   .card .title { font-weight: 600; overflow-wrap: anywhere; }
   .meta { color: var(--muted); font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--wait-bg); color: var(--wait); }
-  .chip.pass { background: var(--pass-bg); color: var(--pass); } .chip.fail { background: var(--fail-bg); color: var(--fail); }
-  .chip.human { background: var(--human-bg); color: var(--human); }
-  .reason { margin-top: 6px; font-size: 12px; color: var(--human); overflow-wrap: anywhere; }
-  .empty { color: var(--muted); font-size: 12px; padding: 4px; }
-  dialog { width: min(920px, 94vw); max-height: 88vh; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; }
-  dialog::backdrop { background: rgba(0,0,0,.45); }
-  .dhead { display: flex; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  .dhead h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
-  .summary { margin: 0; padding: 8px 16px; color: var(--muted); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+  .chip.pass { background: var(--good-bg); color: var(--good); border-color: transparent; } .chip.fail { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .chip.human { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .reason { margin-top: 6px; font-size: 12px; color: var(--warn); overflow-wrap: anywhere; }
+  .switch { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); cursor: pointer; }
+
+  /* Quality facts */
+  .facts { display: grid; gap: 0; }
+  .facts .stat { display: block; padding: 9px 0; border-top: 1px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
+  .facts .stat:first-child { border-top: 0; }
+  .facts .stat:empty { display: none; }
+  .facts .stat b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* Settings */
+  .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+  @media (max-width: 520px) { .settings { grid-template-columns: 1fr; } }
+  .field { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 4px 16px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
+  .field:first-child { border-top: 0; }
+  .field label { font-weight: 550; }
+  .field .help { grid-column: 1; color: var(--muted); font-size: 12px; }
+  .field .control { grid-column: 2; grid-row: 1 / span 2; }
+  .field .control .input { width: 100%; }
+  .field.changed label::after { content: " • changed"; color: var(--accent); font-weight: 500; font-size: 12px; }
+  .field textarea { width: 100%; min-height: 80px; resize: vertical; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 7px; padding: 6px 10px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; }
+  .field.wide { grid-template-columns: 1fr; } .field.wide .control { grid-column: 1; grid-row: auto; }
+  .checks { display: flex; gap: 12px; flex-wrap: wrap; }
+  .toggle { position: relative; width: 40px; height: 22px; display: inline-block; }
+  .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .toggle span { position: absolute; inset: 0; background: var(--line-strong); border-radius: 99px; cursor: pointer; transition: background .15s; }
+  .toggle span::before { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; background: #fff; border-radius: 50%; transition: transform .15s; }
+  .toggle input:checked + span { background: var(--accent); } .toggle input:checked + span::before { transform: translateX(18px); }
+  .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .savebar { position: sticky; bottom: 0; margin-top: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; display: flex; gap: 12px; align-items: center; box-shadow: 0 -2px 12px rgba(16,24,40,.08); }
+  .savebar .msg { flex: 1; color: var(--muted); }
+  .btn { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 7px; padding: 7px 14px; cursor: pointer; font-weight: 550; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .notice { border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--line); background: var(--surface); }
+  .notice.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .notice.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .notice.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
+  .notice ul { margin: 4px 0 0; padding-left: 18px; }
+  .raw { width: 100%; min-height: 420px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 12px; resize: vertical; }
+
+  /* Job dialog */
+  dialog { width: min(1040px, 95vw); max-height: 90vh; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); padding: 0; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(10,12,16,.5); }
+  .dhead { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .dhead h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .summary { margin: 0; padding: 8px 20px; color: var(--muted); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; background: var(--surface-2); }
   .summary:empty { display: none; }
-  .dbody { display: grid; grid-template-columns: minmax(260px, 1fr) 1.4fr; min-height: 300px; }
-  .timeline { border-right: 1px solid var(--line); margin: 0; padding: 8px; list-style: none; display: grid; gap: 6px; align-content: start; overflow: auto; max-height: 68vh; }
-  .timeline li { padding: 6px 8px; border-left: 3px solid var(--line); overflow-wrap: anywhere; }
+  .dbody { display: grid; grid-template-columns: minmax(280px, 1fr) 1.5fr; min-height: 320px; }
+  .timeline { border-right: 1px solid var(--line); margin: 0; padding: 10px; list-style: none; display: grid; gap: 6px; align-content: start; overflow: auto; max-height: 70vh; }
+  .timeline li { padding: 6px 10px; border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; }
   .timeline .head { font-weight: 600; font-variant-numeric: tabular-nums; }
   .timeline .line { color: var(--muted); font-size: 12px; }
   .timeline .files { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
-  .timeline button, .close { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; text-align: left; cursor: pointer; }
+  .timeline button, .close { background: none; border: 1px solid transparent; border-radius: 5px; padding: 5px 8px; text-align: left; cursor: pointer; }
   .timeline button { font-size: 12px; padding: 2px 6px; color: var(--accent); }
-  .timeline button[aria-current="true"] { background: var(--wait-bg); border-color: var(--line); }
-  .close { border-color: var(--line); }
-  pre { margin: 0; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 ui-monospace, Consolas, monospace; overflow: auto; max-height: 68vh; }
-  a { color: var(--accent); }
-  @media (max-width: 640px) { .dbody { grid-template-columns: 1fr; } .timeline { border-right: 0; border-bottom: 1px solid var(--line); } }
+  .timeline button[aria-current="true"] { background: var(--accent-bg); border-color: var(--line); }
+  .close { border-color: var(--line-strong); }
+  pre { margin: 0; padding: 14px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.55 ui-monospace, Consolas, monospace; overflow: auto; max-height: 70vh; }
+  @media (max-width: 680px) { .dbody { grid-template-columns: 1fr; } .timeline { border-right: 0; border-bottom: 1px solid var(--line); } .hbar { grid-template-columns: 90px minmax(0,1fr) 70px; } .field { grid-template-columns: 1fr; } .field .control { grid-column: 1; grid-row: auto; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Software Factory</h1>
-  <span class="stat" id="s-running"></span>
-  <span class="stat" id="s-merged"></span>
-  <span class="stat" id="s-rework"></span>
-  <span class="stat" id="s-sloppy"></span>
-  <span class="stat" id="s-sloppy-months"></span>
-  <span class="stat" id="s-growth"></span>
-  <span class="stat" id="s-cost"></span>
-  <span class="stat" id="s-updated"></span>
-  <span class="stat" id="s-by-stage"></span>
-  <span class="stat" id="s-by-model"></span>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand"><span class="logo" aria-hidden="true">SF</span>Software Factory</div>
+    <nav aria-label="Dashboard pages">
+      <button data-view="overview">Overview</button>
+      <button data-view="pipeline">Pipeline</button>
+      <button data-view="jobs">Jobs</button>
+      <button data-view="costs">Costs</button>
+      <button data-view="quality">Quality</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="live" id="live" role="status"><span class="dot" aria-hidden="true"></span><span id="s-updated">Loading…</span></div>
+  </div>
 </header>
-<main id="board"></main>
+
+<main>
+  <!-- Overview: the executive summary. Every number links to the page that explains it. -->
+  <section class="view" id="view-overview" aria-labelledby="h-overview">
+    <div class="page-head"><div><h1 id="h-overview">Overview</h1><p id="o-period">The last 30 days against the 30 before them.</p></div></div>
+    <div class="grid kpis" id="o-kpis"></div>
+    <div class="grid two">
+      <div class="panel"><div class="panel-head"><h2>Shipped per week</h2><span class="sub">merged jobs, last 12 weeks</span></div><div class="panel-body"><div class="chart" id="o-throughput"></div></div></div>
+      <div class="panel"><div class="panel-head"><h2>Needs your attention</h2><span class="sub" id="o-attention-count"></span></div><div class="panel-body"><ul class="rows" id="o-attention"></ul></div></div>
+    </div>
+    <div class="stack">
+      <div class="panel"><div class="panel-head"><h2>In progress</h2><span class="sub" id="s-running"></span></div><div class="panel-body"><div class="flow" id="o-flow"></div></div></div>
+      <div class="grid two">
+        <div class="panel"><div class="panel-head"><h2>Spend per week</h2><span class="sub">recorded usage, at standard rates</span></div><div class="panel-body"><div class="chart" id="o-spend"></div></div></div>
+        <div class="panel"><div class="panel-head"><h2>Recently shipped</h2><span class="sub" id="s-merged"></span></div><div class="panel-body"><ul class="rows" id="o-recent"></ul></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pipeline: every job by stage. -->
+  <section class="view" id="view-pipeline" aria-labelledby="h-pipeline" hidden>
+    <div class="page-head"><div><h1 id="h-pipeline">Pipeline</h1><p>Every job by its stage. Pick one to see its timeline and files.</p></div>
+      <label class="switch"><input type="checkbox" id="p-finished"> Show finished jobs</label></div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <!-- Jobs: every job in one searchable, sortable table. -->
+  <section class="view" id="view-jobs" aria-labelledby="h-jobs" hidden>
+    <div class="page-head"><div><h1 id="h-jobs">Jobs</h1><p>Search, filter and sort every job the factory has run.</p></div></div>
+    <div class="panel">
+      <div class="toolbar">
+        <input class="input search" id="j-search" type="search" placeholder="Search by title or id" aria-label="Search jobs">
+        <select class="input" id="j-stage" aria-label="Filter by stage"><option value="">All stages</option></select>
+        <select class="input" id="j-type" aria-label="Filter by type"><option value="">All types</option></select>
+        <select class="input" id="j-risk" aria-label="Filter by risk"><option value="">All risks</option><option>low</option><option>medium</option><option>high</option></select>
+      </div>
+      <div class="table-wrap"><table><thead id="j-head"></thead><tbody id="j-body"></tbody></table></div>
+      <div class="table-foot" id="j-foot"></div>
+    </div>
+  </section>
+
+  <!-- Costs: where the money goes. -->
+  <section class="view" id="view-costs" aria-labelledby="h-costs" hidden>
+    <div class="page-head"><div><h1 id="h-costs">Costs</h1><p id="s-cost"></p></div></div>
+    <div class="grid kpis" id="c-kpis"></div>
+    <div class="grid halves">
+      <div class="panel"><div class="panel-head"><h2>By stage</h2><span class="sub">all jobs</span></div><div class="panel-body"><div class="hbars" id="c-stage"></div><p class="meta" id="s-by-stage"></p></div></div>
+      <div class="panel"><div class="panel-head"><h2>By model</h2><span class="sub">all jobs</span></div><div class="panel-body"><div class="hbars" id="c-model"></div><p class="meta" id="s-by-model"></p></div></div>
+    </div>
+    <div class="stack"><div class="panel"><div class="panel-head"><h2>Costliest jobs</h2><span class="sub">top 10</span></div><div class="panel-body"><div class="hbars wide" id="c-top"></div></div></div></div>
+  </section>
+
+  <!-- Quality: how often work comes back, and why. -->
+  <section class="view" id="view-quality" aria-labelledby="h-quality" hidden>
+    <div class="page-head"><div><h1 id="h-quality">Quality</h1><p>How often work is sent back, and by whom.</p></div></div>
+    <div class="grid kpis" id="q-kpis"></div>
+    <div class="grid halves">
+      <div class="panel"><div class="panel-head"><h2>Reviewer fails</h2><span class="sub">all jobs</span></div><div class="panel-body"><div class="hbars" id="q-reviewers"></div></div></div>
+      <div class="panel"><div class="panel-head"><h2>Spec gaps per round</h2><span class="sub">mean gaps the spec check found</span></div><div class="panel-body"><div class="hbars" id="q-gaps"></div></div></div>
+    </div>
+    <div class="stack"><div class="panel"><div class="panel-head"><h2>Detail</h2></div><div class="panel-body facts">
+      <span class="stat" id="s-rework"></span>
+      <span class="stat" id="s-sloppy"></span>
+      <span class="stat" id="s-sloppy-months"></span>
+      <span class="stat" id="s-growth"></span>
+    </div></div></div>
+  </section>
+
+  <!-- Settings: the factory's config, as a form and as JSON. -->
+  <section class="view" id="view-settings" aria-labelledby="h-settings" hidden>
+    <div class="page-head"><div><h1 id="h-settings">Settings</h1><p>Saved to <code>factory/factory.config.json</code>. The next factory command uses them; commit the file to share them.</p></div>
+      <label class="switch"><input type="checkbox" id="cfg-raw-toggle"> Edit as JSON</label></div>
+    <div id="cfg-notices"></div>
+    <div class="settings" id="cfg-form"></div>
+    <div id="cfg-raw" hidden><textarea class="raw" id="cfg-raw-text" spellcheck="false" aria-label="Config file as JSON"></textarea></div>
+    <div class="savebar" id="cfg-bar"><span class="msg" id="cfg-msg">No changes.</span><button class="btn" id="cfg-discard" disabled>Discard</button><button class="btn primary" id="cfg-save" disabled>Save changes</button></div>
+  </section>
+</main>
+
+<div class="tip" id="tip" hidden></div>
+
 <dialog id="dlg">
   <div class="dhead"><h3 id="d-title"></h3><button class="close" id="d-close">Close</button></div>
   <p class="summary" id="d-summary"></p>
@@ -81,7 +321,10 @@
 </dialog>
 <script>
 const COLUMNS = [['intake','Intake'],['decompose','Split'],['design','Design'],['spec','Spec'],['grill','Spec check'],['build','Build'],['gate','Gate'],['review','Review'],['approve','Approve'],['needs-human','Needs human'],['merged','Merged'],['rejected','Rejected'],['split','Split into tickets']];
+const FINISHED = ['merged', 'rejected', 'split'];
+const STAGE_LABEL = Object.fromEntries(COLUMNS);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const $ = (id) => document.getElementById(id);
 // Token and cost formats match `job.mjs status`. Costs are at standard rates; legacy tokens are never priced into them.
 const tokens = (n) => n < 1000 ? String(n) : n < 1e6 ? Math.round(n / 1000) + 'k' : (n / 1e6).toFixed(1) + 'M';
 // A bucket's cost. Unpriced tokens beside a priced part are named, so a partial total never reads as complete:
@@ -95,6 +338,15 @@ const money = (b, withCount) => {
 const spent = (buckets) => Object.entries(buckets).filter(([, b]) => b.messages > 0).map(([name, b]) => name + ' ' + money(b)).join(', ');
 const dur = (ms) => { const s = Math.round(ms / 1000); if (s < 60) return s + 's'; const m = Math.floor(s / 60); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; };
 const dlg = document.getElementById('dlg');
+
+// Headline formats: dollars short above $1,000, shares as whole percents, and an em dash for "no data".
+const NONE = '—';
+const usd = (n) => n === null || !Number.isFinite(n) ? NONE : n >= 1000 ? '$' + (n / 1000).toFixed(1) + 'k' : '$' + n.toFixed(n >= 100 ? 0 : 2);
+const pct = (x) => x === null || !Number.isFinite(x) ? NONE : Math.round(x * 100) + '%';
+const ago = (iso) => { const ms = Date.now() - Date.parse(iso); return Number.isFinite(ms) ? dur(Math.max(0, ms)) + ' ago' : ''; };
+const jobCost = (j) => j.usage && j.usage.cost !== null ? j.usage.cost : null;
+const jobTime = (j) => Object.values(j.durations || {}).reduce((a, b) => a + b, 0);
+const openLink = (id) => { location.hash = 'job=' + encodeURIComponent(id); };
 
 function card(job) {
   const c = el('button', 'card');
@@ -293,32 +545,269 @@ function growthTrend(growth) {
   }
 }
 
-async function refresh() {
+// ---------------------------------------------------------------- views
+
+let view = 'overview';
+let last = null;
+function showView(name) {
+  if (!document.getElementById('view-' + name)) name = 'overview';
+  view = name;
+  try { localStorage.setItem('factory.view', name); } catch {}
+  for (const b of document.querySelectorAll('nav button')) {
+    if (b.dataset.view === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'view-' + name;
+  if (name === 'settings') loadConfig();
+  if (last) render(last);
+}
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => showView(b.dataset.view));
+
+// ---------------------------------------------------------------- charts
+
+const tip = $('tip');
+const showTip = (e, lines) => { tip.replaceChildren(...lines.map((l, i) => i ? el('div', '', l) : el('strong', '', l))); tip.hidden = false; moveTip(e); };
+const moveTip = (e) => { const r = tip.getBoundingClientRect(); tip.style.left = Math.min(innerWidth - r.width - 8, e.clientX + 12) + 'px'; tip.style.top = Math.max(8, e.clientY - r.height - 10) + 'px'; };
+const hideTip = () => { tip.hidden = true; };
+const svg = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; };
+
+// Vertical bars, one series: rows of { label, value, tip: [lines] }. A light grid, four ticks, rounded tops, a hover
+// tooltip on a target taller than the bar, and the same numbers as a table under it.
+function barChart(box, rows, format) {
+  const width = Math.max(280, box.clientWidth || 600);
+  const height = 200;
+  const pad = { l: 44, r: 8, t: 10, b: 24 };
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  const step = niceStep(max / 4);
+  const top = Math.ceil(max / step) * step;
+  const y = (v) => pad.t + (height - pad.t - pad.b) * (1 - v / top);
+  const s = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': box.dataset.label || 'Chart' });
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    s.append(svg('line', { class: 'grid-line', x1: pad.l, x2: width - pad.r, y1: y(v), y2: y(v) }));
+    const t = svg('text', { class: 'axis-text', x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = format(v, true); s.append(t);
+  }
+  const slot = (width - pad.l - pad.r) / rows.length;
+  const bw = Math.min(36, slot * 0.62);
+  rows.forEach((r, i) => {
+    const x = pad.l + i * slot + (slot - bw) / 2;
+    const h = Math.max(0, y(0) - y(r.value));
+    const hit = svg('rect', { class: 'hit', x: pad.l + i * slot, y: pad.t, width: slot, height: height - pad.t - pad.b });
+    const bar = svg('path', { class: 'bar', d: roundedTop(x, y(0), bw, h) });
+    hit.addEventListener('mouseenter', (e) => { bar.classList.add('on'); showTip(e, r.tip); });
+    hit.addEventListener('mousemove', moveTip);
+    hit.addEventListener('mouseleave', () => { bar.classList.remove('on'); hideTip(); });
+    s.append(hit, bar);
+    if (i % Math.ceil(rows.length / 6) === 0 || i === rows.length - 1) {
+      const t = svg('text', { class: 'axis-text', x: pad.l + i * slot + slot / 2, y: height - 6, 'text-anchor': 'middle' }); t.textContent = r.label; s.append(t);
+    }
+  });
+  const table = el('details', 'table-view'); table.append(el('summary', '', 'Show as table'));
+  const tb = el('table'); const head = el('tr'); head.append(el('th', '', 'Week'), el('th', 'right', box.dataset.label || 'Value')); tb.append(head);
+  for (const r of rows) { const tr = el('tr'); tr.append(el('td', '', r.label), el('td', 'right num', format(r.value))); tb.append(tr); }
+  table.append(tb);
+  box.replaceChildren(s, table);
+}
+const niceStep = (raw) => { const p = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-9))); const n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+const roundedTop = (x, base, w, h) => { if (h <= 0) return ''; const r = Math.min(4, w / 2, h); return `M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + w - r} Q${x + w},${base - h} ${x + w},${base - h + r} V${base} Z`; };
+
+// Horizontal bars as plain HTML: rows of { name, value, text, title?, onClick? }, longest first.
+function hbars(box, rows, emptyText) {
+  if (!rows.length) return box.replaceChildren(el('div', 'empty', emptyText || 'Nothing recorded yet.'));
+  const max = Math.max(...rows.map((r) => r.value), 1e-9);
+  box.replaceChildren(...rows.map((r) => {
+    const row = el(r.onClick ? 'button' : 'div', 'hbar');
+    if (r.onClick) { row.style.cssText = 'background:none;border:0;padding:0;text-align:left;cursor:pointer;width:100%'; row.addEventListener('click', r.onClick); }
+    const name = el('span', 'name', r.name); name.title = r.title || r.name;
+    const track = el('span', 'track'); const fill = el('span', 'fill'); fill.style.width = (100 * r.value / max).toFixed(1) + '%'; fill.style.display = 'block'; track.append(fill);
+    row.append(name, track, el('span', 'val', r.text));
+    return row;
+  }));
+}
+
+// ---------------------------------------------------------------- overview
+
+function kpi(label, value, foot, opts = {}) {
+  const tile = el(opts.onClick ? 'button' : 'div', 'panel kpi');
+  if (opts.onClick) { tile.style.cssText = 'text-align:left;cursor:pointer'; tile.addEventListener('click', opts.onClick); }
+  tile.append(el('div', 'label', label), el('div', 'value', value));
+  const f = el('div', 'foot');
+  for (const part of foot) if (part) f.append(part);
+  tile.append(f);
+  if (opts.meter) { const m = el('div', 'meter ' + (opts.meter.state || '')); const s = el('span'); s.style.width = Math.min(100, opts.meter.share * 100).toFixed(1) + '%'; m.append(s); m.setAttribute('role', 'meter'); m.setAttribute('aria-valuenow', Math.round(opts.meter.share * 100)); m.setAttribute('aria-valuemin', 0); m.setAttribute('aria-valuemax', 100); tile.append(m); }
+  return tile;
+}
+// The change from the earlier window as a coloured arrow and a word, never colour alone. `better` says which way is good.
+function delta(now, before, better = 'up', fmt = (d) => (d > 0 ? '+' : '') + d) {
+  if (now === null || before === null || !Number.isFinite(now) || !Number.isFinite(before)) return el('span', 'delta flat', 'no earlier data');
+  const d = now - before;
+  if (Math.abs(d) < 1e-9) return el('span', 'delta flat', '→ no change');
+  const good = (d > 0) === (better === 'up');
+  return el('span', 'delta ' + (good ? 'up' : 'down'), (d > 0 ? '▲ ' : '▼ ') + fmt(d));
+}
+const muted = (t) => el('span', '', t);
+
+function renderOverview(s) {
+  const sum = s.summary;
+  const c = sum.current, p = sum.previous;
+  $('o-period').textContent = 'The last ' + sum.days + ' days against the ' + sum.days + ' before them. ' + sum.totals.jobs + ' jobs in all, ' + sum.totals.merged + ' merged.';
+  const month = sum.budget.month;
+  const tiles = [
+    kpi('Shipped', String(c.merged), [delta(c.merged, p.merged), muted('vs ' + p.merged + ' before')], { onClick: () => showView('jobs') }),
+    kpi('Success rate', pct(c.successRate), [delta(c.successRate, p.successRate, 'up', (d) => (d > 0 ? '+' : '') + Math.round(d * 100) + ' pts'), muted(c.merged + ' merged, ' + c.rejected + ' rejected')]),
+    kpi('Right first time', pct(c.firstPass), [delta(c.firstPass, p.firstPass, 'up', (d) => (d > 0 ? '+' : '') + Math.round(d * 100) + ' pts'), muted('no rework, no gate failure')], { onClick: () => showView('quality') }),
+    kpi('Merged without a person', pct(c.autonomy), [delta(c.autonomy, p.autonomy, 'up', (d) => (d > 0 ? '+' : '') + Math.round(d * 100) + ' pts')]),
+    kpi('Median time to ship', c.cycleMs === null ? NONE : dur(c.cycleMs), [delta(c.cycleMs, p.cycleMs, 'down', (d) => (d > 0 ? '+' : '-') + dur(Math.abs(d))), muted('created to merged')]),
+    kpi('Cost per shipped job', usd(c.costPerMerge), [delta(c.costPerMerge, p.costPerMerge, 'down', (d) => (d > 0 ? '+' : '-') + usd(Math.abs(d))), muted('median')], { onClick: () => showView('costs') }),
+    kpi('Spend this month', usd(month.spent), [month.cap ? muted('of ' + usd(month.cap) + ' budget') : muted('no monthly budget set'), month.state === 'warn' ? el('span', 'badge warn', '⚠ near budget') : month.state === 'stop' ? el('span', 'badge bad', '■ budget spent') : null],
+      { onClick: () => showView('costs'), meter: month.cap ? { share: month.spent / month.cap, state: month.state } : null }),
+  ];
+  $('o-kpis').replaceChildren(...tiles);
+
+  // Attention: what waits on a person, oldest first.
+  $('o-attention-count').textContent = sum.attention.length ? sum.attention.length + ' waiting' : '';
+  $('o-attention').replaceChildren(...(sum.attention.length ? sum.attention.map((a) => {
+    const li = el('li'); const b = el('button', 'row-btn');
+    b.append(el('span', 'row-title', a.title || a.id), el('span', 'badge warn', '● ' + (a.waitingFor || 'blocked')));
+    b.append(el('span', 'row-meta', [a.ageMs === null ? '' : 'waiting ' + dur(a.ageMs), a.reason || ''].filter(Boolean).join(' · ')));
+    b.addEventListener('click', () => openLink(a.id)); li.append(b); return li;
+  }) : [(() => { const li = el('li', 'empty'); li.append(el('strong', '', '✓ Nothing is waiting on you')); li.append(el('span', '', 'Jobs that need a decision show up here.')); return li; })()]));
+
+  // In progress: a flow of the active stages.
+  const running = s.jobs.filter((j) => !['merged', 'rejected', 'split', 'needs-human'].includes(j.stage)).length;
+  $('s-running').textContent = running + ' running of ' + s.concurrency + ' slots';
+  $('o-flow').replaceChildren(...Object.entries(sum.inFlight).map(([stage, n]) => {
+    const st = el('button', 'step' + (n ? ' busy' : '')); st.style.cursor = 'pointer';
+    st.append(el('b', '', String(n)), el('span', '', STAGE_LABEL[stage] || stage));
+    st.addEventListener('click', () => showView('pipeline')); return st;
+  }));
+
+  const weekLabel = (w) => new Date(w + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const tp = $('o-throughput'); tp.dataset.label = 'Merged';
+  barChart(tp, sum.weeks.map((w) => ({ label: weekLabel(w.week), value: w.merged, tip: ['Week of ' + weekLabel(w.week), w.merged + ' merged', w.rejected + ' rejected', w.started + ' started'] })), (v) => String(Math.round(v)));
+  const sp = $('o-spend'); sp.dataset.label = 'Spend';
+  barChart(sp, sum.weeks.map((w) => ({ label: weekLabel(w.week), value: w.spend, tip: ['Week of ' + weekLabel(w.week), usd(w.spend) + ' spent'] })), (v, axis) => axis ? usd(v).replace('.00', '') : usd(v));
+
+  set('s-merged', 'Merged', s.stats.merged + ' (' + s.stats.autoMerged + ' auto, ' + s.stats.humanMerged + ' human)');
+  $('o-recent').replaceChildren(...(sum.recent.length ? sum.recent.map((r) => {
+    const li = el('li'); const b = el('button', 'row-btn');
+    b.append(el('span', 'row-title', r.title || r.id), el('span', 'badge ' + (r.mergedBy === 'human' ? 'info' : 'good'), r.mergedBy === 'human' ? 'approved by a person' : '✓ auto-merged'));
+    b.append(el('span', 'row-meta', [ago(r.at), usd(r.cost)].join(' · ')));
+    b.addEventListener('click', () => openLink(r.id)); li.append(b); return li;
+  }) : [el('li', 'empty', 'Nothing merged yet.')]));
+}
+
+// ---------------------------------------------------------------- pipeline
+
+function renderPipeline(s) {
+  const all = $('p-finished').checked;
+  $('board').replaceChildren(...COLUMNS.filter(([stage]) => all || !FINISHED.includes(stage)).map(([stage, label]) => {
+    const jobs = s.jobs.filter((j) => j.stage === stage);
+    const col = el('section', 'col' + (stage === 'needs-human' ? ' human' : ''));
+    const h = el('h2'); h.append(el('span', '', label), el('span', '', String(jobs.length))); col.append(h);
+    const cards = el('div', 'cards');
+    if (jobs.length) jobs.forEach((j) => cards.append(card(j))); else cards.append(el('div', 'empty', 'Nothing here'));
+    col.append(cards);
+    return col;
+  }));
+}
+$('p-finished').addEventListener('change', () => last && renderPipeline(last));
+
+// ---------------------------------------------------------------- jobs table
+
+const JOB_COLUMNS = [
+  ['title', 'Job', (j) => (j.issue ? '#' + j.issue + ' ' : '') + j.title],
+  ['stage', 'Stage', (j) => STAGE_LABEL[j.stage] || j.stage],
+  ['type', 'Type', (j) => j.type || NONE],
+  ['risk', 'Risk', (j) => j.risk || NONE],
+  ['round', 'Rounds', (j) => j.round ?? 0, 'right'],
+  ['cost', 'Cost', (j) => jobCost(j), 'right', (v) => v === null ? NONE : usd(v)],
+  ['time', 'Time', (j) => jobTime(j), 'right', (v) => dur(v)],
+  ['created', 'Created', (j) => j.createdAt || '', '', (v) => v ? v.slice(0, 10) : NONE],
+];
+let sortKey = 'created', sortDir = -1;
+function renderJobs(s) {
+  for (const [id, key] of [['j-stage', 'stage'], ['j-type', 'type']]) {
+    const sel = $(id); const have = new Set([...sel.options].map((o) => o.value));
+    for (const v of [...new Set(s.jobs.map((j) => j[key]).filter(Boolean))].sort()) if (!have.has(v)) { const o = el('option', '', key === 'stage' ? STAGE_LABEL[v] || v : v); o.value = v; sel.append(o); }
+  }
+  const head = el('tr');
+  for (const [key, label, , align] of JOB_COLUMNS) {
+    const th = el('th', align || ''); const b = el('button', '', label);
+    if (key === sortKey) th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending');
+    b.addEventListener('click', () => { sortDir = key === sortKey ? -sortDir : (key === 'title' || key === 'stage' ? 1 : -1); sortKey = key; renderJobs(last); });
+    th.append(b); head.append(th);
+  }
+  $('j-head').replaceChildren(head);
+  const q = $('j-search').value.trim().toLowerCase();
+  const stage = $('j-stage').value, type = $('j-type').value, risk = $('j-risk').value;
+  const col = JOB_COLUMNS.find((c) => c[0] === sortKey);
+  const rows = s.jobs.filter((j) => (!q || (j.title + ' ' + j.id).toLowerCase().includes(q)) && (!stage || j.stage === stage) && (!type || j.type === type) && (!risk || j.risk === risk))
+    .sort((a, b) => { const x = col[2](a), y = col[2](b); return (x === null) - (y === null) || (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  $('j-body').replaceChildren(...rows.slice(0, 500).map((j) => {
+    const tr = el('tr'); tr.tabIndex = 0;
+    for (const [key, , get, align, fmt] of JOB_COLUMNS) {
+      const v = get(j);
+      const td = el('td', (align || '') + (key === 'title' ? ' title-cell' : '') + (align === 'right' ? ' num' : ''));
+      if (key === 'stage') td.append(el('span', 'badge ' + (j.stage === 'merged' ? 'good' : j.stage === 'rejected' ? 'bad' : j.stage === 'needs-human' ? 'warn' : FINISHED.includes(j.stage) ? '' : 'info'), String(v)));
+      else td.textContent = fmt ? fmt(v) : String(v);
+      if (key === 'title') td.title = j.title;
+      tr.append(td);
+    }
+    tr.addEventListener('click', () => openLink(j.id));
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') openLink(j.id); });
+    return tr;
+  }));
+  $('j-foot').textContent = rows.length + ' of ' + s.jobs.length + ' jobs' + (rows.length > 500 ? ' (first 500 shown)' : '');
+}
+for (const id of ['j-search', 'j-stage', 'j-type', 'j-risk']) $(id).addEventListener('input', () => last && renderJobs(last));
+
+// ---------------------------------------------------------------- costs
+
+function renderCosts(s) {
+  const usage = s.stats.usage;
+  const perLine = s.stats.costPerChangedLine === null ? '' : ' · ~$' + s.stats.costPerChangedLine.toFixed(3) + ' per changed line';
+  $('s-cost').textContent = usage.total.cost === null ? 'Nothing priced yet.' : 'Cost ' + money(usage.total, true) + ' at standard rates' + perLine + '.';
+  const b = s.summary.budget;
+  const meter = (p) => p.cap ? { share: p.spent / p.cap, state: p.state } : null;
+  $('c-kpis').replaceChildren(
+    kpi('Spend, last ' + s.summary.days + ' days', usd(s.summary.current.spend), [delta(s.summary.current.spend, s.summary.previous.spend, 'down', (d) => (d > 0 ? '+' : '-') + usd(Math.abs(d)))]),
+    kpi('Today', usd(b.day.spent), [muted(b.day.cap ? 'of ' + usd(b.day.cap) + ' daily budget' : 'no daily budget set')], { meter: meter(b.day) }),
+    kpi('This month', usd(b.month.spent), [muted(b.month.cap ? 'of ' + usd(b.month.cap) + ' monthly budget' : 'no monthly budget set')], { meter: meter(b.month) }),
+    kpi('Per changed line', s.stats.costPerChangedLine === null ? NONE : '$' + s.stats.costPerChangedLine.toFixed(3), [muted('merged jobs')]),
+  );
+  const buckets = (o) => Object.entries(o).filter(([, x]) => x.cost !== null && x.cost > 0).sort((a, b2) => b2[1].cost - a[1].cost)
+    .map(([name, x]) => ({ name: name === 'grill' ? 'spec check' : name, value: x.cost, text: usd(x.cost) }));
+  hbars($('c-stage'), buckets(usage.byStage));
+  hbars($('c-model'), buckets(usage.byModel));
+  setOrClear('s-by-stage', 'With unpriced parts:', /unpriced/.test(spent(usage.byStage)) ? spent(usage.byStage) : '');
+  setOrClear('s-by-model', 'With unpriced parts:', /unpriced/.test(spent(usage.byModel)) ? spent(usage.byModel) : '');
+  hbars($('c-top'), s.jobs.filter((j) => jobCost(j)).sort((a, b2) => jobCost(b2) - jobCost(a)).slice(0, 10)
+    .map((j) => ({ name: j.title, title: j.id, value: jobCost(j), text: usd(jobCost(j)), onClick: () => openLink(j.id) })));
+}
+
+// ---------------------------------------------------------------- quality
+
+function renderQuality(s) {
+  const st = s.stats;
+  const finished = st.merged + st.rejected;
+  $('q-kpis').replaceChildren(
+    kpi('Right first time', pct(s.summary.current.firstPass), [muted('merged in the last ' + s.summary.days + ' days')]),
+    kpi('Rework rounds', String(st.reworkRounds), [muted(finished ? (st.reworkRounds / finished).toFixed(2) + ' per finished job' : '')]),
+    kpi('Gate failures', String(st.gateFailures), [muted(finished ? (st.gateFailures / finished).toFixed(2) + ' per finished job' : '')]),
+    kpi('Rejected', String(st.rejected), [muted(finished ? pct(st.rejected / finished) + ' of finished jobs' : '')]),
+  );
+  hbars($('q-reviewers'), Object.entries(st.reviewerFails || {}).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, value: n, text: String(n) })), 'No reviewer has failed a job.');
+  const rounds = (st.gapsPerSpecRound && Array.isArray(st.gapsPerSpecRound.byRound)) ? st.gapsPerSpecRound.byRound : [];
+  hbars($('q-gaps'), rounds.slice(0, 5).map((r) => ({ name: 'Round ' + r.round, value: r.meanFound, text: r.meanFound.toFixed(1) + ' (' + r.rounds + ')' , title: r.rounds + ' spec checks' })), 'No spec checks recorded.');
+  renderQualityFacts(s);
+}
+
+// The detail lines. A stat with nothing to show is left empty.
+const set = (id, label, value) => { const e = document.getElementById(id); e.replaceChildren(document.createTextNode(label + ' '), el('b', '', value)); };
+const setOrClear = (id, label, value) => value ? set(id, label, value) : document.getElementById(id).replaceChildren();
+function renderQualityFacts(s) {
   try {
-    const s = await (await fetch('/api/state')).json();
-    const board = document.getElementById('board');
-    board.replaceChildren(...COLUMNS.map(([stage, label]) => {
-      const jobs = s.jobs.filter((j) => j.stage === stage);
-      const col = el('section', 'col' + (stage === 'needs-human' ? ' human' : ''));
-      const h = el('h2'); h.append(el('span', '', label), el('span', '', String(jobs.length))); col.append(h);
-      const cards = el('div', 'cards');
-      if (jobs.length) jobs.forEach((j) => cards.append(card(j))); else cards.append(el('div', 'empty', 'Nothing here'));
-      col.append(cards);
-      return col;
-    }));
-    const running = s.jobs.filter((j) => !['merged', 'rejected', 'split', 'needs-human'].includes(j.stage)).length;
-    const set = (id, label, value) => { const e = document.getElementById(id); e.replaceChildren(document.createTextNode(label + ' '), el('b', '', value)); };
-    set('s-running', 'Running', running + ' of ' + s.concurrency);
-    set('s-merged', 'Merged', s.stats.merged + ' (' + s.stats.autoMerged + ' auto, ' + s.stats.humanMerged + ' human)');
     set('s-rework', 'Rework rounds', String(s.stats.reworkRounds) + ', gate failures ' + s.stats.gateFailures);
-    set('s-updated', 'Updated', new Date().toLocaleTimeString());
-    // A stat with nothing to show is left empty.
-    const setOrClear = (id, label, value) => value ? set(id, label, value) : document.getElementById(id).replaceChildren();
-    const usage = s.stats.usage;
-    const perLine = s.stats.costPerChangedLine === null ? '' : ' · ~$' + s.stats.costPerChangedLine.toFixed(3) + ' per changed line';
-    setOrClear('s-cost', 'Cost', usage.total.cost === null ? '' : money(usage.total, true) + ' at standard rates' + perLine);
-    setOrClear('s-by-stage', 'By stage', spent(usage.byStage));
-    setOrClear('s-by-model', 'By model', spent(usage.byModel));
     // Sloppy work per stage: shown once any stage has an occurrence.
     const sloppy = s.stats.sloppyWork ? Object.entries(s.stats.sloppyWork.byStage) : [];
     const sloppyStage = ([name, x]) => (name === 'grill' ? 'spec check' : name) + ' ' + x.occurrences + ' in ' + x.visits + ' visits (' + Math.round(x.rate * 100) + '%)';
@@ -327,12 +816,160 @@ async function refresh() {
     const growth = growthTrend(s.stats.growth);
     setOrClear('s-growth', 'Growth', growth.text);
     document.getElementById('s-growth').title = growth.title;
+  } catch {
+    // One stat it cannot read leaves the others as they were.
+  }
+}
+
+// ---------------------------------------------------------------- settings
+
+let config = null;
+let draft = {};
+const groupsOf = (settings) => [...new Set(settings.map((x) => x.group))];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+async function loadConfig() {
+  try {
+    const res = await fetch('/api/config');
+    config = await res.json();
+    draft = {};
+    renderSettings();
+  } catch {
+    $('cfg-notices').replaceChildren(el('div', 'notice bad', 'Dashboard server is not responding'));
+  }
+}
+
+function control(x) {
+  const value = Object.hasOwn(draft, x.path) ? draft[x.path] : x.value;
+  // The last save's notice stays until the next edit.
+  const change = (v) => { saveResult = null; if (same(v, x.value)) delete draft[x.path]; else draft[x.path] = v; renderSettings(x.path); };
+  const id = 'cfg-' + x.path.replace(/\./g, '-');
+  let c;
+  if (x.kind === 'bool') {
+    c = el('label', 'toggle'); const i = el('input'); i.type = 'checkbox'; i.id = id; i.checked = value === true; i.setAttribute('role', 'switch');
+    i.addEventListener('change', () => change(i.checked)); c.append(i, el('span'));
+  } else if (x.kind === 'select') {
+    c = el('select', 'input'); c.id = id;
+    for (const o of x.options) { const opt = el('option', '', o); opt.value = o; c.append(opt); }
+    c.value = value; c.addEventListener('change', () => change(c.value));
+  } else if (x.kind === 'list' && x.options) {
+    c = el('div', 'checks'); c.id = id;
+    for (const o of x.options) {
+      const l = el('label', 'switch'); const i = el('input'); i.type = 'checkbox'; i.checked = Array.isArray(value) && value.includes(o);
+      i.addEventListener('change', () => change(x.options.filter((opt, k) => c.querySelectorAll('input')[k].checked))); l.append(i, document.createTextNode(o)); c.append(l);
+    }
+  } else if (x.kind === 'list') {
+    c = el('textarea'); c.id = id; c.value = (Array.isArray(value) ? value : []).join('\n'); c.spellcheck = false;
+    c.addEventListener('change', () => change(c.value.split('\n').map((v) => v.trim()).filter(Boolean)));
+  } else {
+    c = el('input', 'input'); c.id = id;
+    if (x.kind === 'model') { c.setAttribute('list', 'cfg-models'); }
+    if (['int', 'number', 'money'].includes(x.kind)) {
+      c.type = 'number'; c.inputMode = 'decimal';
+      if (x.min !== undefined) c.min = x.min; if (x.max !== undefined) c.max = x.max; c.step = x.step || (x.kind === 'int' ? 1 : 'any');
+      if (x.nullable) c.placeholder = 'No cap';
+      c.value = value === null || value === undefined ? '' : String(value);
+      c.addEventListener('change', () => change(c.value.trim() === '' ? (x.nullable ? null : NaN) : Number(c.value)));
+    } else {
+      c.value = value ?? '';
+      c.addEventListener('change', () => change(c.value.trim()));
+    }
+  }
+  if (!config.writable) for (const i of [c, ...c.querySelectorAll('input,select,textarea')]) i.disabled = true;
+  return c;
+}
+
+function renderSettings(focusPath) {
+  if (!config) return;
+  const notices = [];
+  if (!config.writable) notices.push(el('div', 'notice warn', 'Read-only: this dashboard can be reached from other machines, so it does not save settings. Edit factory/factory.config.json instead.'));
+  if (config.error) notices.push(el('div', 'notice bad', config.error));
+  if (config.problems.length) { const n = el('div', 'notice bad', 'The config file has problems to fix before it can be saved:'); const ul = el('ul'); config.problems.forEach((p) => ul.append(el('li', '', p))); n.append(ul); notices.push(n); }
+  if (saveResult) notices.push(saveResult);
+  $('cfg-notices').replaceChildren(...notices);
+
+  const raw = $('cfg-raw-toggle').checked;
+  $('cfg-form').hidden = raw; $('cfg-raw').hidden = !raw;
+  if (raw) { if ($('cfg-raw-text').dataset.version !== config.version) { $('cfg-raw-text').value = config.text; $('cfg-raw-text').dataset.version = config.version; } $('cfg-raw-text').readOnly = !config.writable; }
+  else {
+    const list = el('datalist'); list.id = 'cfg-models'; ['fable', 'opus', 'sonnet', 'haiku'].forEach((m) => { const o = el('option'); o.value = m; list.append(o); });
+    $('cfg-form').replaceChildren(list, ...groupsOf(config.settings).map((g) => {
+      const panel = el('div', 'panel'); const head = el('div', 'panel-head'); head.append(el('h2', '', g)); panel.append(head);
+      const body = el('div', 'panel-body');
+      for (const x of config.settings.filter((y) => y.group === g)) {
+        const f = el('div', 'field' + (Object.hasOwn(draft, x.path) ? ' changed' : '') + (x.kind === 'list' && !x.options ? ' wide' : ''));
+        const label = el('label', '', x.label); label.htmlFor = 'cfg-' + x.path.replace(/\./g, '-');
+        const ctl = el('div', 'control'); ctl.append(control(x));
+        f.append(label, ctl, el('div', 'help', x.help + (x.own ? '' : ' (default)')));
+        body.append(f);
+      }
+      panel.append(body); return panel;
+    }));
+    if (focusPath) document.getElementById('cfg-' + focusPath.replace(/\./g, '-'))?.focus();
+  }
+  const n = Object.keys(draft).length;
+  const rawChanged = raw && $('cfg-raw-text').value !== config.text;
+  $('cfg-msg').textContent = !config.writable ? 'Read-only.' : raw ? (rawChanged ? 'The JSON has unsaved changes.' : 'No changes.') : n ? n + ' unsaved change' + (n === 1 ? '' : 's') + '.' : 'No changes.';
+  $('cfg-save').disabled = !config.writable || (raw ? !rawChanged : !n);
+  $('cfg-discard').disabled = raw ? !rawChanged : !n;
+}
+
+let saveResult = null;
+async function saveConfig() {
+  const raw = $('cfg-raw-toggle').checked;
+  const body = raw ? { version: config.version, raw: $('cfg-raw-text').value } : { version: config.version, changes: draft };
+  $('cfg-save').disabled = true;
+  try {
+    const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await res.json();
+    if (res.ok) {
+      config = out; draft = {}; $('cfg-raw-text').dataset.version = '';
+      saveResult = el('div', 'notice good', '✓ Saved. The next factory command uses the new settings.');
+      refresh();
+    } else {
+      saveResult = el('div', 'notice bad', 'Not saved:'); const ul = el('ul'); (out.problems || ['Unknown error']).forEach((p) => ul.append(el('li', '', p))); saveResult.append(ul);
+    }
+  } catch {
+    saveResult = el('div', 'notice bad', 'Not saved: dashboard server is not responding');
+  }
+  renderSettings();
+}
+$('cfg-save').addEventListener('click', saveConfig);
+$('cfg-discard').addEventListener('click', () => { draft = {}; $('cfg-raw-text').value = config.text; saveResult = null; renderSettings(); });
+$('cfg-raw-toggle').addEventListener('change', () => { saveResult = null; renderSettings(); });
+$('cfg-raw-text').addEventListener('input', () => renderSettings());
+addEventListener('beforeunload', (e) => { if (Object.keys(draft).length) e.preventDefault(); });
+
+// ---------------------------------------------------------------- refresh
+
+function render(s) {
+  if (view === 'overview') renderOverview(s);
+  if (view === 'pipeline') renderPipeline(s);
+  if (view === 'jobs') renderJobs(s);
+  if (view === 'costs') renderCosts(s);
+  if (view === 'quality') renderQuality(s);
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/state')).json();
+    last = s;
+    // The page being read is redrawn; a table's scroll and the settings form are left alone.
+    render(s);
+    $('live').classList.remove('down');
+    $('s-updated').textContent = 'Live · updated ' + new Date().toLocaleTimeString();
   } catch (e) {
+    $('live').classList.add('down');
     document.getElementById('s-updated').textContent = 'Dashboard server is not responding';
   }
 }
+addEventListener('resize', () => { if (last && view === 'overview') renderOverview(last); });
+// ?view=<page> opens a page directly, so a link can point at it; otherwise the page last shown.
+let saved = new URLSearchParams(location.search).get('view');
+try { saved = saved || localStorage.getItem('factory.view') || 'overview'; } catch {}
+showView(saved);
 refresh();
-setInterval(refresh, 3000);
+setInterval(refresh, 5000);
 </script>
 </body>
 </html>

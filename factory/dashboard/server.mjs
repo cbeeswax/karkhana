@@ -1,18 +1,27 @@
 #!/usr/bin/env node
-// A read-only local dashboard over factory/jobs. It never changes job state.
+// The local dashboard over factory/jobs. It never changes job state. The one thing it writes is the factory's config
+// file, from the Settings page, and only when it listens on this machine alone (see configWritable).
 //   node factory/dashboard/server.mjs [port]   (all digits; 0 asks the system for a free port)
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  DASHBOARD_SETTINGS,
+  applySettings,
   computeStats,
+  dashboardSummary,
+  formatConfig,
   growthRules,
   jobTimeline,
+  settingValue,
+  settingsProblems,
   stageDurations,
   summarizeUsage,
 } from '../lib/core.mjs';
 import {
+  ROOT,
   jobDir,
   jobFiles,
   listJobs,
@@ -20,24 +29,109 @@ import {
 } from '../lib/env.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const cfg = loadConfig();
+const CONFIG_FILE = join(ROOT, 'factory', 'factory.config.json');
+const MAX_BODY = 256 * 1024;
+let cfg = loadConfig();
 const port = /^[0-9]+$/.test(process.argv[2] ?? '') ? Number(process.argv[2]) : cfg.dashboard.port;
+// Loopback unless FACTORY_DASHBOARD_HOST says otherwise (serve.mjs in a container sets it to serve.host).
+const host = process.env.FACTORY_DASHBOARD_HOST || '127.0.0.1';
+const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
+// Settings are saved only by a server no other machine can reach; a shared one shows them read-only.
+const configWritable = LOOPBACK.includes(host);
 
 function state() {
   const jobs = listJobs();
   return {
     concurrency: cfg.concurrency,
     stats: computeStats(jobs, cfg.pricing, growthRules(cfg.growth)),
+    summary: dashboardSummary(jobs, cfg),
     jobs: jobs.map((j) => ({ ...j, files: jobFiles(j.id), durations: stageDurations(j), usage: summarizeUsage(j.usage, cfg.pricing).total })),
   };
 }
 
-const server = createServer((req, res) => {
+/** The config file as the Settings page reads it. `version` is the hash of its text, sent back with a save. */
+function configState() {
+  const text = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, 'utf8') : '{}\n';
+  let own = null;
+  let error = null;
+  try { own = JSON.parse(text); } catch (e) { error = `The config file is not valid JSON: ${e.message.slice(0, 200)}`; }
+  return {
+    path: 'factory/factory.config.json',
+    text,
+    version: createHash('sha256').update(text).digest('hex'),
+    writable: configWritable,
+    error,
+    problems: own === null ? [] : settingsProblems(own),
+    settings: DASHBOARD_SETTINGS.map((s) => ({ ...s, value: settingValue(own ?? {}, s.path), own: own !== null && s.path.split('.').reduce((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined), own) !== undefined })),
+  };
+}
+
+/**
+ * Why this request may not change the config, or null. A page on another site can make a browser send requests to
+ * 127.0.0.1: the Host check stops DNS rebinding, the Origin check stops cross-site posts, and requiring a JSON body
+ * means a plain form cannot send one without a preflight this server never answers.
+ */
+function refuseWrite(req) {
+  if (!configWritable) return 'Settings are read-only on a dashboard other machines can reach. Edit factory/factory.config.json instead.';
+  const hostHeader = String(req.headers.host ?? '');
+  const name = hostHeader.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  if (!LOOPBACK.includes(name)) return 'Refused: the request did not come to this machine\'s own address.';
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== `http://${hostHeader}`) return 'Refused: the request came from another site.';
+  if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return 'Refused: the request must send JSON.';
+  return null;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const parts = [];
+    req.on('data', (d) => {
+      size += d.length;
+      if (size > MAX_BODY) { reject(new Error('too large')); req.destroy(); } else parts.push(d);
+    });
+    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/** Saves `{ version, changes }` (form fields) or `{ version, raw }` (the whole file as JSON text). */
+async function saveConfig(req) {
+  const refused = refuseWrite(req);
+  if (refused) return [403, { problems: [refused] }];
+  let body;
+  try { body = JSON.parse(await readBody(req)); } catch { return [400, { problems: ['The request was not readable JSON of at most 256 KB.'] }]; }
+  const current = configState();
+  if (body?.version !== current.version) return [409, { problems: ['The config file changed since this page read it. Reload the page and make the change again.'] }];
+  let next;
+  if (typeof body.raw === 'string') {
+    try { next = JSON.parse(body.raw); } catch (e) { return [422, { problems: [`Not valid JSON: ${e.message.slice(0, 200)}`] }]; }
+  } else {
+    if (current.error) return [422, { problems: [current.error] }];
+    const applied = applySettings(JSON.parse(current.text), body.changes);
+    if (applied.problems.length) return [422, { problems: applied.problems }];
+    next = applied.cfg;
+  }
+  const problems = settingsProblems(next);
+  if (problems.length) return [422, { problems }];
+  // A temporary file renamed into place, so a reader never sees half a file.
+  const tmp = `${CONFIG_FILE}.${process.pid}.tmp`;
+  writeFileSync(tmp, formatConfig(next));
+  renameSync(tmp, CONFIG_FILE);
+  cfg = loadConfig();
+  return [200, configState()];
+}
+
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
+  const json = (code, body) => send(code, 'application/json', JSON.stringify(body));
   try {
+    if (url.pathname === '/api/config' && req.method === 'POST') return json(...(await saveConfig(req)));
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'Method not allowed');
     if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', readFileSync(join(here, 'index.html')));
     if (url.pathname === '/api/state') return send(200, 'application/json', JSON.stringify(state()));
+    if (url.pathname === '/api/config') return json(200, configState());
     if (url.pathname === '/api/file') {
       const id = url.searchParams.get('job');
       const name = url.searchParams.get('name');
@@ -59,6 +153,4 @@ const server = createServer((req, res) => {
   }
 });
 
-// Loopback unless FACTORY_DASHBOARD_HOST says otherwise (serve.mjs in a container sets it to serve.host).
-const host = process.env.FACTORY_DASHBOARD_HOST || '127.0.0.1';
 server.listen(port, host, () => console.log(`Factory dashboard: http://${host}:${server.address().port}`));

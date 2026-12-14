@@ -461,6 +461,15 @@ export {
   jobBudget,
 } from './core/budget.mjs';
 export {
+  CONFIG_KEYS_BEYOND_DEFAULTS,
+  DASHBOARD_SETTINGS,
+  applySettings,
+  dashboardSummary,
+  formatConfig,
+  settingValue,
+  settingsProblems,
+} from './core/dashboard.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';

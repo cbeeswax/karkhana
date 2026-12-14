@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CONFIG,
+  formatConfig,
   growthRules,
   growthStats,
   jobTimeline,
@@ -64,4 +65,43 @@ test('the dashboard serves one job\'s timeline at /api/timeline and leaves /api/
   assert.deepEqual(growth, growthStats([TL1], growthRules(undefined)), 'stats.growth comes from the config\'s growth rules (#110 AC21)');
   assert.deepEqual(growth, { merged: 1, measured: 0, estimated: 0, added: 0, removed: 0, net: 0, netPerJob: null, over: [], repo: { first: null, last: null },
     byMonth: [{ month: '2026-12', merged: 1, measured: 0, net: 0, netPerJob: null, repoLines: null, repoDelta: null, outsideNet: null }], undated: 0, dropped: 0 });
+});
+
+test('the dashboard saves settings to the config file only from this machine, only as JSON, and only over the version it read', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'factory-dashboard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'factory', 'jobs'), { recursive: true });
+  const file = join(root, 'factory', 'factory.config.json');
+  writeFileSync(file, '{"concurrency": 2, "approval": {"autoMerge": false}}\n');
+
+  const port = await startServer(t, root);
+  const base = `http://127.0.0.1:${port}`;
+  const read = async () => (await fetch(`${base}/api/config`)).json();
+  const post = async (body, headers = {}) => {
+    const res = await fetch(`${base}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+
+  const first = await read();
+  assert.equal(first.writable, true);
+  assert.deepEqual(first.problems, []);
+  const setting = (cfg, path) => cfg.settings.find((s) => s.path === path);
+  assert.deepEqual([setting(first, 'concurrency').value, setting(first, 'concurrency').own, setting(first, 'maxRounds').own], [2, true, false]);
+
+  assert.equal((await post({ version: first.version, changes: { concurrency: 4 } }, { Origin: 'http://evil.test' })).status, 403);
+  assert.equal((await post('concurrency=4', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 403);
+  assert.equal((await post({ version: 'stale', changes: { concurrency: 4 } })).status, 409);
+  assert.deepEqual(await post({ version: first.version, changes: { concurrency: 99 } }), { status: 422, body: { problems: ['Jobs at once must be from 1 to 20.'] } });
+  assert.deepEqual(await post({ version: first.version, raw: '{"concurency": 1}' }), { status: 422, body: { problems: ['Unknown setting "concurency".'] } });
+  assert.equal((await post({ version: first.version, raw: '{' })).status, 422);
+  assert.equal(readFileSync(file, 'utf8'), '{"concurrency": 2, "approval": {"autoMerge": false}}\n', 'no refused request wrote the file');
+
+  const saved = await post({ version: first.version, changes: { concurrency: 4, 'approval.autoMerge': true, 'budget.instance.day': 50 } });
+  assert.equal(saved.status, 200);
+  const want = { concurrency: 4, approval: { autoMerge: true }, budget: { instance: { day: 50 } } };
+  assert.equal(readFileSync(file, 'utf8'), formatConfig(want));
+  assert.equal(setting(saved.body, 'concurrency').value, 4);
+  assert.equal((await post({ version: first.version, changes: { concurrency: 5 } })).status, 409, 'the old version no longer saves');
+  const state = JSON.parse(await (await fetch(`${base}/api/state`)).text());
+  assert.deepEqual([state.concurrency, state.summary.budget.day.cap], [4, 50], 'the server reads the saved config at once');
 });
