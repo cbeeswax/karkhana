@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -10195,6 +10195,41 @@ test('team: a job one instance shares is listed by another, which can adopt it w
     assert.deepEqual(JSON.parse(b.job('team', '--json').out).map((r) => [r.instance, r.here]), [['bob-desk', true]]);
     assert.match(b.job('adopt', id).out, /is already here/);
   } finally { a.cleanup(); b.cleanup(); }
+});
+
+test('serve: the service runs a pass, answers health, and wakes only for a webhook carrying the secret (#137)', async () => {
+  const r = makeRepo();
+  const secret = ['webhook', 'secret', 'for', 'tests'].join('-');
+  const serve = resolve(dirname(JOB), 'serve.mjs');
+  const p = spawn(process.execPath, [serve, '--port', '0'], { cwd: r.root, env: commandEnv(r.root, { ...r.env, FACTORY_WEBHOOK_SECRET: secret }) });
+  let out = '';
+  p.stdout.on('data', (c) => { out += c; });
+  p.stderr.on('data', (c) => { out += c; });
+  const until = async (re) => { for (let i = 0; i < 600 && !re.test(out); i++) await new Promise((d) => setTimeout(d, 100)); assert.match(out, re); };
+  try {
+    await until(/Pass 1 ended\./);
+    const base = /Factory service: (http:\/\/\S+) /.exec(out)[1];
+    const health = await (await fetch(`${base}/health`)).json();
+    assert.equal(health.passes, 1);
+    assert.deepEqual(health.lastSteps.map((st) => st.name), ['pull', 'collect', 'run']);
+    assert.equal(health.lastSteps.at(-1).code, 0, out);
+    const hook = (headers, body = '{"action":"labeled"}') => fetch(`${base}/webhook`, { method: 'POST', headers, body });
+    let res = await hook({});
+    assert.deepEqual([res.status, (await res.json()).error], [401, 'no signature, GitLab token or bearer token']);
+    res = await hook({ authorization: 'Bearer wrong-secret-value-here' });
+    assert.equal(res.status, 401);
+    const body = '{"action":"labeled"}';
+    const signature = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+    res = await hook({ 'x-hub-signature-256': signature }, body);
+    assert.deepEqual([res.status, (await res.json()).from], [202, 'github']);
+    res = await hook({ 'x-gitlab-token': secret });
+    assert.equal(res.status, 202);
+    assert.equal((await fetch(`${base}/jobs`)).status, 404);
+  } finally {
+    p.kill();
+    await new Promise((d) => (p.exitCode !== null ? d() : p.on('exit', d)));
+    r.cleanup();
+  }
 });
 
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */

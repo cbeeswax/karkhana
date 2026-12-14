@@ -59,4 +59,6 @@ const server = createServer((req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => console.log(`Factory dashboard: http://127.0.0.1:${server.address().port}`));
+// Loopback unless FACTORY_DASHBOARD_HOST says otherwise (serve.mjs in a container sets it to serve.host).
+const host = process.env.FACTORY_DASHBOARD_HOST || '127.0.0.1';
+server.listen(port, host, () => console.log(`Factory dashboard: http://${host}:${server.address().port}`));

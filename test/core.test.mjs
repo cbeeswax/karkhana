@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import {
   ADAPTER_NAMES,
   AUTO_ANSWER_NOTE,
@@ -33,6 +33,7 @@ import {
   MAX_SLOP_RULES,
   MECHANICAL_KINDS,
   MERGE_LOCK_MAX_MS,
+  MIN_PASS_GAP_MS,
   MODEL_SLOTS,
   NOTES_LOCK_MAX_MS,
   NOTES_VERSION,
@@ -230,6 +231,7 @@ import {
   needsRegeneration,
   newErrors,
   nextLocalId,
+  nextPassDelay,
   nextStep,
   nextVersion,
   noteFreshness,
@@ -322,6 +324,7 @@ import {
   scanSecrets,
   scoreEvalAttempt,
   selectLessons,
+  serveConfigProblems,
   setAtlasProse,
   shareDecision,
   sharedPaths,
@@ -366,6 +369,7 @@ import {
   usageRecords,
   validatePrDescription,
   validateTickets,
+  verifyWebhook,
   waitingLessonsFor,
   waitingOnChecks,
   waivedNote,
@@ -22444,8 +22448,8 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   const design = lines('factory/DESIGN.md');
   assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mjs`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mjs`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
   assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mjs`) and never continues, in a git worktree')));
-  const gaps = design.slice(design.indexOf('- **The orchestrator is a session or a command someone starts, not a service.** Triggers are polled when someone runs `/factory run` or `node factory/bin/run.mjs` (or a schedule does), not received as events. A label change on a ticket does not start a run by itself.'));
-  assert.deepEqual(gaps.slice(0, 14).map((l) => l.slice(0, l.indexOf('**', 4) + 2)), ['- **The orchestrator is a session or a command someone starts, not a service.**', '- **A chat session can still advance a job the headless orchestrator is working on.**',
+  const gaps = design.slice(design.indexOf('- **The orchestrator is a service only where `serve.mjs` runs.** Elsewhere triggers are polled when someone runs `/factory run` or `node factory/bin/run.mjs` (or a schedule does), not received as events. Under `serve.mjs` a signed webhook brings the next pass forward, but the event itself is not read: any event means "look now", at most one pass a minute, and each pass reads the whole queue. Its `/health` answers anyone who can reach the port, and with `serve.dashboardPort` the dashboard, which shows every job\'s files, listens on the same host: put both behind the network\'s own access control.'));
+  assert.deepEqual(gaps.slice(0, 14).map((l) => l.slice(0, l.indexOf('**', 4) + 2)), ['- **The orchestrator is a service only where `serve.mjs` runs.**', '- **A chat session can still advance a job the headless orchestrator is working on.**',
     '- **The headless orchestrator knows an outage only by its words.**', '- **A headless agent run is capped by time, not money.**', '- **A hard-killed headless run can leave agents running.**',
     '- **A crashing or failing CLI stops the whole headless run.**', '- **The headless orchestrator runs only the job pipeline.**', '- **Headless usage without a transcript loses detail.**',
     '- **A tracker error while starting a job stops the headless run.**', '- **The headless orchestrator runs only an .exe CLI on Windows.**', '- **A job a person resumes during a headless run waits for the next run.**',
@@ -22608,4 +22612,30 @@ test('team: which job files are shared, which ids a shared ref may name, and the
   ], ['b']);
   assert.deepEqual(rows.map((r) => [r.id, r.stage, r.instance, r.here]), [['c', 'spec', null, false], ['b', 'build', 'b', true], ['bad', null, null, false], ['old', 'merged', 'a', false]]);
   assert.deepEqual(teamConfigProblems({ team: { share: 1 } }), ['team.share must be true or false (it is 1).']);
+});
+
+test('serve: the config check, which webhook calls are genuine, and when the next pass starts (#137)', () => {
+  assert.deepEqual(serveConfigProblems({}), []);
+  assert.deepEqual(serveConfigProblems({ serve: { intervalMinutes: 15, port: 8080, host: '0.0.0.0', collect: false, dashboardPort: 8081 } }), []);
+  assert.deepEqual(serveConfigProblems({ serve: { intervalMinutes: 0, port: 70000, host: 'a b', collect: 'no', dashboardPort: 8080, cron: '*' } }), [
+    'serve.intervalMinutes must be a whole number from 1 to 1440 (it is 0).',
+    'serve.port must be a port number from 1 to 65535 (it is 70000).',
+    'serve.host must be a host name or address, such as 0.0.0.0 in a container (it is "a b").',
+    'serve.collect must be true or false (it is "no").',
+    'serve has an unknown key "cron"; it takes intervalMinutes, port, host, collect and dashboardPort.',
+  ]);
+  assert.deepEqual(serveConfigProblems({ serve: { port: 9000, dashboardPort: 9000 } }), ['serve.port and serve.dashboardPort must differ.']);
+  const secret = 'x'.repeat(24);
+  const body = Buffer.from('{"a":1}');
+  const sig = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+  assert.deepEqual(verifyWebhook({ 'x-hub-signature-256': sig }, body, secret), { ok: true, from: 'github' });
+  assert.deepEqual(verifyWebhook({ 'x-hub-signature-256': sig }, Buffer.from('{"a":2}'), secret), { ok: false, reason: 'the GitHub signature does not match' });
+  assert.deepEqual(verifyWebhook({ 'x-hub-signature-256': 'sha256=short' }, body, secret).ok, false, 'a signature of another length is refused, not thrown on');
+  assert.deepEqual(verifyWebhook({ 'x-gitlab-token': secret }, body, secret), { ok: true, from: 'gitlab' });
+  assert.deepEqual(verifyWebhook({ authorization: `Bearer ${secret}` }, body, secret), { ok: true, from: 'bearer' });
+  assert.deepEqual(verifyWebhook({ authorization: 'Basic abc' }, body, secret), { ok: false, reason: 'no signature, GitLab token or bearer token' });
+  for (const weak of [undefined, '', 'short']) assert.match(verifyWebhook({ authorization: `Bearer ${weak}` }, body, weak).reason, /^the webhook is off/);
+  assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: false }), 600_000 - 1000);
+  assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: true }), MIN_PASS_GAP_MS - 1000);
+  assert.equal(nextPassDelay({ lastStart: 0, now: 700_000, intervalMinutes: 10, woken: false }), 0, 'a pass that ran past the interval starts the next at once');
 });

@@ -395,6 +395,13 @@ export {
   watchErrorTicket,
 } from './core/release.mjs';
 export {
+  MIN_PASS_GAP_MS,
+  SERVE_DEFAULTS,
+  nextPassDelay,
+  serveConfigProblems,
+  verifyWebhook,
+} from './core/serve.mjs';
+export {
   DEFAULT_CLAIM_HOURS,
   SHARE_REF,
   WORK_REF,

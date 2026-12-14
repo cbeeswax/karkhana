@@ -152,6 +152,14 @@ To run the queue with no chat window, start the headless orchestrator: `node fac
 
 To keep it running unattended, run `node factory/bin/run.mjs --watch`: after each pass over the queue it waits 10 minutes and passes again, and it keeps going after an outage that outlasted its waits or a failed job script call; it ends only when you stop it, another run holds the lock, or the CLI cannot run. A rate limit or an outage makes it wait and retry, from 1 minute up to 30, for about five hours. Its retry counts and why it last stopped survive a restart, in `.factory/runner-state.json`, and `queue` shows that last stop under `lastHeadlessRun`. To have it come back after a reboot, start it from your system's scheduler (Task Scheduler, launchd or a systemd unit). Or combine it with your harness's own scheduling, for example `/loop 30m /factory run` in Claude Code or a scheduled `node factory/bin/run.mjs`.
 
+To run the factory as a service with no developer machine, use `node factory/bin/serve.mjs`. Each pass fast-forwards the checkout, runs the collector, then runs the whole queue. Passes come every `serve.intervalMinutes`, and sooner when your tracker or code host calls `POST /webhook` with `FACTORY_WEBHOOK_SECRET`. `GET /health` reports how the last pass went. To run it in a container, use `factory/docker/Dockerfile`:
+
+1. Build it with `docker build -f factory/docker/Dockerfile -t factory .`.
+2. Run it with the repository URL and the service account's `GH_TOKEN` and `ANTHROPIC_API_KEY` as environment variables.
+3. Give it a volume for `/work`, so the checkout, the job records and the memory survive a restart.
+
+The Dockerfile's header has the full command.
+
 ### Other agent CLIs
 
 The headless orchestrator can start agents with another CLI: set `runner.adapter` in `factory/factory.config.json`, and set `models` to model names that CLI accepts. Each adapter was built from its CLI's documentation, not from a run, so try one job with it before you leave it unattended.
