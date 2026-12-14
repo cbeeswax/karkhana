@@ -56,6 +56,7 @@ Everything is in `factory/factory.config.json`.
 | `serve.collect` | `true` | Run the collector at the start of each pass. |
 | `serve.dashboardPort` | none | Also run the dashboard on this port and the service's host. It shows every job's files: keep it behind the network's access control. |
 | `coordinator.url` | none | Where workers (`node factory/bin/worker.mjs`) reach the coordinator (`node factory/bin/coordinator.mjs`); `FACTORY_COORDINATOR_URL` overrides it. Both need `FACTORY_COORDINATOR_TOKEN` (16 characters or more), each worker its own `FACTORY_INSTANCE`, and `team.share` on so a worker can resume another's job. |
+| `coordinator.workers` | none | Each worker by name (`FACTORY_INSTANCE`): `tokenSha256`, the SHA-256 of its own token in hex (it sends the token as `FACTORY_COORDINATOR_TOKEN`), and optionally `stages`, `models` and `labels`: the stages its runs may take, the models its agents may use, and the labels a ticket needs for it to take it. With this set, the shared token is not accepted. |
 | `coordinator.port`, `coordinator.host` | `8090`, `127.0.0.1` | Where the coordinator listens. |
 | `coordinator.leaseSeconds` | `300` | How long a lease lives without a heartbeat (5 to 3600). Workers send one every third of it; a lease that lapses goes to the next worker, which resumes the job. |
 | `coordinator.refreshSeconds` | `60` | How often the coordinator reads the tracker's ready tickets (10 to 3600). |

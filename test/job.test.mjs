@@ -10295,8 +10295,8 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
     const hubProc = start(hub, bin('coordinator.mjs'), ['--port', '0'], {});
     await until(hubProc, /Factory coordinator: (http:\/\/\S+),/);
     const url = /Factory coordinator: (http:\/\/\S+),/.exec(hubProc.out)[1];
-    assert.equal((await fetch(`${url}/status`)).status, 401, 'every request needs the token');
-    const status = async () => (await (await fetch(`${url}/status`, { headers: { authorization: `Bearer ${token}` } })).json()).queue;
+    assert.equal((await fetch(`${url}/status`, { headers: { 'x-factory-worker': 'test' } })).status, 401, 'every request needs the token');
+    const status = async () => (await (await fetch(`${url}/status`, { headers: { authorization: `Bearer ${token}`, 'x-factory-worker': 'test' } })).json()).queue;
     assert.deepEqual((await status()).map((t) => [t.ticket, t.state]), [[7, 'queued']]);
 
     const wa = start(a, bin('worker.mjs'), [], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-a', FACTORY_WORKER_RUN: join(a.root, 'hang.mjs') });
@@ -10322,6 +10322,51 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
     for (const p of procs) if (p.exitCode === null) p.kill('SIGKILL');
     await Promise.all(procs.map(exited));
     for (const r of [hub, a, b]) r.cleanup();
+  }
+});
+
+test('coordinator: each worker proves who it is with its own token, takes only what it may, and every action is audited (#140)', async () => {
+  const tok = (name) => [name, 'token', 'value', 'long'].join('-');
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  const cfg = { tracker: { type: 'fake' }, coordinator: { leaseSeconds: 60, workers: { 'docs-bot': { tokenSha256: sha(tok('docs-bot')), labels: ['docs'] }, builder: { tokenSha256: sha(tok('builder')), stages: ['intake', 'build'], models: ['sonnet'] } } } };
+  const hub = makeRepo(cfg);
+  const w = makeRepo(cfg);
+  const procs = [];
+  const start = (r, file, argv, env) => {
+    const p = spawn(process.execPath, [file, ...argv], { cwd: r.root, env: commandEnv(r.root, { ...r.env, ...env }) });
+    p.out = '';
+    p.stdout.on('data', (c) => { p.out += c; });
+    p.stderr.on('data', (c) => { p.out += c; });
+    procs.push(p);
+    return p;
+  };
+  const exited = (p) => new Promise((d) => (p.exitCode !== null || p.signalCode !== null ? d() : p.on('exit', d)));
+  try {
+    const tickets = { next: 100, tickets: [{ id: 7, title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] }], calls: [] };
+    for (const r of [hub, w]) fakeState(r, tickets);
+    writeFileSync(join(w.root, 'finish.mjs'), `import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, [${JSON.stringify(JOB)}, 'reject', process.argv[2], '--reason', 'finished'], { stdio: 'inherit' });\nconsole.log('allowed', process.env.FACTORY_ALLOWED_STAGES, process.env.FACTORY_ALLOWED_MODELS);\n`);
+    const h = start(hub, resolve(dirname(JOB), 'coordinator.mjs'), ['--port', '0'], {});
+    for (let i = 0; i < 300 && !/Factory coordinator: (http:\/\/\S+),/.test(h.out); i++) await new Promise((d) => setTimeout(d, 100));
+    const url = /Factory coordinator: (http:\/\/\S+),/.exec(h.out)[1];
+    const as = (name, token) => ({ FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: name, FACTORY_COORDINATOR_TOKEN: token, FACTORY_WORKER_RUN: join(w.root, 'finish.mjs') });
+    const once = async (env) => { const p = start(w, resolve(dirname(JOB), 'worker.mjs'), ['--once'], env); await exited(p); return p.out; };
+    assert.match(await once(as('builder', tok('docs-bot'))), /did not answer the lease: the token is not builder's/);
+    assert.match(await once(as('stranger', tok('builder'))), /no worker "stranger" is configured/);
+    assert.match(await once(as('docs-bot', tok('docs-bot'))), /Nothing is queued\./, 'a ticket without the docs label is not offered to docs-bot');
+    const out = await once(as('builder', tok('builder')));
+    assert.match(out, /Leased ticket 7 \(L1\)\./);
+    assert.match(out, /allowed intake,build sonnet/, 'the run gets the worker\'s permissions');
+    const id = /with (\S+) at rejected/.exec(out)[1];
+    const job = w.state(id);
+    assert.ok(job.history.every((e) => e.by === 'builder'), 'every history entry names the worker');
+    const audit = readFileSync(join(hub.root, '.factory', 'coordinator-audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(audit.map((e) => [e.worker, e.action]), [['builder', 'refused'], ['stranger', 'refused'], ['builder', 'lease'], ['builder', 'release']]);
+    assert.equal(audit.at(-1).jobId, id);
+  } finally {
+    for (const p of procs) if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+    await Promise.all(procs.map(exited));
+    hub.cleanup();
+    w.cleanup();
   }
 });
 
@@ -10819,6 +10864,25 @@ test('headless run: an outage past its waits stops the run, and queue says why (
     const q = JSON.parse(r.job('queue').out);
     assert.deepEqual(q.lastHeadlessRun.stopped, res.stopped);
     assert.equal(JSON.parse(readFileSync(join(r.root, '.factory', 'runner-state.json'), 'utf8')).outage, 0, 'the next run starts its waits afresh');
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
+test('headless run: a worker limited by stage or model stops the job at the step it may not take, and its steps name it (#140)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-intake': [{ final: 'RESULT: blocked reason="stop here"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Permitted', '--no-setup');
+    let opts = runOpts(r, s, { only: id });
+    let res = await runFactory({ ...opts, env: { ...opts.env, FACTORY_ALLOWED_STAGES: 'review,approve' } });
+    assert.deepEqual(res.ended, [{ job: id, stage: 'intake', waitingFor: 'worker', reason: 'this worker may not run the intake stage' }]);
+    res = await runFactory({ ...opts, env: { ...opts.env, FACTORY_ALLOWED_MODELS: 'some-other-model' } });
+    assert.match(res.ended[0].reason, /^this worker may not use the model \S+$/);
+    assert.equal(s.calls().filter((c) => c.argv.includes('factory-intake')).length, 0, 'no agent ran');
+    assert.equal(r.state(id).stage, 'intake', 'the job waits for a worker that may take it');
+    opts = runOpts(r, s, { only: id });
+    res = await runFactory({ ...opts, env: { ...opts.env, FACTORY_WORKER: 'worker-b', FACTORY_ALLOWED_STAGES: 'intake' } });
+    assert.deepEqual(res.blocked, [{ job: id, reason: 'stop here' }]);
+    assert.equal(r.state(id).history.at(-1).by, 'worker-b', 'the job record names the worker that moved it');
   } finally { s.cleanup(); r.cleanup(); }
 });
 

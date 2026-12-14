@@ -4,7 +4,9 @@
 // the job runs it sends heartbeats; if the coordinator says the lease is gone, it stops the run, since another worker
 // now owns the ticket. A lease that names a job resumes it: from this checkout, or adopted from the shared refs
 // (team.share), so a job whose worker died goes on here. With nothing queued it asks again every minute; --once asks
-// once and exits. Needs FACTORY_INSTANCE (this worker's name) and FACTORY_COORDINATOR_TOKEN.
+// once and exits. Needs FACTORY_INSTANCE (this worker's name) and FACTORY_COORDINATOR_TOKEN (its own token when the
+// coordinator lists its workers). Its name goes on every job history entry and git commit its runs make (E6.6), and the
+// stages and models the lease permits go to the run, which stops a job at a step this worker may not take.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,12 +43,12 @@ const RUN = process.env.FACTORY_WORKER_RUN || fileURLToPath(new URL('./run.mjs',
 const POLL_MS = 60_000;
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 // Job commands run under the lease: tracker claims are the coordinator's job now (FACTORY_LEASE).
-const env = { ...process.env, FACTORY_ROOT: ROOT, FACTORY_LEASE: '1' };
+const env = { ...process.env, FACTORY_ROOT: ROOT, FACTORY_LEASE: '1', FACTORY_WORKER: worker, GIT_AUTHOR_NAME: `factory (${worker})`, GIT_COMMITTER_NAME: `factory (${worker})` };
 
 /** One call to the coordinator; returns `{ status, body }`, or `{ status: 0, body: { error } }` when it cannot be reached. */
 async function call(path, body) {
   try {
-    const res = await fetch(`${url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ worker, ...body }), signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(`${url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Factory-Worker': worker }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
     return { status: res.status, body: await res.json().catch(() => ({})) };
   } catch (e) {
     return { status: 0, body: { error: e.message } };
@@ -75,7 +77,9 @@ async function work(lease) {
     return true;
   }
   let lost = false;
-  const child = spawn(process.execPath, [RUN, got.id], { cwd: ROOT, env: { ...env, FACTORY_WORKER: worker }, stdio: ['ignore', 'inherit', 'inherit'] });
+  const allowed = lease.permissions ?? {};
+  const runEnv = { ...env, ...(allowed.stages ? { FACTORY_ALLOWED_STAGES: allowed.stages.join(',') } : {}), ...(allowed.models ? { FACTORY_ALLOWED_MODELS: allowed.models.join(',') } : {}) };
+  const child = spawn(process.execPath, [RUN, got.id], { cwd: ROOT, env: runEnv, stdio: ['ignore', 'inherit', 'inherit'] });
   const beat = async () => {
     const r = await call('/heartbeat', { lease: lease.lease, jobId: got.id });
     if (r.status === 409 && !lost) {

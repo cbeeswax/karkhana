@@ -342,13 +342,19 @@ function transition(job, stage, note) {
   }
   if (job.stage !== stage) job.prevStage = job.stage;
   job.stage = stage;
-  job.history.push({ stage, at: new Date().toISOString(), ...(note ? { note } : {}) });
+  job.history.push({ stage, at: new Date().toISOString(), ...(note ? { note } : {}), ...byWorker() });
   // A finished job that went wrong somewhere (mistakes or sloppy work) owes the factory a lesson.
   // A merged job that went cleanly is still sampled now and then, to catch what every agent missed.
   if (TERMINAL.includes(stage)) job.learn = learnOnFinish(job, stage, cfg.memory.sampleCleanJobs);
 }
 
 // ---------------------------------------------------------------- team claims (E6.1)
+
+/** `{ by: <worker> }` when a coordinator's worker runs this command (FACTORY_WORKER, E6.6), so the record names it. */
+function byWorker() {
+  const w = process.env.FACTORY_WORKER;
+  return isInstanceName(w) ? { by: w } : {};
+}
 
 /** This factory's instance name: FACTORY_INSTANCE, or one made once and kept in .factory/instance. */
 function instanceName() {
@@ -1443,7 +1449,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
     id, issue, url, title, source: issue ? 'issue' : 'local', sourceKey: sourceKeyOf(issueText), branch, base, baseRef, worktree,
     stage, prevStage: wait ? 'intake' : null, waitingFor: wait ? wait.waitingFor : null, ...(wait ? { blockedReason: wait.reason } : {}), round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
     type: null, plan: null, mistakes: [], learn: null, verdicts: {}, gateFailures: 0, gateSignatures: [], specSignatures: [], settledSpecRounds: [], specCheckRounds: [], reviewSignatures: [], sloppyWork: [], usage: [], pr: null, attribution: { exemptHead: null }, createdAt: now, updatedAt: now,
-    history: [planned || wait ? { stage, at: now, note: wait ? wait.reason : planned.note } : { stage, at: now }], ...planned?.fields, ...extra,
+    history: [{ ...(planned || wait ? { stage, at: now, note: wait ? wait.reason : planned.note } : { stage, at: now }), ...byWorker() }], ...planned?.fields, ...extra,
     ...(claim ? { claim } : {}),
   };
   if (lessons) {

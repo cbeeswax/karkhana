@@ -20,12 +20,14 @@ import {
   outsideLine,
   outsideTail,
   parseResultLine,
+  permissionsFromEnv,
   readRunnerState,
   runnerLockState,
   spawnErrorDetail,
   stageRun,
   startArgs,
   stepHoldsTask,
+  stepRefusal,
   transientCliError,
   usageArgs,
   withFailure,
@@ -70,6 +72,8 @@ export async function runFactory(options) {
   const { root, jobScript, runner, adapter, signal, force, versionTimeoutMs = 60_000, outageUnitMs = 60_000 } = options;
   const roots = [root, tmpdir(), homedir()];
   const env = { ...options.env, FACTORY_ROOT: root };
+  // The stages and models a coordinator's worker may take (FACTORY_ALLOWED_STAGES, FACTORY_ALLOWED_MODELS); null is any.
+  const permits = permissionsFromEnv(options.env);
   const lockFile = join(root, '.factory', 'runner.lock');
   const ended = [];
   const blocked = [];
@@ -294,6 +298,12 @@ export async function runFactory(options) {
 
   async function worker(id) {
     let blockTaken = false;
+    let modelRefused = null;
+    /** Ends this job's run at a step this worker may not take: the job stays where it is for a worker that may. */
+    const refuse = (jobId, stage, reason) => {
+      log('refused', { job: jobId, stage: line(stage), why: line(reason) });
+      ended.push({ job: jobId, stage, waitingFor: 'worker', reason: line(reason) });
+    };
     /** Blocks the job once per worker; a later block decision is skipped and logged. */
     const block = async (reason, who) => {
       if (blockTaken) return void log('skip', { job: id, who, why: 'the job is already blocked' });
@@ -316,6 +326,8 @@ export async function runFactory(options) {
         // The stage's own CLI and model when runner.stages names them (#126), else the run's CLI and the slot's model.
         const run = stageRun(runner, current.model, current.usageStage);
         const { adapter, version: cliVersion } = clis.get(cliKey(run));
+        const noModel = stepRefusal(permits, { stage: current.stage, model: run.model });
+        if (noModel) { modelRefused = noModel; return; }
         const inv = adapter.invocation({ agent: current.agent, agentFile: join(root, '.claude', 'agents', `${current.agent}.md`), model: run.model, prompt, sessionId: session, permissionMode: runner.permissionMode, maxBudgetUsd: runner.maxBudgetUsd });
         log('agent-start', { job: id, who: current.agent, cli: adapter.name, model: line(run.model), session });
         const proc = await startCli(inv, minutes * 60_000);
@@ -387,6 +399,9 @@ export async function runFactory(options) {
         ended.push({ job: id, stage: step.stage, waitingFor: human ? step.waitingFor ?? null : null, reason: human && typeof step.reason === 'string' ? line(step.reason) : null });
         return;
       }
+      // A coordinator's worker may be limited to some stages (E6.6): the job stops here for a worker that may go on.
+      const refused = stepRefusal(permits, { stage: step.stage });
+      if (refused) return void refuse(id, step.stage, refused);
       if (step.kind === 'command') {
         const name = step.command?.name;
         const r = await jobCall([name, ...(step.command.args ?? [])], id);
@@ -417,6 +432,7 @@ export async function runFactory(options) {
         log('retry', { job: id, who, failures: n, detail: failureText({ kind: 'no-tasks' }) });
       } else await Promise.all(tasks.map((t) => runTask(step, t)));
       if (blockTaken) return;
+      if (modelRefused) return void refuse(id, step.stage, modelRefused);
       step = await readStep(id);
     }
   }

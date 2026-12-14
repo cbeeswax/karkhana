@@ -402,8 +402,12 @@ export {
   expireLeases,
   heartbeat,
   leaseNext,
+  permissionsFromEnv,
   refreshQueue,
   releaseLease,
+  stepRefusal,
+  ticketAllowed,
+  workerAuth,
 } from './core/coordinator.mjs';
 export {
   MIN_PASS_GAP_MS,
