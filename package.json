@@ -1,6 +1,6 @@
 {
   "name": "karkhana",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Karkhana, the software factory for Claude Code: GitHub issues in, reviewed pull requests out.",
   "license": "Unlicense",
   "repository": {
