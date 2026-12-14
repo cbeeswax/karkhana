@@ -1,11 +1,8 @@
-// Jira Cloud (REST v3) behind the tracker interface (hosts.mjs). Each request runs jira-request.mjs as a child process
-// through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
-// for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
+// Jira Cloud (REST v3) behind the tracker interface (hosts.mjs). Requests go through the shared REST client (rest.mjs);
+// FACTORY_JIRA names a Node script that stands in for the request, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
 // from the environment, and no error message repeats either. This adapter reads tickets and their comments and posts
 // comments, sets the factory's labels as Jira labels, reopens through a workflow transition, files and edits tickets
 // (a split's children as sub-tasks of their parent), links a ticket to its pull request and finishes it on merge.
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import {
   adfToText,
   jiraQueries,
@@ -14,10 +11,10 @@ import {
   pickTransition,
 } from './core.mjs';
 import { HostError } from './hosts.mjs';
+import { restClient } from './rest.mjs';
 
 export const JIRA_EMAIL = 'FACTORY_JIRA_EMAIL';
 export const JIRA_TOKEN = 'FACTORY_JIRA_TOKEN';
-const REQUEST = fileURLToPath(new URL('./jira-request.mjs', import.meta.url));
 const PAGE = 100;
 const PAGES_MAX = 50;
 const DETAIL_MAX = 200;
@@ -37,29 +34,7 @@ export function jiraTracker(cfg, env = process.env) {
   const jira = cfg.tracker.jira;
   const base = jira.baseUrl.replace(/\/+$/, '');
   const queries = jiraQueries(jira, cfg.label);
-  const enabled = Boolean(env[JIRA_EMAIL] && env[JIRA_TOKEN]);
-  // Belt and braces: whatever comes back is cleaned of the account before it reaches a message.
-  const secrets = [env[JIRA_EMAIL], env[JIRA_TOKEN]].filter((s) => typeof s === 'string' && s);
-  const clean = (s) => secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), String(s));
-  const fail = (text) => { const msg = clean(text); throw new HostError(msg, msg); };
-
-  /** One request: the parsed body of a 2xx answer, else a HostError naming the method, path and status. */
-  function call(method, path, body) {
-    if (!enabled) fail(`Jira is not set up: set ${JIRA_EMAIL} and ${JIRA_TOKEN} in the environment`);
-    const what = `Jira ${method} ${path}`;
-    let out;
-    try {
-      out = execFileSync(process.execPath, [env.FACTORY_JIRA || REQUEST], { input: JSON.stringify({ method, url: `${base}${path}`, body }), encoding: 'utf8', env, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
-    } catch (e) {
-      fail(`${what} failed: the request did not run (${e.code ?? `exit ${e.status}`})`);
-    }
-    let res;
-    try { res = JSON.parse(out); } catch { fail(`${what} failed: no readable answer`); }
-    if (res && typeof res.error === 'string') fail(`${what} failed: ${res.error}`);
-    if (!res || !Number.isInteger(res.status)) fail(`${what} failed: no readable answer`);
-    if (res.status < 200 || res.status > 299) fail(`${what} failed: HTTP ${res.status}${errorDetail(res.body)}`);
-    return res.body;
-  }
+  const { enabled, call, fail } = restClient({ name: 'Jira', base, env, user: JIRA_EMAIL, token: JIRA_TOKEN, stub: 'FACTORY_JIRA', detail: errorDetail });
 
   /** Every issue a JQL query finds, page by page (the /search/jql endpoint pages by token), up to 50 pages. */
   function search(jql, fields) {

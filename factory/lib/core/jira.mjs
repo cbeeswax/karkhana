@@ -149,7 +149,8 @@ function block(node, depth) {
 /**
  * Does the factory act on this ticket comment ({ author, role })? On Jira, only when the author's account id is in
  * tracker.jira.trusted: Jira has no role a comment carries, so with no list no comment is trusted, and the factory
- * never acts on a stranger's /factory approve. On any other tracker, when tracker.trusted holds the comment's role
+ * never acts on a stranger's /factory approve. On Azure DevOps, likewise, only when the author's user id is in
+ * azure.trusted (compared ignoring case, as Azure prints GUIDs either way). On any other tracker, when tracker.trusted holds the comment's role
  * (GitHub's author association). Never throws.
  */
 export function trustedComment(comment, cfg) {
@@ -157,6 +158,10 @@ export function trustedComment(comment, cfg) {
   if (cfg.tracker.type === 'jira') {
     const list = isPlain(cfg.tracker.jira) ? cfg.tracker.jira.trusted : undefined;
     return Array.isArray(list) && typeof comment.author === 'string' && list.includes(comment.author);
+  }
+  if (cfg.tracker.type === 'azure') {
+    const list = isPlain(cfg.azure) ? cfg.azure.trusted : undefined;
+    return Array.isArray(list) && typeof comment.author === 'string' && list.some((id) => typeof id === 'string' && id.toLowerCase() === comment.author.toLowerCase());
   }
   return Array.isArray(cfg.tracker.trusted) && typeof comment.role === 'string' && cfg.tracker.trusted.includes(comment.role);
 }

@@ -9489,8 +9489,8 @@ const createFrom7 = (r) => {
 
 test('job.mjs stops before any command when the config names an unknown tracker or code host (#129 AC12)', () => {
   for (const [config, line] of [
-    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab (it is "linear").'],
-    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab (it is "bitbucket").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab, azure (it is "linear").'],
+    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab, azure (it is "bitbucket").'],
   ]) {
     const r = makeRepo(config);
     try {
@@ -9848,6 +9848,69 @@ test('gitlab: issue 7 becomes a reviewed merge request through the factory, merg
     assert.equal(s.closed, true, 'resolve closes the issue, since the stub does not act on Closes #7');
     assert.ok(!s.labels.includes('factory:running'));
     assert.ok(s.notes.some((n) => n.includes('merged')), 'the factory commented on the issue');
+    assert.equal(h.log(), '', 'gh was never called');
+  } finally { r.cleanup(); }
+});
+
+// Azure DevOps for a whole job (#132): work item 7 and pull request 5, whose state lives in STUB_AZ_STATE. The pull
+// request's head is the bare origin's factory branch, and completing it succeeds only at that commit.
+const AZURE_FLOW_STUB = `const fs = require('fs');
+const { execFileSync } = require('child_process');
+const file = process.env.STUB_AZ_STATE;
+const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+const req = JSON.parse(fs.readFileSync(0, 'utf8'));
+const path = new URL(req.url).pathname;
+st.log.push(req.method + ' ' + path);
+const tip = execFileSync('git', ['for-each-ref', '--format=%(objectname)', 'refs/heads/factory/'], { cwd: process.env.STUB_AZ_ORIGIN, encoding: 'utf8' }).trim();
+const item = () => ({ id: 7, fields: { 'System.Title': 'Add a', 'System.Description': '<div>Please add a.</div>', 'System.Tags': st.tags.join('; '), 'System.State': st.state, 'System.WorkItemType': 'Task' }, relations: st.relations });
+let body = {};
+if (path.endsWith('/workitemtypes')) body = { value: [{ name: 'Task', states: [{ name: 'To Do', category: 'Proposed' }, { name: 'Done', category: 'Completed' }] }] };
+if (path.endsWith('/workitems/7') && req.method === 'GET') body = item();
+if (path.endsWith('/workitems/7') && req.method === 'PATCH') for (const op of req.body) {
+  if (op.path === '/fields/System.Tags') st.tags = op.value.split(';').map((x) => x.trim()).filter(Boolean);
+  if (op.path === '/fields/System.State') st.state = op.value;
+  if (op.path === '/relations/-') st.relations.push(op.value);
+}
+if (path.endsWith('/comments') && req.method === 'POST') st.comments.push(req.body.text);
+if (path.endsWith('/comments') && req.method === 'GET') body = { comments: [] };
+if (path.endsWith('/wiql')) body = { workItems: [] };
+if (path.endsWith('/pullrequests') && req.method === 'POST') { st.pr = req.body; body = { pullRequestId: 5, repository: { project: { id: 'p-1' } } }; }
+if (path.endsWith('/pullrequests/5') && req.method === 'PATCH' && req.body.status === 'completed') {
+  if (req.body.lastMergeSourceCommit.commitId !== tip) { fs.writeFileSync(file, JSON.stringify(st)); process.stdout.write(JSON.stringify({ status: 409, body: { message: 'TF401192: the source branch moved' } })); process.exit(0); }
+  st.completed = req.body;
+}
+if (path.endsWith('/pullrequests/5') && req.method === 'GET') body = { pullRequestId: 5, status: st.completed ? 'completed' : 'active', mergeStatus: 'succeeded', lastMergeSourceCommit: { commitId: tip }, repository: { project: { id: 'p-1' } }, reviewers: [] };
+if (path.endsWith('/policy/evaluations')) body = { value: [{ status: 'approved', configuration: { isBlocking: true, isEnabled: true, type: { displayName: 'Build' } } }] };
+fs.writeFileSync(file, JSON.stringify(st));
+process.stdout.write(JSON.stringify({ status: 200, body }));
+`;
+
+test('azure: work item 7 becomes a reviewed Azure Repos pull request, completed at the reviewed head (#132)', () => {
+  const r = makeRepo({ tracker: { type: 'azure' }, codeHost: { type: 'azure' }, azure: { organization: 'https://dev.azure.com/acme', project: 'Shop', repository: 'shop' } });
+  const h = makeHost(r);
+  try {
+    const dir = join(r.root, '.factory');
+    mkdirSync(dir, { recursive: true });
+    const state = join(dir, 'az-state.json');
+    writeFileSync(join(dir, 'az-flow.cjs'), AZURE_FLOW_STUB);
+    writeFileSync(state, JSON.stringify({ log: [], tags: ['factory'], state: 'To Do', relations: [], comments: [], pr: null, completed: null }));
+    Object.assign(r.env, { FACTORY_AZURE: join(dir, 'az-flow.cjs'), STUB_AZ_STATE: state, STUB_AZ_ORIGIN: h.origin, FACTORY_AZURE_TOKEN: 'token' });
+    const { id } = createJob(r, '7', '--no-setup');
+    assert.equal(id, '7-add-a');
+    assert.ok(readFileSync(join(r.root, 'factory', 'jobs', id, 'issue.md'), 'utf8').includes('Please add a.'), 'the HTML description is read as text');
+    let s = JSON.parse(readFileSync(state, 'utf8'));
+    assert.deepEqual(s.tags, ['factory', 'factory:running'], 'the work item is claimed with a tag');
+    mergeJob(r, id, 'a.txt');
+    s = JSON.parse(readFileSync(state, 'utf8'));
+    const job = r.state(id);
+    const url = 'https://dev.azure.com/acme/Shop/_git/shop/pullrequest/5';
+    assert.deepEqual([job.stage, job.pr.number, job.pr.url], ['merged', 5, url]);
+    assert.deepEqual([s.pr.sourceRefName, s.pr.targetRefName, s.pr.title], [`refs/heads/${job.branch}`, 'refs/heads/main', 'Add a (#7)']);
+    assert.deepEqual([s.completed.lastMergeSourceCommit.commitId, s.completed.completionOptions.mergeStrategy], [job.lastGate.head, 'squash'], 'completed at the reviewed head');
+    assert.deepEqual(s.relations, [{ rel: 'Hyperlink', url, attributes: { comment: 'Pull request' } }], 'the work item links its pull request');
+    assert.equal(s.state, 'Done', 'resolve moves the work item to its Completed state');
+    assert.ok(!s.tags.includes('factory:running'));
+    assert.ok(s.comments.some((c) => c.includes('merged')), 'the factory commented in markdown');
     assert.equal(h.log(), '', 'gh was never called');
   } finally { r.cleanup(); }
 });

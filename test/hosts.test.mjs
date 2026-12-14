@@ -2,21 +2,27 @@
 // run in a child process against a Node script standing in for gh (FACTORY_GH), and the fake tracker on a temp file.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
 import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
+import { azureCodeHost, azureTracker } from '../factory/lib/azure.mjs';
 import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mjs';
 import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
   adfToText,
+  azureConfigProblems,
+  azurePullView,
+  azureQueries,
+  azureText,
   decideHostMerge,
   gitlabPullView,
   gitlabRole,
   hostChoice,
+  pickAzureState,
   pickIssueType,
   pickTransition,
   trustedComment,
@@ -104,9 +110,9 @@ test('openTracker and openCodeHost give the chosen implementation with exactly t
   assert.deepEqual([host.name, host.enabled], ['github', !process.env.FACTORY_NO_GH]);
   const jira = { tracker: { type: 'linear' } };
   for (const open of [openTracker, openCodeHost]) {
-    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake, jira, gitlab (it is "linear").');
+    assert.throws(() => open(jira), (e) => e.constructor === Error && e.message === 'tracker.type must be one of: github, fake, jira, gitlab, azure (it is "linear").');
   }
-  assert.throws(() => openCodeHost({ codeHost: { type: 'bitbucket' } }), { message: 'codeHost.type must be one of: github, gitlab (it is "bitbucket").' });
+  assert.throws(() => openCodeHost({ codeHost: { type: 'bitbucket' } }), { message: 'codeHost.type must be one of: github, gitlab, azure (it is "bitbucket").' });
 });
 
 test('the GitHub tracker maps gh answers to tickets, and its search reads a list (#129 AC7)', () => {
@@ -287,8 +293,8 @@ test('the fake tracker refuses a file it cannot use, and its ignoring methods le
 test('the collector stops at start when the config names an unknown tracker or code host (#129 AC12)', () => {
   const collector = fileURLToPath(new URL('../factory/bin/collect.mjs', import.meta.url));
   for (const [config, line] of [
-    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab (it is "linear").'],
-    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab (it is "bitbucket").'],
+    [{ tracker: { type: 'linear' } }, 'ERROR: tracker.type must be one of: github, fake, jira, gitlab, azure (it is "linear").'],
+    [{ codeHost: { type: 'bitbucket' } }, 'ERROR: codeHost.type must be one of: github, gitlab, azure (it is "bitbucket").'],
   ]) {
     withDir((dir) => {
       mkdirSync(join(dir, 'factory'));
@@ -309,7 +315,9 @@ function jiraStub() {
   const fs = require('fs');
   const file = process.env.STUB_STATE;
   const st = JSON.parse(fs.readFileSync(file, 'utf8'));
-  st.log.push(JSON.parse(fs.readFileSync(0, 'utf8')));
+  const { auth, contentType, ...req } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  st.log.push(contentType === undefined ? req : { ...req, contentType });
+  st.auth = { auth };
   const a = st.answers.length > 1 ? st.answers.shift() : st.answers[0];
   fs.writeFileSync(file, JSON.stringify(st));
   if (a.exit) process.exit(a.exit);
@@ -336,7 +344,8 @@ function withJira(answers, use, { env = {}, cfg = JIRA_CFG } = {}) {
     let value;
     let threw = null;
     try { value = use(jiraTracker(cfg, full)); } catch (e) { threw = e; }
-    return { value, threw, log: JSON.parse(readFileSync(state, 'utf8')).log };
+    const st = JSON.parse(readFileSync(state, 'utf8'));
+    return { value, threw, log: st.log, auth: st.auth };
   });
 }
 
@@ -345,6 +354,7 @@ test('jira: readyTickets pages through the JQL search and maps keys, labels and 
   const second = { status: 200, body: { issues: [issue('PROJ-9', { summary: 'Add c', description: null, labels: ['factory', 'factory:running'] })], isLast: true } };
   const r = withJira([first, second], (t) => t.readyTickets());
   assert.equal(r.threw, null);
+  assert.deepEqual(r.auth, { auth: { user: 'FACTORY_JIRA_EMAIL', token: 'FACTORY_JIRA_TOKEN' } }, 'the request names the account variables, never their values');
   assert.deepEqual(r.value, [
     { id: 'PROJ-7', title: 'Add a', body: `Do the thing.${LF}${LF}Factory-Source: lesson-L1`, labels: ['factory'] },
     { id: 'PROJ-9', title: 'Add c', body: '', labels: ['factory', 'factory:running'] },
@@ -769,4 +779,251 @@ test('gitlabPullView maps a merge request onto the merge rules, and an unknown s
   assert.equal(rule({ state: 'weird' }), 'host-unreadable');
   for (const odd of [null, [], 'x']) assert.equal(gitlabPullView(odd), null);
   assert.deepEqual([50, 40, 30, 20, undefined, '50'].map(gitlabRole), ['OWNER', 'MEMBER', 'COLLABORATOR', 'NONE', 'NONE', 'NONE']);
+});
+
+// ---------------------------------------------------------------- Azure DevOps, through a stub request
+
+const AZ_ORG = 'https://dev.azure.com/acme';
+const AZ_CFG = { label: 'factory', tracker: { type: 'azure' }, codeHost: { type: 'azure' }, azure: { organization: `${AZ_ORG}/`, project: 'Shop App', repository: 'shop' } };
+const AZ_TYPES = { status: 200, body: { value: [
+  { name: 'Task', states: [{ name: 'To Do', category: 'Proposed' }, { name: 'Doing', category: 'InProgress' }, { name: 'Done', category: 'Completed' }, { name: 'Removed', category: 'Removed' }] },
+  { name: 'Bug', states: [{ name: 'New', category: 'Proposed' }, { name: 'Closed', category: 'Completed' }] },
+] } };
+const azItem = (id, more = {}) => ({ id, fields: { 'System.Title': `T${id}`, 'System.Description': 'Do it.', 'System.Tags': 'factory', 'System.State': 'To Do', 'System.WorkItemType': 'Task', ...more } });
+const AZ_PLANTED = ['pat', 'x'.repeat(20)].join('-');
+
+/** Runs use(tracker, codeHost) against the stub request (the Jira stub, which plays any REST service). */
+function withAzure(answers, use, cfg = AZ_CFG) {
+  return withDir((dir) => {
+    const stub = join(dir, 'azure.cjs');
+    const state = join(dir, 'state.json');
+    writeFileSync(stub, `(${jiraStub})();\n`);
+    writeFileSync(state, JSON.stringify({ log: [], answers }));
+    const env = { PATH: process.env.PATH, FACTORY_AZURE: stub, STUB_STATE: state, FACTORY_AZURE_TOKEN: AZ_PLANTED };
+    let value;
+    let threw = null;
+    try { value = use(azureTracker(cfg, env), azureCodeHost(cfg, env)); } catch (e) { threw = e; }
+    const st = JSON.parse(readFileSync(state, 'utf8'));
+    return { value, threw, log: st.log, auth: st.auth };
+  });
+}
+const azPath = (q) => q.url.slice(AZ_ORG.length);
+
+test('azure: the tracker queries work items by tag and open state, trusts listed user ids, and files, tags, reopens, links and resolves (#132)', () => {
+  const ann = '6f1c7b5e-0d2a-4c3b-9e8f-1a2b3c4d5e6f';
+  const cfg = { ...AZ_CFG, azure: { ...AZ_CFG.azure, trusted: [ann.toUpperCase()] } };
+  const r = withAzure([
+    AZ_TYPES,
+    { status: 200, body: { workItems: [{ id: 7 }, { id: 9 }] } },
+    { status: 200, body: { value: [azItem(7), azItem(9, { 'System.Description': '<div>Line one</div><div>Depends on #7 &amp; more</div>', 'System.Tags': 'factory; factory:running' })] } },
+    { status: 200, body: { comments: [
+      { id: 1, text: '/factory approve', format: 'markdown', createdBy: { id: ann, uniqueName: 'ann@example.com' }, createdDate: '2026-01-01T00:00:00Z' },
+      { id: 2, text: '<p>/factory approve</p>', createdBy: { id: 'other' }, createdDate: '2026-01-02T00:00:00Z' },
+      { id: 3, text: 'gone', isDeleted: true, createdBy: { id: ann } },
+    ], continuationToken: null } },
+    { status: 200, body: { id: 12 } },
+    { status: 200, body: azItem(7) },
+    { status: 200, body: {} },
+    { status: 200, body: azItem(7, { 'System.State': 'Done' }) },
+    { status: 200, body: {} },
+    { status: 200, body: {} },
+    { status: 200, body: { ...azItem(7), relations: [] } },
+    { status: 200, body: {} },
+    { status: 200, body: { ...azItem(7), relations: [{ rel: 'Hyperlink', url: 'https://pr/1' }] } },
+    { status: 200, body: azItem(7, { 'System.State': 'Doing' }) },
+    { status: 200, body: azItem(7, { 'System.State': 'Doing' }) },
+    { status: 200, body: {} },
+    { status: 200, body: azItem(7, { 'System.State': 'Done' }) },
+  ], (t) => [
+    t.readyTickets(),
+    t.comments(7),
+    t.create({ title: 'Child', body: 'B', labels: ['factory'], parent: 7 }),
+    t.addLabel(7, 'factory:running'),
+    t.reopen(7, 'again'),
+    t.linkPull(7, { url: 'https://pr/1' }),
+    t.linkPull(7, { url: 'https://pr/1' }),
+    t.resolve(7, {}),
+    t.resolve(7, {}),
+  ], cfg);
+  assert.equal(r.threw, null, String(r.threw?.stack));
+  assert.deepEqual(r.auth, { auth: { user: null, token: 'FACTORY_AZURE_TOKEN' } });
+  assert.deepEqual([r.log[4].contentType, r.log[6].contentType, r.log[1].contentType], ['application/json-patch+json', 'application/json-patch+json', undefined], 'work item writes are JSON patches');
+  const [ready, notes, filed] = r.value;
+  assert.deepEqual(ready, [
+    { id: 7, title: 'T7', body: 'Do it.', labels: ['factory'] },
+    { id: 9, title: 'T9', body: `Line one${LF}Depends on #7 & more`, labels: ['factory', 'factory:running'] },
+  ]);
+  assert.deepEqual(notes.map((n) => [n.id, n.body, n.author, n.role]), [['1', '/factory approve', ann, null], ['2', '/factory approve', 'other', null]], 'a deleted comment is dropped, and no name or email is kept');
+  assert.deepEqual(notes.map((n) => trustedComment(n, cfg)), [true, false], 'only a listed user id is trusted');
+  assert.deepEqual(filed, { id: 12, url: `${AZ_ORG}/Shop%20App/_workitems/edit/12` });
+  const wiql = r.log[1].body.query;
+  assert.equal(wiql, "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Tags] CONTAINS 'factory' AND [System.State] NOT IN ('Done', 'Removed', 'Closed') ORDER BY [System.Id] ASC");
+  assert.deepEqual(r.log.map((q) => `${q.method} ${azPath(q)}`), [
+    'GET /Shop%20App/_apis/wit/workitemtypes?api-version=7.1',
+    'POST /Shop%20App/_apis/wit/wiql?api-version=7.1',
+    'POST /Shop%20App/_apis/wit/workitemsbatch?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7/comments?api-version=7.1-preview.4&order=asc&$top=200',
+    'POST /Shop%20App/_apis/wit/workitems/$Task?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'PATCH /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'PATCH /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'POST /Shop%20App/_apis/wit/workitems/7/comments?format=markdown&api-version=7.1-preview.4',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1&$expand=relations',
+    'PATCH /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1&$expand=relations',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'PATCH /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+    'GET /Shop%20App/_apis/wit/workitems/7?api-version=7.1',
+  ], 'the second link and the second resolve only read');
+  assert.deepEqual(r.log[4].body, [
+    { op: 'add', path: '/fields/System.Title', value: 'Child' },
+    { op: 'add', path: '/fields/System.Description', value: 'B' },
+    { op: 'add', path: '/multilineFieldsFormat/System.Description', value: 'Markdown' },
+    { op: 'add', path: '/fields/System.Tags', value: 'factory' },
+    { op: 'add', path: '/relations/-', value: { rel: 'System.LinkTypes.Hierarchy-Reverse', url: `${AZ_ORG}/_apis/wit/workItems/7` } },
+  ]);
+  assert.deepEqual(r.log[6].body, [{ op: 'add', path: '/fields/System.Tags', value: 'factory; factory:running' }]);
+  assert.deepEqual(r.log[8].body, [{ op: 'add', path: '/fields/System.State', value: 'To Do' }], 'reopen takes the first Proposed state');
+  assert.deepEqual(r.log[11].body, [{ op: 'add', path: '/relations/-', value: { rel: 'Hyperlink', url: 'https://pr/1', attributes: { comment: 'Pull request' } } }]);
+  assert.deepEqual(r.log[15].body, [{ op: 'add', path: '/fields/System.State', value: 'Done' }], 'resolve takes the first Completed state');
+
+  const off = withAzure([], (t) => attempt(() => t.ticket(1)), AZ_CFG);
+  assert.equal(off.value.ok, false);
+  const bare = azureTracker(AZ_CFG, { PATH: process.env.PATH });
+  assert.equal(bare.enabled, false);
+  assert.equal(attempt(() => bare.ticket(1)).err, 'Azure DevOps is not set up: set FACTORY_AZURE_TOKEN in the environment');
+  const failed = withAzure([{ status: 404, body: { message: `TF401232: Work item 8 does not exist. ${AZ_PLANTED}` } }], (t) => attempt(() => t.ticket(8)));
+  assert.equal(failed.value.err, 'Azure DevOps GET /Shop%20App/_apis/wit/workitems/8?api-version=7.1 failed: HTTP 404: TF401232: Work item 8 does not exist. [redacted]');
+});
+
+test('azure: the code host opens, reads with its policies, completes at the pinned head and abandons pull requests (#132)', () => {
+  const sha = 'd'.repeat(40);
+  const pr = (more) => ({ pullRequestId: 5, status: 'active', mergeStatus: 'succeeded', isDraft: false, lastMergeSourceCommit: { commitId: sha }, repository: { project: { id: 'p-1' } }, reviewers: [], ...more });
+  const build = (status) => ({ status, configuration: { isBlocking: true, isEnabled: true, type: { displayName: 'Build' } }, context: { buildDefinitionName: 'ci' } });
+  const long = 'x'.repeat(5000);
+  const r = withAzure([
+    { status: 201, body: pr() },
+    { status: 200, body: pr() },
+    { status: 200, body: pr() },
+    { status: 200, body: { value: [build('running')] } },
+    { status: 200, body: {} },
+    { status: 200, body: pr({ status: 'completed' }) },
+    { status: 200, body: { value: [] } },
+    { status: 200, body: {} },
+  ], (_, h) => [
+    h.openPull({ head: 'factory/x', base: 'main', title: 'Add a (#7)', body: long }),
+    h.updatePull(5, { body: 'new' }),
+    h.pull(5),
+    h.merge(5, { method: 'squash', head: sha, body: 'msg' }),
+    h.closePull(5),
+  ]);
+  assert.equal(r.threw, null, String(r.threw?.stack));
+  const [opened, , view] = r.value;
+  assert.deepEqual(opened, { url: `${AZ_ORG}/Shop%20App/_git/shop/pullrequest/5`, number: 5 });
+  assert.deepEqual(view, { state: 'OPEN', headRefOid: sha, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: '', statusCheckRollup: [{ name: 'ci', status: 'IN_PROGRESS' }] });
+  assert.deepEqual(r.log.map((q) => `${q.method} ${azPath(q)}`), [
+    'POST /Shop%20App/_apis/git/repositories/shop/pullrequests?api-version=7.1',
+    'PATCH /Shop%20App/_apis/git/repositories/shop/pullrequests/5?api-version=7.1',
+    'GET /Shop%20App/_apis/git/repositories/shop/pullrequests/5?api-version=7.1',
+    `GET /Shop%20App/_apis/policy/evaluations?artifactId=${encodeURIComponent('vstfs:///CodeReview/CodeReviewId/p-1/5')}&api-version=7.1-preview.1`,
+    'PATCH /Shop%20App/_apis/git/repositories/shop/pullrequests/5?api-version=7.1',
+    'GET /Shop%20App/_apis/git/repositories/shop/pullrequests/5?api-version=7.1',
+    `GET /Shop%20App/_apis/policy/evaluations?artifactId=${encodeURIComponent('vstfs:///CodeReview/CodeReviewId/p-1/5')}&api-version=7.1-preview.1`,
+    'PATCH /Shop%20App/_apis/git/repositories/shop/pullrequests/5?api-version=7.1',
+  ]);
+  const sent = r.log[0].body;
+  assert.deepEqual([sent.sourceRefName, sent.targetRefName, sent.description.length], ['refs/heads/factory/x', 'refs/heads/main', 4000]);
+  assert.ok(sent.description.endsWith('(cut: Azure Repos keeps 4000 characters)'));
+  assert.deepEqual(r.log[4].body, { status: 'completed', lastMergeSourceCommit: { commitId: sha }, completionOptions: { mergeStrategy: 'squash', mergeCommitMessage: 'msg', deleteSourceBranch: false, transitionWorkItems: false } });
+  assert.deepEqual(r.log[7].body, { status: 'abandoned' });
+  const refused = withAzure([{ status: 409, body: { message: 'TF401181: The pull request cannot be completed.' } }], (_, h) => attempt(() => h.merge(5, { method: 'merge', head: sha, body: 'm' })));
+  assert.match(refused.value.err, /HTTP 409: TF401181/);
+  assert.equal(refused.log[0].body.completionOptions.mergeStrategy, 'noFastForward');
+  assert.equal(withAzure([{ status: 500, body: null }], (_, h) => h.pull(5)).value, null, 'a failed read is null, as gh pr view is');
+});
+
+test('azurePullView maps a pull request and its blocking policies onto the merge rules (#132)', () => {
+  const sha = 'e'.repeat(40);
+  const policy = (type, status, more = {}) => ({ status, configuration: { isBlocking: true, isEnabled: true, type: { displayName: type } }, ...more });
+  const decide = (pr, evals = []) => decideHostMerge(azurePullView({ status: 'active', lastMergeSourceCommit: { commitId: sha }, mergeStatus: 'succeeded', ...pr }, evals), sha, 'merge', { now: Date.now(), since: null });
+  assert.equal(decide({}).next, 'merge');
+  assert.equal(decide({}, [policy('Build', 'approved'), policy('Minimum number of reviewers', 'approved')]).next, 'merge');
+  assert.equal(decide({}, [policy('Build', 'queued')]).next, 'pending');
+  assert.equal(decide({}, [policy('Build', 'rejected')]).rule, 'host-blocked');
+  assert.deepEqual(decide({}, [policy('Minimum number of reviewers', 'queued')]).blockers, ['a required review']);
+  assert.deepEqual(decide({ reviewers: [{ vote: -10 }] }).blockers, ['changes requested by a reviewer']);
+  assert.equal(decide({}, [policy('Comment requirements', 'rejected')]).rule, 'host-blocked');
+  assert.equal(decide({}, [policy('Build', 'rejected', { configuration: { isBlocking: false, isEnabled: true, type: { displayName: 'Build' } } })]).next, 'merge', 'an optional policy does not block');
+  assert.equal(decide({ mergeStatus: 'queued' }).next, 'merge', 'still working out mergeability reads as UNKNOWN');
+  assert.equal(decide({ mergeStatus: 'failure' }).rule, 'host-blocked');
+  assert.equal(decide({ isDraft: true }).rule, 'host-draft');
+  assert.equal(decide({ mergeStatus: 'conflicts' }).rule, 'host-conflict');
+  assert.equal(decide({ status: 'abandoned' }).rule, 'host-closed');
+  assert.equal(decide({ status: 'completed' }).merged, true);
+  assert.equal(decide({ lastMergeSourceCommit: { commitId: 'f'.repeat(40) } }).next, 'head-moved');
+  for (const odd of [null, [], 'x']) assert.equal(azurePullView(odd, []), null);
+});
+
+test('azure: config check, WIQL, HTML text and state picking (#132)', () => {
+  assert.deepEqual(azureConfigProblems({ azure: { organization: 'https://dev.azure.com/acme', project: 'Shop' } }), []);
+  assert.deepEqual(azureConfigProblems({ azure: { organization: 'https://dev.azure.com/acme', project: 'Shop' } }, { codeHost: true }), ['azure.repository must be the repository\'s name when codeHost.type is azure (it is null).']);
+  assert.deepEqual(azureConfigProblems({}), ['azure must be an object with organization and project when tracker.type or codeHost.type is azure.']);
+  const userUrl = ['https://me:', 'secret@dev.azure.com/acme'].join('');
+  assert.deepEqual(azureConfigProblems({ azure: { organization: userUrl, project: 'S', trusted: ['ann'], states: { done: 5 }, colour: 1 } }), [
+    'azure.organization must be the organization\'s https address, such as https://dev.azure.com/acme, with no user, password, query or fragment (it is a URL with a user or password).',
+    'azure.trusted must be a list of Azure DevOps user ids, such as ["6f1c7b5e-0d2a-4c3b-9e8f-1a2b3c4d5e6f"] (it is ["ann"]).',
+    'azure.states must be an object with reopen and done, each null or a state name of at most 100 characters (it is {"done":5}).',
+    'azure has an unknown key "colour"; it takes organization, project, repository, trusted, workItemType, states. The account comes from FACTORY_AZURE_TOKEN.',
+  ]);
+  assert.deepEqual(hostChoice({ codeHost: { type: 'azure' } }).problems, ['azure must be an object with organization and project when tracker.type or codeHost.type is azure.']);
+  assert.equal(azureQueries("it's", []).ready, "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Tags] CONTAINS 'it''s' ORDER BY [System.Id] ASC");
+  assert.equal(azureQueries('factory', ['Done']).source('lesson-L1', 'all'), "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Description] CONTAINS WORDS 'lesson-L1' ORDER BY [System.Id] ASC");
+  assert.equal(azureText('<p>A &lt;b&gt; &#65;&#x42;</p><ul><li>one</li><li>two</li></ul><br/>end'), `A <b> AB${LF}- one${LF}- two${LF}${LF}end`);
+  assert.equal(azureText('Paths under <root> stay.\r\nFactory-Source: k'), `Paths under <root> stay.${LF}Factory-Source: k`, 'markdown is kept as written');
+  assert.equal(azureText('<p>x</p>', 'markdown'), '<p>x</p>');
+  assert.equal(azureText(null), '');
+  const states = AZ_TYPES.body.value[0].states;
+  assert.deepEqual(pickAzureState(states, { name: null, category: 'Completed' }), { name: 'Done' });
+  assert.deepEqual(pickAzureState(states, { name: 'doing', category: 'Completed' }), { name: 'Doing' });
+  assert.deepEqual(pickAzureState([], { name: null, category: 'Proposed' }), { problem: 'The work item type has no state in the Proposed category (available: none).' });
+  assert.deepEqual(pickAzureState(states, { name: 'Shipped' }), { problem: 'The work item type has no state named "Shipped" (available: "To Do", "Doing", "Done", "Removed").' });
+});
+
+test('rest-request sends basic auth only from FACTORY_ variables, with the content type asked for, and refuses redirects (#132)', async () => {
+  const { createServer } = await import('node:http');
+  const seen = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      seen.push({ method: req.method, auth: req.headers.authorization, type: req.headers['content-type'] ?? null, body });
+      if (req.url === '/away') { res.writeHead(302, { Location: 'http://127.0.0.1:1/' }); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const site = `http://127.0.0.1:${server.address().port}`;
+  const script = fileURLToPath(new URL('../factory/lib/rest-request.mjs', import.meta.url));
+  const run = (req) => new Promise((done) => {
+    const child = spawn(process.execPath, [script], { env: { PATH: process.env.PATH, FACTORY_AZURE_TOKEN: AZ_PLANTED, OTHER_SECRET: 'nope' } });
+    let out = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.on('close', () => done(JSON.parse(out)));
+    child.stdin.end(JSON.stringify(req));
+  });
+  try {
+    assert.deepEqual(await run({ method: 'PATCH', url: `${site}/x`, body: [{ op: 'add' }], contentType: 'application/json-patch+json', auth: { user: null, token: 'FACTORY_AZURE_TOKEN' } }), { status: 200, body: { ok: true } });
+    assert.deepEqual(await run({ method: 'GET', url: `${site}/y`, auth: { user: 'OTHER_SECRET', token: 'FACTORY_AZURE_TOKEN' } }), { status: 200, body: { ok: true } });
+    assert.ok((await run({ method: 'GET', url: `${site}/away`, auth: { token: 'FACTORY_AZURE_TOKEN' } })).error);
+    const basic = (s) => `Basic ${Buffer.from(s).toString('base64')}`;
+    assert.deepEqual(seen.map((s) => [s.method, s.auth, s.type]), [
+      ['PATCH', basic(`:${AZ_PLANTED}`), 'application/json-patch+json'],
+      ['GET', basic(`:${AZ_PLANTED}`), null],
+      ['GET', basic(`:${AZ_PLANTED}`), null],
+    ], 'a variable outside FACTORY_ reads as empty');
+    assert.equal(seen[0].body, '[{"op":"add"}]');
+  } finally { server.close(); }
 });

@@ -3,6 +3,7 @@
 import { join } from 'node:path';
 import { hostChoice } from './core.mjs';
 import { ROOT } from './env.mjs';
+import { azureCodeHost, azureTracker } from './azure.mjs';
 import { fakeTracker } from './fake-tracker.mjs';
 import { githubCodeHost, githubTracker } from './github.mjs';
 import { gitlabCodeHost, gitlabTracker } from './gitlab.mjs';
@@ -43,11 +44,12 @@ export function openTracker(cfg) {
     ['fake', () => fakeTracker(cfg, join(ROOT, '.factory', 'fake-tracker.json'))],
     ['jira', () => jiraTracker(cfg)],
     ['gitlab', () => gitlabTracker(cfg)],
+    ['azure', () => azureTracker(cfg)],
   ]);
   return make.get(chosen(cfg, 'tracker'))();
 }
 
 export function openCodeHost(cfg) {
-  const make = new Map([['github', () => githubCodeHost(cfg)], ['gitlab', () => gitlabCodeHost(cfg)]]);
+  const make = new Map([['github', () => githubCodeHost(cfg)], ['gitlab', () => gitlabCodeHost(cfg)], ['azure', () => azureCodeHost(cfg)]]);
   return make.get(chosen(cfg, 'codeHost'))();
 }

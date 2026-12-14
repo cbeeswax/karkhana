@@ -365,6 +365,15 @@ export {
   summarizeEvalRun,
 } from './core/evals.mjs';
 export {
+  AZURE_CLOSED_CATEGORIES,
+  azureConfigProblems,
+  azurePullView,
+  azureQueries,
+  azureText,
+  pickAzureState,
+  wiqlString,
+} from './core/azure.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';
