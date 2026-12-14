@@ -5,13 +5,16 @@ import { LINE_BREAKERS } from './base.mjs';
 import { isPlain } from './paths.mjs';
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]*$/;
+// A Jira Cloud account id: 24 hex characters, or a numeric prefix, a colon and a UUID (712020:...).
+const ACCOUNT_ID = /^[A-Za-z0-9:_-]{1,128}$/;
 const JQL_MAX = 1000;
 const ORDER_BY = /\border\s+by\b/i;
 
 /**
  * What is wrong with `tracker.jira` for tracker.type jira: { baseUrl, project, jql? }. baseUrl is the site's https
  * address with no user, password, query or fragment, so no credential can sit in the config; project is a Jira project
- * key; jql, when set, replaces the default filter for ready tickets and may not sort (the adapter adds ORDER BY). [] when usable.
+ * key; jql, when set, replaces the default filter for ready tickets and may not sort (the adapter adds ORDER BY);
+ * trusted lists the account ids whose ticket comments the factory acts on (trustedComment). [] when usable.
  */
 export function jiraConfigProblems(tracker) {
   const jira = isPlain(tracker) ? tracker.jira : undefined;
@@ -32,8 +35,11 @@ export function jiraConfigProblems(tracker) {
     const ok = typeof jira.jql === 'string' && jira.jql.trim() && jira.jql.length <= JQL_MAX && jira.jql.search(LINE_BREAKERS) < 0 && !ORDER_BY.test(jira.jql);
     if (!ok) problems.push(`tracker.jira.jql must be null or one line of JQL of at most ${JQL_MAX} characters, without ORDER BY (it is ${shown(jira.jql)}).`);
   }
+  if (jira.trusted !== undefined && !(Array.isArray(jira.trusted) && jira.trusted.every((id) => typeof id === 'string' && ACCOUNT_ID.test(id)))) {
+    problems.push(`tracker.jira.trusted must be a list of Jira account ids, such as ["5b10ac8d82e05b22cc7d4ef5"] (it is ${shown(jira.trusted)}).`);
+  }
   for (const key of Object.keys(jira)) {
-    if (!['baseUrl', 'project', 'jql'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project and jql. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
+    if (!['baseUrl', 'project', 'jql', 'trusted'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project, jql and trusted. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
   }
   return problems;
 }
@@ -63,9 +69,9 @@ const ADF_DEPTH = 64;
 /**
  * An ADF document as markdown-like plain text: paragraphs and blocks apart by a blank line, a hard break as a line
  * break, headings, lists, quotes, code blocks and tables in markdown form, and a mention, emoji, date, status or link
- * card as its text. Media and anything unknown without content read as nothing. A string is returned as it is (Jira
+ * card as its text, with inline code and bold in markdown. Media and anything unknown without content read as nothing. A string is returned as it is (Jira
  * Server's REST v2 returns wiki text), anything else as ''. Enough for a ticket's words and a `Factory-Source:` line to
- * survive; marks such as bold and links are dropped. Never throws: nesting past 64 levels is cut off.
+ * survive; other marks, such as links, are dropped. Never throws: nesting past 64 levels is cut off.
  */
 export function adfToText(doc) {
   if (typeof doc === 'string') return doc;
@@ -76,13 +82,21 @@ export function adfToText(doc) {
   }
 }
 
+// Inline code and bold come back in markdown, so a comment the factory posted (markdownToAdf) reads as it was written,
+// and its own `**Factory** (job `id`)` prefix is recognised. Other marks are dropped.
+function marked(node) {
+  const marks = Array.isArray(node.marks) ? node.marks.filter(isPlain).map((m) => m.type) : [];
+  if (marks.includes('code')) return `\`${node.text}\``;
+  return marks.includes('strong') ? `**${node.text}**` : node.text;
+}
+
 const kids = (node) => (Array.isArray(node.content) ? node.content.filter(isPlain) : []);
 const attr = (node, key) => (isPlain(node.attrs) && typeof node.attrs[key] === 'string' ? node.attrs[key] : '');
 
 function inline(node, depth) {
   if (depth > ADF_DEPTH) return '';
   switch (node.type) {
-    case 'text': return typeof node.text === 'string' ? node.text : '';
+    case 'text': return typeof node.text === 'string' ? marked(node) : '';
     case 'hardBreak': return '\n';
     case 'mention': case 'status': return attr(node, 'text');
     case 'emoji': return attr(node, 'text') || attr(node, 'shortName');
@@ -115,4 +129,94 @@ function block(node, depth) {
     case 'media': case 'mediaSingle': case 'mediaGroup': return '';
     default: return kids(node).some((k) => ['text', 'hardBreak', 'mention', 'emoji', 'inlineCard', 'date', 'status'].includes(k.type)) ? inline(node, depth) : blocks(node, depth);
   }
+}
+
+/**
+ * Does the factory act on this ticket comment ({ author, role })? On Jira, only when the author's account id is in
+ * tracker.jira.trusted: Jira has no role a comment carries, so with no list no comment is trusted, and the factory
+ * never acts on a stranger's /factory approve. On any other tracker, when tracker.trusted holds the comment's role
+ * (GitHub's author association). Never throws.
+ */
+export function trustedComment(comment, cfg) {
+  if (!isPlain(comment) || !isPlain(cfg) || !isPlain(cfg.tracker)) return false;
+  if (cfg.tracker.type === 'jira') {
+    const list = isPlain(cfg.tracker.jira) ? cfg.tracker.jira.trusted : undefined;
+    return Array.isArray(list) && typeof comment.author === 'string' && list.includes(comment.author);
+  }
+  return Array.isArray(cfg.tracker.trusted) && typeof comment.role === 'string' && cfg.tracker.trusted.includes(comment.role);
+}
+
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+
+/** One line of markdown as ADF text nodes: `code`, **strong** and [text](https link) marked, the rest plain. */
+function inlineNodes(line) {
+  const out = [];
+  let at = 0;
+  for (const m of line.matchAll(INLINE)) {
+    if (m.index > at) out.push({ type: 'text', text: line.slice(at, m.index) });
+    if (m[1]) out.push({ type: 'text', text: m[1].slice(1, -1), marks: [{ type: 'code' }] });
+    else if (m[2]) out.push({ type: 'text', text: m[2].slice(2, -2), marks: [{ type: 'strong' }] });
+    else {
+      const [, text, href] = /^\[([^\]]+)\]\((.+)\)$/.exec(m[3]);
+      out.push({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] });
+    }
+    at = m.index + m[0].length;
+  }
+  if (at < line.length) out.push({ type: 'text', text: line.slice(at) });
+  return out;
+}
+
+/** Lines of one paragraph as ADF inline content, a hard break between lines. */
+const paragraphOf = (lines) => ({ type: 'paragraph', content: lines.flatMap((l, i) => [...(i ? [{ type: 'hardBreak' }] : []), ...inlineNodes(l)]) });
+
+const BULLET = /^[-*] (.*)$/;
+const NUMBERED = /^(\d+)\. (.*)$/;
+const HEADING = /^(#{1,6}) (.*)$/;
+
+/**
+ * The factory's markdown comment as an ADF document Jira Cloud accepts: paragraphs (lines joined by hard breaks),
+ * headings, bullet and numbered lists, quotes, fenced code blocks and rules, with inline code, bold and https links
+ * marked. Anything else is kept as plain text. An empty body gives one empty paragraph. Never throws for a string.
+ */
+export function markdownToAdf(markdown) {
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const content = [];
+  let para = [];
+  const flush = () => { if (para.length) content.push(paragraphOf(para)); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = /^```(\S*)\s*$/.exec(line);
+    if (fence) {
+      flush();
+      const code = [];
+      for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) code.push(lines[i]);
+      content.push({ type: 'codeBlock', ...(fence[1] ? { attrs: { language: fence[1] } } : {}), content: code.length ? [{ type: 'text', text: code.join('\n') }] : [] });
+      continue;
+    }
+    if (!line.trim()) { flush(); continue; }
+    const list = BULLET.test(line) ? 'bulletList' : NUMBERED.test(line) ? 'orderedList' : null;
+    if (list) {
+      flush();
+      const re = list === 'bulletList' ? BULLET : NUMBERED;
+      const items = [];
+      for (; i < lines.length && re.test(lines[i]); i++) items.push({ type: 'listItem', content: [paragraphOf([re.exec(lines[i]).at(-1)])] });
+      i--;
+      content.push({ type: list, ...(list === 'orderedList' ? { attrs: { order: Number(NUMBERED.exec(line)[1]) } } : {}), content: items });
+      continue;
+    }
+    const heading = HEADING.exec(line);
+    if (heading) { flush(); content.push({ type: 'heading', attrs: { level: heading[1].length }, content: inlineNodes(heading[2]) }); continue; }
+    if (/^---+\s*$/.test(line)) { flush(); content.push({ type: 'rule' }); continue; }
+    if (line.startsWith('> ')) {
+      flush();
+      const quoted = [];
+      for (; i < lines.length && lines[i].startsWith('> '); i++) quoted.push(lines[i].slice(2));
+      i--;
+      content.push({ type: 'blockquote', content: [paragraphOf(quoted)] });
+      continue;
+    }
+    para.push(line);
+  }
+  flush();
+  return { type: 'doc', version: 1, content: content.length ? content : [{ type: 'paragraph', content: [] }] };
 }

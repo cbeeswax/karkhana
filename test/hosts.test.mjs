@@ -13,6 +13,7 @@ import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
   adfToText,
   hostChoice,
+  trustedComment,
 } from '../factory/lib/core.mjs';
 
 const href = (path) => new URL(path, import.meta.url).href;
@@ -403,9 +404,9 @@ test('jira: without the account it is disabled and calls nothing, and writes are
   const r = withJira([{ status: 200, body: {} }], (t) => {
     assert.deepEqual([t.name, t.enabled], ['jira', true]);
     assert.deepEqual(Object.keys(t).sort(), ['enabled', 'name', ...TRACKER_METHODS].sort());
-    return ['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
+    return ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
   });
-  assert.ok(r.value.every((err, i) => err.startsWith(`${['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'][i]} is not supported on Jira yet`)), JSON.stringify(r.value));
+  assert.deepEqual(r.value, ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'].map((m) => `${m} is not supported on Jira yet`));
   assert.deepEqual(r.log, []);
 });
 
@@ -419,8 +420,48 @@ test('jira: hostChoice accepts tracker.type jira only with a usable tracker.jira
   assert.deepEqual(choice({ baseUrl: `https://${PLANTED_EMAIL.replace('@', '%40')}:${PLANTED_TOKEN}@example.atlassian.net`, project: 'PROJ' }).problems, [url('a URL with a user or password')]);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'proj' }).problems, ['tracker.jira.project must be a Jira project key such as PROJ (it is "proj").']);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', jql: 'labels = x ORDER BY created' }).problems, ['tracker.jira.jql must be null or one line of JQL of at most 1000 characters, without ORDER BY (it is "labels = x ORDER BY created").']);
-  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project and jql. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project, jql and trusted. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
   assert.throws(() => openTracker({ tracker: { type: 'jira' } }), { message: 'tracker.jira must be an object with baseUrl and project when tracker.type is jira.' });
+});
+
+test('jira: comments keep only the account id, and comment posts the markdown as ADF (#375)', () => {
+  const author = (accountId) => ({ accountId, emailAddress: PLANTED_EMAIL, displayName: 'Ann Example' });
+  const page = (comments, total) => ({ status: 200, body: { comments, startAt: 0, total } });
+  const c1 = { id: 10001, author: author('5b10ac8d82e05b22cc7d4ef5'), created: '2026-12-14T10:00:00.000+0000', body: adf('/factory approve') };
+  const c2 = { id: 10002, author: author('712020:2a6f'), created: 'not a date', body: adf('Looks wrong') };
+  const r = withJira([page([c1], 2), page([c2], 2)], (t) => t.comments('PROJ-7'));
+  assert.deepEqual(r.value, [
+    { id: '10001', body: '/factory approve', createdAt: '2026-12-14T10:00:00.000Z', author: '5b10ac8d82e05b22cc7d4ef5', role: null },
+    { id: '10002', body: 'Looks wrong', createdAt: null, author: '712020:2a6f', role: null },
+  ]);
+  assert.ok(!JSON.stringify(r.value).includes(PLANTED_EMAIL) && !JSON.stringify(r.value).includes('Ann'), 'no email or name is kept');
+  assert.deepEqual(r.log.map((q) => [q.method, q.url]), [
+    ['GET', `${JIRA_SITE}/rest/api/3/issue/PROJ-7/comment?orderBy=created&maxResults=100&startAt=0`],
+    ['GET', `${JIRA_SITE}/rest/api/3/issue/PROJ-7/comment?orderBy=created&maxResults=100&startAt=1`],
+  ]);
+  const body = ['**Factory** (job `PROJ-7-add-a`): needs a human.', '', '- run `npm test`', '- answer', '', '```sh', 'npm test', '```'].join(LF);
+  const posted = withJira([{ status: 201, body: { id: '10003' } }], (t) => t.comment('PROJ-7', body));
+  assert.equal(posted.threw, null);
+  assert.deepEqual([posted.log[0].method, posted.log[0].url], ['POST', `${JIRA_SITE}/rest/api/3/issue/PROJ-7/comment`]);
+  const doc = posted.log[0].body.body;
+  assert.deepEqual([doc.type, doc.version, doc.content.map((n) => n.type)], ['doc', 1, ['paragraph', 'bulletList', 'codeBlock']]);
+  assert.deepEqual(doc.content[0].content.slice(0, 2), [{ type: 'text', text: 'Factory', marks: [{ type: 'strong' }] }, { type: 'text', text: ' (job ' }]);
+  assert.deepEqual(doc.content[2], { type: 'codeBlock', attrs: { language: 'sh' }, content: [{ type: 'text', text: 'npm test' }] });
+  assert.equal(adfToText(doc), body, 'the factory reads its own comment back as it wrote it');
+  const failed = withJira([{ status: 500, body: {} }], (t) => t.comment('PROJ-7', 'x'));
+  assert.equal(failed.threw, null, 'a failed comment is not thrown, as with gh');
+});
+
+test('trustedComment: on Jira only listed account ids, and nothing when none are listed (#375)', () => {
+  const jira = (trusted) => ({ tracker: { type: 'jira', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], jira: { baseUrl: JIRA_SITE, project: 'PROJ', ...(trusted === undefined ? {} : { trusted }) } } });
+  const ann = { author: '5b10ac8d82e05b22cc7d4ef5', role: null };
+  assert.equal(trustedComment(ann, jira(['5b10ac8d82e05b22cc7d4ef5'])), true);
+  for (const cfg of [jira(undefined), jira([]), jira(['712020:2a6f'])]) assert.equal(trustedComment(ann, cfg), false);
+  assert.equal(trustedComment({ author: null, role: 'OWNER' }, jira(['x'])), false, 'a role means nothing on Jira');
+  const gh = { tracker: { type: 'github', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'] } };
+  assert.deepEqual([trustedComment({ role: 'MEMBER' }, gh), trustedComment({ role: 'NONE' }, gh), trustedComment({ role: 'MEMBER' }, { tracker: { trusted: [] } })], [true, false, false]);
+  for (const odd of [[null, gh], [ann, null], [ann, {}], ['x', gh]]) assert.equal(trustedComment(...odd), false);
+  assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', trusted: ['ok', 'not ok'] } } }).problems, ['tracker.jira.trusted must be a list of Jira account ids, such as ["5b10ac8d82e05b22cc7d4ef5"] (it is ["ok","not ok"]).']);
 });
 
 test('adfToText keeps the words and lines of an ADF description, and never throws (#374)', () => {
@@ -435,7 +476,7 @@ test('adfToText keeps the words and lines of an ADF description, and never throw
     { type: 'rule' },
     { type: 'paragraph', content: [{ type: 'text', text: 'Factory-Source: lesson-L1' }] },
   ] };
-  assert.equal(adfToText(doc), ['## Goal', '', `Ask @ann${LF}then go`, '', '- one', '- two', '', '3. three', '', '```js', 'x()', '```', '', '> quoted', '', '---', '', 'Factory-Source: lesson-L1'].join(LF));
+  assert.equal(adfToText(doc), ['## Goal', '', `Ask @ann${LF}**then go**`, '', '- one', '- two', '', '3. three', '', '```js', 'x()', '```', '', '> quoted', '', '---', '', 'Factory-Source: lesson-L1'].join(LF));
   assert.equal(adfToText('h1. wiki text'), 'h1. wiki text');
   for (const odd of [null, undefined, 7, [], { type: 'doc', content: 'x' }, { type: 'doc', content: [null, 5, { type: 'text' }] }]) assert.equal(adfToText(odd), '', JSON.stringify(odd));
   let deep = { type: 'text', text: 'bottom' };

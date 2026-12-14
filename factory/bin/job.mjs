@@ -224,6 +224,7 @@ import {
   summarizeUsage,
   ticketId,
   ticketRef,
+  trustedComment,
   unarchiveLesson,
   unbackedRunClaims,
   updateNote,
@@ -787,7 +788,7 @@ function readTracker(job, veto = false) {
   const since = Date.parse((veto ? job.history[0] : job.history.at(-1)).at);
   for (const c of comments.slice(own + 1)) {
     if (own < 0 && Date.parse(c.createdAt) <= since) continue;
-    if (c.id === job.trackerSeen || !cfg.tracker.trusted.includes(c.role)) continue;
+    if (c.id === job.trackerSeen || !trustedComment(c, cfg)) continue;
     const cmd = parseTrackerCommand(c.body, cfg.tracker.commandPrefix);
     if (!cmd || (veto && cmd.action !== 'reject')) continue;
     // A veto is read after other commands may have saved the job: mark the comment seen on the job as it is now.

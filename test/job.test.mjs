@@ -9660,6 +9660,50 @@ test('fake tracker: a ticket with a key runs through the lifecycle as a numbered
   } finally { r.cleanup(); }
 });
 
+// A Jira stand-in for job tests (FACTORY_JIRA): comments come from STUB_COMMENTS, every search finds nothing, and any
+// other request gets an empty object. It logs each request to STUB_LOG.
+const JIRA_JOB_STUB = `const fs = require('fs');
+const req = JSON.parse(fs.readFileSync(0, 'utf8'));
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(req) + '\\n');
+const comments = JSON.parse(fs.readFileSync(process.env.STUB_COMMENTS, 'utf8'));
+const body = req.url.includes('/comment?') ? { comments, total: comments.length } : req.url.includes('/search/') ? { issues: [] } : {};
+process.stdout.write(JSON.stringify({ status: 200, body }));
+`;
+
+test('jira: queue acts on a ticket comment only from a listed account (#375)', () => {
+  const r = makeRepo({ tracker: { type: 'fake' } });
+  try {
+    fakeState(r, { next: 100, keyPrefix: 'PROJ', tickets: [{ id: 'PROJ-7', title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] }], calls: [] });
+    assert.equal(r.job('create', 'PROJ-7', '--no-setup').code, 0);
+    const id = 'PROJ-7-add-a';
+    assert.equal(r.job('block', id, '--reason', 'Need a decision').code, 0);
+    // The same job, now on Jira: only the config and the environment change.
+    const cfgFile = join(r.root, 'factory', 'factory.config.json');
+    const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'));
+    const onJira = (trusted) => writeFileSync(cfgFile, JSON.stringify({ ...cfg, tracker: { type: 'jira', jira: { baseUrl: 'https://example.atlassian.net', project: 'PROJ', ...(trusted ? { trusted } : {}) } } }));
+    const dir = join(r.root, '.factory');
+    writeFileSync(join(dir, 'jira-stub.cjs'), JIRA_JOB_STUB);
+    Object.assign(r.env, { FACTORY_JIRA: join(dir, 'jira-stub.cjs'), STUB_LOG: join(dir, 'jira-log.jsonl'), STUB_COMMENTS: join(dir, 'jira-comments.json'), FACTORY_JIRA_EMAIL: 'bot', FACTORY_JIRA_TOKEN: 'secret' });
+    const later = new Date(Date.now() + 60_000).toISOString().replace('Z', '+0000');
+    const say = (id2, accountId) => writeFileSync(r.env.STUB_COMMENTS, JSON.stringify([{ id: id2, author: { accountId, emailAddress: 'x@example.com' }, created: later, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '/factory reject not wanted' }] }] } }]));
+
+    say('201', 'acc-mallory');
+    onJira(['acc-ann']);
+    assert.equal(queueOf(r).fromTracker, undefined, 'an unlisted account is ignored');
+    onJira(null);
+    say('202', 'acc-ann');
+    assert.equal(queueOf(r).fromTracker, undefined, 'with no list, nobody is trusted');
+    assert.equal(r.state(id).stage, 'needs-human');
+    assert.ok(readFileSync(r.env.STUB_LOG, 'utf8').includes('/rest/api/3/issue/PROJ-7/comment?'), 'the comments were read');
+
+    onJira(['acc-ann']);
+    const [acted] = queueOf(r).fromTracker;
+    assert.deepEqual([acted.job, acted.by, acted.action], [id, 'acc-ann', 'reject']);
+    assert.equal(r.state(id).trackerSeen, '202');
+    assert.ok(!JSON.stringify(r.state(id)).includes('x@example.com'), 'no email reaches job state');
+  } finally { r.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

@@ -1,13 +1,14 @@
 // Jira Cloud (REST v3) behind the tracker interface (hosts.mjs). Each request runs jira-request.mjs as a child process
 // through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
 // for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
-// from the environment, and no error message repeats either. This adapter reads tickets; writing to them (comments,
-// labels, transitions, new tickets) is not supported yet and throws a HostError.
+// from the environment, and no error message repeats either. This adapter reads tickets and their comments and posts
+// comments; labels, transitions and new tickets are not supported yet and throw a HostError.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   adfToText,
   jiraQueries,
+  markdownToAdf,
 } from './core.mjs';
 import { HostError } from './hosts.mjs';
 
@@ -17,7 +18,7 @@ const REQUEST = fileURLToPath(new URL('./jira-request.mjs', import.meta.url));
 const PAGE = 100;
 const PAGES_MAX = 50;
 const DETAIL_MAX = 200;
-const WRITES = ['comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'];
+const WRITES = ['addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen'];
 const SOURCE_FIELDS = ['description', 'status'];
 const TICKET_FIELDS = ['summary', 'description', 'labels'];
 
@@ -76,7 +77,8 @@ export function jiraTracker(cfg, env = process.env) {
   const open = (issue) => fieldsOf(issue).status?.statusCategory?.key !== 'done';
   const labels = (issue) => (Array.isArray(fieldsOf(issue).labels) ? fieldsOf(issue).labels : []);
   const ticket = (issue) => ({ id: issue.key, title: fieldsOf(issue).summary ?? '', body: adfToText(fieldsOf(issue).description), labels: labels(issue), url: `${base}/browse/${issue.key}` });
-  const issuePath = (id, fields) => `/rest/api/3/issue/${encodeURIComponent(String(id))}?fields=${fields.join(',')}`;
+  const keyPath = (id) => `/rest/api/3/issue/${encodeURIComponent(String(id))}`;
+  const issuePath = (id, fields) => `${keyPath(id)}?fields=${fields.join(',')}`;
 
   const tracker = {
     name: 'jira',
@@ -86,12 +88,35 @@ export function jiraTracker(cfg, env = process.env) {
     openTickets: () => search(queries.open, TICKET_FIELDS).map(ticket),
     ticket: (id) => { const t = ticket(call('GET', issuePath(id, TICKET_FIELDS))); return { id: t.id, title: t.title, body: t.body, url: t.url }; },
     ticketStatus: (id) => { const i = call('GET', issuePath(id, ['status', 'labels'])); return { open: open(i), labels: labels(i) }; },
+    // Each comment's author is only its account id: trust needs no more (trustedComment), and no email or name is kept.
+    // Jira has no author association, so role is null. Pages by startAt, oldest first, up to 50 pages.
+    comments: (id) => {
+      const out = [];
+      for (let page = 0; page < PAGES_MAX; page++) {
+        const body = call('GET', `${keyPath(id)}/comment?orderBy=created&maxResults=${PAGE}&startAt=${out.length}`);
+        const list = body && Array.isArray(body.comments) ? body.comments : fail('Jira comments failed: the answer has no comments list');
+        for (const c of list) {
+          const when = Date.parse(c.created);
+          out.push({ id: String(c.id), body: adfToText(c.body), createdAt: Number.isNaN(when) ? null : new Date(when).toISOString(), author: typeof c.author?.accountId === 'string' ? c.author.accountId : null, role: null });
+        }
+        if (!list.length || out.length >= (Number.isInteger(body.total) ? body.total : 0)) break;
+      }
+      return out;
+    },
+    // As gh's comment, a failure is not thrown: a comment is a courtesy, and the job goes on without it.
+    comment: (id, body) => {
+      try {
+        call('POST', `${keyPath(id)}/comment`, { body: markdownToAdf(body) });
+      } catch (e) {
+        if (!(e instanceof HostError)) throw e;
+      }
+    },
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
       const hit = search(queries.source(key, state), SOURCE_FIELDS).find((i) => adfToText(fieldsOf(i).description).split('\n').some((l) => l.trim() === line));
       return hit ? { id: hit.key, open: open(hit) } : null;
     },
   };
-  for (const method of WRITES) tracker[method] = () => fail(`${method} is not supported on Jira yet: the factory reads Jira tickets but cannot write to them`);
+  for (const method of WRITES) tracker[method] = () => fail(`${method} is not supported on Jira yet`);
   return tracker;
 }

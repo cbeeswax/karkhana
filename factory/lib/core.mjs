@@ -369,6 +369,8 @@ export {
   jiraConfigProblems,
   jiraQueries,
   jqlString,
+  markdownToAdf,
+  trustedComment,
 } from './core/jira.mjs';
 export {
   closingLine,
