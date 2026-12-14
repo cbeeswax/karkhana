@@ -2,13 +2,13 @@
 
 # Karkhana
 
-Karkhana (कारख़ाना, "factory") is a software factory: it turns labelled GitHub issues into reviewed pull requests, in Claude Code or GitHub Copilot.
+Karkhana (कारख़ाना, "factory") is a software factory: it turns labelled tickets (GitHub, GitLab, Jira or Azure DevOps) into reviewed pull requests, in Claude Code or GitHub Copilot.
 
-[![CI](https://github.com/cbeeswax/karkhana/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/cbeeswax/karkhana/actions/workflows/test.yml) [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE) [![Benchmark: scorecard](https://img.shields.io/badge/benchmark-scorecard-blue.svg)](bench/SCORECARD.md)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE) [![Benchmark: scorecard](https://img.shields.io/badge/benchmark-scorecard-blue.svg)](bench/SCORECARD.md)
 
 ## What it is
 
-An agentic software factory: GitHub issues go in, and reviewed pull requests come out. Specialist agents do the work, from intake and spec to build and review. A small deterministic program, not an agent, decides what happens next at every step. A person is asked only when the stakes call for it.
+An agentic software factory: tickets go in, and reviewed pull requests come out. Specialist agents do the work, from intake and spec to build and review. A small deterministic program, not an agent, decides what happens next at every step. A person is asked only when the stakes call for it.
 
 ## How it works
 
@@ -41,7 +41,7 @@ git clone https://github.com/cbeeswax/karkhana.git
 node karkhana/install.mjs /path/to/your/project
 ```
 
-You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CLI, or agent mode in VS Code); Node.js 20 or newer (22.20 or newer for automatic skill installation); git 2.38 or newer; and the GitHub CLI, `gh`, logged in, only for issue and pull request features. There are no npm dependencies.
+You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CLI, or agent mode in VS Code); Node.js 20 or newer (22.20 or newer for automatic skill installation); git 2.38 or newer; and, for ticket and pull request features, the GitHub CLI `gh` logged in (or `glab` for GitLab; Jira and Azure DevOps need only a token, see [Configuration](docs/configuration.md)). There are no npm dependencies.
 
 The installer copies the skill, the agents for both harnesses and the `factory/` folder, adds a section to `CLAUDE.md` and `AGENTS.md`, adds ignore rules, downloads missing agent skills over the network, adds a Claude Code hook on Write and Edit that blocks credentials, and creates the GitHub labels `factory`, `factory:triage`, `factory:running` and `factory:needs-human` ([details](docs/copilot.md#installing-and-upgrading)).
 
@@ -62,6 +62,7 @@ Then:
 
 - **A human reads every pull request.** `approval.autoMerge` is `false` until you turn it on.
 - **Sources do not start work.** Tickets filed by the collector wait under `factory:triage` until a person adds the `factory` label.
+- **Spending is capped.** A new install limits each job, each day and each month in weighted tokens and agent runs; a job at its cap waits for a person.
 - **Every loop is capped.** Review rounds, rounds reopened by a base conflict at merge, gate failures and spec revisions each stop at a limit and hand the job to a person.
 
 The main points where the factory stops for a human are in [docs/production.md](docs/production.md#where-the-factory-stops-for-a-human).
@@ -76,14 +77,14 @@ The main points where the factory stops for a human are in [docs/production.md](
 | `/factory approve 12` | You approve a plan, the recommended answers, a merge, or a planner pick that was waiting on you. |
 | `/factory retro` | Reviews the factory as a whole and proposes changes to it. |
 | `/factory lessons` | Shows what the factory has learned. |
-| `/factory dashboard` | Opens the live board at http://127.0.0.1:4317. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
+| `/factory dashboard` | Opens the live dashboard at http://127.0.0.1:4317: an overview for the last 30 days, pages for the pipeline, jobs, costs and quality, and a settings page that edits the config. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
 | `/factory upgrade` | Re-runs the installer to upgrade the project; in a project installed through the plugin, type `/karkhana:factory upgrade`. |
 
 The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md): the stages, the kinds of job, the reviewers, splitting big work, talking to the factory on the ticket, and every command.
+- [How it works](docs/how-it-works.md): the stages, the kinds of job, the reviewers, splitting big work, talking to the factory on the ticket, every command, running it as a service or a team, and releases and deploys.
 - [How it learns](docs/learning.md): how mistakes become lessons in later briefs, how to teach it one yourself, and research notes kept with their source and date, and module prose kept with its file's hash.
 - [Claude Code, GitHub Copilot and agent skills](docs/copilot.md): installing and upgrading, what each harness reads, and which skills each stage uses.
 - [Configuration](docs/configuration.md): every setting with its default, checks, project slop rules, the product charter and sources of work.

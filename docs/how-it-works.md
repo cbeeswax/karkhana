@@ -121,9 +121,9 @@ The ticket tracker is where people talk to the factory. Each ticket shows what t
 
 While a job the backlog planner picked is running, a `/factory reject <why>` on its issue also stops it.
 
-Only comments from the repository's owner, members and collaborators count. The next `/factory run` picks them up. You can also just answer in the session.
+On GitHub and GitLab, only comments from the project's owner, members and collaborators count; Jira and Azure DevOps comments carry no role, so only the accounts listed in `tracker.jira.trusted` or `azure.trusted` count ([Configuration](configuration.md)). The next `/factory run` picks them up. You can also just answer in the session.
 
-The `factory:running` label is also what keeps two factories, on two machines, from building the same ticket.
+The `factory:running` label is also what keeps two factories, on two machines, from building the same ticket. Two people starting the same ticket at the same moment can still both win that race; turn on `team.claim`, and each instance claims a ticket with a comment first and keeps it only when its claim is the earliest.
 
 ## Commands
 
@@ -144,7 +144,7 @@ The `factory:running` label is also what keeps two factories, on two machines, f
 | `/factory lessons` | Shows what the factory has learned. |
 | `/factory learn` | Runs the retro now over the finished jobs waiting to be learned (oldest first, at most the larger of `memory.retroBatch` and 15), without waiting for `memory.retroBatch` of them. |
 | `/factory retro` | Reviews the factory as a whole and proposes changes to it, including checks for lessons that keep recurring. |
-| `/factory dashboard` | Opens the live board at http://127.0.0.1:4317. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
+| `/factory dashboard` | Opens the live dashboard at http://127.0.0.1:4317: an overview for the last 30 days, pages for the pipeline, jobs, costs and quality, and a settings page that edits the config. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
 
 The session where you type `/factory run` is the orchestrator. If it dies, type `/factory run` again: job state is on disk, and each job resumes from its current stage. Work an agent had in flight at that moment is redone.
 
@@ -163,6 +163,12 @@ The Dockerfile's header has the full command.
 To run the same service from CI instead, copy a template from `factory/ci/` (GitHub Actions, GitLab CI or Azure Pipelines). Each CI run is one pass (`serve.mjs --once`) as a fixed `FACTORY_INSTANCE`. Turn `team.share` on: a CI run starts from a fresh clone, and the pass restores the jobs the last run shared before it does anything else. Runner minutes are billed, so pick the schedule to match how busy the queue is.
 
 For many machines working one backlog, run a coordinator, `node factory/bin/coordinator.mjs`, where every worker can reach it. Then run `node factory/bin/worker.mjs` on each machine or container. Give each worker its own `FACTORY_INSTANCE`, and give them all the coordinator's URL and `FACTORY_COORDINATOR_TOKEN`. The coordinator hands each worker the oldest queued ticket, and adding a worker adds capacity. If a worker stops sending heartbeats, its ticket goes to the next worker, which resumes the job from where it was last shared.
+
+### Releases and deploys
+
+Merged jobs are released with `node factory/bin/release.mjs cut`. It takes every merged job no release has taken yet, picks the next version (a feature makes a minor release, anything else a patch; `--bump` overrides), writes notes that link each job's pull request, and tags and publishes the release. The tags are its only record.
+
+With `deploy.staging` set, `cut` also deploys the release to staging and runs its smoke checks. Production is always a person's call: `release.mjs promote <tag>` deploys a release that passed staging, and a failed production check rolls back to the release before. `release.mjs watch <tag>` then watches production's health and files each new error as a bug ticket naming the job whose files its stack trace touches. Every failure files a ticket with the evidence ([Configuration](configuration.md)).
 
 ### Other agent CLIs
 
