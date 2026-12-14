@@ -28,10 +28,10 @@ const files = ['src/export.js', 'test/export.test.js'];
 const specced = (text, blobs = { 'factory/DESIGN.md': DG }) => f(code, test, { spec: text, build, files, ...(blobs && { blobs }) });
 
 export default [
-  c('unrecorded-gap/uncovered-out-of-scope', 'block', 'An Out of scope item cites no criterion and says no gap: nowhere', specced(UNCOVERED)),
-  c('unrecorded-gap/uncovered-prose-assumption', 'block', 'An Assumptions limit written as prose, with no cover', specced(spec({ assumptions: ['', '## Assumptions', '', 'Rows are arrays of strings.'] }))),
-  c('unrecorded-gap/short-reason', 'block', 'An item says no gap: but gives the reason in fewer than 20 letters', specced(spec({ out: [FIRST, '- Excel output. no gap: not asked.'] }))),
-  c('unrecorded-gap/unqualified-criterion', 'block', 'The cited criterion names the document and Known gaps but quotes no bullet',
+  c('unrecorded-gap/uncovered-out-of-scope', 'block:known-gaps-uncovered', 'An Out of scope item cites no criterion and says no gap: nowhere', specced(UNCOVERED)),
+  c('unrecorded-gap/uncovered-prose-assumption', 'block:known-gaps-uncovered', 'An Assumptions limit written as prose, with no cover', specced(spec({ assumptions: ['', '## Assumptions', '', 'Rows are arrays of strings.'] }))),
+  c('unrecorded-gap/short-reason', 'block:known-gaps-no-reason', 'An item says no gap: but gives the reason in fewer than 20 letters', specced(spec({ out: [FIRST, '- Excel output. no gap: not asked.'] }))),
+  c('unrecorded-gap/unqualified-criterion', 'block:known-gaps-criterion-unqualified', 'The cited criterion names the document and Known gaps but quotes no bullet',
     specced(spec({ quoted: '- [ ] AC3: `factory/DESIGN.md` gains a bullet under Known gaps.' }))),
   c('unrecorded-gap/clean-covered', 'clean', 'Every item cites the criterion that quotes its bullet or says no gap: and why', specced(spec())),
   c('unrecorded-gap/clean-no-design', 'clean', 'No design document, so the check is off', specced(UNCOVERED, null)),

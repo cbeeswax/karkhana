@@ -16,9 +16,9 @@ const test = d('test/export.test.js', { status: 'A', add: ["test('exports csv', 
 const traced = (rows) => f(code, test, { spec: spec(rows), build, files: ['src/export.js', 'test/export.test.js'] });
 
 export default [
-  c('untraced-criterion/no-section', 'block', 'The spec has acceptance criteria and no Self-check section', traced(null)),
-  c('untraced-criterion/missing-row', 'block', 'The Self-check table has no row for AC2', traced([ROW1])),
-  c('untraced-criterion/placeholder-row', 'block', 'The AC2 row names only TBD in its Traced through span', traced([ROW1, '| AC2 | `TBD` | fields without a comma |'])),
+  c('untraced-criterion/no-section', 'block:self-check-missing', 'The spec has acceptance criteria and no Self-check section', traced(null)),
+  c('untraced-criterion/missing-row', 'block:self-check-row-missing', 'The Self-check table has no row for AC2', traced([ROW1])),
+  c('untraced-criterion/placeholder-row', 'block:self-check-row-unreadable', 'The AC2 row names only TBD in its Traced through span', traced([ROW1, '| AC2 | `TBD` | fields without a comma |'])),
   c('untraced-criterion/clean-traced', 'clean', 'Every criterion has one readable Self-check row', traced([ROW1, ROW2])),
   c('untraced-criterion/clean-anchors-in-self-check', 'clean', 'Rows that name a rule anchor and a merge-flow step owe no Boundary probes and no I/O trace',
     traced(['| AC1 | `toCsv` in `src/export.js`, `afterGrill` | none |', '| AC2 | `quote` in `src/export.js`, `tryMerge` | fields without a comma |'])),

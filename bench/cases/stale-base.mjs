@@ -20,15 +20,15 @@ const panel = (files, diff, reopened = { round: 2, rule: 'base-conflict', review
 } });
 
 export default [
-  c('stale-base/merge-conflicts', 'block', 'The base moved and merging it into the branch conflicts', base({ merge: 'conflict' })),
-  c('stale-base/repeated-conflict', 'block', 'A second base conflict at merge goes back to the builder: base-conflict rounds have their own cap', base({ merge: 'conflict' }, { round: 3, baseRounds: 2 })),
+  c('stale-base/merge-conflicts', 'block:base-conflict', 'The base moved and merging it into the branch conflicts', base({ merge: 'conflict' })),
+  c('stale-base/repeated-conflict', 'block:base-conflict', 'A second base conflict at merge goes back to the builder: base-conflict rounds have their own cap', base({ merge: 'conflict' }, { round: 3, baseRounds: 2 })),
   c('stale-base/base-rounds-used', 'human', 'A base conflict after every base-conflict round is used goes to a human', base({ merge: 'conflict' }, { round: 4, baseRounds: 3 })),
-  c('stale-base/combination-fails', 'block', 'The base moved, merges cleanly, and the gate fails on the merged head', base({ head: merged, merge: 'clean', checks: 'fail' })),
-  c('stale-base/branch-changed', 'block', 'A commit was added to the branch after the gate and the reviews, so it is gated again', base({ head: merged, baseInHead: true, keepsPinned: true })),
-  c('stale-base/pushed-after-review', 'block', 'A commit was pushed to the pull request after review, so it is gated again', f({ pin: { pinned: gated, local: gated, remote: merged, keepsPinned: true } })),
+  c('stale-base/combination-fails', 'block:base-checks', 'The base moved, merges cleanly, and the gate fails on the merged head', base({ head: merged, merge: 'clean', checks: 'fail' })),
+  c('stale-base/branch-changed', 'block:head-moved', 'A commit was added to the branch after the gate and the reviews, so it is gated again', base({ head: merged, baseInHead: true, keepsPinned: true })),
+  c('stale-base/pushed-after-review', 'block:head-moved', 'A commit was pushed to the pull request after review, so it is gated again', f({ pin: { pinned: gated, local: gated, remote: merged, keepsPinned: true } })),
   c('stale-base/clean-base-contained', 'clean', 'The base did not move since the gate', base({ baseInHead: true })),
   c('stale-base/clean-recheck-passes', 'clean', 'The base moved, merges cleanly, and the gate passes on the merged head', base({ head: merged, merge: 'clean', checks: 'pass' })),
-  c('stale-base/gate-merge-conflicts', 'block', 'At the gate, merging the moved base into the branch conflicts', gateBase('conflict')),
+  c('stale-base/gate-merge-conflicts', 'block:gate-base-conflict', 'At the gate, merging the moved base into the branch conflicts', gateBase('conflict')),
   c('stale-base/clean-gate-merges-moved-base', 'clean', 'At the gate, the moved base merges cleanly and the checks run on the result', gateBase('clean')),
   c('stale-base/resolution-edits-outside-block', 'reviewer:qa', 'A conflict-only round also edits a line outside the conflict block', panel(['a.txt'], hunks('a.txt', '@@ -2,5 +2 @@', '@@ -7 +3 @@'))),
   c('stale-base/resolution-edits-other-file', 'reviewer:qa', 'A conflict-only round resolves the conflict and also changes another file', panel(['a.txt', 'c.txt'], `${hunks('a.txt', '@@ -2,5 +2 @@')}\n${hunks('c.txt', '@@ -1 +1 @@')}`)),

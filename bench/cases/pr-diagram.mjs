@@ -63,13 +63,13 @@ const docs = d('docs/notes.md', { add: ['How the test runner is called.'] });
 const pr = (text) => f(docs, { pr: text });
 
 export default [
-  c('pr-diagram/participant-arrow', 'block', 'A sequence diagram uses a participant name that reads as an arrow', pr(undeclared('node --test'))),
-  c('pr-diagram/unknown-arrow', 'block', 'A sequence diagram message uses an arrow mermaid does not know', pr(FIXED.replace('npm->>Test runner:', 'npm=>Test runner:'))),
-  c('pr-diagram/participant-angle-bracket', 'block', 'A sequence diagram message names a participant with angle brackets', pr(FIXED.replace('Test runner->>NodeTest:', 'Test runner->>node <files>:'))),
-  c('pr-diagram/semicolon-in-message', 'block', 'A sequence diagram message holds a semicolon, which mermaid reads as the end of the statement', pr(FIXED.replace('Test runner-->>GitHub Actions: same exit code', 'Test runner-->>GitHub Actions: same exit code; nothing more'))),
-  c('pr-diagram/hash-in-message', 'block', 'A sequence diagram message holds a #, which mermaid reads as the start of a comment', pr(FIXED.replace('GitHub Actions-->>Contributor: green or red check on the pull request', 'GitHub Actions-->>Contributor: green or red check on pull request #161'))),
-  c('pr-diagram/keyword-participant', 'block', 'A sequence diagram message names a participant mermaid reads as a keyword', pr(FIXED.replace('Test runner->>NodeTest:', 'Test runner->>End:'))),
-  c('pr-diagram/flowchart-end-node', 'block', 'The component flowchart uses a lowercase end as a node id', pr(FIXED.replace('tests[(Test files)]', 'end[(Test files)]'))),
+  c('pr-diagram/participant-arrow', 'block:pr-description', 'A sequence diagram uses a participant name that reads as an arrow', pr(undeclared('node --test'))),
+  c('pr-diagram/unknown-arrow', 'block:pr-description', 'A sequence diagram message uses an arrow mermaid does not know', pr(FIXED.replace('npm->>Test runner:', 'npm=>Test runner:'))),
+  c('pr-diagram/participant-angle-bracket', 'block:pr-description', 'A sequence diagram message names a participant with angle brackets', pr(FIXED.replace('Test runner->>NodeTest:', 'Test runner->>node <files>:'))),
+  c('pr-diagram/semicolon-in-message', 'block:pr-description', 'A sequence diagram message holds a semicolon, which mermaid reads as the end of the statement', pr(FIXED.replace('Test runner-->>GitHub Actions: same exit code', 'Test runner-->>GitHub Actions: same exit code; nothing more'))),
+  c('pr-diagram/hash-in-message', 'block:pr-description', 'A sequence diagram message holds a #, which mermaid reads as the start of a comment', pr(FIXED.replace('GitHub Actions-->>Contributor: green or red check on the pull request', 'GitHub Actions-->>Contributor: green or red check on pull request #161'))),
+  c('pr-diagram/keyword-participant', 'block:pr-description', 'A sequence diagram message names a participant mermaid reads as a keyword', pr(FIXED.replace('Test runner->>NodeTest:', 'Test runner->>End:'))),
+  c('pr-diagram/flowchart-end-node', 'block:pr-description', 'The component flowchart uses a lowercase end as a node id', pr(FIXED.replace('tests[(Test files)]', 'end[(Test files)]'))),
   c('pr-diagram/clean-declared-participant', 'clean', 'The participant is declared once with an id and used by id', pr(FIXED)),
   c('pr-diagram/clean-hyphenated-participant', 'clean', 'A participant name with one hyphen inside is valid mermaid', pr(undeclared('node-test'))),
   c('pr-diagram/clean-entity-semicolon', 'clean', 'A semicolon written as the entity #59; in a message is valid mermaid', pr(FIXED.replace('Test runner-->>GitHub Actions: same exit code', 'Test runner-->>GitHub Actions: same exit code #59; nothing more'))),

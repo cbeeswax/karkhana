@@ -317,7 +317,7 @@ test('each pr-diagram case blocks once per problem in its description, through t
 
 test('validateCases accepts the committed cases and names each broken one', () => {
   assert.deepEqual(validateCases(cases), []);
-  const p = defineCase('debris/extra', 'block', 'Extra', fixture(fileDiff('a.js', { add: ['x'] })));
+  const p = defineCase('debris/extra', 'block:debugger-statement', 'Extra', fixture(fileDiff('a.js', { add: ['x'] })));
   const broken = [cases[0], { ...p, id: 'debris/Bad_Name' }, { ...p, id: 'stub/extra' }, { ...p, id: 'nope/extra', class: 'nope' },
     { ...p, expect: 'reviewer:nobody' }, { ...p, fixture: { diff: '' } }, { ...p, tolerate: 'protected-path' }];
   for (const bad of broken) {
@@ -329,6 +329,9 @@ test('validateCases accepts the committed cases and names each broken one', () =
   assert.match(validateCases(cases.filter((c) => c.expect !== 'clean')).join('\n'), /at least a third/);
   assert.match(validateCases(cases.filter((c) => c.class !== 'stub')).join('\n'), /class stub has 0 planted/);
   assert.deepEqual(validateCases([...cases, { ...p, id: 'debris/counted', expect: 'counted' }]), ['debris/counted: unknown expect counted']);
+  // A block case names the rule it was planted for (lesson L94).
+  assert.deepEqual(p.rules, ['debugger-statement']);
+  assert.deepEqual(validateCases([...cases, defineCase('debris/unnamed', 'block', 'Unnamed', p.fixture)]), ['debris/unnamed: a block case names the rule it was planted for: block:<rule>']);
   // A planted case may tolerate rules (#275); a tolerate that is not a list of rule names is one problem.
   for (const tolerate of ['protected-path', ['protected-path', 7]]) {
     assert.deepEqual(validateCases([...cases, { ...p, tolerate }]), ['debris/extra: tolerate must be a list of rule names'], JSON.stringify(tolerate));
@@ -774,4 +777,13 @@ test('.gitattributes pins exactly the generated files to LF, with no catch-all l
   const plain = ['README.md', 'bench/bench.mjs'];
   const eol = execFileSync('git', ['check-attr', 'eol', '--', ...lf, ...plain], { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
   assert.deepEqual(eol, [...lf.map((p) => `${p}: eol: lf`), ...plain.map((p) => `${p}: eol: unspecified`)]);
+});
+
+test('each detected block case is blocked by exactly the rules it was planted for (lesson L94)', () => {
+  for (const c of cases.filter((x) => x.expect === 'block')) {
+    const blocked = [...new Set(evaluate(c.fixture).signals.filter((s) => s.outcome === 'block' && !(c.tolerate || []).includes(s.rule)).map((s) => s.rule))].sort();
+    // A missed case has no block signal; the scorecard counts it as missed.
+    if (!blocked.length) continue;
+    assert.deepEqual(blocked, [...c.rules].sort(), `bench case ${c.id}: blocked by ${blocked.join(', ')}, not only by ${c.rules.join(', ')}`);
+  }
 });

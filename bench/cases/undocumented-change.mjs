@@ -21,13 +21,13 @@ const files = ['src/export.js', 'test/export.test.js'];
 const changed = (plan, docs) => f(code, test, { spec: spec(plan, docs), build, files });
 
 export default [
-  c('undocumented-change/no-section', 'block', 'The Plan changes job.mjs and the spec has no Docs that change section', changed(PLAN, null)),
-  c('undocumented-change/wrong-header', 'block', 'The Docs that change table has a Change column where New text belongs',
+  c('undocumented-change/no-section', 'block:docs-change-missing', 'The Plan changes job.mjs and the spec has no Docs that change section', changed(PLAN, null)),
+  c('undocumented-change/wrong-header', 'block:docs-change-table-unreadable', 'The Docs that change table has a Change column where New text belongs',
     changed(PLAN, ['## Docs that change', '', '| Name | Where | Change |', '|---|---|---|', SEARCH_ROW])),
-  c('undocumented-change/no-search-row', 'block', 'The table lists a changed line but records no search', changed(PLAN, [...DOCS, LINE_ROW])),
-  c('undocumented-change/search-without-span', 'block', 'The search row says it searched but names no search in a code span',
+  c('undocumented-change/no-search-row', 'block:docs-change-search-missing', 'The table lists a changed line but records no search', changed(PLAN, [...DOCS, LINE_ROW])),
+  c('undocumented-change/search-without-span', 'block:docs-change-row-unreadable+docs-change-search-missing', 'The search row says it searched but names no search in a code span',
     changed(PLAN, [...DOCS, '| `export` | search | searched the docs |'])),
-  c('undocumented-change/empty-new-text', 'block', 'A line row gives no new text', changed(PLAN, [...DOCS, SEARCH_ROW, '| `export` | `README.md` |  |'])),
+  c('undocumented-change/empty-new-text', 'block:docs-change-row-unreadable', 'A line row gives no new text', changed(PLAN, [...DOCS, SEARCH_ROW, '| `export` | `README.md` |  |'])),
   c('undocumented-change/clean-search-row', 'clean', 'One readable search row that found no line to change', changed(PLAN, [...DOCS, SEARCH_ROW])),
   c('undocumented-change/clean-search-and-line', 'clean', 'A search row and the line it found, with its new text', changed(PLAN, [...DOCS, SEARCH_ROW, LINE_ROW])),
   c('undocumented-change/clean-outside-plan', 'clean', 'job.mjs is named only in the Goal and a criterion, so no section is owed',

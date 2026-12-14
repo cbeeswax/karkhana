@@ -13,10 +13,10 @@ const fx = (text, extra = {}) => f(code, { grill: text, files, ...extra });
 const SPEC = '# Spec\n\n## Goal\nReturn the first row.\n\n## Acceptance criteria\n- [ ] AC1: an empty list gives null.\n';
 
 export default [
-  c('unchecked-sections/no-table', 'block', 'A REVISE spec check file has no Sections checked table', fx(grill())),
-  c('unchecked-sections/no-table-clear', 'block', 'A CLEAR spec check file has no Sections checked table', fx(grill({ result: 'CLEAR' }), { grillResult: 'clear' })),
-  c('unchecked-sections/placeholder-row', 'block', 'The table\'s only row is TBD placeholders', fx(grill({ sections: table('| TBD | TBD | none |') }))),
-  c('unchecked-sections/spec-run-no-table', 'block', 'One revise spec check round whose file has no Sections checked table',
+  c('unchecked-sections/no-table', 'block:sections-unchecked', 'A REVISE spec check file has no Sections checked table', fx(grill())),
+  c('unchecked-sections/no-table-clear', 'block:sections-unchecked', 'A CLEAR spec check file has no Sections checked table', fx(grill({ result: 'CLEAR' }), { grillResult: 'clear' })),
+  c('unchecked-sections/placeholder-row', 'block:sections-unchecked', 'The table\'s only row is TBD placeholders', fx(grill({ sections: table('| TBD | TBD | none |') }))),
+  c('unchecked-sections/spec-run-no-table', 'block:sections-unchecked', 'One revise spec check round whose file has no Sections checked table',
     f({ specRuns: [{ spec: SPEC, result: 'revise', grill: grill() }] })),
   c('unchecked-sections/clean-checked', 'clean', 'The table names each section read, what was checked and what it raised',
     fx(grill({ sections: table('| ## Acceptance criteria | AC1 to AC3 against their Self-check rows | gap 1 |', '| ## Plan | steps 1 to 4 | none |') }))),

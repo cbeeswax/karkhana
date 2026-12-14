@@ -21,13 +21,13 @@ const files = ['src/export.js', 'test/export.test.js'];
 const claimed = (ac1, ac2, rest = PLAN) => f(code, test, { spec: spec(ac1, ac2, rest), build, files });
 
 export default [
-  c('null-unsafe-claim/destructured-default', 'block', 'The Plan writes toCsv, which never throws, with a destructured parameter and a default',
+  c('null-unsafe-claim/destructured-default', 'block:destructured-signature', 'The Plan writes toCsv, which never throws, with a destructured parameter and a default',
     claimed(AC1, AC2, ['## Plan', '', '1. Add `toCsv(rows, { sep } = {})` in `src/export.js`.', ''])),
-  c('null-unsafe-claim/fenced-declaration', 'block', 'A code block whose comment says never throws declares toCsv with a destructured parameter',
+  c('null-unsafe-claim/fenced-declaration', 'block:destructured-signature', 'A code block whose comment says never throws declares toCsv with a destructured parameter',
     claimed(PLAIN1, AC2, [...PLAN, '```js', '/** Never throws. */', 'export function toCsv({ rows }) {}', '```', ''])),
-  c('null-unsafe-claim/no-null-call', 'block', 'The criteria call toCsv with [null] but never with null', claimed(AC1, '- [ ] AC2: `toCsv([null])` gives an empty string.')),
-  c('null-unsafe-claim/no-null-array-call', 'block', 'The criteria call toCsv with null but never with [null]', claimed(AC1, '- [ ] AC2: `toCsv(null)` gives an empty string.')),
-  c('null-unsafe-claim/bare-name', 'block', 'The Plan says toCsv never throws, names it bare, calls it elsewhere, and no criterion calls it',
+  c('null-unsafe-claim/no-null-call', 'block:null-call-missing', 'The criteria call toCsv with [null] but never with null', claimed(AC1, '- [ ] AC2: `toCsv([null])` gives an empty string.')),
+  c('null-unsafe-claim/no-null-array-call', 'block:null-array-call-missing', 'The criteria call toCsv with null but never with [null]', claimed(AC1, '- [ ] AC2: `toCsv(null)` gives an empty string.')),
+  c('null-unsafe-claim/bare-name', 'block:null-array-call-missing+null-call-missing', 'The Plan says toCsv never throws, names it bare, calls it elsewhere, and no criterion calls it',
     claimed(PLAIN1, PLAIN2, ['## Plan', '', '1. Add `toCsv(rows)` in `src/export.js`.', '2. `toCsv` never throws.', ''])),
   c('null-unsafe-claim/clean-no-claim', 'clean', 'No line says a function never throws', claimed(PLAIN1, PLAIN2)),
   c('null-unsafe-claim/clean-not-a-function', 'clean', 'The claim names git, which the spec never calls, so nothing is tied',
@@ -41,7 +41,7 @@ export default [
   c('null-unsafe-claim/clean-io-trace', 'clean', 'A claim in the I/O trace is exempt',
     claimed(PLAIN1, PLAIN2, [...PLAN, '## I/O trace', '', '1. `toCsv(rows)` never throws; it reads the rows and writes a string.', ''])),
   // Lesson L120: "never throws for any value" needs a Symbol() input and a throwing getter, or a claim narrowed to JSON values.
-  c('null-unsafe-claim/any-value-unprobed', 'block', 'AC1 says toCsv never throws for any value, with no Symbol() or throwing getter anywhere',
+  c('null-unsafe-claim/any-value-unprobed', 'block:any-value-unprobed', 'AC1 says toCsv never throws for any value, with no Symbol() or throwing getter anywhere',
     claimed('- [ ] AC1: `toCsv(rows)` exports rows as CSV and never throws for any value.', AC2)),
   c('null-unsafe-claim/clean-any-json-value', 'clean', 'The same claim narrowed to any JSON value',
     claimed('- [ ] AC1: `toCsv(rows)` exports rows as CSV and never throws for any JSON value.', AC2)),

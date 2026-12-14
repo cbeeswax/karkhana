@@ -24,14 +24,14 @@ const decided = (text) => f(code, test, { spec: text, build, files: ['src/export
 const FENCED = [...HEAD, TICKS + 'markdown', '## Decision tables', '', '| Table | Throws |', TICKS, '', ...SELF_CHECK, ...section([CITED]), ''].join(LF);
 
 export default [
-  c('undecided-table/no-section', 'block', 'The spec has acceptance criteria and no Decision tables section', decided(spec(null))),
-  c('undecided-table/wrong-header', 'block', 'The Decision tables header names Precedence instead of Overlap', decided(spec([CITED], '| Table | Throws | Precedence |'))),
-  c('undecided-table/throws-unanswered', 'block', 'The Throws cell neither cites a criterion nor says does not apply',
+  c('undecided-table/no-section', 'block:decision-tables-missing', 'The spec has acceptance criteria and no Decision tables section', decided(spec(null))),
+  c('undecided-table/wrong-header', 'block:decision-tables-table-unreadable', 'The Decision tables header names Precedence instead of Overlap', decided(spec([CITED], '| Table | Throws | Precedence |'))),
+  c('undecided-table/throws-unanswered', 'block:decision-tables-throws-unanswered', 'The Throws cell neither cites a criterion nor says does not apply',
     decided(spec([CITED.replace('AC2: a field that is not a string is quoted after String()', 'it is fine')]))),
-  c('undecided-table/overlap-unknown-id', 'block', 'The Overlap cell cites AC9, which the spec does not have', decided(spec([CITED.replace('| AC2: a field with a comma', '| AC9: a field with a comma')]))),
-  c('undecided-table/bare-does-not-apply', 'block', 'The Throws cell says does not apply and gives no reason',
+  c('undecided-table/overlap-unknown-id', 'block:decision-tables-overlap-unanswered', 'The Overlap cell cites AC9, which the spec does not have', decided(spec([CITED.replace('| AC2: a field with a comma', '| AC9: a field with a comma')]))),
+  c('undecided-table/bare-does-not-apply', 'block:decision-tables-throws-unanswered', 'The Throws cell says does not apply and gives no reason',
     decided(spec([UNTHROWN.replace('does not apply: it joins strings already in memory', 'does not apply')]))),
-  c('undecided-table/none-beside-row', 'block', 'A none row stands beside a classifier row', decided(spec([CITED, NONE]))),
+  c('undecided-table/none-beside-row', 'block:decision-tables-row-unreadable', 'A none row stands beside a classifier row', decided(spec([CITED, NONE]))),
   c('undecided-table/clean-cited', 'clean', 'The row cites a criterion in both cells', decided(spec([CITED]))),
   c('undecided-table/clean-does-not-apply', 'clean', 'The row opts out of both cells with a reason', decided(spec([UNTHROWN]))),
   c('undecided-table/clean-none', 'clean', 'The spec classifies nothing and says so in one none row', decided(spec([NONE]))),

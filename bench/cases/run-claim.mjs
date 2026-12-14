@@ -18,7 +18,7 @@ const evidence = (note, checked = 'The export code and its test.') => ({
 export default [
   c('run-claim/unbacked-script', 'count', 'The build note says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build('Ran `node scripts/probe.js` and it passed.')))),
   c('run-claim/unbacked-alias', 'count', 'The build note says npm run lint passed, but the gate has no lint check', f(code, test, evidence(build('Ran `npm run lint` and it passed.')))),
-  c('run-claim/unbacked-review', 'block', 'The review says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build(), 'The export code and its test. Ran `node scripts/probe.js` and it passed.'))),
+  c('run-claim/unbacked-review', 'block:review-run-claim-unbacked', 'The review says a script ran and passed, with no output and no gate check behind it', f(code, test, evidence(build(), 'The export code and its test. Ran `node scripts/probe.js` and it passed.'))),
   c('run-claim/clean-backed-by-gate', 'clean', "The build note's and the review's claims both name the gate's own check", f(code, test, evidence(build('Ran `npm test` and it passed.'), 'The export code and its test. Ran `npm test` and it passed.'))),
   c('run-claim/clean-own-output', 'clean', 'The build note quotes the exit code of the script it ran', f(code, test, evidence(build('Ran `node scripts/probe.js`: exit code 0.')))),
 ];

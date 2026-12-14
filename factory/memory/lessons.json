@@ -2045,13 +2045,13 @@
     "createdAt": "2026-12-08T20:24:50.076Z",
     "updatedAt": "2026-12-10T09:57:11.836Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "gate-check",
       "draft": "Gate check in test/bench.test.mjs (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mjs and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
       "issue": 291,
       "filedAt": "2026-12-10T09:57:52.825Z",
-      "check": null,
-      "landedAt": null,
+      "check": "test/bench.test.mjs: each detected block case is blocked by exactly the rules it names in block:<rule>; validateCases refuses a block case that names none",
+      "landedAt": "2026-12-14T15:38:22.660Z",
       "since": "2026-12-10T09:57:11.007Z"
     }
   },

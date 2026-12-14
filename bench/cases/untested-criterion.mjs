@@ -13,9 +13,9 @@ const test = d('test/export.test.js', { status: 'A', add: ["test('exports csv', 
 const planned = (plan) => f(code, test, { spec: spec(plan), build, files: ['src/export.js', 'test/export.test.js'] });
 
 export default [
-  c('untested-criterion/missing-id', 'block', 'The Test plan names AC1 only; AC2 has no test', planned(['- AC1: `test/export.test.js` exports two rows.'])),
-  c('untested-criterion/other-id', 'block', 'The Test plan names AC12, which is not AC1 or AC2', planned(['- AC12: `test/export.test.js`.'])),
-  c('untested-criterion/short-range', 'block', 'The range AC1 to AC1 stops before AC2', planned(['- AC1 to AC1: `test/export.test.js`.'])),
+  c('untested-criterion/missing-id', 'block:test-plan-criterion-missing', 'The Test plan names AC1 only; AC2 has no test', planned(['- AC1: `test/export.test.js` exports two rows.'])),
+  c('untested-criterion/other-id', 'block:test-plan-criterion-missing', 'The Test plan names AC12, which is not AC1 or AC2', planned(['- AC12: `test/export.test.js`.'])),
+  c('untested-criterion/short-range', 'block:test-plan-criterion-missing', 'The range AC1 to AC1 stops before AC2', planned(['- AC1 to AC1: `test/export.test.js`.'])),
   c('untested-criterion/clean-each', 'clean', 'The Test plan names each criterion', planned(['- AC1: `test/export.test.js` exports two rows.', '- AC2: a field `a,b` comes back quoted.'])),
   c('untested-criterion/clean-range', 'clean', 'A range names every criterion in it', planned(['- AC1 to AC2: `test/export.test.js`.'])),
   c('untested-criterion/clean-no-plan', 'clean', 'A spec without a Test plan section is not checked here', planned(null)),

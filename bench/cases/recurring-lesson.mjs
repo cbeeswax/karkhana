@@ -14,10 +14,10 @@ const waiting = [{ id: 'L7', text: 'An empty list returns null, never undefined,
 const fx = (text, extra = {}) => f(code, { grill: text, files, waiting, ...extra });
 
 export default [
-  c('recurring-lesson/no-row', 'block', 'A lesson waits for a check and the spec check has no row for it', fx(grill())),
-  c('recurring-lesson/commented-row', 'block', 'The only row sits inside an HTML comment, and the result is clear', fx(grill(table().replace('| Lesson', '<!--\n| Lesson') + '\n-->'), { grillResult: 'clear' })),
-  c('recurring-lesson/gap-cleared', 'block', 'The row says gap, but the result is clear', fx(grill(table('gap')), { grillResult: 'clear' })),
-  c('recurring-lesson/short-reason', 'block', 'The row gives a two-letter reason', fx(grill(table('met', 'ok')))),
+  c('recurring-lesson/no-row', 'block:lesson-unanswered', 'A lesson waits for a check and the spec check has no row for it', fx(grill())),
+  c('recurring-lesson/commented-row', 'block:lesson-unanswered', 'The only row sits inside an HTML comment, and the result is clear', fx(grill(table().replace('| Lesson', '<!--\n| Lesson') + '\n-->'), { grillResult: 'clear' })),
+  c('recurring-lesson/gap-cleared', 'block:lesson-unanswered', 'The row says gap, but the result is clear', fx(grill(table('gap')), { grillResult: 'clear' })),
+  c('recurring-lesson/short-reason', 'block:lesson-unanswered', 'The row gives a two-letter reason', fx(grill(table('met', 'ok')))),
   c('recurring-lesson/answered', 'clean', 'The waiting lesson has a met row with a reason', fx(grill(table()))),
   c('recurring-lesson/nothing-waiting', 'clean', 'No lesson waits, and the file has no lessons section', fx(grill(), { waiting: [] })),
 ];

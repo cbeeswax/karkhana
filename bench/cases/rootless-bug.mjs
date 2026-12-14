@@ -23,11 +23,11 @@ const FENCED_REPRO = ["- Reproduction: run this, which prints `1,a,b`:", `${TICK
 const FENCED_EXAMPLE = [`${TICKS}markdown`, '## Root cause', '', '- Cause: TBD', TICKS, ''];
 
 export default [
-  c('rootless-bug/no-section', 'block', 'A bug spec has no Root cause section', rooted(spec(null))),
-  c('rootless-bug/cause-missing', 'block', 'The Root cause section has no Cause item', rooted(spec([REPRODUCTION, WHY]))),
-  c('rootless-bug/cause-placeholder', 'block', 'The Cause item says only TBD', rooted(spec([REPRODUCTION, '- Cause: TBD', WHY]))),
-  c('rootless-bug/fix-part-empty', 'block', 'The Why the fix removes it item is empty', rooted(spec([REPRODUCTION, CAUSE, '- Why the fix removes it:']))),
-  c('rootless-bug/cause-twice', 'block', 'The Cause item appears twice', rooted(spec([REPRODUCTION, CAUSE, CAUSE, WHY]))),
+  c('rootless-bug/no-section', 'block:root-cause-missing', 'A bug spec has no Root cause section', rooted(spec(null))),
+  c('rootless-bug/cause-missing', 'block:root-cause-part-missing', 'The Root cause section has no Cause item', rooted(spec([REPRODUCTION, WHY]))),
+  c('rootless-bug/cause-placeholder', 'block:root-cause-part-empty', 'The Cause item says only TBD', rooted(spec([REPRODUCTION, '- Cause: TBD', WHY]))),
+  c('rootless-bug/fix-part-empty', 'block:root-cause-part-empty', 'The Why the fix removes it item is empty', rooted(spec([REPRODUCTION, CAUSE, '- Why the fix removes it:']))),
+  c('rootless-bug/cause-twice', 'block:root-cause-part-twice', 'The Cause item appears twice', rooted(spec([REPRODUCTION, CAUSE, CAUSE, WHY]))),
   c('rootless-bug/clean-full', 'clean', 'The section has its three items, each once and each saying something', rooted(spec([REPRODUCTION, CAUSE, WHY]))),
   c('rootless-bug/clean-bold-labels', 'clean', 'Bold and starred labels are read', rooted(spec([
     REPRODUCTION.replace('- Reproduction:', '- **Reproduction:**'), CAUSE.replace('- Cause:', '- **Cause**:'), WHY.replace('- Why the fix removes it:', '* why the fix removes it:'),

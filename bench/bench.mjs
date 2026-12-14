@@ -44,6 +44,7 @@ export function validateCases(cases) {
     if (!/^[a-z]+(?:-[a-z]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(c.id) || !c.id.startsWith(`${c.class}/`)) say('id must be <class>/<kebab-name>');
     if (!CLASSES.includes(c.class)) say(`unknown class ${c.class}`);
     if (!OUTCOMES.includes(c.expect)) say(`unknown expect ${c.expect}`);
+    if (c.expect === 'block' && !c.rules?.length) say('a block case names the rule it was planted for: block:<rule>');
     if (typeof c.fixture?.diff !== 'string' || typeof c.fixture?.nameStatus !== 'string') say('fixture needs diff and nameStatus strings');
     if (c.tolerate !== undefined && !(Array.isArray(c.tolerate) && c.tolerate.every((r) => typeof r === 'string'))) say('tolerate must be a list of rule names');
   }

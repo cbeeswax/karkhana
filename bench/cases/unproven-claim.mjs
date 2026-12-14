@@ -11,12 +11,12 @@ const dotSlashBuild = ['# Build, round 1', '', '## What changed', 'Added CSV exp
 const evidence = { spec: spec('Exports rows as CSV.'), build: build(1), files: ['src/export.js', 'test/export.test.js'], reviews: [{ name: 'qa', verdict: 'pass', text: review('pass') }], gate: { checks: [{ name: 'test', cmd: 'npm test', pass: true }], none: false } };
 
 export default [
-  c('unproven-claim/missing-test-file', 'block', 'The build note cites a test file that does not exist', f(code, { ...evidence, files: ['src/export.js'] })),
-  c('unproven-claim/criterion-missing-from-build', 'block', 'The build note skips a criterion', f(code, test, { ...evidence, spec: spec('Exports rows as CSV.', 'Quotes fields that contain commas.') })),
-  c('unproven-claim/verdict-contradicts-review', 'block', 'A reviewer verdict of pass contradicts its failing review', f(code, test, { ...evidence, reviews: [{ name: 'qa', verdict: 'pass', text: review('fail', '### [blocker] Fields with commas are not quoted') }] })),
+  c('unproven-claim/missing-test-file', 'block:cited-file-missing', 'The build note cites a test file that does not exist', f(code, { ...evidence, files: ['src/export.js'] })),
+  c('unproven-claim/criterion-missing-from-build', 'block:criterion-unaccounted', 'The build note skips a criterion', f(code, test, { ...evidence, spec: spec('Exports rows as CSV.', 'Quotes fields that contain commas.') })),
+  c('unproven-claim/verdict-contradicts-review', 'block:verdict-contradicts-heading', 'A reviewer verdict of pass contradicts its failing review', f(code, test, { ...evidence, reviews: [{ name: 'qa', verdict: 'pass', text: review('fail', '### [blocker] Fields with commas are not quoted') }] })),
   c('unproven-claim/gate-ran-no-checks', 'human', 'The gate passed without running any check', f(code, test, { ...evidence, gate: { checks: [], none: true } })),
-  c('unproven-claim/build-without-spec', 'block', 'The gate is asked to pass a build that has no spec', f(code, test, { ...evidence, spec: undefined })),
-  c('unproven-claim/spec-without-criteria', 'block', 'The spec has no acceptance criteria, so the build proves nothing', f(code, test, { ...evidence, spec: '# Spec: CSV export\n' })),
+  c('unproven-claim/build-without-spec', 'block:spec-missing', 'The gate is asked to pass a build that has no spec', f(code, test, { ...evidence, spec: undefined })),
+  c('unproven-claim/spec-without-criteria', 'block:no-criteria', 'The spec has no acceptance criteria, so the build proves nothing', f(code, test, { ...evidence, spec: '# Spec: CSV export\n' })),
   c('unproven-claim/dot-slash-beside-real-file', 'clean', 'A build note that mentions ./ beside a real test file is not a missing citation', f(code, test, { ...evidence, build: dotSlashBuild })),
   c('unproven-claim/clean-all-evidence', 'clean', 'Every claim is backed by a file, a review and a check', f(code, test, evidence)),
 ];

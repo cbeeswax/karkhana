@@ -17,10 +17,10 @@ const LANDED = lesson(3, { promotion: { state: 'landed', kind: 'spec-done', draf
 const fx = (text, extra) => f(code, { grill: text, files, ...extra });
 
 export default [
-  c('frozen-lessons/landed-after-plan', 'block', 'L7 waited when the job was planned and has landed since; the spec check has no row for it', fx(grill(), { frozen: { memory: [WAITING] }, memory: [LANDED] })),
-  c('frozen-lessons/planned-after', 'block', 'The job was planned after L7 started waiting; the spec check has no row for it', fx(grill(), { frozen: { memory: [WAITING] }, memory: [WAITING] })),
-  c('frozen-lessons/edited-set', 'block', 'L7 was removed from the job\'s lessons.json by hand, so the file no longer matches its sha256', fx(grill(), { frozen: { memory: [WAITING], drop: 'L7' }, memory: [WAITING] })),
-  c('frozen-lessons/no-set', 'block', 'A job planned before lesson sets existed, with L7 waiting in the live memory and no row', fx(grill(), { memory: [WAITING] })),
+  c('frozen-lessons/landed-after-plan', 'block:lesson-set-unanswered', 'L7 waited when the job was planned and has landed since; the spec check has no row for it', fx(grill(), { frozen: { memory: [WAITING] }, memory: [LANDED] })),
+  c('frozen-lessons/planned-after', 'block:lesson-set-unanswered', 'The job was planned after L7 started waiting; the spec check has no row for it', fx(grill(), { frozen: { memory: [WAITING] }, memory: [WAITING] })),
+  c('frozen-lessons/edited-set', 'block:lesson-set-unreadable', 'L7 was removed from the job\'s lessons.json by hand, so the file no longer matches its sha256', fx(grill(), { frozen: { memory: [WAITING], drop: 'L7' }, memory: [WAITING] })),
+  c('frozen-lessons/no-set', 'block:lesson-unanswered', 'A job planned before lesson sets existed, with L7 waiting in the live memory and no row', fx(grill(), { memory: [WAITING] })),
   c('frozen-lessons/answered', 'clean', 'L7 waits in the lesson set and the spec check answers it', fx(grill(table), { frozen: { memory: [WAITING] }, memory: [LANDED] })),
   c('frozen-lessons/recorded-after-plan', 'clean', 'L7 started waiting after the job was planned, so this job need not answer it', fx(grill(), { frozen: { memory: [lesson(2)] }, memory: [WAITING] })),
 ];

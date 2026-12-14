@@ -21,13 +21,13 @@ const files = ['src/export.js', 'test/export.test.js'];
 const changed = (plan, tests) => f(code, test, { spec: spec(plan, tests), build, files });
 
 export default [
-  c('untested-change/no-section', 'block', 'The Plan changes probes.anchors and the spec has no Tests that change section', changed(PLAN, null)),
-  c('untested-change/wrong-header', 'block', 'The Tests that change table has a File column where Where belongs',
+  c('untested-change/no-section', 'block:tests-change-missing+tests-change-row-missing', 'The Plan changes probes.anchors and the spec has no Tests that change section', changed(PLAN, null)),
+  c('untested-change/wrong-header', 'block:tests-change-row-missing+tests-change-table-unreadable', 'The Tests that change table has a File column where Where belongs',
     changed(PLAN, ['## Tests that change', '', '| Name | File | Change |', '|---|---|---|', FILE_ROW])),
-  c('untested-change/empty-change', 'block', 'The only row for probes.anchors gives no new value', changed(PLAN, [...TESTS, '| `probes.anchors` | `test/core.test.mjs` |  |'])),
-  c('untested-change/none-without-search', 'block', 'The none row says it searched but names no search in a code span',
+  c('untested-change/empty-change', 'block:tests-change-row-missing+tests-change-row-unreadable', 'The only row for probes.anchors gives no new value', changed(PLAN, [...TESTS, '| `probes.anchors` | `test/core.test.mjs` |  |'])),
+  c('untested-change/none-without-search', 'block:tests-change-row-missing+tests-change-row-unreadable', 'The none row says it searched but names no search in a code span',
     changed(PLAN, [...TESTS, '| `probes.anchors` | none | searched the tests |'])),
-  c('untested-change/other-name-only', 'block', 'The table lists another name and nothing for probes.anchors',
+  c('untested-change/other-name-only', 'block:tests-change-row-missing', 'The table lists another name and nothing for probes.anchors',
     changed(PLAN, [...TESTS, '| `SLOPPY_WORK_KINDS` | none | `grep -rn SLOPPY_WORK_KINDS bench/cases` |'])),
   c('untested-change/clean-file-row', 'clean', 'One readable row gives the pinned test line its new value', changed(PLAN, [...TESTS, FILE_ROW])),
   c('untested-change/clean-none-row', 'clean', 'One readable none row names the search that found no assertion', changed(PLAN, [...TESTS, NONE_ROW])),

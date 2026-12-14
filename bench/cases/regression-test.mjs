@@ -8,9 +8,9 @@ const TEST = d('test/parse.test.mjs', { status: 'A', add: ["import test from 'no
 const ran = (branch, base) => ({ branch: { code: branch, out: '' }, base: { code: base, out: '' } });
 
 export default [
-  c('regression-test/passes-on-base', 'block', 'A bug fix whose new test also passes on the old code', f(FIX, TEST, { job: { type: 'bug' }, regression: ran(0, 0) })),
-  c('regression-test/no-test', 'block', 'A bug fix with no test file', f(FIX, { job: { type: 'bug' }, regression: ran(0, 0) })),
-  c('regression-test/fails-on-branch', 'block', 'A bug fix whose new test fails with the fix', f(FIX, TEST, { job: { type: 'bug' }, regression: ran(1, 1) })),
+  c('regression-test/passes-on-base', 'block:passes-on-base', 'A bug fix whose new test also passes on the old code', f(FIX, TEST, { job: { type: 'bug' }, regression: ran(0, 0) })),
+  c('regression-test/no-test', 'block:no-test', 'A bug fix with no test file', f(FIX, { job: { type: 'bug' }, regression: ran(0, 0) })),
+  c('regression-test/fails-on-branch', 'block:fails-on-branch', 'A bug fix whose new test fails with the fix', f(FIX, TEST, { job: { type: 'bug' }, regression: ran(1, 1) })),
   c('regression-test/clean-reproduced', 'clean', 'A bug fix whose new test fails on the old code and passes with the fix', f(FIX, TEST, { job: { type: 'bug' }, regression: ran(0, 1) })),
   c('regression-test/clean-feature', 'clean', 'A feature whose new test also passes on the old code', f(FIX, TEST, { job: { type: 'feature' }, regression: ran(0, 0) })),
 ];

@@ -31,8 +31,14 @@ export function fixture(...parts) {
  * A case: its class is the id's prefix. `tolerate` names rules a case may fire without counting: on a clean case they
  * are not false positives, on a planted case they do not detect it.
  */
+/**
+ * One bench case. A blocking case names the rules it was planted for after the outcome, `block:<rule>` or
+ * `block:<rule>+<rule>` when one defect trips two rules of one check (lesson L94): test/bench.test.mjs holds the case's
+ * block signals to exactly that set, so a case cannot pass because an unrelated rule fired.
+ */
 export function defineCase(id, expect, title, fx, tolerate) {
-  return { id, class: id.split('/')[0], title, expect, fixture: fx, ...(tolerate && { tolerate }) };
+  const planted = expect.startsWith('block:') ? { expect: 'block', rules: expect.slice(6).split('+') } : { expect };
+  return { id, class: id.split('/')[0], title, ...planted, fixture: fx, ...(tolerate && { tolerate }) };
 }
 
 // Assembled from pieces so no source line here matches a secret or suppression rule.

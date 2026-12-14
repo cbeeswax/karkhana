@@ -106,32 +106,6 @@ spec-done refuses a spec whose ## Boundary probes rows call a factory/lib/core.m
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L70:20261207235034415
 
-### Turn lesson L94 into a check (gate-check): Each new bench/cases case must fail without the new rule. A ...
-
-Ticket: #291
-
-A lesson in the factory's memory has gone wrong 4 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L94, for spec, grill, builder)
-
-```
-Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter.mjs turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mjs. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).
-```
-
-**Seen in jobs:** `152-e8-5-recurring-mistakes-across-jobs-beco`, `247-detect-a-spec-check-gap-or-question-that`, `274-local-split-children-skip-intake-when-th`, `275-write-the-approval-decision-in-code-when`
-
-**Drafted check (gate-check)**
-
-```
-Gate check in test/bench.test.mjs (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mjs and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L94 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L94:20261208202450076
-
 ### Turn lesson L106 into a check (spec-done): When a spec changes what a field, fact or label means (LoopR...
 
 Ticket: #306
@@ -228,6 +202,7 @@ Factory-Source: lesson:L116:20261210095635061
 - [L87] missingRiskCriteria (rule overlap-unstated) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
+- [L94] test/bench.test.mjs: each detected block case is blocked by exactly the rules it names in block:<rule>; validateCases refuses a block case that names none (landed 2026-12-14)
 - [L96] missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L101] missingHostileValues (rule fallback-unprobed) in factory/lib/core/spec-checks.mjs, run by spec-done when probes.throwClaims is set (landed 2026-12-14)
 - [L104] missingFixtures in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)

@@ -84,7 +84,7 @@ export default [
     specRuns(revise(SPEC_P), revise(SPEC_P_SWAPPED, CLOSED))),
   c('stall/spec-ask-repeated', 'human', 'An ask round whose question needs no human but repeats is not answered by the factory',
     specRuns(asked(SPEC_A), asked(SPEC_B, ['| Q1.1 | no | |']))),
-  c('stall/spec-earlier-gap-unanswered', 'block', 'Round 2 raises a new gap but has no Earlier gaps table for round 1\'s gap (issue #253)',
+  c('stall/spec-earlier-gap-unanswered', 'block:earlier-gaps', 'Round 2 raises a new gap but has no Earlier gaps table for round 1\'s gap (issue #253)',
     specRuns(revise(SPEC_A), revise(SPEC_B, [], 'what a list of one returns.'))),
   c('stall/review-finding-repeated', 'human', 'A reviewer marks its finding as not fixed on a new commit',
     reviewRuns(reviewed('a', ['code', 'fail', 'no']), reviewed('b', ['code', 'fail', 'yes, still unquoted']))),

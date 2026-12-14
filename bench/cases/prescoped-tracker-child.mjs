@@ -9,10 +9,10 @@ const child = (jobs) => f({ trackerChild: { issue: 101, jobs } });
 const unrecorded = Object.fromEntries(Object.entries(ONE).filter(([k]) => k !== 'childClassifications'));
 
 export default [
-  c('prescoped-tracker-child/two-parents', 'block', 'Two split jobs both record issue #101 as a child, so neither rating can be trusted', child([ONE, { ...ONE, id: '9-add-b', issue: 9 }])),
-  c('prescoped-tracker-child/two-keys', 'block', 'One split job records issue #101 under two ticket keys', child([{ ...ONE, children: { api: 101, web: 101 }, childClassifications: { api: RATED, web: RATED } }])),
-  c('prescoped-tracker-child/already-run', 'block', 'Issue #101 already ran as a job, so a re-run must not reuse the rating', child([ONE, { id: '101-billing-api', issue: 101, stage: 'merged' }])),
-  c('prescoped-tracker-child/invalid-rating', 'block', 'The recorded rating gives a risk that is not low, medium or high', child([{ ...ONE, childClassifications: { api: { ...RATED, risk: 'severe' } } }])),
+  c('prescoped-tracker-child/two-parents', 'block:ambiguous-parent', 'Two split jobs both record issue #101 as a child, so neither rating can be trusted', child([ONE, { ...ONE, id: '9-add-b', issue: 9 }])),
+  c('prescoped-tracker-child/two-keys', 'block:ambiguous-parent', 'One split job records issue #101 under two ticket keys', child([{ ...ONE, children: { api: 101, web: 101 }, childClassifications: { api: RATED, web: RATED } }])),
+  c('prescoped-tracker-child/already-run', 'block:already-run', 'Issue #101 already ran as a job, so a re-run must not reuse the rating', child([ONE, { id: '101-billing-api', issue: 101, stage: 'merged' }])),
+  c('prescoped-tracker-child/invalid-rating', 'block:invalid-classification', 'The recorded rating gives a risk that is not low, medium or high', child([{ ...ONE, childClassifications: { api: { ...RATED, risk: 'severe' } } }])),
   c('prescoped-tracker-child/clean-recorded', 'clean', 'One split recorded issue #101 with a valid rating: the child starts planned', child([ONE])),
   c('prescoped-tracker-child/clean-no-parent', 'clean', 'No split recorded issue #101: it runs intake, which is not a refusal', child([])),
   c('prescoped-tracker-child/clean-unrecorded', 'clean', 'A split made before ratings were recorded (no childClassifications): the child runs intake', child([unrecorded])),
