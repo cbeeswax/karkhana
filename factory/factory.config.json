@@ -51,7 +51,6 @@
   "slop": {
     "mode": "fail",
     "maxDiffLines": 800,
-    "diffCeiling": 2000,
     "maxNewFileLines": 500,
     "ignorePaths": [
       "factory/lib/core.mjs",
@@ -77,6 +76,7 @@
       }
     ]
   },
+  "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
   "skills": {
     "autoInstall": true,
     "installer": "npx -y skills add",

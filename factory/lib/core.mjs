@@ -372,6 +372,20 @@ export {
   validateTickets,
 } from './core/tickets.mjs';
 export {
+  currentPick,
+  decidePick,
+  decidePlanner,
+  pickState,
+  planCandidates,
+  plannerChoice,
+  readPlanRun,
+  readRanking,
+  renderBacklog,
+  renderPickComment,
+  renderPlan,
+  renderPlannerHandoff,
+} from './core/planner.mjs';
+export {
   RESULT_SHAPES,
   RUNNER_COMMANDS,
   afterCommand,

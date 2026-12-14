@@ -70,6 +70,12 @@ Everything is in `factory/factory.config.json`.
 | `runner.permissionMode` | `auto` | The permission mode of every headless agent run: `auto`, `acceptEdits` or `dontAsk`. `bypassPermissions` is refused. |
 | `runner.timeoutMinutes` | `{ "default": 45, "build": 120 }` | Minutes one agent run may take, by stage (`default` for the rest); past it the run's process tree is killed and the run counts as failed. |
 | `runner.maxBudgetUsd` | `null` | A spending cap in dollars per agent run, passed as `--max-budget-usd`; null sets none. |
+| `planner.enabled` | `false` | Turns on the backlog planner: an idle `queue` offers a planning run, and `job.mjs plan` runs one. This repository turns it on; `install.mjs` leaves the `planner` block out of a new project's config. |
+| `planner.autoPick` | `false` | When `true`, a pick starts at intake at once; otherwise it waits as `needs-human` for `/factory approve`. Only the boolean `true` turns it on. |
+| `planner.priorityLabels` | `["priority:P1", "priority:P2", "priority:P3"]` | Labels that make an open issue a candidate, highest first: 1 to 9 distinct names of 1 to 50 characters, compared exactly. A higher one always ranks first. |
+| `planner.skipLabels` | `["factory:shelved", "wontfix"]` | Labels that keep an issue out of every plan, at most 20. Issues labelled `factory` or `factory:*` are left out too. |
+| `planner.roadmap` | `null` | The roadmap issue's number: the planner reads its body, and it is never picked. This repository sets 146. |
+| `planner.maxBytes` | `60000` | The size cap of `backlog.md` in UTF-8 bytes, 0 to 200000: past it, issue bodies are left out, the highest-numbered candidate first. |
 | `recurrence.escalateAt` | `2` | A bug job whose bug was already fixed this many times (earlier merged jobs with the same issue number or the same `Factory-Source:` key, or the merged jobs of a linked split's children) gets a design stage and a human plan review, whatever its risk, pain, lane or `planReview`. `0` turns this off; the earlier fixes still reach the briefs. A value that is not a whole number of 0 or more is read as the default. |
 | `recurrence.commonFileJobs` | `5` | A file that at least this many earlier merged jobs changed is left out when a bug's brief lists earlier jobs that changed the same files. Those jobs are never counted as fixes. A value that is not a whole number of 1 or more is read as the default. |
 | `collect.sources` | inbox | Where new work comes from (below). |

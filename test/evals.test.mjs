@@ -261,7 +261,7 @@ test('the models report on this repository lists every slot and supports every c
   assert.equal(rows.length, 10);
   assert.ok(rows.some((l) => l.startsWith('| grill | ')));
   assert.ok(rows.every((l) => l.split(' | ')[2] !== 'unsupported'), r.stdout);
-  assert.ok(lines.includes('Agents on no slot: factory-scout.'), r.stdout);
+  assert.ok(lines.includes('Agents on no slot: factory-planner, factory-scout.'), r.stdout);
 });
 
 test('eval runner: models reads the config, the run files, the agents and the cases, and writes nothing (#159 AC12, AC13)', () => {

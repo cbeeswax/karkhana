@@ -11,7 +11,7 @@ import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
 import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
 
 const href = (path) => new URL(path, import.meta.url).href;
-const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'findBySource'];
+const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'findBySource'];
 const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
@@ -119,6 +119,26 @@ test('the GitHub tracker maps gh answers to tickets, and its search reads a list
   const failed = inChild('return tracker.ticket(7);', { answers: { 'issue view': [{ code: 1, stderr: 'no such issue' }] } }).value;
   assert.deepEqual([failed.threw.name, failed.threw.err], ['HostError', 'no such issue']);
 });
+
+test('the GitHub tracker lists every open issue with its labels and url, and a failing gh throws HostError (#385 AC17)', () => {
+  const issue = { number: 21, title: 'Epic B', body: 'Big', labels: [{ name: 'priority:P1' }], url: 'https://example.invalid/o/r/issues/21' };
+  const r = inChild('return tracker.openTickets();', { answers: { 'issue list': [{ out: JSON.stringify([issue]) }] } });
+  assert.deepEqual(r.value, [{ id: 21, title: 'Epic B', body: 'Big', labels: ['priority:P1'], url: 'https://example.invalid/o/r/issues/21' }]);
+  assert.deepEqual(r.log, [{ args: ['issue', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,title,body,labels,url'], input: null }]);
+  const failed = inChild('return tracker.openTickets();', { answers: { 'issue list': [{ code: 1, stderr: 'boom' }] } }).value;
+  assert.deepEqual([failed.threw.name, failed.threw.err], ['HostError', 'boom']);
+});
+
+test('the fake tracker lists its open tickets in file order and records the call (#385 AC17)', () => withFake((t, file) => {
+  const tickets = t.openTickets();
+  assert.deepEqual(tickets, [
+    { id: 9, title: 'T9', body: 'b9', labels: ['factory', 'priority:P1'], url: null },
+    { id: 7, title: 'T7', body: '', labels: ['factory'], url: null },
+  ]);
+  tickets[0].labels.push('x');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).tickets[0].labels, ['factory', 'priority:P1']);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).calls, [{ method: 'openTickets', args: [] }]);
+}, { tickets: [ticketOf(9, 'b9', true, { labels: ['factory', 'priority:P1'] }), ticketOf(8, '', false), ticketOf(7, '')] }));
 
 test('the GitHub tracker creates a missing label in its colour and adds it again (#129 AC7)', () => {
   const r = inChild("tracker.addLabel(7, 'factory:needs-human'); return null;", { answers: { 'issue edit': [{ code: 1 }, {}] } });

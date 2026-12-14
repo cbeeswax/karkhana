@@ -76,6 +76,8 @@ export function fakeTracker(cfg, file) {
     readyTickets: () => call('readyTickets', [], (s) => s.tickets.filter((t) => t.open === true && t.labels.includes(cfg.label))
       .map((t) => ({ id: t.id, title: t.title, body: t.body, labels: [...t.labels] }))),
     openTicketIds: () => call('openTicketIds', [], (s) => s.tickets.filter((t) => t.open === true).map((t) => t.id)),
+    openTickets: () => call('openTickets', [], (s) => s.tickets.filter((t) => t.open === true)
+      .map((t) => ({ id: t.id, title: t.title, body: t.body, labels: [...t.labels], url: t.url }))),
     ticket: (id) => call('ticket', [id], (s) => {
       const t = need(s, id);
       return { id: t.id, title: t.title, body: t.body, url: t.url };

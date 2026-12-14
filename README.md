@@ -51,7 +51,7 @@ Then:
 
 1. Set `checks` in `factory/factory.config.json` to the commands that prove a build is good ([Checks](docs/configuration.md#checks)). A project a [stack preset](docs/configuration.md#stack-presets) recognises starts with them filled: review them instead.
 2. Commit the new files.
-3. Add the `factory` label to an issue. Only labelled issues are ever picked up.
+3. Add the `factory` label to an issue. Only labelled issues are ever picked up, unless you turn on the backlog planner (`planner.enabled`), which labels one eligible issue at a time.
 4. Start Claude Code or GitHub Copilot in the project and type `/factory run`.
 
 ## Safe by default
@@ -69,7 +69,7 @@ The main points where the factory stops for a human are in [docs/production.md](
 | `/factory run` | Processes every open issue labelled `factory`, three at a time by default. |
 | `/factory add a copy button to code blocks` | Builds one feature from your description, with no GitHub issue. Merges locally. |
 | `/factory status` | Shows every job and its stage. |
-| `/factory approve 12` | You approve a plan, the recommended answers, or a merge that was waiting on you. |
+| `/factory approve 12` | You approve a plan, the recommended answers, a merge, or a planner pick that was waiting on you. |
 | `/factory retro` | Reviews the factory as a whole and proposes changes to it. |
 | `/factory lessons` | Shows what the factory has learned. |
 | `/factory dashboard` | Opens the live board at http://127.0.0.1:4317. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
