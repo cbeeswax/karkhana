@@ -1,4 +1,4 @@
-// Fixtures for the stack preset tests (#117, #369, #370): a Rails app's, a Django project's and a .NET project's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
+// Fixtures for the stack preset tests (#117, #369, #370, #371): a Rails app's, a Django project's, a .NET project's and a Java project's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
 const LF = String.fromCharCode(10);
 const lines = (...ls) => ls.join(LF) + LF;
 export const APP_RB = 'require_relative "boot"' + LF;
@@ -152,4 +152,20 @@ export const DOTNET_STACK_LINES = ['Stack: .NET (preset applied)', '  escalate t
 export const DOTNET_STEP = [
   '  1. Review what the .NET preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + DOTNET_NOTE,
+];
+// Java (#371): a Maven or Gradle build at the root, with Flyway or Liquibase named in its build files.
+export const JAVA_POM = lines('<project xmlns="http://maven.apache.org/POM/4.0.0">', '  <groupId>com.example</groupId>', '  <artifactId>shop</artifactId>', '  <dependencies>', '    <dependency>', '      <groupId>org.flywaydb</groupId>', '      <artifactId>flyway-core</artifactId>', '    </dependency>', '  </dependencies>', '</project>');
+export const JAVA_GRADLE_KTS = lines('plugins {', '    java', '    id("org.springframework.boot") version "3.4.0"', '}', '', 'dependencies {', '    implementation("org.liquibase:liquibase-core")', '}');
+export const JAVA_CATALOG = lines('[libraries]', 'flyway-core = { module = "org.flywaydb:flyway-core", version = "10.21.0" }');
+export const MVNW = lines('#!/bin/sh', '# Apache Maven Wrapper startup batch script');
+export const GRADLEW = lines('#!/bin/sh', '# Gradle start up script for UN*X');
+export const JAVA_MAVEN = { files: { 'pom.xml': JAVA_POM, mvnw: MVNW }, dirs: [] };
+export const JAVA_GRADLE = { files: { 'build.gradle.kts': JAVA_GRADLE_KTS, 'settings.gradle.kts': lines('rootProject.name = "shop"'), gradlew: GRADLEW }, dirs: [] };
+export const JAVA_PLAIN_GRADLE = { files: { 'build.gradle': lines('plugins { id "java" }'), 'gradle/libs.versions.toml': JAVA_CATALOG }, dirs: [] };
+export const JAVA_FLYWAY_PATHS = ['src/main/resources/db/migration/**', '**/db/migration/**'];
+export const JAVA_LIQUIBASE_PATHS = ['src/main/resources/db/changelog/**', '**/db/changelog/**'];
+export const JAVA_NOTE = "Its check runs the project's own Maven or Gradle build, so each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.";export const JAVA_STACK_LINES = ['Stack: Java (preset applied)', '  escalate to a human: src/main/resources/db/migration/**, **/db/migration/**', '  check test: ./mvnw -B test'];
+export const JAVA_STEP = [
+  '  1. Review what the Java preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
+  '     ' + JAVA_NOTE,
 ];

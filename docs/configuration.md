@@ -85,7 +85,7 @@ Everything is in `factory/factory.config.json`.
 
 ## Checks
 
-`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails, Django or .NET project gets them from the [stack preset](#stack-presets). For example:
+`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails, Django, .NET or Java project gets them from the [stack preset](#stack-presets). For example:
 
 ```json
 "checks": [
@@ -104,7 +104,7 @@ A job's branch may change `checks` in its own `factory/factory.config.json`. Its
 
 ## Stack presets
 
-When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root (and, for .NET, the project files a root solution lists) and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are three presets, Ruby on Rails, Django and .NET.
+When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root (and, for .NET, the project files a root solution lists) and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are four presets, Ruby on Rails, Django, .NET and Java.
 
 A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.rules`) keeps every entry it had and gains the preset's entries that are not already in it; settings inside an object are merged one by one; any other value is replaced.
 
@@ -157,6 +157,18 @@ Commands act on a target: the root's one solution or, with no solution, its one 
 | `regression` | nothing | `dotnet test` takes a project, solution, folder or built test assembly, never source files, so nothing fits `{files}` |
 
 With no target (several solutions at the root, or no solution and several projects) the preset adds no commands, so set `checks` and `setup` by hand; it still adds the escalation when the project uses EF Core. Each job's worktree needs the .NET SDK and workloads the project asks for (the SDK version `global.json` pins), access to every NuGet feed it restores from, and the databases or services its integration tests reach. The preset adds no `dotnet format --verify-no-changes` check, because an `.editorconfig` does not show the code is formatted; add it to `checks` yourself when it passes today. .NET test files are not test files to the slop scan unless you add globs such as `**/*.Tests/**` to `slop.testPaths`.
+
+**Java** is detected when the root holds a Maven build (`pom.xml`) or a Gradle build (`build.gradle`, `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts`). A Java file alone, or a build only in a subfolder, does not count. When the root holds both a Maven and a Gradle build, the one whose wrapper (`mvnw` or `gradlew`) is at the root is the project's tool; with both wrappers or neither, the preset cannot tell which one the team runs and adds no check. Flyway or Liquibase counts as used when a root build file (`pom.xml`, a Gradle build or settings file, or the version catalog `gradle/libs.versions.toml`) names its group, `org.flywaydb` or `org.liquibase`, which every Flyway or Liquibase dependency and plugin id carries.
+
+| Setting | Added | Only when |
+|---|---|---|
+| `approval.escalatePaths` | `src/main/resources/db/migration/**` and `**/db/migration/**`: Flyway reads `classpath:db/migration` by default, a singular folder the default `**/migrations/**` does not match; the second glob covers each module of a multi-module build | a build file names Flyway |
+| `approval.escalatePaths` | `src/main/resources/db/changelog/**` and `**/db/changelog/**`, where Liquibase changelogs live by convention | a build file names Liquibase |
+| `checks` | `test`: `./gradlew test` with the Gradle wrapper, else `gradle test`; `./mvnw -B test` with the Maven wrapper, else `mvn -B test` | the tool is known |
+| `setup` | nothing | Maven and Gradle download dependencies as part of the test run |
+| `regression` | nothing | both select tests by class name (`--tests`, `-Dtest=`), never by source file, so nothing fits `{files}` |
+
+The test task runs the unit tests, not the packaging and integration-test phases `verify` or `check` add; change the check if the project relies on those. On Windows, where the wrapper is `gradlew.bat` or `mvnw.cmd`, change `./gradlew` or `./mvnw` to the `.bat` or `.cmd` form. Each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.
 
 ## Project slop rules
 

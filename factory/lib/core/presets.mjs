@@ -298,6 +298,53 @@ function dotnetConfig({ files }) {
   return out;
 }
 
+// ------------------------------------------------ Java (#371): Maven or Gradle, with Flyway or Liquibase
+
+const MAVEN_FILES = ['pom.xml'];
+const GRADLE_FILES = ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'];
+// The build files a Java project names its dependencies and plugins in, the version catalog among them.
+const JAVA_BUILD_FILES = [...MAVEN_FILES, ...GRADLE_FILES, 'gradle/libs.versions.toml'];
+// Both tools publish under these group ids (org.flywaydb:flyway-core, org.liquibase:liquibase-core) and plugin ids
+// (org.flywaydb.flyway, org.liquibase.gradle), so a build that uses either names it, in Maven or Gradle syntax.
+const FLYWAY = 'org.flywaydb';
+const LIQUIBASE = 'org.liquibase';
+// Flyway's default location is classpath:db/migration (singular), which the default **/migrations/** does not match;
+// Liquibase changelogs live under db/changelog by convention. The **/ form covers each module of a multi-module build.
+const FLYWAY_PATHS = ['src/main/resources/db/migration/**', '**/db/migration/**'];
+const LIQUIBASE_PATHS = ['src/main/resources/db/changelog/**', '**/db/changelog/**'];
+
+const anyFile = (files, paths) => paths.some((p) => typeof files[p] === 'string');
+
+/**
+ * The build tool of a Java project: `maven` or `gradle`, or null. When a project has both builds at its root, the one
+ * whose wrapper is there wins; with both wrappers or neither, the factory cannot tell which one the team runs, and
+ * names no tool, so the preset sets no check.
+ */
+function javaTool(files) {
+  const maven = anyFile(files, MAVEN_FILES);
+  const gradle = anyFile(files, GRADLE_FILES);
+  if (maven !== gradle) return maven ? 'maven' : 'gradle';
+  if (!maven) return null;
+  const mvnw = typeof files.mvnw === 'string';
+  const gradlew = typeof files.gradlew === 'string';
+  return mvnw === gradlew ? null : mvnw ? 'maven' : 'gradle';
+}
+
+/** Does any build file name `group` (a dependency or plugin id)? */
+const javaUses = (files, group) => JAVA_BUILD_FILES.some((p) => typeof files[p] === 'string' && files[p].includes(group));
+
+function javaConfig({ files }) {
+  const escalate = [...(javaUses(files, FLYWAY) ? FLYWAY_PATHS : []), ...(javaUses(files, LIQUIBASE) ? LIQUIBASE_PATHS : [])];
+  const out = {};
+  if (escalate.length) out.approval = { escalatePaths: escalate };
+  const tool = javaTool(files);
+  // The wrapper pins the version the project builds with, so it wins over a tool on PATH. `test` runs the unit tests
+  // without the packaging and integration-test phases `verify` adds; -B keeps Maven's log free of progress bars.
+  if (tool === 'gradle') out.checks = [{ name: 'test', cmd: typeof files.gradlew === 'string' ? './gradlew test' : 'gradle test' }];
+  if (tool === 'maven') out.checks = [{ name: 'test', cmd: typeof files.mvnw === 'string' ? './mvnw -B test' : 'mvn -B test' }];
+  return out;
+}
+
 /** The stack presets a new install chooses from: { id, name, note, probes, rootGlobs?, follow?, detect(facts), config(facts) }. */
 export const STACK_PRESETS = Object.freeze([
   Object.freeze({
@@ -325,6 +372,14 @@ export const STACK_PRESETS = Object.freeze([
     follow: dotnetProjects,
     detect: ({ files }) => typeof files['ProjectSettings/ProjectVersion.txt'] !== 'string' && dotnetRoot(files).some((r) => r.kind !== 'other'),
     config: dotnetConfig,
+  }),
+  Object.freeze({
+    id: 'java',
+    name: 'Java',
+    note: "Its check runs the project's own Maven or Gradle build, so each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.",
+    probes: Object.freeze([...JAVA_BUILD_FILES, 'mvnw', 'gradlew']),
+    detect: ({ files }) => anyFile(files, [...MAVEN_FILES, ...GRADLE_FILES]),
+    config: javaConfig,
   }),
 ]);
 /** Every literal probe path, in first-seen order: the first paths stackReads names, and the only ones that may be directories. */

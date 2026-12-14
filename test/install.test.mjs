@@ -14,6 +14,7 @@ import {
 import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
 import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mjs';
+import { JAVA_FLYWAY_PATHS, JAVA_MAVEN, JAVA_STACK_LINES, JAVA_STEP } from './stack-fixtures.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
@@ -344,4 +345,24 @@ test('a Rails app with a stray project file in a subfolder installs as before (#
     assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), alone);
     assert.deepEqual(afterSkills(out), RAILS_STACK_LINES);
   });
+});
+
+// ------------------------------------------------ stack presets (#371): Java, Maven or Gradle
+test('a new install of a Maven project gets the Java preset and sends Flyway migrations to a human (#371)', () => {
+  const empty = emptyConfig();
+  const migration = 'src/main/resources/db/migration/V2__add_order_note.sql';
+  withRepo((dir) => {
+    writeFacts(dir, JAVA_MAVEN);
+    const out = installText(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(cfg.checks, [{ name: 'test', cmd: './mvnw -B test' }]);
+    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, ...JAVA_FLYWAY_PATHS]);
+    const rest = (c) => ({ ...c, checks: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(rest(cfg), rest(empty));
+    assert.deepEqual(afterSkills(out), JAVA_STACK_LINES);
+    const ls = outputLines(out);
+    assert.deepEqual(ls.slice(ls.indexOf('Next:') + 1, ls.indexOf('Next:') + 3), JAVA_STEP);
+    assert.deepEqual(protectedReasons(cfg, migration), [`Touches protected paths: ${migration}`]);
+  });
+  assert.deepEqual(protectedReasons(empty, migration), []);
 });

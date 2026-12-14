@@ -43,9 +43,11 @@ You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CL
 
 The installer copies the skill, the agents for both harnesses and the `factory/` folder, adds a section to `CLAUDE.md` and `AGENTS.md`, adds ignore rules, downloads missing agent skills over the network, adds a Claude Code hook on Write and Edit that blocks credentials, and creates the GitHub labels `factory`, `factory:triage`, `factory:running` and `factory:needs-human` ([details](docs/copilot.md#installing-and-upgrading)).
 
-When the project has no config yet, the installer also recognises a Ruby on Rails, Django or .NET project and fills its config from a stack preset: for Rails, migrations and the schema go to a human, and rubocop, packwerk and the test suite become checks when the project uses them.
+When the project has no config yet, the installer also recognises a Ruby on Rails, Django, .NET or Java project and fills its config from a stack preset: for Rails, migrations and the schema go to a human, and rubocop, packwerk and the test suite become checks when the project uses them.
 
-For Django, ruff and the test suite become checks, and a migration that runs raw SQL, runs outside a transaction or changes the database and model state apart is flagged; for .NET, EF Core migrations go to a human, and the restore becomes setup and the test suite, or else the build, a check ([details](docs/configuration.md#stack-presets)).
+For Django, ruff and the test suite become checks, and a migration that runs raw SQL, runs outside a transaction or changes the database and model state apart is flagged; for .NET, EF Core migrations go to a human, and the restore becomes setup and the test suite, or else the build, a check.
+
+For Java, Flyway and Liquibase migrations go to a human and the Maven or Gradle test task becomes a check ([details](docs/configuration.md#stack-presets)).
 
 Then:
 
@@ -89,7 +91,7 @@ The full table of commands, how to keep the factory running unattended, and how 
 
 ## Benchmark
 
-Planted problems detected: 222 of 224; false positives: 0 of 174; replay findings: 1
+Planted problems detected: 225 of 227; false positives: 0 of 177; replay findings: 1
 
 It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
 

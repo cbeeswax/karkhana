@@ -443,6 +443,22 @@ test("each stack-preset-dotnet case fires only the preset's signals, and the cle
   for (const id of ['clean-unlisted-project', 'clean-no-ef']) assert.deepEqual(stackConfig(stackOf(id)).approval.escalatePaths, BENCH_CONFIG.approval.escalatePaths, id);
 });
 
+test("each stack-preset-java case fires only the preset's signals, and the clean twins fire nothing (#371)", () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const human = ['approval:human:protected-path', 'approver:human:approver-skipped'];
+  const expected = {
+    'flyway-migration': human,
+    'flyway-module': human,
+    'liquibase-changelog': human,
+    'clean-code-file': [],
+    'clean-no-flyway': [],
+    'clean-no-stack': [],
+  };
+  const own = cases.filter((c) => c.class === 'stack-preset-java');
+  assert.deepEqual(own.map((c) => c.id.split('/')[1]).sort(), Object.keys(expected).sort());
+  for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
+});
+
 test('each planted case that carries stack facts is detected only because of them (#368)', () => {
   const scores = (c) => {
     const { stack, ...rest } = c.fixture;
@@ -453,7 +469,8 @@ test('each planted case that carries stack facts is detected only because of the
   assert.deepEqual(plantedIn('stack-preset-rails'), ['migration', 'safety-assured', 'schema', 'second-database'].map((id) => `stack-preset-rails/${id}`));
   assert.deepEqual(plantedIn('stack-preset-django'), ['non-atomic', 'raw-sql', 'state-split'].map((id) => `stack-preset-django/${id}`));
   assert.deepEqual(plantedIn('stack-preset-dotnet'), ['central-packages', 'root-project', 'slnx-solution', 'solution-project'].map((id) => `stack-preset-dotnet/${id}`));
-  assert.equal(planted.length, 11);
+  assert.deepEqual(plantedIn('stack-preset-java'), ['flyway-migration', 'flyway-module', 'liquibase-changelog'].map((id) => `stack-preset-java/${id}`));
+  assert.equal(planted.length, 14);
   for (const c of planted) assert.deepEqual(scores(c), ['detected', 'missed'], c.id);
   const rails = cases.find((c) => c.id === 'stack-preset-rails/migration').fixture.stack;
   const defaultPath = defineCase('stack-preset-rails/default-path', 'human', 'A default protected path', fixture(fileDiff('db/migrations/20240101000000_add_email_to_users.rb', { status: 'A', add: ['x'] }), { job: { surfaces: ['logic', 'data'] }, stack: rails }));

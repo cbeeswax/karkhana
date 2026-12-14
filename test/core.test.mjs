@@ -371,6 +371,7 @@ import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
 import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
 import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj } from './stack-fixtures.mjs';
+import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS, JAVA_LIQUIBASE_PATHS, JAVA_MAVEN, JAVA_NOTE, JAVA_PLAIN_GRADLE, JAVA_POM, MVNW } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 // core.mjs re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
@@ -11701,8 +11702,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-56, -47).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-60, -51).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -21189,6 +21190,7 @@ const PRESET_FIXTURES = {
   rails: [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, PROBE_FACTS, GEMFILE_FACTS],
   django: [DJANGO_REQ_FACTS, DJANGO_PYPROJECT_FACTS, DJANGO_PIPFILE_FACTS, DJANGO_LOCK_FACTS, DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE],
   dotnet: [DOTNET_SOLUTION, DOTNET_PROJECT, DOTNET_CENTRAL],
+  java: [JAVA_MAVEN, JAVA_GRADLE, JAVA_PLAIN_GRADLE],
 };
 
 // ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
@@ -21206,8 +21208,8 @@ const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.c
 const hasBreaker = (s) => new RegExp(LINE_BREAKERS.source).test(s);
 
 test('stack presets: the Rails entry, its probes and the probe union are frozen (#117 AC1)', () => {
-  assert.equal(STACK_PRESETS.length, 3);
-  const [rails, django, dotnet] = STACK_PRESETS;
+  assert.equal(STACK_PRESETS.length, 4);
+  const [rails, django, dotnet, java] = STACK_PRESETS;
   assert.deepEqual([rails.id, rails.name, rails.note], ['rails', 'Ruby on Rails', RAILS_NOTE]);
   assert.deepEqual(rails.probes, ['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']);
   assert.deepEqual([typeof rails.detect, typeof rails.config], ['function', 'function']);
@@ -21218,12 +21220,14 @@ test('stack presets: the Rails entry, its probes and the probe union are frozen 
   assert.deepEqual(dotnet.probes, ['global.json', 'Directory.Packages.props', 'Directory.Build.props', 'ProjectSettings/ProjectVersion.txt']);
   assert.deepEqual(dotnet.rootGlobs, ['*.sln', '*.slnx', '*.slnf', '*.*proj']);
   assert.deepEqual([typeof dotnet.follow, typeof dotnet.detect, typeof dotnet.config], ['function', 'function', 'function']);
-  for (const p of [rails, django]) assert.ok(!Object.hasOwn(p, 'rootGlobs') && !Object.hasOwn(p, 'follow'), p.id);
-  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes, ...dotnet.probes]);
-  assert.equal(STACK_PROBES.length, 20);
+  for (const p of [rails, django, java]) assert.ok(!Object.hasOwn(p, 'rootGlobs') && !Object.hasOwn(p, 'follow'), p.id);
+  assert.deepEqual([java.id, java.name, java.note], ['java', 'Java', JAVA_NOTE]);
+  assert.deepEqual(java.probes, ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', 'mvnw', 'gradlew']);
+  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes, ...dotnet.probes, ...java.probes]);
+  assert.equal(STACK_PROBES.length, 28);
   assert.deepEqual(STACK_ROOT_GLOBS, dotnet.rootGlobs);
   assert.deepEqual([STACK_ROOT_MAX, STACK_FOLLOW_MAX], [32, 64]);
-  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, dotnet, dotnet.probes, dotnet.rootGlobs, STACK_PROBES, STACK_ROOT_GLOBS]) assert.ok(Object.isFrozen(v));
+  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, dotnet, dotnet.probes, dotnet.rootGlobs, java, java.probes, STACK_PROBES, STACK_ROOT_GLOBS]) assert.ok(Object.isFrozen(v));
 });
 
 test('stack presets: Rails detection holds every Boundary probes row (#117 AC2)', () => {
@@ -21412,7 +21416,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
     assert.match(preset.id, /^[a-z][a-z0-9-]*$/);
     for (const s of [preset.name, preset.note]) assert.ok(typeof s === 'string' && !hasBreaker(s));
     for (const p of preset.probes) assert.ok(!p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !p.split('/').includes('..') && !p.split('/').includes(''), p);
-    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON, ...PRESET_FIXTURES.dotnet, DOTNET_UNITY]) {
+    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON, ...PRESET_FIXTURES.dotnet, DOTNET_UNITY, ...PRESET_FIXTURES.java]) {
       const config = preset.config(facts);
       assert.deepEqual(JSON.parse(JSON.stringify(config)), config);
       assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
@@ -21596,6 +21600,49 @@ test('stack presets: detection stays strict across presets (#369 AC8)', () => {
   assert.deepEqual(describePreset(both), ['Stack: found rails, django; no preset applied']);
   assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, 'Tools.csproj': DOTNET_WEB_CSPROJ }, dirs: [] }), { stack: null, matched: ['rails', 'dotnet'], config: null });
   assert.deepEqual(stackPreset({ files: { ...DJANGO_REQ_FACTS.files, 'Shop.sln': DOTNET_SOLUTION.files['Shop.sln'] }, dirs: [] }).matched, ['django', 'dotnet']);
+  assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, ...JAVA_MAVEN.files }, dirs: [] }).matched, ['rails', 'java']);
+});
+
+test('stack presets: Java is detected by a Maven or Gradle build file at the root, and by nothing else (#371)', () => {
+  const java = STACK_PRESETS.find((p) => p.id === 'java');
+  for (const name of ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']) assert.ok(java.detect({ files: { [name]: 'x' + LF }, dirs: [] }), name);
+  for (const files of [{}, { mvnw: MVNW }, { gradlew: GRADLEW }, { 'gradle/libs.versions.toml': JAVA_CATALOG }, { 'src/Main.java': 'class Main {}' }, { 'app/build.gradle': 'x' }]) {
+    assert.equal(java.detect({ files, dirs: [] }), false, JSON.stringify(Object.keys(files)));
+  }
+});
+
+test('stack presets: the Java check follows the build tool and its wrapper (#371)', () => {
+  const checks = (files) => stackPreset({ files, dirs: [] }).config.checks ?? null;
+  const pom = JAVA_POM;
+  const gradle = JAVA_GRADLE_KTS;
+  assert.deepEqual(checks({ 'pom.xml': pom, mvnw: MVNW }), [{ name: 'test', cmd: './mvnw -B test' }]);
+  assert.deepEqual(checks({ 'pom.xml': pom }), [{ name: 'test', cmd: 'mvn -B test' }]);
+  assert.deepEqual(checks({ 'build.gradle.kts': gradle, gradlew: GRADLEW }), [{ name: 'test', cmd: './gradlew test' }]);
+  assert.deepEqual(checks({ 'settings.gradle': 'x' }), [{ name: 'test', cmd: 'gradle test' }]);
+  // Both builds at the root: the wrapper decides, and with both wrappers or neither the preset sets no check.
+  assert.deepEqual(checks({ 'pom.xml': pom, 'build.gradle': gradle, gradlew: GRADLEW }), [{ name: 'test', cmd: './gradlew test' }]);
+  assert.deepEqual(checks({ 'pom.xml': pom, 'build.gradle': gradle, mvnw: MVNW }), [{ name: 'test', cmd: './mvnw -B test' }]);
+  assert.equal(checks({ 'pom.xml': pom, 'build.gradle': gradle }), null);
+  assert.equal(checks({ 'pom.xml': pom, 'build.gradle': gradle, mvnw: MVNW, gradlew: GRADLEW }), null);
+  for (const facts of PRESET_FIXTURES.java) {
+    const config = stackPreset(facts).config;
+    assert.ok(!Object.hasOwn(config, 'regression') && !Object.hasOwn(config, 'setup'), 'Maven and Gradle select tests by class, not by file, and need no separate setup');
+  }
+});
+
+test('stack presets: Java escalates Flyway and Liquibase migrations only when a build file names the tool (#371)', () => {
+  const escalate = (files) => stackPreset({ files, dirs: [] }).config.approval?.escalatePaths ?? [];
+  assert.deepEqual(escalate(JAVA_MAVEN.files), JAVA_FLYWAY_PATHS);
+  assert.deepEqual(escalate(JAVA_GRADLE.files), JAVA_LIQUIBASE_PATHS);
+  assert.deepEqual(escalate(JAVA_PLAIN_GRADLE.files), JAVA_FLYWAY_PATHS, 'the version catalog names Flyway');
+  assert.deepEqual(escalate({ 'pom.xml': JAVA_POM.replace('</dependencies>', '<dependency><groupId>org.liquibase</groupId></dependency></dependencies>') }), [...JAVA_FLYWAY_PATHS, ...JAVA_LIQUIBASE_PATHS]);
+  assert.deepEqual(escalate({ 'build.gradle': 'plugins { id "java" }' + LF }), []);
+  assert.deepEqual(escalate({ 'build.gradle': 'x', 'docs/flyway.md': 'org.flywaydb' }), [], 'only build files count');
+  const matches = (path) => JAVA_FLYWAY_PATHS.some((g) => globToRegExp(g).test(path));
+  assert.ok(matches('src/main/resources/db/migration/V2__add_note.sql'));
+  assert.ok(matches('orders/src/main/resources/db/migration/V2__add_note.sql'), 'a module of a multi-module build');
+  assert.ok(!matches('src/main/resources/db/migrations/V2__add_note.sql'));
+  assert.ok(!matches('src/main/java/db/Migration.java'));
 });
 
 test('stack presets: the installer lines for a Django project name no escalation (#369 AC9)', () => {
