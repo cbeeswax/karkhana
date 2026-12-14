@@ -9988,6 +9988,95 @@ test('release: with a host the tag is pushed and the release published on it, li
   } finally { r.cleanup(); }
 });
 
+// A station's scripts, written into the test repository: each appends what it was asked to do to deploys.log, and a
+// smoke check fails while a BAD_<station> file exists.
+const STATION_SCRIPTS = {
+  'deploy.js': "require('fs').appendFileSync('deploys.log', `deploy ${process.argv[2]} ${process.env.FACTORY_RELEASE_TAG}\\n`);\n",
+  'smoke.js': "const s = process.argv[2]; if (require('fs').existsSync('BAD_' + s)) { console.log('health check on ' + s + ': 500 from ' + process.cwd()); process.exit(1); }\n",
+  'rollback.js': "require('fs').appendFileSync('deploys.log', `rollback to ${process.env.FACTORY_RELEASE_TAG} from ${process.env.FACTORY_FAILED_TAG}\\n`);\n",
+};
+const STATIONS_CFG = {
+  tracker: { type: 'fake' },
+  deploy: {
+    staging: { deploy: 'node deploy.js staging', smoke: [{ name: 'health', cmd: 'node smoke.js staging', attempts: 1 }] },
+    production: { deploy: 'node deploy.js production', smoke: [{ name: 'health', cmd: 'node smoke.js production', attempts: 2, waitSeconds: 0 }], rollback: 'node rollback.js' },
+  },
+};
+
+test('deploy: a cut goes to staging and is checked there without a human; promote takes a release that passed it to production, and rolls back when production fails (#143, #144)', () => {
+  const r = makeRepo(STATIONS_CFG);
+  try {
+    for (const [name, text] of Object.entries(STATION_SCRIPTS)) writeFileSync(join(r.root, name), text);
+    fakeState(r, { next: 100, tickets: [], calls: [] });
+    const log = () => readFileSync(join(r.root, 'deploys.log'), 'utf8');
+    const first = createJob(r, '--title', 'Add a', '--no-setup').id;
+    mergeAs(r, first, 'a.txt', 'chore');
+    let out = release(r, 'cut');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /Deploying v0\.1\.0 to staging\.\nsmoke check health: passed\.\nv0\.1\.0 is on staging and passed its checks\./);
+    out = release(r, 'promote', 'v0.1.0');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /v0\.1\.0 is on production and passed its checks\./);
+    assert.match(release(r, 'promote', 'v0.1.0').out, /v0\.1\.0 is already in production\./);
+    assert.match(release(r, 'promote', 'v9.9.9').out, /v9\.9\.9 is not a release tag here/);
+
+    // A failing staging check stops the line: a ticket with the evidence, and the release cannot be promoted.
+    writeFileSync(join(r.root, 'BAD_staging'), '');
+    const second = createJob(r, '--title', 'Add b', '--no-setup').id;
+    mergeAs(r, second, 'b.txt', 'chore');
+    out = release(r, 'cut');
+    assert.equal(out.code, 1, out.out);
+    assert.match(out.out, /Deploy of v0\.1\.1 to staging failed at smoke check health\. Filed ticket 101\./);
+    let ticket = fakeState(r).tickets.find((x) => x.id === 101);
+    assert.deepEqual(ticket.labels, ['factory:triage']);
+    assert.match(ticket.body, /health check on staging: 500 from <root>/, 'the evidence, with the checkout blanked');
+    assert.ok(ticket.body.includes(`- \`${second}\``), 'the ticket names the job the release took');
+    assert.ok(ticket.body.endsWith('Factory-Source: deploy-staging-v0.1.1'));
+    assert.match(release(r, 'promote', 'v0.1.1').out, /v0\.1\.1 has not passed staging\. Deploy it there first: node factory\/bin\/release\.mjs deploy v0\.1\.1/);
+
+    // Fixed on staging, it passes; production fails its check (twice, its attempts), and the factory rolls back.
+    rmSync(join(r.root, 'BAD_staging'));
+    assert.match(release(r, 'deploy', 'v0.1.1').out, /v0\.1\.1 is on staging and passed its checks\./);
+    writeFileSync(join(r.root, 'BAD_production'), '');
+    out = release(r, 'promote', 'v0.1.1');
+    assert.equal(out.code, 1, out.out);
+    assert.match(out.out, /Rolled production back to v0\.1\.0\.\nDeploy of v0\.1\.1 to production failed at smoke check health\. Filed ticket 102\./);
+    ticket = fakeState(r).tickets.find((x) => x.id === 102);
+    assert.match(ticket.body, /## Rollback\n\nRolled back to v0\.1\.0\./);
+    assert.match(ticket.body, /\(after 2 attempt\(s\)\)/);
+    assert.deepEqual(log().trim().split('\n'), [
+      'deploy staging v0.1.0', 'deploy production v0.1.0', 'deploy staging v0.1.1', 'deploy staging v0.1.1', 'deploy production v0.1.1', 'rollback to v0.1.0 from v0.1.1',
+    ]);
+    assert.deepEqual(release(r, 'status').out.trim().split('\n'), ['staging: v0.1.1', 'production: v0.1.0'], 'production still runs the release it rolled back to');
+  } finally { r.cleanup(); }
+});
+
+test('deploy: a url smoke check retries until it answers 2xx, and a bad deploy block stops every command (#143)', async () => {
+  const { createServer } = await import('node:http');
+  let calls = 0;
+  const server = createServer((req, res) => { calls += 1; res.writeHead(calls === 1 ? 503 : 200); res.end(); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${server.address().port}/health`;
+  const r = makeRepo({ deploy: { staging: { deploy: 'node -e 0', smoke: [{ name: 'health', url, attempts: 2, waitSeconds: 0 }] } } });
+  try {
+    const id = createJob(r, '--title', 'Add a', '--no-setup').id;
+    mergeAs(r, id, 'a.txt', 'chore');
+    assert.match(release(r, 'cut', '--no-deploy').out, /^Released v0\.1\.0/);
+    const out = await new Promise((done) => {
+      const child = spawn(process.execPath, [RELEASE, 'deploy', 'v0.1.0'], { cwd: r.root, env: commandEnv(r.root, r.env) });
+      let text = '';
+      child.stdout.on('data', (c) => { text += c; });
+      child.stderr.on('data', (c) => { text += c; });
+      child.on('close', (code) => done({ code, text }));
+    });
+    assert.equal(out.code, 0, out.text);
+    assert.match(out.text, /smoke check health: passed\.\nv0\.1\.0 is on staging and passed its checks\./);
+    assert.equal(calls, 2, 'the first answer (503) was retried');
+    writeFileSync(join(r.root, 'factory', 'factory.config.json'), JSON.stringify({ deploy: { production: { deploy: 'x' } } }));
+    assert.match(release(r, 'status').out, /ERROR: deploy\.production\.rollback must be the command that puts the previous release back/);
+  } finally { server.close(); r.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

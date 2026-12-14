@@ -376,6 +376,11 @@ export {
 export {
   BUMPS,
   RELEASE_TRAILER,
+  STATIONS,
+  decidePromotion,
+  deployConfigProblems,
+  deployFailureTicket,
+  lastDeployed,
   latestRelease,
   mergedAt,
   nextVersion,

@@ -127,6 +127,7 @@ import {
   decideHostMerge,
   decideLoopStall,
   decidePanel,
+  decidePromotion,
   decideRecurrence,
   decideRegressionTest,
   decideReplacement,
@@ -137,6 +138,8 @@ import {
   decideTicketIntake,
   decideTrackerChildIntake,
   defersLessonTickets,
+  deployConfigProblems,
+  deployFailureTicket,
   describePreset,
   designTriggerText,
   detectedSloppy,
@@ -188,6 +191,7 @@ import {
   jobRules,
   jobTimeline,
   knownGapsPath,
+  lastDeployed,
   lastReviewed,
   latestRelease,
   learnOnFinish,
@@ -11712,8 +11716,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-67, -58).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-68, -59).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -22480,4 +22484,37 @@ test('release: versions, bumps, the jobs a release took, and its notes (#142)', 
   assert.deepEqual(releaseConfigProblems({ release: { tagPrefix: '' } }), []);
   assert.deepEqual(releaseConfigProblems({ release: { tagPrefix: 'v x' } }), ['release.tagPrefix must be up to 20 letters, digits, ".", "_", "/" or "-", such as "v" (it is "v x").']);
   assert.deepEqual(releaseConfigProblems({ release: 5 }), ['release must be an object.']);
+});
+
+test('deploy: the config check, the promotion rule and the failure ticket (#143, #144)', () => {
+  const station = { deploy: 'd', smoke: [{ name: 'h', url: 'https://s/health' }, { name: 'e2e', cmd: 'npm run e2e', attempts: 2, waitSeconds: 0 }] };
+  assert.deepEqual(deployConfigProblems({}), []);
+  assert.deepEqual(deployConfigProblems({ deploy: { staging: station, production: { ...station, rollback: 'r' } } }), []);
+  assert.deepEqual(deployConfigProblems({ deploy: { qa: {}, production: { deploy: ' ', smoke: [{ url: 'ftp://x' }] } } }), [
+    'deploy has an unknown key "qa"; it takes staging and production.',
+    'deploy.production.deploy must be the command that deploys the release (it gets the tag in FACTORY_RELEASE_TAG).',
+    'deploy.production.smoke must be a list of checks, each with a name and exactly one of url (an http or https address that must answer 2xx) or cmd (a command that must exit 0), and optionally attempts (1 to 20) and waitSeconds (0 to 300).',
+    'deploy.production.rollback must be the command that puts the previous release back (it gets that tag in FACTORY_RELEASE_TAG and the failed one in FACTORY_FAILED_TAG).',
+  ]);
+  assert.equal(deployConfigProblems({ deploy: { staging: { deploy: 'd', smoke: [{ url: 'https://a', cmd: 'b' }] } } }).length, 1, 'a check names one of url or cmd, not both');
+  assert.equal(deployConfigProblems({ deploy: { staging: { deploy: 'd', smoke: [{ cmd: 'b', attempts: 0 }] } } }).length, 1);
+  assert.deepEqual(deployConfigProblems({ deploy: [] }), ['deploy must be an object with staging and production.']);
+  const log = [
+    { tag: 'v1', station: 'staging', ok: true }, { tag: 'v1', station: 'production', ok: true },
+    { tag: 'v2', station: 'staging', ok: false }, { tag: 'v3', station: 'staging', ok: true }, { tag: 'v3', station: 'production', ok: false },
+  ];
+  assert.deepEqual([lastDeployed(log, 'staging'), lastDeployed(log, 'production'), lastDeployed([], 'staging'), lastDeployed(null, 'x')], ['v3', 'v1', null, null]);
+  assert.deepEqual(decidePromotion('v3', log, { staging: true }), { ok: true, previous: 'v1' });
+  assert.match(decidePromotion('v2', log, { staging: true }).problem, /^v2 has not passed staging\./);
+  assert.deepEqual(decidePromotion('v2', log, { staging: false }), { ok: true, previous: 'v1' }, 'without a staging station only production is checked');
+  assert.deepEqual(decidePromotion('v1', log, { staging: true }), { problem: 'v1 is already in production.' });
+  assert.deepEqual(decidePromotion('v1', [], { staging: false }), { ok: true, previous: null });
+  const lines = Array.from({ length: 70 }, (_, i) => `line ${i + 1}`).join('\r\n');
+  const ticket = deployFailureTicket({ tag: 'v3', station: 'production', step: 'smoke check h', evidence: `${lines}\n\`\`\``, rollback: { ran: true, ok: false, to: 'v1' }, jobs: ['j1'] });
+  assert.equal(ticket.title, 'Deploy of v3 to production failed at smoke check h');
+  assert.ok(ticket.body.startsWith('The release v3 failed on production at smoke check h.\n\n## Evidence (the last 60 lines of smoke check h)\n\n````\nline 12\n'), ticket.body);
+  assert.ok(ticket.body.includes('line 70\n```\n````\n'), 'a fence longer than any backtick run in the evidence');
+  assert.ok(ticket.body.includes('The rollback to v1 failed too: production needs a person now.'));
+  assert.ok(ticket.body.endsWith('## Jobs in this release\n\n- `j1`\n\nFactory-Source: deploy-production-v3'));
+  assert.ok(deployFailureTicket({ tag: 'v1', station: 'staging', step: 'deploy', evidence: '' }).body.includes('```\n(no output)\n```'));
 });
