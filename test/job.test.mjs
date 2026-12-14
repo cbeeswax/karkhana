@@ -9650,6 +9650,7 @@ test('fake tracker: a ticket with a key runs through the lifecycle as a numbered
     const state = fakeState(r);
     const ui = state.tickets.find((t) => t.id === 'PROJ-102');
     assert.ok(ui.body.endsWith('Part of PROJ-7.\nDepends on PROJ-101'), ui.body);
+    assert.deepEqual(state.tickets.filter((t) => t.parent !== undefined).map((t) => [t.id, t.parent]), [['PROJ-101', 'PROJ-7'], ['PROJ-102', 'PROJ-7']], 'each child is filed under its parent');
     assert.deepEqual(r.state(id).children, { api: 'PROJ-101', ui: 'PROJ-102' });
     assert.ok(state.tickets.find((t) => t.id === 'PROJ-7').comments.at(-1).body.includes('split into PROJ-101, PROJ-102.'));
 

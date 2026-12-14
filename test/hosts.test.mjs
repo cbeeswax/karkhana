@@ -13,6 +13,7 @@ import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
   adfToText,
   hostChoice,
+  pickIssueType,
   pickTransition,
   trustedComment,
 } from '../factory/lib/core.mjs';
@@ -396,7 +397,7 @@ test('jira: a failed request is a HostError that names the status and never the 
   }
 });
 
-test('jira: without the account it is disabled and calls nothing, and writes are not supported yet (#374)', () => {
+test('jira: without the account it is disabled and calls nothing (#374)', () => {
   for (const env of [{ FACTORY_JIRA_EMAIL: undefined }, { FACTORY_JIRA_TOKEN: '' }]) {
     const r = withJira([{ status: 200, body: { issues: [] } }], (t) => [t.enabled, attempt(() => t.readyTickets())], { env });
     assert.deepEqual(r.value, [false, { ok: false, err: 'Jira is not set up: set FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN in the environment' }]);
@@ -405,10 +406,8 @@ test('jira: without the account it is disabled and calls nothing, and writes are
   const r = withJira([{ status: 200, body: {} }], (t) => {
     assert.deepEqual([t.name, t.enabled], ['jira', true]);
     assert.deepEqual(Object.keys(t).sort(), ['enabled', 'name', ...TRACKER_METHODS].sort());
-    return ['create', 'edit'].map((m) => attempt(() => t[m]('PROJ-7', 'x')).err);
   });
-  assert.deepEqual(r.value, ['create', 'edit'].map((m) => `${m} is not supported on Jira yet`));
-  assert.deepEqual(r.log, []);
+  assert.deepEqual(r.log, [], 'opening the tracker sends nothing');
 });
 
 test('jira: hostChoice accepts tracker.type jira only with a usable tracker.jira (#374)', () => {
@@ -421,7 +420,7 @@ test('jira: hostChoice accepts tracker.type jira only with a usable tracker.jira
   assert.deepEqual(choice({ baseUrl: `https://${PLANTED_EMAIL.replace('@', '%40')}:${PLANTED_TOKEN}@example.atlassian.net`, project: 'PROJ' }).problems, [url('a URL with a user or password')]);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'proj' }).problems, ['tracker.jira.project must be a Jira project key such as PROJ (it is "proj").']);
   assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', jql: 'labels = x ORDER BY created' }).problems, ['tracker.jira.jql must be null or one line of JQL of at most 1000 characters, without ORDER BY (it is "labels = x ORDER BY created").']);
-  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project, jql, trusted and transitions. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
+  assert.deepEqual(choice({ baseUrl: JIRA_SITE, project: 'PROJ', token: 'x' }).problems, ['tracker.jira has an unknown key "token"; it takes baseUrl, project, jql, trusted, transitions, issueType and subtaskType. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.']);
   assert.throws(() => openTracker({ tracker: { type: 'jira' } }), { message: 'tracker.jira must be an object with baseUrl and project when tracker.type is jira.' });
 });
 
@@ -513,6 +512,52 @@ test('pickTransition matches a name exactly first, then ignoring case, else by t
     assert.deepEqual(pickTransition(none, { toDone: true }), { problem: 'No Jira transition to a status in the Done category is available for this issue (available: none).' }, JSON.stringify(none));
   }
   assert.deepEqual(pickTransition([{ id: '5', name: 'Odd' }], { toDone: false }), { problem: 'No Jira transition to a status outside the Done category is available for this issue (available: "Odd").' }, 'a transition with no target category is never guessed');
+});
+
+const ISSUE_TYPES = { status: 200, body: { issueTypes: [
+  { id: '10001', name: 'Story', subtask: false },
+  { id: '10002', name: 'Task', subtask: false },
+  { id: '10003', name: 'Sub-task', subtask: true },
+] } };
+
+test('jira: create files a split child as a sub-task of its parent and anything else as a Task, and edit rewrites both (#377)', () => {
+  const body = ['Do it.', '', '---', 'Part of PROJ-7.', 'Depends on PROJ-101'].join(LF);
+  const r = withJira([ISSUE_TYPES, { status: 201, body: { id: '20001', key: 'PROJ-102' } }, { status: 201, body: { id: '20002', key: 'PROJ-103' } }], (t) => [
+    t.create({ title: 'Billing page', body, labels: ['factory'], parent: 'PROJ-7' }),
+    t.create({ title: 'Lesson L1: add a check', body: 'Factory-Source: lesson-L1', labels: ['factory:collected'] }),
+  ]);
+  assert.equal(r.threw, null);
+  assert.deepEqual(r.value, [{ id: 'PROJ-102', url: `${JIRA_SITE}/browse/PROJ-102` }, { id: 'PROJ-103', url: `${JIRA_SITE}/browse/PROJ-103` }]);
+  assert.deepEqual(r.log.map((q) => [q.method, q.url.slice(JIRA_SITE.length)]), [
+    ['GET', '/rest/api/3/issue/createmeta/PROJ/issuetypes'],
+    ['POST', '/rest/api/3/issue'],
+    ['POST', '/rest/api/3/issue'],
+  ], 'the issue types are read once');
+  const [sub, plain] = [r.log[1].body.fields, r.log[2].body.fields];
+  assert.deepEqual([sub.project, sub.summary, sub.labels, sub.issuetype, sub.parent], [{ key: 'PROJ' }, 'Billing page', ['factory'], { id: '10003' }, { key: 'PROJ-7' }]);
+  assert.equal(adfToText(sub.description), ['Do it.', '', '---', '', 'Part of PROJ-7.', 'Depends on PROJ-101'].join(LF), 'the body reads back with its dependencies in key syntax; the rule stands apart');
+  assert.deepEqual([plain.issuetype, Object.hasOwn(plain, 'parent')], [{ id: '10002' }, false]);
+
+  const named = withJira([ISSUE_TYPES, { status: 201, body: { key: 'PROJ-104' } }], (t) => t.create({ title: 'x', body: '', labels: [] }), { cfg: { ...JIRA_CFG, tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', issueType: 'story' } } } });
+  assert.deepEqual(named.log[1].body.fields.issuetype, { id: '10001' });
+  const none = withJira([ISSUE_TYPES], (t) => t.create({ title: 'x', body: '', labels: [] }), { cfg: { ...JIRA_CFG, tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', issueType: 'Bug' } } } });
+  assert.equal(none.threw.err, 'Jira create failed: The Jira project has no issue type named "Bug" (available: "Story", "Task").');
+  assert.equal(none.log.length, 1, 'nothing is filed without a type');
+
+  const edited = withJira([{ status: 204, body: null }], (t) => t.edit('PROJ-103', { title: 'New title', body: 'New **body**' }));
+  assert.deepEqual(edited.log, [{ method: 'PUT', url: `${JIRA_SITE}/rest/api/3/issue/PROJ-103`, body: { fields: { summary: 'New title', description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'New ' }, { type: 'text', text: 'body', marks: [{ type: 'strong' }] }] }] } } } }]);
+  assert.ok(withJira([{ status: 400, body: { errors: { summary: 'Field required' } } }], (t) => t.edit('PROJ-1', { title: '', body: '' })).threw.err.endsWith('HTTP 400: Field required'));
+});
+
+test('pickIssueType takes a named type, else the first sub-task type or Task (#377)', () => {
+  const types = ISSUE_TYPES.body.issueTypes;
+  assert.deepEqual(pickIssueType(types, { subtask: true }), { id: '10003', name: 'Sub-task' });
+  assert.deepEqual(pickIssueType(types, {}), { id: '10002', name: 'Task' });
+  assert.deepEqual(pickIssueType(types.filter((t) => t.name !== 'Task'), {}), { id: '10001', name: 'Story' });
+  assert.deepEqual(pickIssueType(types, { name: 'SUB-TASK', subtask: true }), { id: '10003', name: 'Sub-task' });
+  assert.deepEqual(pickIssueType(types, { name: 'Sub-task' }), { problem: 'The Jira project has no issue type named "Sub-task" (available: "Story", "Task").' }, 'a sub-task type never files a plain ticket');
+  for (const odd of [[], null, [{ id: 7, name: 'Task' }]]) assert.deepEqual(pickIssueType(odd, { subtask: true }), { problem: 'The Jira project has no sub-task type (available: none).' });
+  assert.deepEqual(hostChoice({ tracker: { type: 'jira', jira: { baseUrl: JIRA_SITE, project: 'PROJ', issueType: '', subtaskType: 'Subtask' } } }).problems, ['tracker.jira.issueType must be null or an issue type name of at most 100 characters (it is "").']);
 });
 
 test('adfToText keeps the words and lines of an ADF description, and never throws (#374)', () => {

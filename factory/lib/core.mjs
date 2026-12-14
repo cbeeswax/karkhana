@@ -370,6 +370,7 @@ export {
   jiraQueries,
   jqlString,
   markdownToAdf,
+  pickIssueType,
   pickTransition,
   trustedComment,
 } from './core/jira.mjs';

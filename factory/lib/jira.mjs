@@ -2,14 +2,15 @@
 // through execFileSync, so the interface stays synchronous like gh's; FACTORY_JIRA names a Node script that stands in
 // for it, so tests play Jira on every OS. The account comes only from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN, read
 // from the environment, and no error message repeats either. This adapter reads tickets and their comments and posts
-// comments, sets the factory's labels as Jira labels and reopens through a workflow transition; new tickets are not
-// supported yet and throw a HostError.
+// comments, sets the factory's labels as Jira labels, reopens through a workflow transition, and files and edits
+// tickets (a split's children as sub-tasks of their parent).
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   adfToText,
   jiraQueries,
   markdownToAdf,
+  pickIssueType,
   pickTransition,
 } from './core.mjs';
 import { HostError } from './hosts.mjs';
@@ -20,7 +21,6 @@ const REQUEST = fileURLToPath(new URL('./jira-request.mjs', import.meta.url));
 const PAGE = 100;
 const PAGES_MAX = 50;
 const DETAIL_MAX = 200;
-const WRITES = ['create', 'edit'];
 const SOURCE_FIELDS = ['description', 'status'];
 const TICKET_FIELDS = ['summary', 'description', 'labels'];
 
@@ -91,6 +91,13 @@ export function jiraTracker(cfg, env = process.env) {
     call('POST', `${keyPath(id)}/transitions`, { transition: { id: pick.id } });
   }
 
+  // The project's issue types, read once per tracker and only when a ticket is filed.
+  let types = null;
+  const issueTypes = () => {
+    if (types === null) types = call('GET', `/rest/api/3/issue/createmeta/${encodeURIComponent(jira.project)}/issuetypes`)?.issueTypes ?? [];
+    return types;
+  };
+
   const tracker = {
     name: 'jira',
     enabled,
@@ -133,12 +140,23 @@ export function jiraTracker(cfg, env = process.env) {
       transition(id, { name: jira.transitions?.reopen ?? null, toDone: false });
       tracker.comment(id, comment);
     },
+    // A ticket with a parent (a split's child) is a sub-task of it; any other (a lesson's ticket) a plain issue. The
+    // issue type comes from tracker.jira.issueType or subtaskType, or else from the project's own list (pickIssueType).
+    create: ({ title, body, labels, parent }) => {
+      const subtask = parent !== undefined && parent !== null;
+      const type = pickIssueType(issueTypes(), { name: subtask ? jira.subtaskType ?? null : jira.issueType ?? null, subtask });
+      if (type.problem) fail(`Jira create failed: ${type.problem}`);
+      const fields = { project: { key: jira.project }, summary: title, description: markdownToAdf(body), labels: [...labels], issuetype: { id: type.id }, ...(subtask ? { parent: { key: String(parent) } } : {}) };
+      const made = call('POST', '/rest/api/3/issue', { fields });
+      if (!made || typeof made.key !== 'string') fail('Jira create failed: the answer has no issue key');
+      return { id: made.key, url: `${base}/browse/${made.key}` };
+    },
+    edit: (id, { title, body }) => { call('PUT', keyPath(id), { fields: { summary: title, description: markdownToAdf(body) } }); },
     findBySource: (key, state) => {
       const line = `Factory-Source: ${key}`;
       const hit = search(queries.source(key, state), SOURCE_FIELDS).find((i) => adfToText(fieldsOf(i).description).split('\n').some((l) => l.trim() === line));
       return hit ? { id: hit.key, open: open(hit) } : null;
     },
   };
-  for (const method of WRITES) tracker[method] = () => fail(`${method} is not supported on Jira yet`);
   return tracker;
 }

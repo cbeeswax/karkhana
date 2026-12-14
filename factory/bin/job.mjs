@@ -1403,7 +1403,7 @@ commands.split = ({ _ }) => {
     const rated = ratingOf(t.classification);
     const deps = t.dependsOn.map((d) => ticketRef(issueOf(d)));
     const body = `${t.body.trim()}\n\n---\nPart of ${ticketRef(job.issue)}.${deps.length ? `\nDepends on ${deps.join(', ')}` : ''}`;
-    const made = tracker.create({ title: t.title, labels: [cfg.label], body: hostText(job, body) });
+    const made = tracker.create({ title: t.title, labels: [cfg.label], body: hostText(job, body), parent: job.issue });
     job.children[key] = made.id;
     if (rated !== undefined) job.childClassifications[key] = rated;
     saveJob(job);

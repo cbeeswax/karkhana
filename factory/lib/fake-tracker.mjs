@@ -100,10 +100,11 @@ export function fakeTracker(cfg, file) {
       call('removeLabel', [id, name], (s) => { const t = find(s, id); if (t) t.labels = t.labels.filter((l) => l !== name); }, true);
     },
     ensureLabel: (name) => { call('ensureLabel', [name], () => undefined, true); },
-    create: ({ title, body, labels }) => call('create', [{ title, body, labels }], (s) => {
+    // A parent (a split's child) is recorded on the ticket and in the call, and only when given, so other calls log as before.
+    create: ({ title, body, labels, parent }) => call('create', [{ title, body, labels, ...(parent === undefined ? {} : { parent }) }], (s) => {
       s.next += 1;
       const id = s.keyPrefix === undefined ? s.next : `${s.keyPrefix}-${s.next}`;
-      s.tickets.push({ id, title, body, url: null, open: true, labels: [...labels], comments: [] });
+      s.tickets.push({ id, title, body, url: null, open: true, labels: [...labels], comments: [], ...(parent === undefined ? {} : { parent }) });
       return { id, url: null };
     }),
     edit: (id, { title, body }) => {

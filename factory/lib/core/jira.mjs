@@ -16,7 +16,8 @@ const ORDER_BY = /\border\s+by\b/i;
  * address with no user, password, query or fragment, so no credential can sit in the config; project is a Jira project
  * key; jql, when set, replaces the default filter for ready tickets and may not sort (the adapter adds ORDER BY);
  * trusted lists the account ids whose ticket comments the factory acts on (trustedComment); transitions names the
- * workflow transitions to reopen a ticket and to finish it ({ reopen?, done? }, pickTransition). [] when usable.
+ * workflow transitions to reopen a ticket and to finish it ({ reopen?, done? }, pickTransition); issueType and
+ * subtaskType name the issue types new tickets are filed as (pickIssueType). [] when usable.
  */
 export function jiraConfigProblems(tracker) {
   const jira = isPlain(tracker) ? tracker.jira : undefined;
@@ -46,8 +47,14 @@ export function jiraConfigProblems(tracker) {
       && Object.values(t).every((v) => v === null || (typeof v === 'string' && v.trim() && v.length <= TRANSITION_MAX && v.search(LINE_BREAKERS) < 0));
     if (!ok) problems.push(`tracker.jira.transitions must be an object with reopen and done, each null or a transition name of at most ${TRANSITION_MAX} characters (it is ${shown(t)}).`);
   }
+  for (const key of ['issueType', 'subtaskType']) {
+    const v = jira[key];
+    if (v !== undefined && v !== null && !(typeof v === 'string' && v.trim() && v.length <= TRANSITION_MAX && v.search(LINE_BREAKERS) < 0)) {
+      problems.push(`tracker.jira.${key} must be null or an issue type name of at most ${TRANSITION_MAX} characters (it is ${shown(v)}).`);
+    }
+  }
   for (const key of Object.keys(jira)) {
-    if (!['baseUrl', 'project', 'jql', 'trusted', 'transitions'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project, jql, trusted and transitions. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
+    if (!['baseUrl', 'project', 'jql', 'trusted', 'transitions', 'issueType', 'subtaskType'].includes(key)) problems.push(`tracker.jira has an unknown key ${shown(key)}; it takes baseUrl, project, jql, trusted, transitions, issueType and subtaskType. The account comes from FACTORY_JIRA_EMAIL and FACTORY_JIRA_TOKEN.`);
   }
   return problems;
 }
@@ -250,4 +257,21 @@ export function pickTransition(available, { name = null, toDone = false } = {}) 
   if (hit) return { id: String(hit.id), name: hit.name };
   const what = wanted ? `named ${JSON.stringify(wanted)}` : `to a status ${toDone ? 'in' : 'outside'} the Done category`;
   return { problem: `No Jira transition ${what} is available for this issue (available: ${names}).` };
+}
+
+/**
+ * The issue type a new ticket is filed as, from the project's types (GET .../createmeta/<project>/issuetypes:
+ * [{ id, name, subtask }]). With a configured `name`, the type of that name (ignoring case) whose subtask flag matches
+ * `subtask`. With none, a sub-task's first sub-task type, whatever the project calls it (Subtask, Sub-task), and a
+ * plain ticket's Task when the project has one, else its first type that is not a sub-task. Returns { id, name } or
+ * { problem } naming what was wanted and the types available. Never throws.
+ */
+export function pickIssueType(types, { name = null, subtask = false } = {}) {
+  const list = (Array.isArray(types) ? types : []).filter((t) => isPlain(t) && typeof t.id === 'string' && typeof t.name === 'string' && (t.subtask === true) === subtask);
+  const wanted = typeof name === 'string' && name.trim() ? name.trim().toLowerCase() : null;
+  const hit = wanted ? list.find((t) => t.name.trim().toLowerCase() === wanted) : (subtask ? list[0] : list.find((t) => t.name === 'Task') ?? list[0]);
+  if (hit) return { id: hit.id, name: hit.name };
+  const kind = subtask ? 'sub-task type' : 'issue type';
+  const names = list.length ? list.map((t) => JSON.stringify(t.name)).join(', ') : 'none';
+  return { problem: `The Jira project has no ${kind}${wanted ? ` named ${JSON.stringify(name.trim())}` : ''} (available: ${names}).` };
 }
