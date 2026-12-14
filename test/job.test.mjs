@@ -10232,6 +10232,38 @@ test('serve: the service runs a pass, answers health, and wakes only for a webho
   }
 });
 
+test('team: a fresh clone with the same instance restores the jobs it shared, with their work, as a CI run does (#138)', () => {
+  const team = { team: { share: true } };
+  const a = makeRepo(team);
+  const b = makeRepo(team);
+  const other = makeRepo(team);
+  try {
+    const origin = bareOrigin(a);
+    b.g('remote', 'add', 'origin', origin);
+    other.g('remote', 'add', 'origin', origin);
+    for (const r of [a, b]) r.env.FACTORY_INSTANCE = 'ci-github';
+    other.env.FACTORY_INSTANCE = 'someone-else';
+    const id = createJob(a, '--title', 'Carry me over', '--no-setup').id;
+    a.commit(id, 'carried.txt', 'from the last run\n');
+    const blocked = a.job('block', id, '--reason', 'run ended');
+    assert.equal(blocked.code, 0, blocked.out);
+    assert.doesNotMatch(blocked.out, /Could not share/);
+    const shared = JSON.parse(execFileSync('git', ['--git-dir', origin, 'show', `refs/factory/jobs/${id}:job.json`], { encoding: 'utf8' }));
+    assert.equal(shared.stage, 'needs-human');
+    assert.ok(shared.worktree.startsWith('<root>'), `the shared job.json carries no local path: ${shared.worktree}`);
+    createJob(other, '--title', 'Not mine', '--no-setup');
+    assert.match(makeRepo().job('restore').out, /restore needs team\.share on/);
+    const restored = b.job('restore');
+    assert.equal(restored.code, 0, restored.out);
+    assert.equal(restored.out.trim(), `Restored 1 job(s) of ci-github: ${id}.`, "another instance's job is not restored");
+    const s = b.state(id);
+    assert.deepEqual([s.stage, s.blockedReason], ['needs-human', 'run ended']);
+    assert.equal(readFileSync(join(s.worktree, 'carried.txt'), 'utf8'), 'from the last run\n');
+    assert.equal(s.adoptedFrom, undefined, 'a restored job is still its own');
+    assert.equal(b.job('restore').out.trim(), 'Nothing to restore: every job ci-github shared is here.');
+  } finally { a.cleanup(); b.cleanup(); other.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

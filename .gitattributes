@@ -7,3 +7,6 @@ factory/LESSONS.md text eol=lf
 evals/RESULTS.md text eol=lf
 evals/runs/*.json text eol=lf
 evals/cases/** -text
+# Run inside Linux containers and CI runners: a Windows checkout must not give them CRLF.
+factory/docker/** text eol=lf
+factory/ci/** text eol=lf

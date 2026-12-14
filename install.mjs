@@ -33,7 +33,7 @@ mkdirSync(join(target, '.claude/agents'), { recursive: true });
 for (const f of readdirSync(join(src, '.claude/agents')).filter((n) => n.startsWith('factory-'))) copy(`.claude/agents/${f}`);
 mkdirSync(join(target, '.github/agents'), { recursive: true });
 for (const f of readdirSync(join(src, '.github/agents')).filter((n) => n.startsWith('factory-'))) copy(`.github/agents/${f}`);
-for (const rel of ['factory/bin', 'factory/lib', 'factory/dashboard', 'factory/docker', 'factory/REVIEW_CONTRACT.md', 'factory/DESIGN.md']) copy(rel);
+for (const rel of ['factory/bin', 'factory/lib', 'factory/dashboard', 'factory/docker', 'factory/ci', 'factory/REVIEW_CONTRACT.md', 'factory/DESIGN.md']) copy(rel);
 
 /** The most a stack probe file is read: the first MiB is enough to find a gem, and a huge file cannot stall the install. */
 const PROBE_BYTES = 1048576;

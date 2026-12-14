@@ -769,7 +769,7 @@ test('generated bench files check out as the LF bytes the benchmark writes, so a
 test('.gitattributes pins exactly the generated files to LF, with no catch-all line', () => {
   const pinned = ['bench/SCORECARD.md', 'bench/scorecard.json', 'bench/floor.json', 'factory/LESSONS.md', '.github/agents/factory-*.agent.md'];
   const rules = readFileSync(join(root, '.gitattributes'), 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
-  assert.deepEqual(rules, [...pinned.map((p) => `${p} text eol=lf`), 'evals/RESULTS.md text eol=lf', 'evals/runs/*.json text eol=lf', 'evals/cases/** -text']);
+  assert.deepEqual(rules, [...pinned.map((p) => `${p} text eol=lf`), 'evals/RESULTS.md text eol=lf', 'evals/runs/*.json text eol=lf', 'evals/cases/** -text', 'factory/docker/** text eol=lf', 'factory/ci/** text eol=lf']);
   const lf = [...pinned.slice(0, 4), '.github/agents/factory-builder.agent.md'];
   const plain = ['README.md', 'bench/bench.mjs'];
   const eol = execFileSync('git', ['check-attr', 'eol', '--', ...lf, ...plain], { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);

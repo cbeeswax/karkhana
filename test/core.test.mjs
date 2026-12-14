@@ -11731,8 +11731,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the two of team mode (#135, #136), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-71, -62).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the three of team mode (#135, #136, #138), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-72, -63).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -22638,4 +22638,18 @@ test('serve: the config check, which webhook calls are genuine, and when the nex
   assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: false }), 600_000 - 1000);
   assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: true }), MIN_PASS_GAP_MS - 1000);
   assert.equal(nextPassDelay({ lastStart: 0, now: 700_000, intervalMinutes: 10, woken: false }), 0, 'a pass that ran past the interval starts the next at once');
+});
+
+test('ci: each CI template runs one service pass as a fixed instance, one at a time, and GitHub never loops on its own comments (#138)', () => {
+  const read = (name) => readFileSync(new URL(`../factory/ci/${name}`, import.meta.url), 'utf8');
+  for (const [name, instance, serial] of [['github-actions.yml', 'ci-github', 'concurrency:'], ['gitlab-ci.yml', 'ci-gitlab', 'resource_group: factory'], ['azure-pipelines.yml', 'ci-azure', 'exclusive lock']]) {
+    const text = read(name);
+    assert.ok(text.includes('node factory/bin/serve.mjs --once'), name);
+    assert.ok(text.includes(`FACTORY_INSTANCE: ${instance}`), name);
+    assert.ok(text.includes(serial), name);
+    assert.ok(text.includes('team.share on'), name);
+    assert.ok(!text.includes('\r'), `${name} keeps LF line ends`);
+  }
+  assert.ok(read('github-actions.yml').includes("(github.event_name != 'issue_comment' || startsWith(github.event.comment.body, '/factory'))"));
+  assert.ok(readFileSync(new URL('../install.mjs', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
 });

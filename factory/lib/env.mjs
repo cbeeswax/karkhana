@@ -291,7 +291,11 @@ export function loadJob(ref, jobs = listJobs()) {
   return job;
 }
 
+// The ids of the jobs this process saved, so a command can share exactly those when it ends (team.share).
+export const savedJobIds = new Set();
+
 export function saveJob(job) {
+  savedJobIds.add(job.id);
   job.updatedAt = new Date().toISOString();
   const dir = jobDir(job.id);
   mkdirSync(dir, { recursive: true });

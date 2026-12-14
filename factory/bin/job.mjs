@@ -277,6 +277,7 @@ import {
   saveJob,
   saveLessons,
   saveNotes,
+  savedJobIds,
   sh,
   trackedFileBytes,
   withFileLock,
@@ -409,9 +410,9 @@ function gitIn(args, input) {
  * the job's branch under refs/factory/work/<id> while it exists, so another instance can list the job and adopt it.
  * Never fails the command: a share that cannot be pushed is said and tried again at the job's next save.
  */
-function shareSaved(since) {
+function shareSaved() {
   if (!cfg.team?.share || !hasOrigin()) return;
-  const saved = listJobIds().filter((id) => isJobId(id) && (() => { try { return statSync(join(jobDir(id), 'job.json')).mtimeMs >= since; } catch { return false; } })());
+  const saved = [...savedJobIds].filter((id) => isJobId(id) && existsSync(join(jobDir(id), 'job.json')));
   if (!saved.length) return;
   const instance = instanceName();
   const push = [];
@@ -421,7 +422,9 @@ function shareSaved(since) {
     const entries = [];
     for (const name of readdirSync(jobDir(id)).sort()) {
       if (!statSync(join(jobDir(id), name)).isFile()) continue;
-      const text = blankRoots(readFileSync(join(jobDir(id), name), 'utf8'), roots);
+      const raw = readFileSync(join(jobDir(id), name), 'utf8');
+      // In JSON a path's backslashes are escaped, so its values are blanked one by one rather than its text.
+      const text = name.endsWith('.json') ? blankJson(raw, roots) : blankRoots(raw, roots);
       if (!shareDecision(name, text, scanSecrets).share) continue;
       entries.push(`100644 blob ${gitIn(['hash-object', '-w', '--stdin'], text)}\t${name}`);
     }
@@ -437,6 +440,14 @@ function shareSaved(since) {
   }
   const pushed = gitTry(['push', '-q', 'origin', ...push]);
   if (!pushed.ok) say(`Could not share ${saved.join(', ')} with the team: ${pushed.err.split('\n')[0]}. The next save tries again.`);
+}
+
+/** JSON text with every string value's local roots blanked; text that is not JSON is blanked as text. */
+function blankJson(raw, roots) {
+  let value;
+  try { value = JSON.parse(raw); } catch { return blankRoots(raw, roots); }
+  const walk = (v) => (typeof v === 'string' ? blankRoots(v, roots) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+  return `${JSON.stringify(walk(value), null, 2)}\n`;
 }
 
 /** Fetches every shared job record; returns `{ id, job, shared, ref }` for each, job and shared null when unreadable. */
@@ -3814,6 +3825,21 @@ commands.adopt = ({ _, flags }) => {
     if (holder) releaseClaim(job.issue, holder);
     claim = takeClaim(job.issue);
   }
+  const live = placeShared(record);
+  job.adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
+  if (claim) job.claim = claim;
+  else delete job.claim;
+  saveJob(job);
+  report(job, `Adopted job ${id} from ${job.adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
+};
+
+/**
+ * Writes a shared record's files into factory/jobs/<id> and, for a job still running, fetches its work into its branch
+ * and cuts its worktree at this checkout's path; sets record.job.worktree to match. Returns whether the job is running.
+ * The caller saves the job.
+ */
+function placeShared(record) {
+  const { id, job } = record;
   const live = !TERMINAL.includes(job.stage);
   if (live) {
     const fetched = gitTry(['fetch', '-q', 'origin', `+${WORK_REF}${id}:refs/heads/${job.branch}`]);
@@ -3828,11 +3854,25 @@ commands.adopt = ({ _, flags }) => {
     if (!name || name === 'job.json' || name === 'shared.json' || !shareDecision(name, '', () => []).share) continue;
     writeFileSync(join(jobDir(id), name), gitRaw(['show', `${record.ref}:${name}`]).out);
   }
-  job.adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
-  if (claim) job.claim = claim;
-  else delete job.claim;
-  saveJob(job);
-  report(job, `Adopted job ${id} from ${job.adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
+  return live;
+}
+
+/**
+ * restore: brings back every job this instance shared and this checkout lacks (E6.4). A CI runner starts each run from
+ * a fresh clone; with team.share on and a fixed FACTORY_INSTANCE, a run picks up where the last one stopped. The
+ * jobs keep their claims: they are this instance's own.
+ */
+commands.restore = () => {
+  if (!cfg.team?.share) fail('restore needs team.share on: it reads the jobs this instance shared on origin.');
+  if (!hasOrigin()) fail('restore reads the jobs shared on origin, and this checkout has no origin remote.');
+  const me = instanceName();
+  const here = new Set(listJobIds());
+  const mine = sharedRecords().filter((r) => r.job && r.shared?.instance === me && !here.has(r.id));
+  for (const record of mine) {
+    placeShared(record);
+    saveJob(record.job);
+  }
+  say(mine.length ? `Restored ${mine.length} job(s) of ${me}: ${mine.map((r) => r.id).join(', ')}.` : `Nothing to restore: every job ${me} shared is here.`);
 };
 
 commands.help = () => say(`Factory job control. The only writer of factory/jobs/<id>/job.json.
@@ -3868,12 +3908,12 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it
   team [--json]                           Every job any instance shared on origin (team.share), with its stage and who last moved it
   adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
+  restore                                 Bring back every job this instance shared and this checkout lacks (a CI run's fresh clone)
   status <job>                            One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes
   next <job> [--json] | status [job] | list`);
 
 const [cmd = 'help', ...rest] = process.argv.slice(2);
 if (!commands[cmd]) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
-// A job saved by this command is shared after it, once, whatever the command (team.share).
-const started = Date.now() - 1;
 try { commands[cmd](parseArgs(rest)); } catch (e) { fail(String(e.stderr || e.message).trim()); }
-if (cmd !== 'team') shareSaved(started);
+// A job saved by this command is shared after it, once, whatever the command (team.share).
+shareSaved();

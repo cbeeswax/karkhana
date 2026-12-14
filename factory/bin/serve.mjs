@@ -68,6 +68,8 @@ async function pass() {
   state.passes += 1;
   log(`Pass ${state.passes} starts.`);
   const steps = [['pull', 'git', ['pull', '--ff-only', '-q']]];
+  // A fresh clone (a CI run, a new container volume) gets this instance's shared jobs back before anything runs.
+  if (cfg.team?.share) steps.push(['restore', process.execPath, [bin('./job.mjs'), 'restore']]);
   if (s.collect) steps.push(['collect', process.execPath, [bin('./collect.mjs')]]);
   steps.push(['run', process.execPath, [bin('./run.mjs')]]);
   state.lastSteps = [];
@@ -122,6 +124,8 @@ if (!once && s.dashboardPort !== undefined) {
   dashboard = spawn(process.execPath, [fileURLToPath(new URL('../dashboard/server.mjs', import.meta.url)), String(s.dashboardPort)], { cwd: ROOT, env: { ...process.env, FACTORY_ROOT: ROOT, FACTORY_DASHBOARD_HOST: s.host }, stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
+// A CI run starts from a fresh clone every time: without team.share its jobs would start over each run.
+if (process.env.CI && !cfg.team?.share) log('Warning: this looks like a CI run and team.share is off, so jobs started in this run are lost when it ends. Turn team.share on.');
 if (!once) await new Promise((done) => server.listen(s.port, s.host, done));
 if (!once) log(`Factory service: http://${s.host}:${server.address().port} (POST /webhook, GET /health), a pass every ${s.intervalMinutes} minutes.`);
 for (;;) {
