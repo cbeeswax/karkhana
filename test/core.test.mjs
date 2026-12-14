@@ -189,6 +189,7 @@ import {
   jobTimeline,
   knownGapsPath,
   lastReviewed,
+  latestRelease,
   learnOnFinish,
   lessonSet,
   lessonsToFile,
@@ -201,6 +202,7 @@ import {
   mergeConfig,
   mergeLockHeld,
   mergeMessage,
+  mergedAt,
   missingBoundaryProbes,
   missingDecisionTables,
   missingDocImpact,
@@ -220,6 +222,7 @@ import {
   needsRegeneration,
   nextLocalId,
   nextStep,
+  nextVersion,
   noteFreshness,
   notesFreshDays,
   notesLimit,
@@ -234,6 +237,7 @@ import {
   parseResultLine,
   parseTrackerCommand,
   parseTranscriptUsage,
+  parseVersion,
   pathsIn,
   personalData,
   planCallers,
@@ -254,6 +258,10 @@ import {
   refreshAtlas,
   regressionPlan,
   relativeLinks,
+  releaseBump,
+  releaseConfigProblems,
+  releaseNotes,
+  releasedJobIds,
   removeAtlasProse,
   removeNote,
   renderAtlas,
@@ -337,6 +345,7 @@ import {
   touchedSections,
   unarchiveLesson,
   unbackedRunClaims,
+  unreleasedJobs,
   updateNote,
   usageArgs,
   usagePasses,
@@ -22438,4 +22447,37 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   assert.ok(lines('README.md').includes('The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).'));
   assert.ok(lines('docs/production.md').some((l) => l.includes('The orchestrator is your agent session, or the headless orchestrator you start, and the job files live on your disk')));
   for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mjs`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mjs`.'), doc);
+});
+
+test('release: versions, bumps, the jobs a release took, and its notes (#142)', () => {
+  assert.deepEqual(['v1.2.3', 'v01.2.3', 'v1.2', 'x1.2.3', 'v1.2.3-rc1', null].map((t) => parseVersion(t)), [[1, 2, 3], null, null, null, null, null]);
+  assert.deepEqual(parseVersion('release/2.0.0', 'release/'), [2, 0, 0]);
+  assert.deepEqual(latestRelease(['v0.9.0', 'v0.10.0', 'v0.10.0-x', 'other', 'v0.2.9']), { tag: 'v0.10.0', version: [0, 10, 0] }, 'versions compare as numbers');
+  assert.equal(latestRelease([]), null);
+  assert.equal(releaseBump([{ type: 'chore' }, { type: 'feature' }]), 'minor');
+  assert.equal(releaseBump([{ type: 'bug' }]), 'patch');
+  assert.equal(releaseBump([{ type: 'bug' }], 'major'), 'major');
+  assert.equal(releaseBump([{ type: 'feature' }], 'huge'), 'minor', 'an unknown bump is ignored');
+  assert.deepEqual([[null, 'patch'], [null, 'major'], [[1, 2, 3], 'major'], [[1, 2, 3], 'minor'], [[1, 2, 3], 'patch']].map(([v, b]) => nextVersion(v, b)), ['0.1.0', '1.0.0', '2.0.0', '1.3.0', '1.2.4']);
+  assert.deepEqual([...releasedJobIds(['# v1\n\nFactory-Job: a-1\nFactory-Job: b-2\n', 'Factory-Job: c\r\n Factory-Job: d \nnot Factory-Job: e', null])], ['a-1', 'b-2', 'c', 'd']);
+  const job = (id, stage, at) => ({ id, stage, history: [{ stage: 'merged', at }] });
+  assert.equal(mergedAt({ history: [{ stage: 'merged', at: 'x' }, { stage: 'build' }, { stage: 'merged', at: 'y' }] }), 'y');
+  assert.equal(mergedAt({}), null);
+  assert.deepEqual(unreleasedJobs([job('b', 'merged', '2026-02'), job('a', 'merged', '2026-01'), job('c', 'rejected', '2026-01'), job('d', 'merged', '2026-03')], new Set(['d'])).map((j) => j.id), ['a', 'b']);
+  const notes = releaseNotes({ tag: 'v1.0.0', date: '2026-12-14', jobs: [
+    { id: 'j1', type: 'bug', title: 'Fix  the\nlogin', issue: 7, pr: { url: 'https://h/pull/3' } },
+    { id: 'j2', type: 'feature', title: 'Add export', issue: 'PROJ-4', pr: null },
+    { id: 'j3', type: 'spike', title: null, issue: null },
+  ] });
+  assert.equal(notes, [
+    '# v1.0.0 (2026-12-14)', '',
+    '## Features', '', '- Add export (PROJ-4): job `j2`', '',
+    '## Fixes', '', '- Fix the login (#7): [pull request](https://h/pull/3), job `j1`', '',
+    '## Other', '', '- j3: job `j3`', '',
+    'Factory-Job: j1', 'Factory-Job: j2', 'Factory-Job: j3', '',
+  ].join('\n'));
+  assert.deepEqual(releaseConfigProblems({}), []);
+  assert.deepEqual(releaseConfigProblems({ release: { tagPrefix: '' } }), []);
+  assert.deepEqual(releaseConfigProblems({ release: { tagPrefix: 'v x' } }), ['release.tagPrefix must be up to 20 letters, digits, ".", "_", "/" or "-", such as "v" (it is "v x").']);
+  assert.deepEqual(releaseConfigProblems({ release: 5 }), ['release must be an object.']);
 });

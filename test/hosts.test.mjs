@@ -30,7 +30,7 @@ import {
 
 const href = (path) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource'];
-const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull'];
+const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
 
@@ -1026,4 +1026,12 @@ test('rest-request sends basic auth only from FACTORY_ variables, with the conte
     ], 'a variable outside FACTORY_ reads as empty');
     assert.equal(seen[0].body, '[{"op":"add"}]');
   } finally { server.close(); }
+});
+
+test('publishRelease: GitLab files a release on the tag, and Azure DevOps keeps the tag as the release (#142)', () => {
+  const g = withGlab([{ out: { tag_name: 'v1.0.0', _links: { self: 'https://gitlab.example/o/r/-/releases/v1.0.0' } } }], (_, host) => host.publishRelease({ tag: 'v1.0.0', title: 'v1.0.0', notes: 'N' }));
+  assert.deepEqual(g.value, { url: 'https://gitlab.example/o/r/-/releases/v1.0.0' });
+  assert.deepEqual([g.log[0].args.slice(0, 4).join(' '), g.log[0].body], ['api -X POST projects/:id/releases', { tag_name: 'v1.0.0', name: 'v1.0.0', description: 'N' }]);
+  const a = withAzure([], (_, host) => host.publishRelease({ tag: 'v1.0.0', title: 'v1.0.0', notes: 'N' }));
+  assert.deepEqual([a.value, a.log], [{ url: null }, []]);
 });

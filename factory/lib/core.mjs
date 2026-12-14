@@ -374,6 +374,19 @@ export {
   wiqlString,
 } from './core/azure.mjs';
 export {
+  BUMPS,
+  RELEASE_TRAILER,
+  latestRelease,
+  mergedAt,
+  nextVersion,
+  parseVersion,
+  releaseBump,
+  releaseConfigProblems,
+  releaseNotes,
+  releasedJobIds,
+  unreleasedJobs,
+} from './core/release.mjs';
+export {
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';

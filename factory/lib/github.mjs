@@ -89,5 +89,7 @@ export function githubCodeHost() {
       ghTry(['pr', 'checks', String(number), '--required', '--watch', '--fail-fast', '--interval', String(intervalSeconds)], { timeout: timeoutMs });
     },
     closePull: (number) => { ghTry(['pr', 'close', String(number)]); },
+    // A GitHub release on an existing tag; returns its url.
+    publishRelease: ({ tag, title, notes }) => ({ url: lastLine(run(['release', 'create', tag, '--verify-tag', '--title', title, '--notes-file', '-'], { input: notes })) }),
   };
 }

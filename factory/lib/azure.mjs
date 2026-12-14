@@ -202,6 +202,8 @@ export function azureCodeHost(cfg, env = process.env) {
       }
     },
     closePull: (number) => { quiet(() => call('PATCH', pullPath(number), { status: 'abandoned' })); },
+    // Azure Repos has no releases: the annotated tag, which carries the notes, is the release.
+    publishRelease: () => ({ url: null }),
   };
   return host;
 }

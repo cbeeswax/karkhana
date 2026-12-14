@@ -1092,7 +1092,7 @@ function hostStub() {
   const { FACTORY_GH_STATE: file, FACTORY_GH_ORIGIN: origin } = process.env;
   const args = process.argv.slice(2);
   const st = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const body = args.includes('--body-file') ? fs.readFileSync(0, 'utf8') : '';
+  const body = args.includes('--body-file') || args.includes('--notes-file') ? fs.readFileSync(0, 'utf8') : '';
   fs.appendFileSync(`${file}.log`, `${args.join(' ')}\n${body}${body && !body.endsWith('\n') ? '\n' : ''}`);
   const tip = require('child_process').execFileSync('git', ['for-each-ref', '--format=%(objectname)', 'refs/heads/factory/'], { cwd: origin, encoding: 'utf8' }).trim();
   const call = args.slice(0, 2).join(' ');
@@ -9912,6 +9912,79 @@ test('azure: work item 7 becomes a reviewed Azure Repos pull request, completed 
     assert.ok(!s.tags.includes('factory:running'));
     assert.ok(s.comments.some((c) => c.includes('merged')), 'the factory commented in markdown');
     assert.equal(h.log(), '', 'gh was never called');
+  } finally { r.cleanup(); }
+});
+
+const RELEASE = resolve(dirname(fileURLToPath(import.meta.url)), '../factory/bin/release.mjs');
+/** Runs release.mjs in the test repository. */
+const release = (r, ...args) => {
+  const out = spawnSync(process.execPath, [RELEASE, ...args], { cwd: r.root, encoding: 'utf8', env: commandEnv(r.root, r.env) });
+  return { code: out.status, out: `${out.stdout}${out.stderr}` };
+};
+/** Drives a job from intake to merged as `type`, committing one file. */
+function mergeAs(r, id, file, type) {
+  r.jobFile(id, 'intake.md', '# Intake\n');
+  assert.equal(r.job('intake', id, '--decision', 'accept', '--type', type, '--risk', 'low', '--surfaces', 'logic', '--reason', 'fine').code, 0);
+  if (r.state(id).stage === 'design') { r.jobFile(id, 'design.md', '# Design\n'); assert.equal(r.job('design-done', id).code, 0); }
+  r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}`);
+  reviseSpec(r, id);
+  const done = r.job('spec-done', id);
+  assert.equal(done.code, 0, done.out);
+  specDone(r, id);
+  r.commit(id, file, `${file}\n`);
+  assert.match(r.job('gate', id).out, /Gate PASSED/);
+  passAllReviews(r, id);
+  if (r.state(id).stage === 'approve') assert.match(r.job('approve', id, '--decision', 'merge', '--reason', 'ok').out, /Merged/);
+  if (r.state(id).stage === 'needs-human') assert.match(r.job('approve-human', id).out, /Merged/);
+  assert.equal(r.state(id).stage, 'merged');
+}
+
+test('release: cut takes the merged jobs no release took, versions them by type, and tags the base with notes that name each job (#142)', () => {
+  const r = makeRepo();
+  try {
+    assert.match(release(r, 'cut').out, /Nothing to release/);
+    const feature = createJob(r, '--title', 'Add a', '--no-setup').id;
+    mergeAs(r, feature, 'a.txt', 'feature');
+    const chore = createJob(r, '--title', 'Tidy b', '--no-setup').id;
+    mergeAs(r, chore, 'b.txt', 'chore');
+    const dry = release(r, 'cut', '--dry-run');
+    assert.match(dry.out, /^Would release v0\.1\.0 with 2 job\(s\)/);
+    assert.equal(r.g('tag', '--list').trim(), '', 'a dry run tags nothing');
+    const first = release(r, 'cut');
+    assert.equal(first.code, 0, first.out);
+    assert.match(first.out, new RegExp(`^Released v0\\.1\\.0 at \\w+ \\(main\\) with 2 job\\(s\\): ${feature}, ${chore}\\.`));
+    const message = r.g('tag', '-l', '--format=%(contents)', 'v0.1.0');
+    assert.match(message, /^# v0\.1\.0 \(\d{4}-\d{2}-\d{2}\)\n\n## Features\n\n- Add a: job `/);
+    assert.ok(message.includes(`## Chores\n\n- Tidy b: job \`${chore}\``), message);
+    assert.ok(message.trimEnd().endsWith(`Factory-Job: ${feature}\nFactory-Job: ${chore}`), message);
+    assert.equal(r.g('rev-parse', 'v0.1.0^{commit}').trim(), r.g('rev-parse', 'main').trim(), 'the tag is on the base branch tip');
+    assert.equal(readFileSync(join(r.root, '.factory', 'releases', 'v0.1.0.md'), 'utf8'), message.replace(/\n+$/, '\n'));
+    assert.match(release(r, 'cut').out, /Nothing to release: every merged job is in a release\./);
+    const fix = createJob(r, '--title', 'Rework c', '--no-setup').id;
+    mergeAs(r, fix, 'c.txt', 'refactor');
+    assert.match(release(r, 'cut').out, new RegExp(`^Released v0\\.1\\.1 .* with 1 job\\(s\\): ${fix}\\.`), 'a change that is not a feature makes a patch release');
+    assert.match(release(r, 'cut', '--bump', 'huge').out, /--bump must be one of: major, minor, patch\./);
+    assert.deepEqual(release(r, 'list').out.trim().split('\n'), ['v0.1.0: 2 job(s)', 'v0.1.1: 1 job(s)']);
+  } finally { r.cleanup(); }
+});
+
+test('release: with a host the tag is pushed and the release published on it, linking the pull request (#142)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    const { id } = createJob(r, '7', '--no-setup');
+    mergeJob(r, id, 'a.txt');
+    // The host merged the pull request; main on origin is where a host merge lands.
+    r.g('push', '-q', 'origin', 'main');
+    const before = h.log().length;
+    const out = release(r, 'cut', '--bump', 'major');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /Released v1\.0\.0 at \w+ \(main\) with 1 job\(s\)/);
+    assert.match(out.out, /The tag is pushed\./);
+    assert.equal(r.g('ls-remote', '--tags', h.origin, 'v1.0.0').split('\t')[1]?.trim(), 'refs/tags/v1.0.0');
+    const sent = h.log().slice(before);
+    assert.ok(sent.startsWith('release create v1.0.0 --verify-tag --title v1.0.0 --notes-file -\n'), sent);
+    assert.ok(sent.includes(`- Add a (#7): [pull request](https://example.invalid/o/r/pull/7), job \`${id}\``), sent);
   } finally { r.cleanup(); }
 });
 

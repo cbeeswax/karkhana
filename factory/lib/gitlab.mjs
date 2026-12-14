@@ -139,6 +139,11 @@ export function gitlabCodeHost() {
       }
     },
     closePull: (number) => { tryApi('PUT', pullPath(number), { body: { state_event: 'close' } }); },
+    // A GitLab release on an existing tag; returns its url.
+    publishRelease: ({ tag, title, notes }) => {
+      const made = api('POST', 'projects/:id/releases', { body: { tag_name: tag, name: title, description: notes } });
+      return { url: made?._links?.self ?? null };
+    },
   };
   return host;
 }

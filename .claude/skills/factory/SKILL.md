@@ -83,6 +83,7 @@ The user's words after `/factory` are free-form. Map them to one of these:
 | feedback or a decision about a job | `job.mjs feedback <job> "<their words>"`, then keep running that job. |
 | `reject 12` | `job.mjs reject 12 --reason "<why>"`. |
 | `collect` | `node factory/bin/collect.mjs`, then report what was filed. |
+| `release` | `node factory/bin/release.mjs cut` (add `--bump major` only when the user asks for it, `--dry-run` to preview), then report the version, the jobs it took and the release link. `release list` runs `release.mjs list`. |
 | `skills` | `node factory/bin/skills.mjs check`, and `ensure` if they ask you to install. |
 | `upgrade` | Run the installer command from "Is the factory installed here?" against the root, even when `job.mjs` exists, and relay its output. Then tell the user to commit the changes and start a new session. If it fails, follow step 5 of that section. |
 | `dashboard` | Start `node factory/dashboard/server.mjs` in the background and give the user the URL. |
