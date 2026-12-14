@@ -1,4 +1,5 @@
-// A tracker kept in one JSON file, `{ next, tickets, calls }`, for tests and for trying the factory without a tracker.
+// A tracker kept in one JSON file, `{ next, tickets, calls, keyPrefix? }`, for tests and for trying the factory without a
+// tracker. With a keyPrefix such as "PROJ" it files tickets with keys (PROJ-101), as Jira does, instead of numbers.
 // Every call reads the file afresh and writes it back whole, with the call appended to `calls`. It holds no lock, so it
 // serves one process at a time.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const absentOr = (v, ok) => v === undefined || ok(v);
 const isTicket = (t) => isPlain(t) && absentOr(t.labels, Array.isArray) && absentOr(t.comments, Array.isArray);
 const isState = (s) => isPlain(s) && absentOr(s.next, (n) => typeof n === 'number')
+  && absentOr(s.keyPrefix, (k) => typeof k === 'string' && /^[A-Z][A-Z0-9_]*$/.test(k))
   && absentOr(s.calls, Array.isArray) && absentOr(s.tickets, (t) => Array.isArray(t) && t.every(isTicket));
 
 /** The state in `file`, with absent parts filled in; a missing file is an empty tracker. Throws when the file cannot be used. */
@@ -99,8 +101,8 @@ export function fakeTracker(cfg, file) {
     },
     ensureLabel: (name) => { call('ensureLabel', [name], () => undefined, true); },
     create: ({ title, body, labels }) => call('create', [{ title, body, labels }], (s) => {
-      const id = s.next + 1;
-      s.next = id;
+      s.next += 1;
+      const id = s.keyPrefix === undefined ? s.next : `${s.keyPrefix}-${s.next}`;
       s.tickets.push({ id, title, body, url: null, open: true, labels: [...labels], comments: [] });
       return { id, url: null };
     }),

@@ -365,8 +365,11 @@ export {
   summarizeEvalRun,
 } from './core/evals.mjs';
 export {
+  closingLine,
+  compareTicketIds,
   countsAsRunning,
   filedChild,
+  isTicketId,
   jobFiles,
   localSplitStatus,
   nextLocalId,
@@ -374,7 +377,10 @@ export {
   parseTrackerCommand,
   pathsIn,
   planStarts,
+  pullTitle,
   sharedPaths,
+  ticketId,
+  ticketRef,
   validateTickets,
 } from './core/tickets.mjs';
 export {

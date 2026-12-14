@@ -285,11 +285,11 @@ export function allowedRunnerCommand(argv) {
   return Array.isArray(argv) && argv.length > 0 && [...argv].every((a) => typeof a === 'string' && !a.includes('\0')) && RUNNER_COMMANDS.includes(argv[0]);
 }
 
-/** The argv of a queue `startNow` entry, `<self> create <n>` or `<self> create --parent <p> --ticket <k>`, else null. */
+/** The argv of a queue `startNow` entry, `<self> create <n>` (an issue number or a key such as PROJ-123) or `<self> create --parent <p> --ticket <k>`, else null. */
 export function startArgs(line, self) {
   if (typeof self !== 'string' || !self || typeof line !== 'string' || !line.startsWith(`${self} create `)) return null;
   const rest = line.slice(self.length + ' create '.length);
-  if (/^[1-9][0-9]*$/.test(rest)) return ['create', rest];
+  if (/^(?:[1-9][0-9]*|[A-Z][A-Z0-9_]*-[1-9][0-9]*)$/.test(rest)) return ['create', rest];
   const m = /^--parent ([A-Za-z0-9._-]+) --ticket ([a-z0-9][a-z0-9-]*)$/.exec(rest);
   return m ? ['create', '--parent', m[1], '--ticket', m[2]] : null;
 }

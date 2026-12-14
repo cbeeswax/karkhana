@@ -14,11 +14,67 @@ import { at } from './context.mjs';
 
 // ---------------------------------------------------------------- tickets, dependencies and the tracker
 
-/** Ticket numbers this ticket waits on, from "Depends on #12, #13" or "Blocked by #7" lines. */
+// A ticket id is a positive integer (a GitHub or GitLab issue number) or a project key and number (a Jira key such as
+// PROJ-123). Numbers stay numbers in job state, so jobs written before keys existed read unchanged.
+const TICKET_KEY = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
+const TICKET_NUMBER = /^[1-9][0-9]*$/;
+
+/** Is `value` a ticket id as job state stores it: a positive safe integer, or a key string such as PROJ-123? */
+export function isTicketId(value) {
+  return (Number.isSafeInteger(value) && value > 0) || (typeof value === 'string' && TICKET_KEY.test(value));
+}
+
+/**
+ * The ticket id a person or a command line wrote (`12`, `#12`, `PROJ-123`): a number for digits, the key string for
+ * a key, else null. Keys are case-sensitive, as Jira prints them, so `proj-7` is not one; `0`, `012` and `PROJ-` are not ids.
+ */
+export function ticketId(value) {
+  if (isTicketId(value)) return value;
+  if (typeof value !== 'string') return null;
+  const s = value.startsWith('#') ? value.slice(1) : value;
+  if (TICKET_NUMBER.test(s)) {
+    const n = Number(s);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return value.startsWith('#') ? null : (TICKET_KEY.test(s) ? s : null);
+}
+
+/** How an id is written in text: `#12` for a number, `PROJ-123` as it is for a key. */
+export const ticketRef = (id) => (typeof id === 'number' ? `#${id}` : String(id));
+
+/**
+ * The order of ticket ids in the queue: numbers first, ascending as before; then keys by project, then by number, so
+ * PROJ-9 comes before PROJ-10. A total order, so a mixed queue always sorts the same way.
+ */
+export function compareTicketIds(a, b) {
+  const num = (x) => typeof x === 'number';
+  if (num(a) || num(b)) return num(a) && num(b) ? a - b : num(a) ? -1 : 1;
+  const [pa, na] = splitKey(a);
+  const [pb, nb] = splitKey(b);
+  return pa < pb ? -1 : pa > pb ? 1 : na - nb;
+}
+
+const splitKey = (key) => {
+  const at = String(key).lastIndexOf('-');
+  return [String(key).slice(0, at), Number(String(key).slice(at + 1))];
+};
+
+/**
+ * The pull request lines for a job's ticket. Only a number gets `Closes #12` and ` (#12)` in the title, which GitHub
+ * acts on; a key gets `Refs PROJ-123` and ` (PROJ-123)`, which GitHub leaves alone and a Jira integration can link.
+ */
+export const closingLine = (id) => (typeof id === 'number' ? `Closes #${id}` : `Refs ${id}`);
+export const pullTitle = (title, id) => `${title} (${ticketRef(id)})`;
+
+/** Ticket ids this ticket waits on, from "Depends on #12, #13", "Depends on PROJ-12 and #4" or "Blocked by #7" lines. */
 export function parseDependencies(body) {
   const out = new Set();
-  for (const m of String(body || '').matchAll(/(?:depends on|blocked by)[:\s]+((?:#\d+(?:\s*(?:,|and|&)\s*)?)+)/gi)) {
-    for (const n of m[1].matchAll(/#(\d+)/g)) out.add(Number(n[1]));
+  for (const m of String(body || '').matchAll(/(?:depends on|blocked by)[:\s]+((?:(?:#\d+|[A-Za-z][A-Za-z0-9_]*-\d+)(?:\s*(?:,|and|&)\s*)?)+)/gi)) {
+    for (const n of m[1].matchAll(/#(\d+)|([A-Za-z][A-Za-z0-9_]*-\d+)/g)) {
+      // A number keeps today's reading; a key counts only in its exact case, as ticketId reads it.
+      if (n[1] !== undefined) out.add(Number(n[1]));
+      else if (TICKET_KEY.test(n[2])) out.add(n[2]);
+    }
   }
   return [...out];
 }
@@ -113,8 +169,8 @@ export function validateTickets(tickets) {
 }
 
 /**
- * The issue number a tracker split filed for ticket `key`: the own property `children[key]` when `children` is a plain
- * object and the value is a positive safe integer; otherwise null, so the ticket is filed (again). An inherited member
+ * The ticket id a tracker split filed for ticket `key`: the own property `children[key]` when `children` is a plain
+ * object and the value is a ticket id (isTicketId); otherwise null, so the ticket is filed (again). An inherited member
  * such as `constructor` is never a filed ticket. Pure; never throws, and a throw anywhere gives null; takes its arguments whole.
  */
 export function filedChild(children, key) {
@@ -122,7 +178,7 @@ export function filedChild(children, key) {
     if (!isPlain(children) || typeof key !== 'string') return null;
     if (!Object.hasOwn(children, key)) return null;
     const value = children[key];
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
+    return isTicketId(value) ? value : null;
   } catch {
     return null;
   }

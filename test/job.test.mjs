@@ -9604,6 +9604,62 @@ test('fake tracker: a split files its children on the tracker in dependency orde
   } finally { r.cleanup(); }
 });
 
+// A Jira-style fake tracker: keys instead of numbers, and one numeric ticket beside them (#373).
+const FT_KEYS = {
+  next: 100,
+  keyPrefix: 'PROJ',
+  tickets: [
+    { id: 'PROJ-10', title: 'Add d', body: 'Depends on PROJ-7 and #3', url: null, open: true, labels: ['factory'], comments: [] },
+    { id: 'PROJ-7', title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] },
+    { id: 'PROJ-9', title: 'Add c', body: '', url: null, open: true, labels: ['factory'], comments: [] },
+    { id: 3, title: 'Old style', body: '', url: null, open: true, labels: ['factory'], comments: [] },
+  ],
+  calls: [],
+};
+
+test('fake tracker: a ticket with a key runs through the lifecycle as a numbered one does (#373)', () => {
+  const r = makeRepo({ tracker: { type: 'fake' } });
+  try {
+    fakeState(r, FT_KEYS);
+    const q = queueOf(r);
+    // Numbers first, then keys by project and number; PROJ-10 waits on PROJ-7 and #3, both open.
+    assert.deepEqual(q.pendingIssues, [{ number: 3, title: 'Old style' }, { number: 'PROJ-7', title: 'Add a' }, { number: 'PROJ-9', title: 'Add c' }]);
+    assert.deepEqual(q.blockedByDependencies, [{ number: 'PROJ-10', title: 'Add d', waitingOn: ['PROJ-7', 3] }]);
+    assert.ok(q.startNow.includes('node factory/bin/job.mjs create PROJ-7'), JSON.stringify(q.startNow));
+
+    for (const bad of ['proj-7', '0', 'PROJ-', '#PROJ-7', 'PROJ-07']) {
+      const refused = r.job('create', bad, '--no-setup');
+      assert.equal(refused.code, 1, bad);
+      assert.match(refused.out, /Usage: create/, bad);
+    }
+    const created = r.job('create', 'PROJ-7', '--no-setup');
+    assert.equal(created.code, 0, created.out);
+    const id = 'PROJ-7-add-a';
+    assert.deepEqual([r.state(id).issue, r.state(id).title], ['PROJ-7', 'Add a']);
+    assert.equal(JSON.parse(readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8')).issue, 'PROJ-7');
+    assert.match(r.job('create', 'PROJ-7', '--no-setup').out, /Job already exists for issue PROJ-7\./);
+    const status = r.job('status', 'PROJ-7');
+    assert.ok(status.code === 0 && status.out.includes(id), 'a key finds its job as an issue number does');
+    assert.deepEqual(fakeState(r).tickets.find((t) => t.id === 'PROJ-7').labels, ['factory', 'factory:running']);
+
+    // A split files keyed children and names them by key.
+    r.jobFile(id, 'tickets.json', JSON.stringify([tk('api', 'Billing API'), tk('ui', 'Billing page', ['api'])]));
+    assert.equal(r.job('intake', id, '--decision', 'split', '--reason', 'pieces').code, 0);
+    const split = r.job('split', id);
+    assert.equal(split.code, 0, split.out);
+    const state = fakeState(r);
+    const ui = state.tickets.find((t) => t.id === 'PROJ-102');
+    assert.ok(ui.body.endsWith('Part of PROJ-7.\nDepends on PROJ-101'), ui.body);
+    assert.deepEqual(r.state(id).children, { api: 'PROJ-101', ui: 'PROJ-102' });
+    assert.ok(state.tickets.find((t) => t.id === 'PROJ-7').comments.at(-1).body.includes('split into PROJ-101, PROJ-102.'));
+
+    // A numbered ticket still stores a number.
+    const old = r.job('create', '#3', '--no-setup');
+    assert.equal(old.code, 0, old.out);
+    assert.equal(r.state('3-old-style').issue, 3);
+  } finally { r.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

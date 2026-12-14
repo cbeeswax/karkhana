@@ -1,4 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+import {
+  isTicketId,
+  ticketRef,
+} from './tickets.mjs';
 import { LINE_BREAKERS } from './base.mjs';
 import {
   DEFAULT_CONFIG,
@@ -136,7 +140,7 @@ const promoteAt = (cfg) => {
   return Number.isSafeInteger(n) && n >= 1 ? n : 3;
 };
 export const within = (s, [min, max]) => s.length >= min && s.length <= max;
-const isIssue = (n) => Number.isSafeInteger(n) && n >= 1;
+const isIssue = (n) => isTicketId(n);
 const isCheck = (s) => typeof s === 'string' && within(s, CHECK_CHARS) && s.search(LINE_BREAKERS) < 0;
 
 /** Is this a promotion record the factory can act on? Anything else reads as no record. */
@@ -206,10 +210,10 @@ function applyPromotionChange(lesson, change, base, cfg, now) {
   }
   if (key === 'filed') {
     const issue = isPlain(change.filed) ? change.filed.issue : undefined;
-    if (!isIssue(issue)) throw new Error(`Lesson ${id}'s ticket must be a whole number of 1 or more.`);
+    if (!isIssue(issue)) throw new Error(`Lesson ${id}'s ticket must be an issue number of 1 or more or a key such as PROJ-123.`);
     if (!base) throw notWaiting();
     if (base.state === 'landed') throw landedFirst('filing it');
-    if (base.issue !== null) throw stateRefusal(`Lesson ${id} already has ticket #${base.issue}.`);
+    if (base.issue !== null) throw stateRefusal(`Lesson ${id} already has ticket ${ticketRef(base.issue)}.`);
     return { ...base, issue, filedAt: now, since: since(base) };
   }
   if (key === 'landed') {
@@ -613,7 +617,7 @@ export function waitingLines(waiting, specCheck, cfg) {
     : 'This job has no spec check to hold it to them, so read each one before you start.';
   const line = (l) => {
     const p = promotionOf(l, cfg);
-    return `- [${l.id}] ${l.text} (gone wrong ${l.seen} times; drafted check: ${p.kind}; ${p.issue === null ? 'ticket not filed yet' : `ticket #${p.issue}`})`;
+    return `- [${l.id}] ${l.text} (gone wrong ${l.seen} times; drafted check: ${p.kind}; ${p.issue === null ? 'ticket not filed yet' : `ticket ${ticketRef(p.issue)}`})`;
   };
   return ['## Lessons waiting for a check', '', `These mistakes have happened ${promoteAt(cfg)} or more times, and the check that would catch them has not landed yet. ${sentence}`, '', ...waiting.map(line), ''];
 }

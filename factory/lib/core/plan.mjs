@@ -1,4 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+import {
+  isTicketId,
+  ticketRef,
+} from './tickets.mjs';
 import { LINE_BREAKERS } from './base.mjs';
 import {
   DEFAULT_CONFIG,
@@ -196,7 +200,7 @@ export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null)
  */
 export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, history = null) {
   try {
-    if (!Number.isSafeInteger(issue) || issue <= 0 || !Array.isArray(jobs)) return { skip: false, rule: 'no-parent' };
+    if (!isTicketId(issue) || !Array.isArray(jobs)) return { skip: false, rule: 'no-parent' };
     const plain = jobs.filter(isPlain);
     const claims = [];
     for (const job of plain) {
@@ -206,10 +210,10 @@ export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, hist
     if (!claims.length) return { skip: false, rule: 'no-parent' };
     if (claims.length > 1) {
       const named = claims.map(({ job, key }) => `job ${job.id} ticket "${key}"`).join(', ');
-      return { skip: false, rule: 'ambiguous-parent', problems: [`Issue #${issue} is recorded as a child by more than one split: ${named}.`] };
+      return { skip: false, rule: 'ambiguous-parent', problems: [`Issue ${ticketRef(issue)} is recorded as a child by more than one split: ${named}.`] };
     }
     const ran = plain.find((job) => job.issue === issue);
-    if (ran) return { skip: false, rule: 'already-run', problems: [`Issue #${issue} already ran as job ${ran.id} (stage ${ran.stage}), so it goes through intake again.`] };
+    if (ran) return { skip: false, rule: 'already-run', problems: [`Issue ${ticketRef(issue)} already ran as job ${ran.id} (stage ${ran.stage}), so it goes through intake again.`] };
     const [{ job, key }] = claims;
     const rated = Object.hasOwn(job, 'childClassifications') && isPlain(job.childClassifications) && Object.hasOwn(job.childClassifications, key) ? job.childClassifications[key] : undefined;
     if (rated === undefined) return { skip: false, rule: 'no-classification', problems: [`Job ${job.id} recorded no classification for ticket "${key}".`] };
@@ -232,10 +236,12 @@ export function renderPrescopedIntake(facts) {
   const text = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
   const surfaces = Array.isArray(c.surfaces) ? c.surfaces.map(text).join(', ') : text(c.surfaces);
   const [key, parentId, issue, parentIssue] = [text(f.key), text(f.parentId), text(f.issue), text(f.parentIssue)];
+  // An id is written as ticketRef writes it (#12, PROJ-123); any other value as # and its text, as before.
+  const ref = (v, shown) => (isTicketId(v) ? ticketRef(v) : `#${shown}`);
   const provenance = "Its type, risk, pain and surfaces came from that job's decompose ticket, recorded in the parent's job.json. No intake agent checked this request against the code: treat issue.md as the request, not as verified findings, and check its claims yourself.";
-  const filedFrom = parentIssue ? `, filed from issue #${parentIssue}` : '';
+  const filedFrom = parentIssue ? `, filed from issue ${ref(f.parentIssue, parentIssue)}` : '';
   const summary = issue
-    ? `This job is issue #${issue}, ticket "${key}" of job ${parentId} (${text(f.parentTitle)})${filedFrom}. ${provenance} issue.md is the issue as it reads on the tracker now, and it may have been edited after the ticket was rated: if it asks for more than the rating covers, say so in your own output.`
+    ? `This job is issue ${ref(f.issue, issue)}, ticket "${key}" of job ${parentId} (${text(f.parentTitle)})${filedFrom}. ${provenance} issue.md is the issue as it reads on the tracker now, and it may have been edited after the ticket was rated: if it asks for more than the rating covers, say so in your own output.`
     : `This job is ticket "${key}" of job ${parentId} (${text(f.parentTitle)}). ${provenance}`;
   return [
     `# Intake: ${text(f.title)}`.trimEnd(),

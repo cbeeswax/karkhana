@@ -11708,7 +11708,7 @@ test('the design describes the return to design and its limits (#116)', () => {
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
-    'A ticket id is a number.',
+    'Some readers still take a ticket id as a number.',
     'The installer creates labels with gh itself.',
     'The fake tracker serves one process at a time.',
     'The code host and the messages speak GitHub.',
@@ -12368,7 +12368,8 @@ test('changePromotion: each change, the refusals in order, and every record read
   const filed = ok(list, 'L7', { filed: { issue: 241 } });
   assert.deepEqual([filed.lesson.promotion.issue, filed.lesson.promotion.filedAt], [241, PROMO_NOW]);
   refuses(filed.lessons, 'L7', { filed: { issue: 242 } }, 'Lesson L7 already has ticket #241.');
-  for (const issue of [0, 1.5, '7', null, undefined]) refuses(list, 'L7', { filed: { issue } }, "Lesson L7's ticket must be a whole number of 1 or more.");
+  for (const issue of [0, 1.5, '7', 'proj-7', null, undefined]) refuses(list, 'L7', { filed: { issue } }, "Lesson L7's ticket must be an issue number of 1 or more or a key such as PROJ-123.");
+  assert.equal(promotionOf(changePromotion(list, 'L7', { filed: { issue: 'PROJ-7' } }, cfg, PROMO_NOW).lessons.find((l) => l.id === 'L7'), cfg).issue, 'PROJ-7', 'a lesson may file a keyed ticket (#373)');
 
   const landed = ok(list, 'L1', { landed: { check: '  missingIoTrace\n in   core.mjs  ' } });
   assert.deepEqual(landed.lesson.promotion, { state: 'landed', kind: 'slop-rule', draft: null, issue: null, filedAt: null, check: 'missingIoTrace in core.mjs', landedAt: PROMO_NOW, since: PROMO_NOW });

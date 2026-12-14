@@ -1,4 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+import { ticketRef } from './tickets.mjs';
 import {
   BRIEF_ROLES,
   DEFAULT_CONFIG,
@@ -82,7 +83,7 @@ function shownRecurrence(r) {
 }
 
 /** The shown fixes named for the public comment and the plan-review reason: issue and pull request numbers only. */
-const fixList = (fixes) => fixes.map((f) => (f.issue !== null && f.pr !== null ? `#${f.issue} (PR #${f.pr})` : f.issue !== null ? `#${f.issue}` : f.pr !== null ? `PR #${f.pr}` : 'a local job')).join(', ');
+const fixList = (fixes) => fixes.map((f) => (f.issue !== null && f.pr !== null ? `${ticketRef(f.issue)} (PR #${f.pr})` : f.issue !== null ? ticketRef(f.issue) : f.pr !== null ? `PR #${f.pr}` : 'a local job')).join(', ');
 
 /** One brief line for a shown entry; `changed` is the label of its paths (`Changed` or `Shared files`). */
 function recurrenceEntryLine(e, changed) {
@@ -222,7 +223,7 @@ export function renderLessons(lessons, cfg = DEFAULT_CONFIG) {
   for (const l of promote) {
     const { title, body } = promotionTicket(l, cfg);
     const { issue } = promotionOf(l, cfg);
-    lines.push(`### ${title}`, '', `Ticket: ${issue === null ? 'not filed yet' : `#${issue}`}`, '', body, '');
+    lines.push(`### ${title}`, '', `Ticket: ${issue === null ? 'not filed yet' : ticketRef(issue)}`, '', body, '');
   }
   const landed = lessons.map((l) => [l, promotionOf(l, cfg)]).filter(([, p]) => p?.state === 'landed');
   if (landed.length) lines.push('## Checks that landed', '', ...landed.map(([l, p]) => `- [${l.id}] ${p.check} (landed ${p.landedAt.slice(0, 10)})`), '');

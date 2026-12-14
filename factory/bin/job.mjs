@@ -53,8 +53,10 @@ import {
   checkReview,
   checkSpecCriteria,
   citationBlobPaths,
+  closingLine,
   combineRuleSets,
   commitRecords,
+  compareTicketIds,
   completeRegeneration,
   computeStats,
   contextPack,
@@ -108,6 +110,7 @@ import {
   isBlocking,
   isCodeDecision,
   isDependencyManifest,
+  isTicketId,
   jobAtlas,
   jobAtlasNote,
   jobFiles as filesJobNames,
@@ -159,6 +162,7 @@ import {
   promotionOf,
   promotionTicket,
   prosePathShown,
+  pullTitle,
   readAtlasProse,
   readLessonSet,
   readNotes,
@@ -218,6 +222,8 @@ import {
   stalledJobs,
   summarizeTestOutput,
   summarizeUsage,
+  ticketId,
+  ticketRef,
   unarchiveLesson,
   unbackedRunClaims,
   updateNote,
@@ -841,7 +847,7 @@ commands.queue = () => {
       const all = attempt(() => tracker.openTicketIds());
       const open = new Set(all.ok ? all.value : []);
       const finished = new Set(jobs.filter((j) => TERMINAL.includes(j.stage)).map((j) => j.issue).filter(Boolean));
-      for (const i of r.value.sort((a, b) => a.id - b.id)) {
+      for (const i of r.value.sort((a, b) => compareTicketIds(a.id, b.id))) {
         if (mine.has(i.id)) continue;
         // The tracker's label search lags by a few seconds. For a ticket this factory already
         // finished with, ask for the ticket itself before believing it is queued again.
@@ -1149,7 +1155,7 @@ function applyPlan(id, flags) {
     const closed = close(decision, problems);
     if (!decision.pick) return undefined;
     const { issue } = decision.pick;
-    say(`Planning run ${id} picked #${issue}.${decision.why ? ` Code's rule: ${decision.why}.` : ''}`);
+    say(`Planning run ${id} picked ${ticketRef(issue)}.${decision.why ? ` Code's rule: ${decision.why}.` : ''}`);
     const t = tickets.find((x) => x.id === issue);
     const url = t.url ?? null;
     const job = startJob({
@@ -1176,11 +1182,11 @@ commands.create = ({ _, flags }) => {
   let url = null;
   let planned = null;
   if (_[0]) {
-    issue = Number(String(_[0]).replace(/^#/, ''));
-    if (!Number.isInteger(issue)) fail(CREATE_USAGE);
+    issue = ticketId(String(_[0]));
+    if (issue === null) fail(CREATE_USAGE);
     const jobs = listJobs();
     const existing = jobs.find((j) => j.issue === issue && !TERMINAL.includes(j.stage));
-    if (existing) return report(existing, `Job already exists for issue #${issue}.`);
+    if (existing) return report(existing, `Job already exists for issue ${ticketRef(issue)}.`);
     ({ title, body, url } = tracker.ticket(issue));
     planned = trackerChildPlan(issue, title, body, jobs);
   }
@@ -1196,7 +1202,7 @@ function trackerChildPlan(issue, title, body, jobs) {
   const history = { self: { id: null, issue, sourceKey: sourceKeyOf(body) }, jobs, at: new Date().toISOString() };
   const decided = decideTrackerChildIntake(issue, jobs, cfg, history);
   if (!decided.skip) {
-    if (decided.problems) say(`Issue #${issue} starts at intake: ${decided.problems.join(' ')}`);
+    if (decided.problems) say(`Issue ${ticketRef(issue)} starts at intake: ${decided.problems.join(' ')}`);
     return null;
   }
   const { key, parent } = decided;
@@ -1373,7 +1379,7 @@ commands.split = ({ _ }) => {
   if (!job.issue || !tracker.enabled) {
     // A tracker split that a tracker failure interrupted already filed issues: finishing it locally would build them twice.
     const filed = Object.values(job.children || {});
-    if (filed.length) fail(`Job ${job.id} already filed tickets on the tracker (${filed.map((n) => `#${n}`).join(', ')}); finish the split with GitHub on.`);
+    if (filed.length) fail(`Job ${job.id} already filed tickets on the tracker (${filed.map(ticketRef).join(', ')}); finish the split with GitHub on.`);
     job.tickets = order.map((key) => {
       const { title, body, dependsOn, classification } = tickets.find((x) => x.key === key);
       const rated = ratingOf(classification);
@@ -1394,14 +1400,14 @@ commands.split = ({ _ }) => {
     if (filedChild(job.children, key) !== null) continue;
     const t = tickets.find((x) => x.key === key);
     const rated = ratingOf(t.classification);
-    const deps = t.dependsOn.map((d) => `#${issueOf(d)}`);
-    const body = `${t.body.trim()}\n\n---\nPart of #${job.issue}.${deps.length ? `\nDepends on ${deps.join(', ')}` : ''}`;
+    const deps = t.dependsOn.map((d) => ticketRef(issueOf(d)));
+    const body = `${t.body.trim()}\n\n---\nPart of ${ticketRef(job.issue)}.${deps.length ? `\nDepends on ${deps.join(', ')}` : ''}`;
     const made = tracker.create({ title: t.title, labels: [cfg.label], body: hostText(job, body) });
     job.children[key] = made.id;
     if (rated !== undefined) job.childClassifications[key] = rated;
     saveJob(job);
   }
-  comment(job, `too big for one job, so it was split into ${order.map((k) => `#${issueOf(k)}`).join(', ')}. They are built in dependency order; this ticket stays open to track them.`);
+  comment(job, `too big for one job, so it was split into ${order.map((k) => ticketRef(issueOf(k))).join(', ')}. They are built in dependency order; this ticket stays open to track them.`);
   tracker.removeLabel(job.issue, cfg.label);
   transition(job, 'split', `split into ${order.length} tickets`);
   cleanupWorktree(job);
@@ -2305,7 +2311,7 @@ function prBody(job) {
     `### Checks the factory ran\n\n${when}\n\n| Check | Result | Time |\n|---|---|---|\n${ran.join('\n')}`,
     `### Reviews\n\n${rounds.join('\n') || 'Reviews have not run yet.'}`,
     '---',
-    job.issue ? `Closes #${job.issue}` : '',
+    job.issue ? closingLine(job.issue) : '',
     '> This pull request was written and reviewed by AI agents in the software factory. A human owns the decision to ship it.',
     `**Kind:** ${job.type} | **Risk:** ${job.risk} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'} | **Review rounds:** ${job.round} | **Gate failures:** ${job.gateFailures}`,
     fold('Builder notes', read(`build-${job.round}.md`)),
@@ -2322,7 +2328,7 @@ function openPr(job) {
   const at = new Date().toISOString();
   const recordPush = () => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); job.pr.pushed = head.ok ? { head: head.out, at } : null; };
   if (job.pr) { recordPush(); codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) }); return; }
-  job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: `${job.title} (#${job.issue})`, body: hostText(job, prBody(job)) });
+  job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: pullTitle(job.title, job.issue), body: hostText(job, prBody(job)) });
   recordPush();
 }
 
@@ -3442,7 +3448,7 @@ function promotionNote(lesson) {
   const p = promotionOf(lesson, cfg);
   if (!p) return '';
   if (p.state === 'landed') return `  landed: ${p.check}`;
-  return `  waiting ${p.kind}${p.issue === null ? ', not filed' : ` #${p.issue}`}`;
+  return `  waiting ${p.kind}${p.issue === null ? ', not filed' : ` ${ticketRef(p.issue)}`}`;
 }
 
 /** A waiting lesson's ticket as it leaves the machine: local roots blanked through hostText in the text and draft before the title is cut, then in the whole. */
@@ -3458,14 +3464,14 @@ function ticketIssue(ticket, labels) {
   if (!search.ok) throw new Error(search.err || 'the search failed');
   const found = search.value;
   if (found) {
-    if (!(Number.isSafeInteger(found.id) && found.id >= 1)) throw new Error('the search returned an issue without a number');
+    if (!isTicketId(found.id)) throw new Error('the search returned an issue without a ticket id');
     return { issue: found.id, found: true };
   }
   for (const l of labels) tracker.ensureLabel(l);
   const made = attempt(() => tracker.create({ title: ticket.title, labels: labels, body: hostText(null, ticket.body) }));
   if (!made.ok) throw new Error(made.err || 'issue create failed');
   const issue = made.value.id;
-  if (!(Number.isSafeInteger(issue) && issue >= 1)) throw new Error(`issue create printed no issue number (${String(made.value.url).split('/').pop()})`);
+  if (!isTicketId(issue)) throw new Error(`issue create printed no issue number (${String(made.value.url).split('/').pop()})`);
   return { issue, found: false };
 }
 
@@ -3482,7 +3488,7 @@ function fileLessonTickets(lessons) {
       const { issue, found } = ticketIssue(trackerTicket(lesson), labels);
       current = changePromotion(current, lesson.id, { filed: { issue } }, cfg).lessons;
       saveMemory(current);
-      say(found ? `Lesson ${lesson.id}'s ticket is #${issue} (found by its Factory-Source line).` : `Filed ticket #${issue} for lesson ${lesson.id}.`);
+      say(found ? `Lesson ${lesson.id}'s ticket is ${ticketRef(issue)} (found by its Factory-Source line).` : `Filed ticket ${ticketRef(issue)} for lesson ${lesson.id}.`);
     } catch (e) {
       say(`Could not file a ticket for lesson ${lesson.id}: ${firstLine(e)}. It is tried again on the next lesson command or learned.`);
     }
@@ -3493,7 +3499,7 @@ function fileLessonTickets(lessons) {
 function updateLessonTicket(lesson) {
   const issue = promotionOf(lesson, cfg)?.issue;
   if (!issue || !tracker.enabled || !hasOrigin()) return;
-  const failed = (why) => say(`Could not update ticket #${issue} for lesson ${lesson.id}: ${firstLine(why)}.`);
+  const failed = (why) => say(`Could not update ticket ${ticketRef(issue)} for lesson ${lesson.id}: ${firstLine(why)}.`);
   try {
     const t = trackerTicket(lesson);
     const r = attempt(() => tracker.edit(issue, { title: t.title, body: hostText(null, t.body) }));
@@ -3568,7 +3574,7 @@ commands.lesson = ({ _, flags }) => {
     lessons = lessons.filter((l) => l.id !== id);
     saveMemory(lessons);
     const issue = promotionOf(gone, cfg)?.issue;
-    return say(issue ? `Removed lesson ${id}. Its ticket #${issue} stays open; close it if the check is no longer wanted.` : `Removed lesson ${id}.`);
+    return say(issue ? `Removed lesson ${id}. Its ticket ${ticketRef(issue)} stays open; close it if the check is no longer wanted.` : `Removed lesson ${id}.`);
   }
   fail(LESSON_USAGE);
 };
