@@ -27,6 +27,8 @@ export function runInProcess(script, args, options) {
   process.chdir(cwd);
   const { port1, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
+  // spawnSync passes each argument as String(arg), so an undefined one arrives as 'undefined'.
+  const argv = args.map(String);
   let worker;
   try {
     worker = new Worker(new URL(import.meta.url), {
@@ -34,14 +36,13 @@ export function runInProcess(script, args, options) {
       env: { ...env },
       stdout: false,
       stderr: false,
-      // spawnSync passes each argument as String(arg), so an undefined one arrives as 'undefined'.
-      workerData: { runInProcess: true, script, args: args.map(String), port: port2, flag },
+      workerData: { runInProcess: true, script, args: argv, port: port2, flag },
       transferList: [port2],
     });
     Atomics.wait(flag, 0, 0, timeoutMs);
     const report = receiveMessageOnPort(port1);
     if (report === undefined) {
-      const command = [basename(script), ...args.slice(0, 1)].join(' ');
+      const command = [basename(script), ...argv.slice(0, 1)].join(' ');
       throw new Error(`${command} did not report from its worker within ${timeoutMs} ms`);
     }
     return report.message;
