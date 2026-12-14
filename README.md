@@ -2,7 +2,7 @@
 
 # Karkhana
 
-Karkhana (कारख़ाना, "factory") is a software factory: it turns labelled tickets (GitHub, GitLab, Jira or Azure DevOps) into reviewed pull requests, in Claude Code or GitHub Copilot.
+Karkhana is a software factory: it turns labelled tickets (GitHub, GitLab, Jira or Azure DevOps) into reviewed pull requests, in Claude Code or GitHub Copilot.
 
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE) [![Benchmark: scorecard](https://img.shields.io/badge/benchmark-scorecard-blue.svg)](bench/SCORECARD.md)
 
