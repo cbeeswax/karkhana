@@ -59,6 +59,7 @@ import {
   missingKnownGaps,
   missingLessonRows,
   missingNullSafety,
+  missingRiskCriteria,
   missingRootCause,
   missingSectionsChecked,
   missingSelfCheck,
@@ -161,7 +162,7 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       : [];
     const evidence = [...noteProblems];
     if (fixture.spec !== undefined) {
-      for (const p of [...missingBoundaryProbes(fixture.spec, cfg, callerSources(fixture.blobs, cfg)).problems, ...missingIoTrace(fixture.spec, cfg).problems, ...missingSelfCheck(fixture.spec).problems, ...missingTestImpact(fixture.spec, cfg).problems, ...missingTestPlan(fixture.spec).problems, ...missingNullSafety(fixture.spec, cfg).problems, ...missingDocImpact(fixture.spec, cfg).problems, ...missingDecisionTables(fixture.spec).problems, ...missingKnownGaps({ spec: fixture.spec, design: knownGapsBlob(fixture.blobs, cfg) }, cfg).problems, ...missingRootCause(fixture.spec, fixture.job.type).problems, ...missingBudgetBasis(fixture.spec).problems, ...missingClosedSpans(fixture.spec).problems, ...missingFixtures(fixture.spec).problems]) signals.push({ probe: 'spec', outcome: 'block', rule: p.rule });
+      for (const p of [...missingBoundaryProbes(fixture.spec, cfg, callerSources(fixture.blobs, cfg)).problems, ...missingIoTrace(fixture.spec, cfg).problems, ...missingSelfCheck(fixture.spec).problems, ...missingTestImpact(fixture.spec, cfg).problems, ...missingTestPlan(fixture.spec).problems, ...missingNullSafety(fixture.spec, cfg).problems, ...missingDocImpact(fixture.spec, cfg).problems, ...missingDecisionTables(fixture.spec).problems, ...missingKnownGaps({ spec: fixture.spec, design: knownGapsBlob(fixture.blobs, cfg) }, cfg).problems, ...missingRootCause(fixture.spec, fixture.job.type).problems, ...missingBudgetBasis(fixture.spec).problems, ...missingClosedSpans(fixture.spec).problems, ...missingFixtures(fixture.spec).problems, ...missingRiskCriteria(fixture.spec).problems]) signals.push({ probe: 'spec', outcome: 'block', rule: p.rule });
     }
     // The pull request description, as the gate and pr-preview check pr.md: every problem blocks.
     if (fixture.pr !== undefined) signals.push(...validatePrDescription(fixture.pr).map(() => ({ probe: 'pr', outcome: 'block', rule: 'pr-description' })));

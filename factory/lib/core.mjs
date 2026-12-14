@@ -279,6 +279,7 @@ export {
   missingIoTrace,
   missingKnownGaps,
   missingNullSafety,
+  missingRiskCriteria,
   missingRootCause,
   missingSelfCheck,
   missingTestImpact,

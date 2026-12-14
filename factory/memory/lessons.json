@@ -1859,13 +1859,13 @@
     "restoredAt": "2026-12-11T19:53:48.472Z",
     "seenAt": "2026-12-12T17:37:03.164Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "missingOverlap in factory/lib/core.mjs, run by spec-done: when the Plan or I/O trace names renameSync, a .tmp or .lock path, openSync with wx, or saveJob after a fetch or push, refuse unless an acceptance criterion states what a second run of the same command does at the same moment, and how the temp or lock name differs per run. The refusal names the write it found.",
       "issue": 339,
       "filedAt": "2026-12-11T19:55:00.640Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingRiskCriteria (rule overlap-unstated) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:25:57.061Z",
       "since": "2026-12-11T19:53:50.754Z"
     }
   },
@@ -2096,13 +2096,13 @@
     "updatedAt": "2026-12-12T17:37:41.946Z",
     "seenAt": "2026-12-12T17:37:41.946Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec whose Plan adds a new stored field written by one function and read by another (a job.json or lessons.json key) unless a criterion states a round trip for every writer path: the reader applied to each writer's stored result deep-equals what was stored, with the caller's cfg passed. New missingRoundTrip in factory/lib/core.mjs, run by spec-done (jobs 152, 104).",
       "issue": 352,
       "filedAt": "2026-12-12T17:38:31.116Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:25:57.351Z",
       "since": "2026-12-12T17:37:41.946Z"
     }
   },
@@ -2389,7 +2389,7 @@
   },
   {
     "id": "L108",
-    "text": "A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes: codeSpans is superlinear on backtick runs of distinct lengths with no closer, so take span bodies with spanBodies. List each reused helper's worst shape (job 254).",
+    "text": "A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes, and names each one's worst input shape. codeSpans, spanRanges and blankCode are pinned linear on unclosed backtick runs of distinct lengths (job 254, #272).",
     "agents": [
       "spec",
       "grill"
@@ -2410,16 +2410,16 @@
     ],
     "seen": 7,
     "createdAt": "2026-12-09T08:08:39.370Z",
-    "updatedAt": "2026-12-13T09:56:38.046Z",
+    "updatedAt": "2026-12-14T15:25:56.939Z",
     "seenAt": "2026-12-13T09:56:38.046Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "Add missingGrowthShapes to factory/lib/core.mjs and run it in spec-done: keep a constant of core.mjs helpers that are superlinear on some input with that input's shape name (codeSpans and blankCode: 'unclosed backtick runs'). When the spec's Plan or a criterion names a function that calls one of them, refuse the spec unless a criterion that names linearGrowth or assertLinear also names that shape. Refusal: 'the plan reuses <helper> on untrusted text but no growth criterion covers <shape> (L108)'.",
       "issue": 327,
       "filedAt": "2026-12-11T01:46:38.892Z",
-      "check": null,
-      "landedAt": null,
+      "check": "growth tests in test/core.test.mjs pin codeSpans, spanRanges and blankCode linear on unclosed backtick runs of distinct lengths",
+      "landedAt": "2026-12-14T15:25:57.504Z",
       "since": "2026-12-11T01:46:21.263Z"
     }
   },
@@ -2531,13 +2531,13 @@
     "updatedAt": "2026-12-12T17:37:26.135Z",
     "seenAt": "2026-12-12T17:37:26.135Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "Add missingTokenBoundaryRows to factory/lib/core.mjs and run it in spec-done: when a spec's criteria or Plan say a reader splits text into words, tokens or lexes it (the words token, tokens, word boundary, lex, split on), refuse the spec unless its ## Boundary probes table has rows whose input holds a tab, a lone CR and a no-break space between two words, and a row with an unpaired delimiter. Refusal: 'the reader cuts text into tokens but Boundary probes pins no tab, lone CR, no-break space or unpaired delimiter (L113)'.",
       "issue": 328,
       "filedAt": "2026-12-11T01:46:41.177Z",
-      "check": null,
-      "landedAt": null,
+      "check": "missingRiskCriteria (rule token-rows-missing) in factory/lib/core/spec-checks.mjs, run by spec-done",
+      "landedAt": "2026-12-14T15:25:57.201Z",
       "since": "2026-12-11T01:46:19.674Z"
     }
   },

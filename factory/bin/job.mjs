@@ -150,6 +150,7 @@ import {
   missingLessonRows,
   missingNullSafety,
   missingProbesBeyond,
+  missingRiskCriteria,
   missingRootCause,
   missingSectionsChecked,
   missingSelfCheck,
@@ -1609,6 +1610,7 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Budget basis', lesson: 'L3', scope: 'every spec', ...missingBudgetBasis(spec) },
     { title: 'Closed code spans', lesson: 'L37', scope: 'every spec with acceptance criteria', ...missingClosedSpans(spec) },
     { title: 'Fixtures', lesson: 'L104', scope: 'every spec whose criteria or Boundary probes rows cite a fixture by name', ...missingFixtures(spec, (name) => definedInWorktree(job, name)) },
+    { title: 'Plan risks', key: 'plan-risks', scope: 'every spec whose Plan writes through a temporary or lock file, cuts text into tokens, or adds a stored field', ...missingRiskCriteria(spec) },
     { title: 'Fresh test names', lesson: 'L121', scope: 'every spec that names a test file and declares a top-level const', ...missingFreshTestNames(spec, namedTestFiles(job, spec)) },
   ].filter((c) => c.problems.length);
   if (failed.length) {

@@ -106,32 +106,6 @@ spec-done refuses a spec whose ## Boundary probes rows call a factory/lib/core.m
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L70:20261207235034415
 
-### Turn lesson L87 into a check (spec-done): When a spec adds a job.mjs command or file write that a seco...
-
-Ticket: #339
-
-A lesson in the factory's memory has gone wrong 5 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L87, for spec, grill)
-
-```
-When a spec adds a job.mjs command or file write that a second run can overlap (a background wait, a store write, a temp-then-rename), settle in the first draft: a temp name unique to the run, a lock created with its content in one step (no empty-file window), what a stale lock does, and that the run reloads job.json before saveJob (jobs 211, 319, 320, 103).
-```
-
-**Seen in jobs:** `211-e9-1-wait-for-ci-that-is-still-running-i`, `319-build-a-hash-stamped-repo-atlas-with-a-j`, `320-store-research-notes-with-source-date-an`, `103-e1-1-publish-each-job-s-record-where-the`, `109-e2-2-gate-check-a-bug-fix-s-regression-t`
-
-**Drafted check (spec-done)**
-
-```
-missingOverlap in factory/lib/core.mjs, run by spec-done: when the Plan or I/O trace names renameSync, a .tmp or .lock path, openSync with wx, or saveJob after a fetch or push, refuse unless an acceptance criterion states what a second run of the same command does at the same moment, and how the temp or lock name differs per run. The refusal names the write it found.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L87 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L87:20261208160144236
-
 ### Turn lesson L94 into a check (gate-check): Each new bench/cases case must fail without the new rule. A ...
 
 Ticket: #291
@@ -157,32 +131,6 @@ Gate check in test/bench.test.mjs (run by npm test): for every case under bench/
 ---
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L94:20261208202450076
-
-### Turn lesson L96 into a check (spec-done): When a spec adds a stored record with a writer and a reader ...
-
-Ticket: #352
-
-A lesson in the factory's memory has gone wrong 3 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L96, for spec, grill)
-
-```
-When a spec adds a stored record with a writer and a reader in core.mjs (changePromotion and promotionOf), require a round trip in a criterion: for every accepted change, reader(result, cfg) deep-equals what was stored, with the caller's cfg passed through, never the cfg = DEFAULT_CONFIG default. Include a lesson or job missing optional fields (no updatedAt) (job 152).
-```
-
-**Seen in jobs:** `152-e8-5-recurring-mistakes-across-jobs-beco`, `320-store-research-notes-with-source-date-an`, `104-e1-2-record-the-identity-of-every-agent`
-
-**Drafted check (spec-done)**
-
-```
-spec-done refuses a spec whose Plan adds a new stored field written by one function and read by another (a job.json or lessons.json key) unless a criterion states a round trip for every writer path: the reader applied to each writer's stored result deep-equals what was stored, with the caller's cfg passed. New missingRoundTrip in factory/lib/core.mjs, run by spec-done (jobs 152, 104).
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L96 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L96:20261208202450368
 
 ### Turn lesson L101 into a check (spec-done): A core.mjs function promising a whole-call fallback when a j...
 
@@ -262,58 +210,6 @@ spec-done: missingListShape in factory/lib/core.mjs, run by spec-done, refuses a
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L107:20261209080838617
 
-### Turn lesson L108 into a check (spec-done): A spec's growth criterion (linearGrowth, assertLinear in tes...
-
-Ticket: #327
-
-A lesson in the factory's memory has gone wrong 7 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L108, for spec, grill)
-
-```
-A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes: codeSpans is superlinear on backtick runs of distinct lengths with no closer, so take span bodies with spanBodies. List each reused helper's worst shape (job 254).
-```
-
-**Seen in jobs:** `254-round-2-spec-checks-read-only-the-spec-s`, `256-turn-lesson-l91-into-a-check-spec-done-w`, `216-turn-lesson-l41-into-a-check-spec-done-w`, `319-build-a-hash-stamped-repo-atlas-with-a-j`, `324-give-agents-fresh-research-notes-and-hav`, `110-e2-3-track-code-growth-per-job-and-over`, `117-e3-3-stack-presets-with-detection-rails`
-
-**Drafted check (spec-done)**
-
-```
-Add missingGrowthShapes to factory/lib/core.mjs and run it in spec-done: keep a constant of core.mjs helpers that are superlinear on some input with that input's shape name (codeSpans and blankCode: 'unclosed backtick runs'). When the spec's Plan or a criterion names a function that calls one of them, refuse the spec unless a criterion that names linearGrowth or assertLinear also names that shape. Refusal: 'the plan reuses <helper> on untrusted text but no growth criterion covers <shape> (L108)'.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L108 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L108:20261209080839370
-
-### Turn lesson L113 into a check (spec-done): When a spec's reader cuts text into words or tokens, state e...
-
-Ticket: #328
-
-A lesson in the factory's memory has gone wrong 8 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L113, for spec, grill)
-
-```
-When a spec's reader cuts text into words or tokens, state every boundary: the exact whitespace set (JavaScript /\s+/ or a named list), whether a removed piece such as a code span from spanRanges becomes a boundary or is joined over, and what an unpaired delimiter is. Pin each with a table row, including a no-break space and a lone CR (job 244, AC2).
-```
-
-**Seen in jobs:** `244-detect-a-review-or-build-note-that-cites`, `239-turn-lesson-l78-into-a-check-spec-done-a`, `216-turn-lesson-l41-into-a-check-spec-done-w`, `218-e9-8-promote-l26-blank-local-roots-at-ev`, `319-build-a-hash-stamped-repo-atlas-with-a-j`, `337-turn-lesson-l119-into-a-check-spec-done`, `108-e2-1-require-a-root-cause-section-in-eve`, `115-e3-1-force-a-design-stage-by-rule-not-on`
-
-**Drafted check (spec-done)**
-
-```
-Add missingTokenBoundaryRows to factory/lib/core.mjs and run it in spec-done: when a spec's criteria or Plan say a reader splits text into words, tokens or lexes it (the words token, tokens, word boundary, lex, split on), refuse the spec unless its ## Boundary probes table has rows whose input holds a tab, a lone CR and a no-break space between two words, and a row with an unpaired delimiter. Refusal: 'the reader cuts text into tokens but Boundary probes pins no tab, lone CR, no-break space or unpaired delimiter (L113)'.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L113 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L113:20261209125924895
-
 ### Turn lesson L116 into a check (spec-done): Write each rule in one criterion; where another criterion, a...
 
 Ticket: #308
@@ -381,9 +277,13 @@ Factory-Source: lesson:L120:20261211195406178
 - [L61] slop rule agent-text-refusal-examples (flag) in factory/factory.config.json slop.rules (landed 2026-12-14)
 - [L69] missingBoundaryProbes in factory/lib/core.mjs, run by spec-done: it refused job 319's spec when its Plan named stringList, a helper of anchors (landed 2026-12-11)
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)
+- [L87] missingRiskCriteria (rule overlap-unstated) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L88] spec-done refuses a spec whose ## Test plan leaves an acceptance criterion unnamed (missingTestPlan, #399) (landed 2026-12-14)
 - [L91] missingTestImpact in factory/lib/core.mjs, run by spec-done (#256) (landed 2026-12-09)
+- [L96] missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L104] missingFixtures in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
+- [L108] growth tests in test/core.test.mjs pin codeSpans, spanRanges and blankCode linear on unclosed backtick runs of distinct lengths (landed 2026-12-14)
+- [L113] missingRiskCriteria (rule token-rows-missing) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L117] verdict in factory/bin/job.mjs refuses a review whose What I checked has an unbackedRunClaims line (landed 2026-12-14)
 - [L118] missingTestImpact in factory/lib/core/spec-checks.mjs, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change (landed 2026-12-14)
 - [L119] missingKnownGaps in factory/lib/core.mjs, run eighth by spec-done when probes.knownGaps is set (#337, PR #341) (landed 2026-12-11)
@@ -412,7 +312,7 @@ Factory-Source: lesson:L120:20261211195406178
 - When a spec's reader cuts text into words or tokens, state every boundary: the exact whitespace set (JavaScript /\s+/ or a named list), whether a removed piece such as a code span from spanRanges becomes a boundary or is joined over, and what an unpaired delimiter is. Pin each with a table row, including a no-break space and a lone CR (job 244, AC2). (this has gone wrong 8 times) [L113]
 - Budget a spec at slop.maxDiffLines (800), the target, counted as scanDiff does: added plus removed, minus slop.generated paths. Count generated files line by line and aim about 40 under the target. Going over is only a reviewer flag; slop.diffCeiling (default 2x) blocks, so never cut needed scope or tests to fit. (this has gone wrong 7 times) [L3]
 - Word a block reason so it still reads once its local paths are blanked. (this has gone wrong 7 times) [L26]
-- A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes: codeSpans is superlinear on backtick runs of distinct lengths with no closer, so take span bodies with spanBodies. List each reused helper's worst shape (job 254). (this has gone wrong 7 times) [L108]
+- A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes, and names each one's worst input shape. codeSpans, spanRanges and blankCode are pinned linear on unclosed backtick runs of distinct lengths (job 254, #272). (this has gone wrong 7 times) [L108]
 - A change to a helper whose caller is in probes.anchors (citedPath -> itemEvidence) changes what that anchor decides: name the anchor in the spec body and write ## Boundary probes. specAnchors skips Out of scope and Assumptions, so parking it there dodges the brake. Check membership with `grep -n "'itemEvidence'" factory/lib/core.mjs`; the list runs past line 200 (job 199). (this has gone wrong 5 times) [L69]
 - When a spec adds a job.mjs command or file write that a second run can overlap (a background wait, a store write, a temp-then-rename), settle in the first draft: a temp name unique to the run, a lock created with its content in one step (no empty-file window), what a stale lock does, and that the run reloads job.json before saveJob (jobs 211, 319, 320, 103). (this has gone wrong 5 times) [L87]
 - Before a spec adds a top-level name or a new file under test/, grep test/ for the name and for tests that read every test file: test/core.test.mjs already declares short top-level consts such as swap, counts and edited (a second const is a SyntaxError), and its import-lists test reads every .mjs under test/, so new files keep one imported name per line (jobs 321, 106). (this has gone wrong 5 times) [L121]
@@ -450,7 +350,7 @@ Factory-Source: lesson:L120:20261211195406178
 - A core.mjs function the spec says never throws must not destructure its argument in the signature: f(x, { bench } = {}) throws a TypeError on null, since defaults apply only to undefined. Take the argument whole and read fields only when isPlain(arg) in factory/lib/core.mjs; give null and [null] calls in a criterion (job 193). (this has gone wrong 8 times) [L78]
 - When a spec's reader cuts text into words or tokens, state every boundary: the exact whitespace set (JavaScript /\s+/ or a named list), whether a removed piece such as a code span from spanRanges becomes a boundary or is joined over, and what an unpaired delimiter is. Pin each with a table row, including a no-break space and a lone CR (job 244, AC2). (this has gone wrong 8 times) [L113]
 - Word a block reason so it still reads once its local paths are blanked. (this has gone wrong 7 times) [L26]
-- A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes: codeSpans is superlinear on backtick runs of distinct lengths with no closer, so take span bodies with spanBodies. List each reused helper's worst shape (job 254). (this has gone wrong 7 times) [L108]
+- A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mjs helper the new code runs on untrusted text, not only new regexes, and names each one's worst input shape. codeSpans, spanRanges and blankCode are pinned linear on unclosed backtick runs of distinct lengths (job 254, #272). (this has gone wrong 7 times) [L108]
 - A change to a helper whose caller is in probes.anchors (citedPath -> itemEvidence) changes what that anchor decides: name the anchor in the spec body and write ## Boundary probes. specAnchors skips Out of scope and Assumptions, so parking it there dodges the brake. Check membership with `grep -n "'itemEvidence'" factory/lib/core.mjs`; the list runs past line 200 (job 199). (this has gone wrong 5 times) [L69]
 - When a spec adds a job.mjs command or file write that a second run can overlap (a background wait, a store write, a temp-then-rename), settle in the first draft: a temp name unique to the run, a lock created with its content in one step (no empty-file window), what a stale lock does, and that the run reloads job.json before saveJob (jobs 211, 319, 320, 103). (this has gone wrong 5 times) [L87]
 - Before a spec adds a top-level name or a new file under test/, grep test/ for the name and for tests that read every test file: test/core.test.mjs already declares short top-level consts such as swap, counts and edited (a second const is a SyntaxError), and its import-lists test reads every .mjs under test/, so new files keep one imported name per line (jobs 321, 106). (this has gone wrong 5 times) [L121]

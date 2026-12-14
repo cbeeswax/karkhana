@@ -230,6 +230,7 @@ import {
   missingLessonRows,
   missingNullSafety,
   missingProbesBeyond,
+  missingRiskCriteria,
   missingRootCause,
   missingSectionsChecked,
   missingSelfCheck,
@@ -22772,4 +22773,27 @@ test('missingFreshTestNames refuses a top-level const a named test file already 
   const file = { path: 'test/core.test.mjs', text: 'const swap = 2;\nconst counts = [];\n  const fresh = 3;\n' };
   assert.deepEqual(missingFreshTestNames(spec, [file]).problems.map((p) => p.message.split(';')[0]), ['test/core.test.mjs already declares const swap at line 1']);
   assert.deepEqual(missingFreshTestNames(spec, 'nope').problems, []);
+});
+
+// Lesson L108: the span readers stay linear on their worst shape, backtick runs of distinct lengths that nothing closes,
+// so a spec that reuses them on untrusted text needs no growth criterion of its own for them (blankCode: #272's test).
+test('codeSpans and spanRanges run in linear time on unclosed backtick runs of distinct lengths (lesson L108)', () => {
+  const runs = (n) => { const out = []; for (let k = 1, size = 0; size < n; k++) { out.push(`${'`'.repeat(k)}x`); size += k + 1; } return out.join(''); };
+  assertLinear('codeSpans, through relativeLinks', (n) => { const text = runs(n); return () => relativeLinks(text); });
+  assertLinear('codeSpans, through parseBoundaryProbes', (n) => { const text = `## Boundary probes\n| ${runs(n)} | x |`; return () => parseBoundaryProbes(text); });
+  assertLinear('spanRanges, through missingClosedSpans', (n) => { const text = `- [ ] AC1: ${runs(n)}`; return () => missingClosedSpans(text); });
+});
+
+test('missingRiskCriteria asks for a second-run criterion, odd-whitespace probe rows and a round trip when the Plan raises them (lessons L87, L113, L96)', () => {
+  const spec = (plan, criteria = [], probes = []) => ['## Plan', ...plan, '## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
+  const rules = (s) => missingRiskCriteria(s).problems.map((p) => p.rule);
+  assert.deepEqual(rules(spec(['1. Write the file through `renameSync` from a .tmp name.'])), ['overlap-unstated']);
+  assert.deepEqual(rules(spec(['1. Write through renameSync.'], ['- [ ] AC1: A second run at the same moment writes its own temp name, which differs by pid.'])), []);
+  assert.deepEqual(rules(spec(['1. A tokenizer splits each line.'])), ['token-rows-missing']);
+  assert.deepEqual(rules(spec(['1. A tokenizer splits each line.'], [], ['| a\\tb | ok |', '| a\\rb | ok |', '| a\\u00a0b | ok |', '| unpaired ( | ok |'])), []);
+  assert.deepEqual(rules(spec(['1. The GitHub token comes from the environment.'])), [], 'a credential token is not a reader');
+  assert.deepEqual(rules(spec(['1. Add a new field `learnedAt` to job.json.'])), ['round-trip-missing']);
+  assert.deepEqual(rules(spec(['1. Add a new field `learnedAt` to job.json.'], ['- [ ] AC1: The round trip holds for each writer.'])), []);
+  assert.deepEqual(rules('```\n## Plan\nrenameSync\n```'), [], 'a fenced Plan is not read');
+  assert.deepEqual(missingRiskCriteria(7).problems, []);
 });
