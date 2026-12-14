@@ -64,6 +64,7 @@ for (;;) {
     jobScript: fileURLToPath(new URL('./job.mjs', import.meta.url)),
     runner,
     adapter: openAdapter(runner.adapter, { command: runner.command }),
+    openAdapter,
     ...(target === undefined ? {} : /^[1-9][0-9]*$/.test(target) ? { issue: Number(target) } : { only: target }),
     env: process.env,
     signal: signal.signal,

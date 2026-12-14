@@ -17,7 +17,10 @@ export {
   TYPES,
   hostChoice,
   mergeConfig,
+  modelFamily,
+  reviewerFamilyProblems,
   runnerChoice,
+  stageRun,
 } from './core/config.mjs';
 export {
   STACK_FOLLOW_MAX,

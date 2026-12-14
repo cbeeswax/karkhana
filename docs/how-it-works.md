@@ -165,6 +165,8 @@ The headless orchestrator can start agents with another CLI: set `runner.adapter
 | `kiro` | Kiro CLI, `kiro-cli` (it replaced the Amazon Q Developer CLI) | its instructions and the task on stdin | no: its JSON success events are not documented | `auto`: every tool is trusted, as Kiro has no reviewed mode; the others: no tool, so the agent can only read |
 | `grok` | xAI's Grok Build, `grok` | its instructions and the task in a prompt file the run writes under `.factory/runs/` | yes | passed on as it is |
 
+To run one stage on another CLI, name it in `runner.stages`, for example `"stages": { "review": { "adapter": "codex", "model": "gpt-6.2-sol" } }` to build with Claude Code and review with Codex; `"reviewerFamily": "different"` then keeps every reviewer off the builder's model family. Each CLI the run uses must answer its version command before any job starts.
+
 A run that records no tokens still shows in the job's history, with no cost. A rate limit or an outage is recognised from the words of each CLI's error, as for Claude Code.
 
 ## What makes this more than a prompt

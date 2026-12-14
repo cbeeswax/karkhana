@@ -23,6 +23,7 @@ import {
   readRunnerState,
   runnerLockState,
   spawnErrorDetail,
+  stageRun,
   startArgs,
   stepHoldsTask,
   transientCliError,
@@ -227,7 +228,21 @@ export async function runFactory(options) {
   };
 
   // ------------------------------------------------ the CLI
-  let cliVersion = null;
+  let cliVersion = null; // the default CLI's, for the run log
+
+  // ------------------------------------------------ the CLIs: the run's own, and any runner.stages names (#126)
+  const cliKey = (run) => JSON.stringify([run.adapter, run.command]);
+  const clis = new Map([[cliKey(runner), { adapter, version: null }]]);
+  /** Opens the CLI of each stage runner.stages moves to another one; false (and the run stopped) when it cannot. */
+  const openStageClis = () => {
+    for (const stage of Object.keys(runner.stages ?? {})) {
+      const run = stageRun(runner, null, stage);
+      if (clis.has(cliKey(run))) continue;
+      if (typeof options.openAdapter !== 'function') return stop('internal', `runner.stages.${stage} names another CLI, but the run was given no way to open one`), false;
+      clis.set(cliKey(run), { adapter: options.openAdapter(run.adapter, { command: run.command }), version: null });
+    }
+    return true;
+  };
   /**
    * Starts the CLI an adapter's invocation names. An invocation with a `problem` (an agent file it cannot read) stops
    * the run. One with `promptFile` gets that text in a file under .factory/runs for the run, its path in place of the
@@ -298,8 +313,11 @@ export async function runFactory(options) {
       while (!halted) {
         const minutes = Object.hasOwn(runner.timeoutMinutes, current.usageStage) ? runner.timeoutMinutes[current.usageStage] : runner.timeoutMinutes.default;
         const session = randomUUID();
-        const inv = adapter.invocation({ agent: current.agent, agentFile: join(root, '.claude', 'agents', `${current.agent}.md`), model: current.model, prompt, sessionId: session, permissionMode: runner.permissionMode, maxBudgetUsd: runner.maxBudgetUsd });
-        log('agent-start', { job: id, who: current.agent, model: line(current.model), session });
+        // The stage's own CLI and model when runner.stages names them (#126), else the run's CLI and the slot's model.
+        const run = stageRun(runner, current.model, current.usageStage);
+        const { adapter, version: cliVersion } = clis.get(cliKey(run));
+        const inv = adapter.invocation({ agent: current.agent, agentFile: join(root, '.claude', 'agents', `${current.agent}.md`), model: run.model, prompt, sessionId: session, permissionMode: runner.permissionMode, maxBudgetUsd: runner.maxBudgetUsd });
+        log('agent-start', { job: id, who: current.agent, cli: adapter.name, model: line(run.model), session });
         const proc = await startCli(inv, minutes * 60_000);
         if (!proc || halted) return;
         if (proc.error !== undefined) return void stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
@@ -410,16 +428,19 @@ export async function runFactory(options) {
     live.add(p);
   };
   try {
-    if (!halted) {
-      const inv = adapter.version();
+    // Every CLI the run may start answers its version command first, so a missing one stops the run before any job.
+    if (!halted) openStageClis();
+    for (const cli of clis.values()) {
+      if (halted) break;
+      const inv = cli.adapter.version();
       const proc = await startCli(inv, versionTimeoutMs);
-      if (proc && !halted) {
-        if (proc.error !== undefined) stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
-        else if (proc.timedOut) stop('cli-error', `the CLI "${inv.file}" version command timed out`);
-        else if (proc.code !== 0) stop('cli-error', `the CLI "${inv.file}" version command exited ${proc.code}`);
-        else cliVersion = adapter.readVersion(proc.stdout);
-      }
+      if (!proc || halted) break;
+      if (proc.error !== undefined) stop('cli-error', spawnErrorDetail(inv.file, proc.error, process.platform));
+      else if (proc.timedOut) stop('cli-error', `the CLI "${inv.file}" version command timed out`);
+      else if (proc.code !== 0) stop('cli-error', `the CLI "${inv.file}" version command exited ${proc.code}`);
+      else cli.version = cli.adapter.readVersion(proc.stdout);
     }
+    cliVersion = clis.get(cliKey(runner)).version;
     let only = options.only ?? null;
     if (!halted && options.issue !== undefined && options.issue !== null) {
       const r = await jobCall(['create', String(options.issue)]);

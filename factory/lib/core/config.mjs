@@ -446,7 +446,7 @@ export const DEFAULT_CONFIG = {
   growth: { overFactor: 2, minExcess: 150 },
   // The headless orchestrator (node factory/bin/run.mjs, runnerChoice): the CLI adapter, the CLI to run (null: the
   // adapter's own name on PATH), the permission mode of every agent run, minutes per run by stage, and a spending cap per run.
-  runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null },
+  runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null, stages: {}, reviewerFamily: 'any' },
 };
 
 /** The tracker and code host implementations a project may choose with `tracker.type` and `codeHost.type` (hostChoice). */
@@ -513,7 +513,90 @@ export function runnerChoice(cfg) {
     else problems.push(`runner.timeoutMinutes.${key} must be a number of minutes above 0 and at most 1440 (it is ${shown(v)}).`);
   }
   const maxBudgetUsd = pick('maxBudgetUsd', (v) => v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0), 'must be null or a number above 0');
-  return { runner: { adapter, command, permissionMode, timeoutMinutes, maxBudgetUsd }, problems };
+  const stages = stageChoices(given.stages, problems);
+  const reviewerFamily = pick('reviewerFamily', (v) => REVIEWER_FAMILY.includes(v), `must be one of: ${REVIEWER_FAMILY.join(', ')}`);
+  const runner = { adapter, command, permissionMode, timeoutMinutes, maxBudgetUsd, stages, reviewerFamily };
+  const models = isPlain(cfg) && isPlain(cfg.models) ? mergeConfig(DEFAULT_CONFIG.models, cfg.models) : DEFAULT_CONFIG.models;
+  problems.push(...reviewerFamilyProblems(runner, models));
+  return { runner, problems };
+}
+
+// ------------------------------------------------ the CLI and model of each stage (#126)
+
+const REVIEWER_FAMILY = ['any', 'different'];
+const STAGE_KEYS = ['adapter', 'command', 'model'];
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
+
+/**
+ * `runner.stages`, checked: a stage of TIMEOUT_STAGES maps to `{ adapter?, command?, model? }`, run by that CLI with
+ * that model in a headless run instead of `runner.adapter` and `models`. Each invalid entry is dropped with one problem.
+ */
+function stageChoices(given, problems) {
+  if (given === undefined) return {};
+  const shown = (v) => JSON.stringify(v).replace(LINE_BREAKERS, ' ');
+  if (!isPlain(given)) {
+    problems.push(`runner.stages must be an object of stages (it is ${shown(given)}).`);
+    return {};
+  }
+  const out = {};
+  for (const [stage, v] of Object.entries(given)) {
+    const at = `runner.stages.${shown(stage).slice(1, -1)}`;
+    if (!TIMEOUT_STAGES.includes(stage)) { problems.push(`${at} is not a stage; use one of: ${TIMEOUT_STAGES.join(', ')}.`); continue; }
+    if (!isPlain(v)) { problems.push(`${at} must be an object with adapter, command or model (it is ${shown(v)}).`); continue; }
+    const bad = Object.keys(v).find((k) => !STAGE_KEYS.includes(k));
+    if (bad !== undefined) { problems.push(`${at} has an unknown key ${shown(bad)}; use adapter, command or model.`); continue; }
+    if (v.adapter !== undefined && !ADAPTER_NAMES.includes(v.adapter)) { problems.push(`${at}.adapter must be one of: ${ADAPTER_NAMES.join(', ')} (it is ${shown(v.adapter)}).`); continue; }
+    if (v.command !== undefined && !(typeof v.command === 'string' && v.command !== '' && !CONTROL.test(v.command))) { problems.push(`${at}.command must be a non-empty string without control characters (it is ${shown(v.command)}).`); continue; }
+    if (v.model !== undefined && !(typeof v.model === 'string' && MODEL_NAME.test(v.model))) { problems.push(`${at}.model must be a model name (it is ${shown(v.model)}).`); continue; }
+    out[stage] = { ...v };
+  }
+  return out;
+}
+
+/**
+ * Which CLI and model run one usage stage in a headless run: `{ adapter, command, model }`. A `runner.stages` entry
+ * wins; without one the stage runs on `runner.adapter` with `model`, the model its `models` slot names. A stage on
+ * another CLI with no command of its own runs that CLI's default command.
+ */
+export function stageRun(runner, model, usageStage) {
+  const s = isPlain(runner?.stages) && Object.hasOwn(runner.stages, usageStage) ? runner.stages[usageStage] : {};
+  const adapter = s.adapter ?? runner.adapter;
+  const command = s.command ?? (adapter === runner.adapter ? runner.command : null);
+  return { adapter, command, model: s.model ?? model };
+}
+
+/**
+ * The family a model name belongs to, read from the name: `claude` (Claude Code's aliases too), `openai`, `gemini`,
+ * `grok`, or null when the name says nothing. Used only for the reviewer family rule.
+ */
+export function modelFamily(model) {
+  if (typeof model !== 'string') return null;
+  const m = model.toLowerCase();
+  if (/^(?:opus|sonnet|haiku|fable)(?:$|[-.\d])|claude/.test(m)) return 'claude';
+  if (/^(?:gpt|o\d|codex)|openai/.test(m)) return 'openai';
+  if (m.includes('gemini')) return 'gemini';
+  if (m.includes('grok')) return 'grok';
+  return null;
+}
+
+/**
+ * With `runner.reviewerFamily` set to `different`, one problem for each reviewer model in the builder's model family,
+ * or whose family its name does not tell: reviewers then judge the build with eyes trained differently from the
+ * builder's. `any`, the default, checks nothing, since a project with one CLI has one family.
+ */
+export function reviewerFamilyProblems(runner, models) {
+  if (!isPlain(runner) || runner.reviewerFamily !== 'different' || !isPlain(models)) return [];
+  const builder = stageRun(runner, models.builder, 'build').model;
+  const reviewers = [...new Set(Object.values(isPlain(models.reviewer) ? models.reviewer : {}).map((m) => stageRun(runner, m, 'review').model))];
+  const problems = [];
+  const family = modelFamily(builder);
+  if (family === null) return [`runner.reviewerFamily is different, but the builder's model ${JSON.stringify(builder)} names no family the factory knows.`];
+  for (const r of reviewers) {
+    const f = modelFamily(r);
+    if (f === null) problems.push(`runner.reviewerFamily is different, but the reviewer model ${JSON.stringify(r)} names no family the factory knows.`);
+    else if (f === family) problems.push(`runner.reviewerFamily is different, but the reviewer model ${JSON.stringify(r)} is in the builder's family (${family}, ${JSON.stringify(builder)}); give review another CLI and model in runner.stages.review.`);
+  }
+  return problems;
 }
 
 export function mergeConfig(base, over) {

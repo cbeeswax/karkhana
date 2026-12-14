@@ -22163,7 +22163,7 @@ test('usageArgs records transcripts, else one token total per model (#120 AC14)'
 });
 
 test('runnerChoice: every invalid field falls back to its own default with one problem (#120 AC15)', () => {
-  assert.deepEqual(DEFAULT_CONFIG.runner, { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null });
+  assert.deepEqual(DEFAULT_CONFIG.runner, { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null, stages: {}, reviewerFamily: 'any' });
   assert.equal(Object.keys(DEFAULT_CONFIG).at(-1), 'runner');
   assert.deepEqual(ADAPTER_NAMES, ['claude-code', 'codex', 'copilot', 'gemini', 'grok', 'kiro']);
   const choice = (runner) => runnerChoice(mergeConfig(DEFAULT_CONFIG, { runner }));
@@ -22195,7 +22195,7 @@ test('runnerChoice: every invalid field falls back to its own default with one p
     assert.deepEqual(r.runner, DEFAULT_CONFIG.runner, JSON.stringify(runner));
   }
   assert.deepEqual(choice({ adapter: 'cursor', permissionMode: 'plan', timeoutMinutes: { build: 'x', review: 30 }, maxBudgetUsd: 2 }), {
-    runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120, review: 30 }, maxBudgetUsd: 2 },
+    runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120, review: 30 }, maxBudgetUsd: 2, stages: {}, reviewerFamily: 'any' },
     problems: ['runner.adapter must be one of: claude-code, codex, copilot, gemini, grok, kiro (it is "cursor").', 'runner.permissionMode must be one of: auto, acceptEdits, dontAsk (it is "plan").', 'runner.timeoutMinutes.build must be a number of minutes above 0 and at most 1440 (it is "x").'],
   });
   assert.deepEqual(choice({ command: '/opt/claude', permissionMode: 'dontAsk', timeoutMinutes: { intake: 0.02 } }).runner, { ...DEFAULT_CONFIG.runner, command: '/opt/claude', permissionMode: 'dontAsk', timeoutMinutes: { default: 45, build: 120, intake: 0.02 } });

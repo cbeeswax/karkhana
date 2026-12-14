@@ -10133,6 +10133,30 @@ test('headless run: an adapter that cannot read its agent file stops the run (#1
   } finally { s.cleanup(); r.cleanup(); }
 });
 
+test('headless run: a stage on another CLI runs there with its own model, and the job records it (#126)', async () => {
+  const r = makeRepo(RUN_REPO);
+  const s = runSetup(r, { 'factory-spec': [{ final: 'RESULT: blocked reason="enough"' }] });
+  try {
+    const { id } = createJob(r, '--title', 'Two CLIs', '--no-setup');
+    const opts = runOpts(r, s, { only: id });
+    const runner = { ...runnerChoice({}).runner, stages: { intake: { adapter: 'codex', model: 'gpt-6.2-sol' } } };
+    const opened = [];
+    // The second CLI is the same fake under another name; the job's usage must carry that name and model.
+    const openAdapter = (name, o) => { opened.push([name, o.command]); return { ...runFakeAdapter(s.plan), name: `fake-${name}` }; };
+    const res = await runFactory({ ...opts, runner, openAdapter });
+    assert.deepEqual(res.blocked, [{ job: id, reason: 'enough' }]);
+    assert.deepEqual(opened, [['codex', null]]);
+    const intake = s.calls().find((c) => c.argv.includes('factory-intake'));
+    assert.equal(intake.argv[intake.argv.indexOf('--model') + 1], 'gpt-6.2-sol');
+    const spec = s.calls().find((c) => c.argv.includes('factory-spec'));
+    assert.equal(spec.argv[spec.argv.indexOf('--model') + 1], 'opus', 'a stage without an entry keeps its slot');
+    assert.equal(s.calls().filter((c) => c.argv.includes('--version')).length, 2, 'both CLIs answered their version');
+    const starts = s.log(res).filter((e) => e.event === 'agent-start').map((e) => [e.who, e.cli, e.model]);
+    assert.deepEqual(starts, [['factory-intake', 'fake-codex', 'gpt-6.2-sol'], ['factory-spec', 'fake-cli', 'opus']]);
+    assert.deepEqual(r.state(id).usage.map((u) => [u.stage, u.identity.cli]), [['intake', 'fake-codex'], ['spec', 'fake-cli']]);
+  } finally { s.cleanup(); r.cleanup(); }
+});
+
 test('headless run: a restarted run keeps its failure counts (#127)', async () => {
   const r = makeRepo(RUN_REPO);
   const s = runSetup(r, { 'factory-intake': [{ final: 'no result line' }] });
