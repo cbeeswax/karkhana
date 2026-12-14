@@ -51,6 +51,7 @@
   "slop": {
     "mode": "fail",
     "maxDiffLines": 800,
+    "diffCeiling": 2000,
     "maxNewFileLines": 500,
     "ignorePaths": [
       "factory/lib/core.mjs",
