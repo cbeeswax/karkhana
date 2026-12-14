@@ -1,8 +1,10 @@
-# Software Factory
+<p align="center"><img src="assets/karkhana-logo.png" alt="Karkhana, the software factory" width="360"></p>
 
-Turn labelled GitHub issues into reviewed pull requests, in Claude Code or GitHub Copilot.
+# Karkhana
 
-[![CI](https://github.com/cbeeswax/software-factory/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/cbeeswax/software-factory/actions/workflows/test.yml) [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE) [![Benchmark: scorecard](https://img.shields.io/badge/benchmark-scorecard-blue.svg)](bench/SCORECARD.md)
+Karkhana (कारख़ाना, "factory") is a software factory: it turns labelled GitHub issues into reviewed pull requests, in Claude Code or GitHub Copilot.
+
+[![CI](https://github.com/cbeeswax/karkhana/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/cbeeswax/karkhana/actions/workflows/test.yml) [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE) [![Benchmark: scorecard](https://img.shields.io/badge/benchmark-scorecard-blue.svg)](bench/SCORECARD.md)
 
 ## What it is
 
@@ -26,17 +28,17 @@ Design and the spec check run only when a job's plan needs them. The full flowch
 In Claude Code, add the plugin:
 
 ```text
-/plugin marketplace add cbeeswax/software-factory
-/plugin install software-factory@software-factory
+/plugin marketplace add cbeeswax/karkhana
+/plugin install karkhana@karkhana
 ```
 
-Then start a new Claude Code session (or run `/reload-plugins`), open your project and type `/factory`. Newer Claude Code versions also take both in one step, `/plugin install software-factory --marketplace cbeeswax/software-factory` (checked on Claude Code 2.1.337).
+Then start a new Claude Code session (or run `/reload-plugins`), open your project and type `/factory`. Newer Claude Code versions also take both in one step, `/plugin install karkhana --marketplace cbeeswax/karkhana` (checked on Claude Code 2.1.337).
 
 Or clone it and run the installer, `install.mjs`, which is the route for GitHub Copilot. The plugin runs the same installer on your first `/factory`, after asking you.
 
 ```bash
-git clone https://github.com/cbeeswax/software-factory.git
-node software-factory/install.mjs /path/to/your/project
+git clone https://github.com/cbeeswax/karkhana.git
+node karkhana/install.mjs /path/to/your/project
 ```
 
 You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CLI, or agent mode in VS Code); Node.js 20 or newer (22.20 or newer for automatic skill installation); git 2.38 or newer; and the GitHub CLI, `gh`, logged in, only for issue and pull request features. There are no npm dependencies.
@@ -75,7 +77,7 @@ The main points where the factory stops for a human are in [docs/production.md](
 | `/factory retro` | Reviews the factory as a whole and proposes changes to it. |
 | `/factory lessons` | Shows what the factory has learned. |
 | `/factory dashboard` | Opens the live board at http://127.0.0.1:4317. Click a job, or open `http://127.0.0.1:4317/#job=<job id>`, for its timeline: each stage visit in order with its agent, models, duration, tokens, cost, job files and the reason recorded for it. |
-| `/factory upgrade` | Re-runs the installer to upgrade the project; in a project installed through the plugin, type `/software-factory:factory upgrade`. |
+| `/factory upgrade` | Re-runs the installer to upgrade the project; in a project installed through the plugin, type `/karkhana:factory upgrade`. |
 
 The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).
 

@@ -1,6 +1,6 @@
-# Software factory
+# Karkhana
 
-This repository is the factory itself: a Claude Code skill, a set of subagents, and a small Node program that moves jobs through a fixed pipeline. It is installed into other projects with `node install.mjs <project>`, or through the Claude Code plugin, and it can also run on itself.
+This repository is Karkhana, the software factory itself: a Claude Code skill, a set of subagents, and a small Node program that moves jobs through a fixed pipeline. It is installed into other projects with `node install.mjs <project>`, or through the Claude Code plugin, and it can also run on itself.
 
 ## Layout
 
@@ -27,7 +27,7 @@ This repository is the factory itself: a Claude Code skill, a set of subagents, 
 
 - Run `npm test` before finishing. It needs only Node 20+ and git; there are no dependencies, and adding one needs a strong reason.
 - A decision belongs in `core.mjs` (a module under `factory/lib/core/`) with a test, not in an agent's instructions. Agents recommend; code decides.
-- Nothing in an agent file or the skill may assume one harness. Say "delegate to agent X", not "use the Agent tool"; name skills without a plugin prefix. `/software-factory:factory upgrade` is a command the user types, not a skill an agent loads, so it does not break this rule.
+- Nothing in an agent file or the skill may assume one harness. Say "delegate to agent X", not "use the Agent tool"; name skills without a plugin prefix. `/karkhana:factory upgrade` is a command the user types, not a skill an agent loads, so it does not break this rule.
 - After editing an agent, run `node factory/bin/sync-agents.mjs`. A test fails if the Copilot copies are stale.
 - Agents never write job state. If a change makes an agent edit `job.json`, the design is wrong.
 - Scripts must work on Windows, macOS and Linux: use `execFileSync` with argument arrays, never string-built shell commands, except for user-configured check commands.

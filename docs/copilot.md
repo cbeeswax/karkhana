@@ -23,10 +23,10 @@ The Claude Code plugin copies nothing by itself. It adds only the `/factory` ski
 
 To upgrade a project installed through the plugin:
 
-1. `/plugin marketplace update software-factory`
-2. `/plugin update software-factory@software-factory`
+1. `/plugin marketplace update karkhana`
+2. `/plugin update karkhana@karkhana`
 3. Start a new session in the project.
-4. Type `/software-factory:factory upgrade`. The plain `/factory` now runs the project's own copy, which cannot find the plugin's installer.
+4. Type `/karkhana:factory upgrade`. The plain `/factory` now runs the project's own copy, which cannot find the plugin's installer.
 
 ## Agent skills
 

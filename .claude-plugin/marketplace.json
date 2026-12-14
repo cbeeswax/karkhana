@@ -1,6 +1,6 @@
 {
-  "name": "software-factory",
-  "description": "The software factory for Claude Code: GitHub issues in, reviewed pull requests out.",
+  "name": "karkhana",
+  "description": "Karkhana, the software factory for Claude Code: GitHub issues in, reviewed pull requests out.",
   "owner": { "name": "cbeeswax" },
-  "plugins": [{ "name": "software-factory", "source": "./" }]
+  "plugins": [{ "name": "karkhana", "source": "./" }]
 }

@@ -19,13 +19,13 @@ const BOOTSTRAP = 'node "' + PLUGIN_ROOT + '/install.mjs" "<root>"';
 test('plugin.json has exactly the agreed keys and values, and no component keys', () => {
   assert.deepEqual(Object.keys(plugin), ['name', 'description', 'author', 'homepage', 'repository', 'license', 'keywords', 'skills']);
   assert.deepEqual(plugin, {
-    name: 'software-factory',
+    name: 'karkhana',
     description: readJson('package.json').description,
     author: { name: 'cbeeswax' },
-    homepage: 'https://github.com/cbeeswax/software-factory',
-    repository: 'https://github.com/cbeeswax/software-factory',
+    homepage: 'https://github.com/cbeeswax/karkhana',
+    repository: 'https://github.com/cbeeswax/karkhana',
     license: 'Unlicense',
-    keywords: ['software-factory', 'agents', 'code-review', 'github-issues'],
+    keywords: ['karkhana', 'software-factory', 'agents', 'code-review', 'github-issues'],
     skills: ['./.claude/skills/factory'],
   });
   for (const key of ['agents', 'hooks', 'commands', 'mcpServers', 'lspServers', 'outputStyles', 'version']) {
@@ -35,7 +35,7 @@ test('plugin.json has exactly the agreed keys and values, and no component keys'
 
 test('marketplace.json lists the one plugin at the repository root', () => {
   assert.deepEqual(Object.keys(marketplace), ['name', 'description', 'owner', 'plugins']);
-  assert.equal(marketplace.name, 'software-factory');
+  assert.equal(marketplace.name, 'karkhana');
   assert.equal(marketplace.owner.name, 'cbeeswax');
   assert.equal(marketplace.plugins.length, 1);
   assert.deepEqual(Object.keys(marketplace.plugins[0]), ['name', 'source']);

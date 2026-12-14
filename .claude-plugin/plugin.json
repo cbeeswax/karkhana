@@ -1,10 +1,10 @@
 {
-  "name": "software-factory",
-  "description": "An agentic software factory for Claude Code: GitHub issues in, reviewed pull requests out.",
+  "name": "karkhana",
+  "description": "Karkhana, the software factory for Claude Code: GitHub issues in, reviewed pull requests out.",
   "author": { "name": "cbeeswax" },
-  "homepage": "https://github.com/cbeeswax/software-factory",
-  "repository": "https://github.com/cbeeswax/software-factory",
+  "homepage": "https://github.com/cbeeswax/karkhana",
+  "repository": "https://github.com/cbeeswax/karkhana",
   "license": "Unlicense",
-  "keywords": ["software-factory", "agents", "code-review", "github-issues"],
+  "keywords": ["karkhana", "software-factory", "agents", "code-review", "github-issues"],
   "skills": ["./.claude/skills/factory"]
 }

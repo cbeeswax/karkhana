@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Software Factory</title>
+<title>Karkhana</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20230%20230%22%20role%3D%22img%22%20aria-label%3D%22Karkhana%22%3E%20%3Cpath%20fill%3D%22%231f2024%22%20d%3D%22M15%20215V138L63%20108V138L111%20108V138L156%20112V88H152V78H187V88H183V215Z%22%2F%3E%20%3Crect%20x%3D%226%22%20y%3D%22213%22%20width%3D%22196%22%20height%3D%229%22%20rx%3D%224.5%22%20fill%3D%22%231f2024%22%2F%3E%20%3Crect%20x%3D%2228%22%20y%3D%22154%22%20width%3D%2217%22%20height%3D%2217%22%20rx%3D%222%22%20fill%3D%22%23f3eee6%22%2F%3E%20%3Crect%20x%3D%2276%22%20y%3D%22154%22%20width%3D%2217%22%20height%3D%2217%22%20rx%3D%222%22%20fill%3D%22%23f3eee6%22%2F%3E%20%3Crect%20x%3D%22124%22%20y%3D%22154%22%20width%3D%2217%22%20height%3D%2217%22%20rx%3D%222%22%20fill%3D%22%23e8762c%22%2F%3E%20%3Cpath%20fill%3D%22%23f3eee6%22%20d%3D%22M65%20213v-22a7%207%200%200%201%207-7h30a7%207%200%200%201%207%207v22z%22%2F%3E%20%3Ccircle%20cx%3D%22169%22%20cy%3D%2266%22%20r%3D%2210%22%20fill%3D%22none%22%20stroke%3D%22%23e8762c%22%20stroke-width%3D%227%22%2F%3E%20%3Ccircle%20cx%3D%22187%22%20cy%3D%2242%22%20r%3D%2213%22%20fill%3D%22none%22%20stroke%3D%22%23ef9a5f%22%20stroke-width%3D%227%22%2F%3E%20%3Ccircle%20cx%3D%22209%22%20cy%3D%2218%22%20r%3D%2210%22%20fill%3D%22none%22%20stroke%3D%22%23f2c1a0%22%20stroke-width%3D%226%22%2F%3E%3C%2Fsvg%3E">
 <style>
   :root {
     color-scheme: light;
@@ -33,7 +34,8 @@
   .topbar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
   .topbar-inner { max-width: 1440px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 28px; height: 56px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 15px; white-space: nowrap; }
-  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; }
+  .logo { width: 30px; height: 30px; color: var(--text); }
+  .brand span { letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
   nav { display: flex; gap: 2px; height: 100%; overflow-x: auto; }
   nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--muted); cursor: pointer; font-weight: 500; white-space: nowrap; }
   nav button:hover { color: var(--text); }
@@ -221,7 +223,7 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="brand"><span class="logo" aria-hidden="true">SF</span>Software Factory</div>
+    <div class="brand"><svg class="logo" viewBox="0 0 230 230" aria-hidden="true"><path fill="currentColor" d="M15 215V138L63 108V138L111 108V138L156 112V88H152V78H187V88H183V215Z"/><rect x="6" y="213" width="196" height="9" rx="4.5" fill="currentColor"/><rect x="28" y="154" width="17" height="17" rx="2" fill="var(--surface)"/><rect x="76" y="154" width="17" height="17" rx="2" fill="var(--surface)"/><rect x="124" y="154" width="17" height="17" rx="2" fill="#e8762c"/><path fill="var(--surface)" d="M65 213v-22a7 7 0 0 1 7-7h30a7 7 0 0 1 7 7v22z"/><circle cx="169" cy="66" r="10" fill="none" stroke="#e8762c" stroke-width="7"/><circle cx="187" cy="42" r="13" fill="none" stroke="#ef9a5f" stroke-width="7"/><circle cx="209" cy="18" r="10" fill="none" stroke="#f2c1a0" stroke-width="6"/></svg><span>Karkhana</span></div>
     <nav aria-label="Dashboard pages">
       <button data-view="overview">Overview</button>
       <button data-view="pipeline">Pipeline</button>
