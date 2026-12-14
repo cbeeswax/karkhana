@@ -46,6 +46,7 @@ import {
   benchFailure,
   blankRoots,
   briefFileFor,
+  budgetAmount,
   budgetGrant,
   budgetHold,
   buildAtlas,
@@ -2624,11 +2625,16 @@ function prBody(job) {
   ].filter(Boolean).join('\n\n');
 }
 
-/** One job's `budget:` line for status: what it spent in its current window against its cap. */
+/** One job's `budget:` line for status: what it charged and its agent runs since its last grant, against its limits. */
 function budgetLine(job) {
   const b = jobBudget(job, cfg);
   if (b.state === 'off') return null;
-  return `budget: ~$${b.windowSpent.toFixed(2)} of $${b.cap.toFixed(2)} (${b.state}${b.grants ? `, ${b.grants} grant${b.grants === 1 ? '' : 's'}` : ''})${b.problems.length ? `; ${b.problems.join(' ')}` : ''}`;
+  const amount = (n) => budgetAmount(n, b.unit).replace(' weighted tokens', '');
+  const parts = [
+    b.cap === null ? null : `${amount(b.windowSpent)} of ${amount(b.cap).replace('~', '')}${b.unit === 'tokens' ? ' weighted tokens' : ''}`,
+    b.runs.cap === null ? null : `${b.runs.count} of ${b.runs.cap} agent runs`,
+  ].filter(Boolean);
+  return `budget: ${parts.join(', ')} (${b.state}${b.grants ? `, ${b.grants} grant${b.grants === 1 ? '' : 's'}` : ''})${b.problems.length ? `; ${b.problems.join(' ')}` : ''}`;
 }
 
 /** Re-renders the open pull request's body from the job folder. */

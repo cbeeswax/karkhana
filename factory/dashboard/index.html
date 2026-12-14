@@ -246,7 +246,7 @@
     <div class="stack">
       <div class="panel"><div class="panel-head"><h2>In progress</h2><span class="sub" id="s-running"></span></div><div class="panel-body"><div class="flow" id="o-flow"></div></div></div>
       <div class="grid two">
-        <div class="panel"><div class="panel-head"><h2>Spend per week</h2><span class="sub">recorded usage, at standard rates</span></div><div class="panel-body"><div class="chart" id="o-spend"></div></div></div>
+        <div class="panel"><div class="panel-head"><h2>Spend per week</h2><span class="sub" id="o-spend-sub"></span></div><div class="panel-body"><div class="chart" id="o-spend"></div></div></div>
         <div class="panel"><div class="panel-head"><h2>Recently shipped</h2><span class="sub" id="s-merged"></span></div><div class="panel-body"><ul class="rows" id="o-recent"></ul></div></div>
       </div>
     </div>
@@ -343,8 +343,13 @@ const dlg = document.getElementById('dlg');
 const NONE = '—';
 const usd = (n) => n === null || !Number.isFinite(n) ? NONE : n >= 1000 ? '$' + (n / 1000).toFixed(1) + 'k' : '$' + n.toFixed(n >= 100 ? 0 : 2);
 const pct = (x) => x === null || !Number.isFinite(x) ? NONE : Math.round(x * 100) + '%';
+// Spend in the budget unit (summary.unit): weighted tokens, the same on any plan, or dollars at list prices.
+let unit = 'tokens';
+const wt = (n) => !Number.isFinite(n) ? NONE : n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n));
+const amt = (n) => n === null || n === undefined ? NONE : unit === 'usd' ? usd(n) : wt(n);
+const unitName = () => unit === 'usd' ? 'at list prices' : 'weighted tokens';
 const ago = (iso) => { const ms = Date.now() - Date.parse(iso); return Number.isFinite(ms) ? dur(Math.max(0, ms)) + ' ago' : ''; };
-const jobCost = (j) => j.usage && j.usage.cost !== null ? j.usage.cost : null;
+const jobCost = (j) => last && Object.hasOwn(last.summary.jobSpend, j.id) ? last.summary.jobSpend[j.id] : null;
 const jobTime = (j) => Object.values(j.durations || {}).reduce((a, b) => a + b, 0);
 const openLink = (id) => { location.hash = 'job=' + encodeURIComponent(id); };
 
@@ -657,8 +662,8 @@ function renderOverview(s) {
     kpi('Right first time', pct(c.firstPass), [delta(c.firstPass, p.firstPass, 'up', (d) => (d > 0 ? '+' : '') + Math.round(d * 100) + ' pts'), muted('no rework, no gate failure')], { onClick: () => showView('quality') }),
     kpi('Merged without a person', pct(c.autonomy), [delta(c.autonomy, p.autonomy, 'up', (d) => (d > 0 ? '+' : '') + Math.round(d * 100) + ' pts')]),
     kpi('Median time to ship', c.cycleMs === null ? NONE : dur(c.cycleMs), [delta(c.cycleMs, p.cycleMs, 'down', (d) => (d > 0 ? '+' : '-') + dur(Math.abs(d))), muted('created to merged')]),
-    kpi('Cost per shipped job', usd(c.costPerMerge), [delta(c.costPerMerge, p.costPerMerge, 'down', (d) => (d > 0 ? '+' : '-') + usd(Math.abs(d))), muted('median')], { onClick: () => showView('costs') }),
-    kpi('Spend this month', usd(month.spent), [month.cap ? muted('of ' + usd(month.cap) + ' budget') : muted('no monthly budget set'), month.state === 'warn' ? el('span', 'badge warn', '⚠ near budget') : month.state === 'stop' ? el('span', 'badge bad', '■ budget spent') : null],
+    kpi(unit === 'usd' ? 'Cost per shipped job' : 'Tokens per shipped job', amt(c.costPerMerge), [delta(c.costPerMerge, p.costPerMerge, 'down', (d) => (d > 0 ? '+' : '-') + amt(Math.abs(d))), muted('median, ' + unitName())], { onClick: () => showView('costs') }),
+    kpi('Spend this month', amt(month.spent), [muted(month.cap ? 'of ' + amt(month.cap) + ' budget' : unitName() + ', no monthly budget'), month.state === 'warn' ? el('span', 'badge warn', '⚠ near budget') : month.state === 'stop' ? el('span', 'badge bad', '■ budget spent') : null],
       { onClick: () => showView('costs'), meter: month.cap ? { share: month.spent / month.cap, state: month.state } : null }),
   ];
   $('o-kpis').replaceChildren(...tiles);
@@ -685,13 +690,14 @@ function renderOverview(s) {
   const tp = $('o-throughput'); tp.dataset.label = 'Merged';
   barChart(tp, sum.weeks.map((w) => ({ label: weekLabel(w.week), value: w.merged, tip: ['Week of ' + weekLabel(w.week), w.merged + ' merged', w.rejected + ' rejected', w.started + ' started'] })), (v) => String(Math.round(v)));
   const sp = $('o-spend'); sp.dataset.label = 'Spend';
-  barChart(sp, sum.weeks.map((w) => ({ label: weekLabel(w.week), value: w.spend, tip: ['Week of ' + weekLabel(w.week), usd(w.spend) + ' spent'] })), (v, axis) => axis ? usd(v).replace('.00', '') : usd(v));
+  $('o-spend-sub').textContent = unit === 'usd' ? 'recorded usage, at list prices' : 'recorded usage, in weighted tokens';
+  barChart(sp, sum.weeks.map((w) => ({ label: weekLabel(w.week), value: w.spend, tip: ['Week of ' + weekLabel(w.week), amt(w.spend) + (unit === 'usd' ? ' spent' : ' weighted tokens')] })), (v, axis) => axis && unit === 'usd' ? usd(v).replace('.00', '') : amt(v));
 
   set('s-merged', 'Merged', s.stats.merged + ' (' + s.stats.autoMerged + ' auto, ' + s.stats.humanMerged + ' human)');
   $('o-recent').replaceChildren(...(sum.recent.length ? sum.recent.map((r) => {
     const li = el('li'); const b = el('button', 'row-btn');
     b.append(el('span', 'row-title', r.title || r.id), el('span', 'badge ' + (r.mergedBy === 'human' ? 'info' : 'good'), r.mergedBy === 'human' ? 'approved by a person' : '✓ auto-merged'));
-    b.append(el('span', 'row-meta', [ago(r.at), usd(r.cost)].join(' · ')));
+    b.append(el('span', 'row-meta', [ago(r.at), amt(r.cost) + (unit === 'usd' ? '' : ' tokens')].join(' · ')));
     b.addEventListener('click', () => openLink(r.id)); li.append(b); return li;
   }) : [el('li', 'empty', 'Nothing merged yet.')]));
 }
@@ -720,7 +726,7 @@ const JOB_COLUMNS = [
   ['type', 'Type', (j) => j.type || NONE],
   ['risk', 'Risk', (j) => j.risk || NONE],
   ['round', 'Rounds', (j) => j.round ?? 0, 'right'],
-  ['cost', 'Cost', (j) => jobCost(j), 'right', (v) => v === null ? NONE : usd(v)],
+  ['cost', 'Spend', (j) => jobCost(j), 'right', (v) => amt(v)],
   ['time', 'Time', (j) => jobTime(j), 'right', (v) => dur(v)],
   ['created', 'Created', (j) => j.createdAt || '', '', (v) => v ? v.slice(0, 10) : NONE],
 ];
@@ -764,25 +770,28 @@ for (const id of ['j-search', 'j-stage', 'j-type', 'j-risk']) $(id).addEventList
 // ---------------------------------------------------------------- costs
 
 function renderCosts(s) {
+  const sum = s.summary;
   const usage = s.stats.usage;
   const perLine = s.stats.costPerChangedLine === null ? '' : ' · ~$' + s.stats.costPerChangedLine.toFixed(3) + ' per changed line';
-  $('s-cost').textContent = usage.total.cost === null ? 'Nothing priced yet.' : 'Cost ' + money(usage.total, true) + ' at standard rates' + perLine + '.';
-  const b = s.summary.budget;
+  $('s-cost').textContent = unit === 'usd'
+    ? (usage.total.cost === null ? 'Nothing priced yet.' : 'Cost ' + money(usage.total, true) + ' at list prices' + perLine + '.')
+    : wt(sum.totals.spend) + ' weighted tokens in all: output counts 5 times, cache writes 1.25 times, cache reads a twentieth of a fresh input token.';
+  const b = sum.budget;
   const meter = (p) => p.cap ? { share: p.spent / p.cap, state: p.state } : null;
   $('c-kpis').replaceChildren(
-    kpi('Spend, last ' + s.summary.days + ' days', usd(s.summary.current.spend), [delta(s.summary.current.spend, s.summary.previous.spend, 'down', (d) => (d > 0 ? '+' : '-') + usd(Math.abs(d)))]),
-    kpi('Today', usd(b.day.spent), [muted(b.day.cap ? 'of ' + usd(b.day.cap) + ' daily budget' : 'no daily budget set')], { meter: meter(b.day) }),
-    kpi('This month', usd(b.month.spent), [muted(b.month.cap ? 'of ' + usd(b.month.cap) + ' monthly budget' : 'no monthly budget set')], { meter: meter(b.month) }),
-    kpi('Per changed line', s.stats.costPerChangedLine === null ? NONE : '$' + s.stats.costPerChangedLine.toFixed(3), [muted('merged jobs')]),
+    kpi('Spend, last ' + sum.days + ' days', amt(sum.current.spend), [delta(sum.current.spend, sum.previous.spend, 'down', (d) => (d > 0 ? '+' : '-') + amt(Math.abs(d))), muted(unitName())]),
+    kpi('Today', amt(b.day.spent), [muted(b.day.cap ? 'of ' + amt(b.day.cap) + ' daily budget' : 'no daily budget set')], { meter: meter(b.day) }),
+    kpi('This month', amt(b.month.spent), [muted(b.month.cap ? 'of ' + amt(b.month.cap) + ' monthly budget' : 'no monthly budget set')], { meter: meter(b.month) }),
+    kpi('Agent runs today', String(b.runs.spent), [muted(b.runs.cap ? 'of ' + b.runs.cap + ' allowed' : 'no daily limit set')], { meter: meter(b.runs) }),
   );
-  const buckets = (o) => Object.entries(o).filter(([, x]) => x.cost !== null && x.cost > 0).sort((a, b2) => b2[1].cost - a[1].cost)
-    .map(([name, x]) => ({ name: name === 'grill' ? 'spec check' : name, value: x.cost, text: usd(x.cost) }));
-  hbars($('c-stage'), buckets(usage.byStage));
-  hbars($('c-model'), buckets(usage.byModel));
-  setOrClear('s-by-stage', 'With unpriced parts:', /unpriced/.test(spent(usage.byStage)) ? spent(usage.byStage) : '');
-  setOrClear('s-by-model', 'With unpriced parts:', /unpriced/.test(spent(usage.byModel)) ? spent(usage.byModel) : '');
+  const buckets = (o) => Object.entries(o).filter(([, v]) => v > 0).sort((a, b2) => b2[1] - a[1]).map(([name, v]) => ({ name: name === 'grill' ? 'spec check' : name, value: v, text: amt(v) }));
+  hbars($('c-stage'), buckets(sum.spendBy.stage));
+  hbars($('c-model'), buckets(sum.spendBy.model));
+  const note = sum.totals.estimated > 0 ? amt(sum.totals.estimated) + (unit === 'usd' ? ' of it is estimated for unpriced tokens, at the highest list rates.' : ' of it is from older records that hold one unsplit number, counted at weight 1.') : '';
+  setOrClear('s-by-stage', 'Estimated:', note);
+  document.getElementById('s-by-model').replaceChildren();
   hbars($('c-top'), s.jobs.filter((j) => jobCost(j)).sort((a, b2) => jobCost(b2) - jobCost(a)).slice(0, 10)
-    .map((j) => ({ name: j.title, title: j.id, value: jobCost(j), text: usd(jobCost(j)), onClick: () => openLink(j.id) })));
+    .map((j) => ({ name: j.title, title: j.id, value: jobCost(j), text: amt(jobCost(j)), onClick: () => openLink(j.id) })));
 }
 
 // ---------------------------------------------------------------- quality
@@ -864,10 +873,10 @@ function control(x) {
   } else {
     c = el('input', 'input'); c.id = id;
     if (x.kind === 'model') { c.setAttribute('list', 'cfg-models'); }
-    if (['int', 'number', 'money'].includes(x.kind)) {
+    if (['int', 'number', 'amount'].includes(x.kind)) {
       c.type = 'number'; c.inputMode = 'decimal';
       if (x.min !== undefined) c.min = x.min; if (x.max !== undefined) c.max = x.max; c.step = x.step || (x.kind === 'int' ? 1 : 'any');
-      if (x.nullable) c.placeholder = 'No cap';
+      if (x.nullable) c.placeholder = 'Off';
       c.value = value === null || value === undefined ? '' : String(value);
       c.addEventListener('change', () => change(c.value.trim() === '' ? (x.nullable ? null : NaN) : Number(c.value)));
     } else {
@@ -954,6 +963,7 @@ async function refresh() {
   try {
     const s = await (await fetch('/api/state')).json();
     last = s;
+    unit = s.summary.unit === 'usd' ? 'usd' : 'tokens';
     // The page being read is redrawn; a table's scroll and the settings form are left alone.
     render(s);
     $('live').classList.remove('down');

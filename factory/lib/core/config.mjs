@@ -443,9 +443,10 @@ export const DEFAULT_CONFIG = {
       'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 },
     },
   },
-  // Spending caps in USD at the rates above (budgetSettings): per job by type and risk, and per checkout per UTC day and
-  // month. null is off, and every cap is off here; a project turns them on in its config.
-  budget: { warnAt: 0.8, job: { default: { low: null, medium: null, high: null } }, instance: { day: null, month: null } },
+  // Spending caps (budgetSettings) in `unit`: weighted tokens (TOKEN_WEIGHTS), or usd at the rates above. Per job by
+  // type and risk, and per checkout per UTC day and month; `runs` limits agent runs per job and per day. null is off,
+  // and every limit is off here; a project turns them on in its config.
+  budget: { unit: 'tokens', warnAt: 0.8, job: { default: { low: null, medium: null, high: null } }, instance: { day: null, month: null }, runs: { job: null, day: null } },
   dashboard: { port: 4317 },
   // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
   growth: { overFactor: 2, minExcess: 150 },

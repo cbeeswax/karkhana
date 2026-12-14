@@ -96,8 +96,10 @@
   "planner": { "enabled": true, "autoPick": false, "roadmap": 146 },
   "records": { "enabled": true },
   "budget": {
-    "job": { "default": { "low": 25, "medium": 50, "high": 100 } },
-    "instance": { "day": 500, "month": 5000 }
+    "unit": "tokens",
+    "job": { "default": { "low": 8000000, "medium": 20000000, "high": 30000000 } },
+    "instance": { "day": 200000000, "month": 2000000000 },
+    "runs": { "job": 40, "day": 400 }
   },
   "skills": {
     "autoInstall": true,

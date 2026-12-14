@@ -1,6 +1,6 @@
 // The dashboard's decisions: the executive summary it shows first, and the settings a person may change from it.
 // Pure: the server (factory/dashboard/server.mjs) reads the jobs and the config file and writes the file back.
-import { chargeUsage, instanceBudget } from './budget.mjs';
+import { budgetSettings, chargeUsage, instanceBudget } from './budget.mjs';
 import { DEFAULT_CONFIG } from './config.mjs';
 import { RECORDS_DEFAULTS } from './records.mjs';
 
@@ -34,14 +34,17 @@ const weekStart = (ms) => {
 /**
  * The executive summary of every job: what shipped in the last `days` days against the `days` before them, how often
  * a job succeeds and merges without a person, how long one takes, what it costs, what waits on a person, and twelve
- * weeks of trend. Spend is charged as the spending caps charge it (chargeUsage), so the two never disagree. Never throws
+ * weeks of trend. Spend is in the budget unit (weighted tokens or USD) and charged as the spending caps charge it
+ * (chargeUsage), so the two never disagree; `spendBy` and `jobSpend` break it down by stage, model and job. Never throws
  * on a malformed job: it is counted where it can be and skipped where it cannot.
  */
 export function dashboardSummary(jobs, cfg, now = Date.now(), days = 30) {
   const list = (Array.isArray(jobs) ? jobs : []).filter(plain);
   const span = days * DAY;
   const pricing = cfg?.pricing;
-  const cost = (job) => chargeUsage(Array.isArray(job.usage) ? job.usage : [], pricing).spent;
+  const unit = budgetSettings(cfg).unit;
+  const charge = (records) => chargeUsage(records, pricing, unit);
+  const cost = (job) => charge(Array.isArray(job.usage) ? job.usage : []).spent;
 
   // One window's outcomes: merges, rejections, the share merged without a person, and the time from creation to merge.
   const windowOf = (from, to) => {
@@ -65,7 +68,7 @@ export function dashboardSummary(jobs, cfg, now = Date.now(), days = 30) {
 
   // Spend in each window by when it was recorded, as the day and month caps count it.
   const records = list.flatMap((j) => (Array.isArray(j.usage) ? j.usage : []).filter(plain));
-  const spendBetween = (from, to) => chargeUsage(records.filter((r) => time(r.recordedAt) >= from && time(r.recordedAt) < to), pricing).spent;
+  const spendBetween = (from, to) => charge(records.filter((r) => time(r.recordedAt) >= from && time(r.recordedAt) < to)).spent;
   current.spend = spendBetween(now - span, now);
   previous.spend = spendBetween(now - 2 * span, now - span);
 
@@ -83,7 +86,7 @@ export function dashboardSummary(jobs, cfg, now = Date.now(), days = 30) {
   }
   const byWeek = Array.from({ length: 12 }, () => []);
   for (const r of records) { const s = slot(time(r.recordedAt)); if (s >= 0 && s < 12) byWeek[s].push(r); }
-  byWeek.forEach((rs, i) => { weeks[i].spend = chargeUsage(rs, pricing).spent; });
+  byWeek.forEach((rs, i) => { weeks[i].spend = charge(rs).spent; });
 
   // What waits on a person, the longest wait first.
   const attention = list.filter((j) => j.stage === 'needs-human').map((j) => {
@@ -96,7 +99,9 @@ export function dashboardSummary(jobs, cfg, now = Date.now(), days = 30) {
     .sort((a, b) => enteredAt(b, 'merged') - enteredAt(a, 'merged')).slice(0, 8)
     .map((j) => ({ id: j.id, title: j.title, at: new Date(enteredAt(j, 'merged')).toISOString(), mergedBy: j.mergedBy ?? null, cost: cost(j), pr: typeof j.pr?.url === 'string' ? j.pr.url : null }));
 
+  const all = charge(records);
   return {
+    unit,
     days,
     current,
     previous,
@@ -105,7 +110,9 @@ export function dashboardSummary(jobs, cfg, now = Date.now(), days = 30) {
     inFlight,
     active: ACTIVE.reduce((n, s) => n + inFlight[s], 0),
     recent,
-    totals: { jobs: list.length, merged: list.filter((j) => j.stage === 'merged').length, spend: chargeUsage(records, pricing).spent },
+    totals: { jobs: list.length, merged: list.filter((j) => j.stage === 'merged').length, spend: all.spent, estimated: all.estimated },
+    spendBy: { stage: all.byStage, model: all.byModel },
+    jobSpend: Object.fromEntries(list.filter((j) => typeof j.id === 'string').map((j) => [j.id, cost(j)])),
     budget: instanceBudget(list, cfg, now),
   };
 }
@@ -116,8 +123,9 @@ const MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
 const RISK_LEVELS = ['low', 'medium', 'high'];
 
 /**
- * The settings the dashboard's form edits, by group. Each names its path in the config, its kind (int, number, money,
- * bool, select, model, text or list), its bounds and one line of help. Everything else is edited as JSON on the same page.
+ * The settings the dashboard's form edits, by group. Each names its path in the config, its kind (int, number, amount,
+ * bool, select, model, text or list; an amount is in budget.unit), its bounds and one line of help. Everything
+ * else is edited as JSON on the same page.
  * `nullable` settings take null for "off".
  */
 export const DASHBOARD_SETTINGS = [
@@ -137,11 +145,14 @@ export const DASHBOARD_SETTINGS = [
   { group: 'Approval', path: 'approval.auditRate', label: 'Audit share', kind: 'number', min: 0, max: 1, step: 0.05, help: 'Share of mergeable jobs sent to a person at random (0 to 1).' },
   { group: 'Approval', path: 'approval.escalateRisk', label: 'Escalate risk', kind: 'list', options: RISK_LEVELS, help: 'Risk levels that always go to a person.' },
   { group: 'Approval', path: 'approval.escalatePaths', label: 'Escalate paths', kind: 'list', help: 'Globs whose changes always go to a person, one per line.' },
-  { group: 'Spending', path: 'budget.job.default.low', label: 'Cap per low-risk job ($)', kind: 'money', nullable: true, help: 'Empty is no cap.' },
-  { group: 'Spending', path: 'budget.job.default.medium', label: 'Cap per medium-risk job ($)', kind: 'money', nullable: true, help: 'Empty is no cap.' },
-  { group: 'Spending', path: 'budget.job.default.high', label: 'Cap per high-risk job ($)', kind: 'money', nullable: true, help: 'Empty is no cap.' },
-  { group: 'Spending', path: 'budget.instance.day', label: 'Budget per day ($)', kind: 'money', nullable: true, help: 'No new job starts once the UTC day\'s spend reaches it.' },
-  { group: 'Spending', path: 'budget.instance.month', label: 'Budget per month ($)', kind: 'money', nullable: true, help: 'No new job starts once the month\'s spend reaches it.' },
+  { group: 'Spending', path: 'budget.unit', label: 'Measure spend in', kind: 'select', options: ['tokens', 'usd'], help: 'tokens: weighted tokens, the same on any plan. usd: list prices.' },
+  { group: 'Spending', path: 'budget.job.default.low', label: 'Cap per low-risk job', kind: 'amount', nullable: true, help: 'In the unit above. Empty is no cap.' },
+  { group: 'Spending', path: 'budget.job.default.medium', label: 'Cap per medium-risk job', kind: 'amount', nullable: true, help: 'In the unit above. Empty is no cap.' },
+  { group: 'Spending', path: 'budget.job.default.high', label: 'Cap per high-risk job', kind: 'amount', nullable: true, help: 'In the unit above. Empty is no cap.' },
+  { group: 'Spending', path: 'budget.instance.day', label: 'Budget per day', kind: 'amount', nullable: true, help: 'No new job starts once the UTC day\'s spend reaches it.' },
+  { group: 'Spending', path: 'budget.instance.month', label: 'Budget per month', kind: 'amount', nullable: true, help: 'No new job starts once the month\'s spend reaches it.' },
+  { group: 'Spending', path: 'budget.runs.job', label: 'Agent runs per job', kind: 'int', min: 1, max: 1000, nullable: true, help: 'Counted for every CLI, even one that reports no tokens.' },
+  { group: 'Spending', path: 'budget.runs.day', label: 'Agent runs per day', kind: 'int', min: 1, max: 100000, nullable: true, help: 'No new job starts once today\'s runs reach it.' },
   { group: 'Spending', path: 'budget.warnAt', label: 'Warn at share', kind: 'number', min: 0.1, max: 1, step: 0.05, help: 'The share of a cap at which it shows as a warning.' },
   ...['intake', 'design', 'spec', 'grill', 'builder', 'approver'].map((stage) => ({ group: 'Models', path: `models.${stage}`, label: stage === 'grill' ? 'Spec check' : stage[0].toUpperCase() + stage.slice(1), kind: 'model', options: MODELS, help: 'Model alias or full model id.' })),
   ...RISK_LEVELS.map((risk) => ({ group: 'Models', path: `models.reviewer.${risk}`, label: `Reviewers, ${risk} risk`, kind: 'model', options: MODELS, help: 'Model alias or full model id.' })),
@@ -163,10 +174,10 @@ function valueProblem(s, value) {
   switch (s.kind) {
     case 'int':
     case 'number':
-    case 'money': {
+    case 'amount': {
       if (typeof value !== 'number' || !Number.isFinite(value)) return `${s.label} must be a number.`;
       if (s.kind === 'int' && !Number.isInteger(value)) return `${s.label} must be a whole number.`;
-      if (s.kind === 'money' && value <= 0) return `${s.label} must be above 0, or empty for no cap.`;
+      if (s.kind === 'amount' && value <= 0) return `${s.label} must be above 0, or empty for no cap.`;
       if ((s.min !== undefined && value < s.min) || (s.max !== undefined && value > s.max)) return `${s.label} must be from ${s.min} to ${s.max}.`;
       return null;
     }

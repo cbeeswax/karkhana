@@ -452,6 +452,8 @@ export {
   recordsConfigProblems,
 } from './core/records.mjs';
 export {
+  TOKEN_WEIGHTS,
+  budgetAmount,
   budgetGrant,
   budgetHold,
   budgetSettings,
@@ -459,6 +461,7 @@ export {
   instanceBudget,
   instanceStop,
   jobBudget,
+  weightedTokens,
 } from './core/budget.mjs';
 export {
   CONFIG_KEYS_BEYOND_DEFAULTS,

@@ -67,6 +67,7 @@ import {
   STALL_STAGES,
   SURFACES,
   TERMINAL,
+  TOKEN_WEIGHTS,
   TRACKER_TYPES,
   TRAILER_JOB,
   TRAILER_STAGE,
@@ -92,6 +93,7 @@ import {
   blankHomes,
   blankRoots,
   briefFileFor,
+  budgetAmount,
   budgetGrant,
   budgetHold,
   budgetSettings,
@@ -416,6 +418,7 @@ import {
   waitingOnChecks,
   waivedNote,
   watchErrorTicket,
+  weightedTokens,
   withFailure,
   withTrailers,
   workerAuth,
@@ -22883,7 +22886,7 @@ test('records: which files and fields a job record publishes, where it links, an
 });
 
 test('budget: charges never null, caps by type and risk, warn and stop, grants, UTC periods and the hold rules (#149)', () => {
-  const cfg = mergeConfig(DEFAULT_CONFIG, { budget: { job: { default: { low: 10, medium: 20, high: 40 }, docs: { low: 2 } }, instance: { day: 30, month: null } } });
+  const cfg = mergeConfig(DEFAULT_CONFIG, { budget: { unit: 'usd', job: { default: { low: 10, medium: 20, high: 40 }, docs: { low: 2 } }, instance: { day: 30, month: null } } });
   const rec = (o) => ({ source: 'transcript', model: 'claude-opus-5-5', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, stage: 'build', recordedAt: '2026-12-14T10:00:00.000Z', ...o });
   // 1M output tokens: 20 USD priced at Opus, 40 at the ceiling for an unpriced model; legacy at the highest rate.
   const charge = chargeUsage([rec({ output: 1e6 }), rec({ model: 'claude-x', output: 1e6 }), { tokens: 1e6, stage: 'spec' }], cfg.pricing);
@@ -22896,11 +22899,11 @@ test('budget: charges never null, caps by type and risk, warn and stop, grants, 
   assert.equal(jobBudget(job({ risk: undefined }), cfg).cap, 40, 'before intake: the highest cap');
   assert.equal(jobBudget(job(), DEFAULT_CONFIG).state, 'off');
   const over = job({ usage: [rec({ output: 6e5 })] });
-  assert.match(budgetHold(over, cfg).reason, /^Spending cap reached: ~\$12\.00 spent against the \$10\.00 cap for a low-risk feature job; ~\$12\.00 since/);
+  assert.match(budgetHold(over, cfg).reason, /^Spending cap reached: ~\$12\.00 since the job started against the \$10\.00 cap for a low-risk feature job; ~\$12\.00 in all\./);
   assert.equal(budgetHold({ ...over, stage: 'gate' }, cfg), null);
   assert.equal(budgetHold({ ...over, stage: 'review', verdicts: { 1: { code: { verdict: 'pass' } } } }, cfg), null, 'a review round under way finishes');
   const grant = budgetGrant(over, cfg, Date.parse('2026-12-14T11:00:00Z'));
-  assert.deepEqual(grant, { at: '2026-12-14T11:00:00.000Z', spent: 12 });
+  assert.deepEqual(grant, { at: '2026-12-14T11:00:00.000Z', spent: 12, unit: 'usd' });
   assert.equal(jobBudget({ ...over, budgetGrants: [grant] }, cfg).windowSpent, 0);
   assert.equal(jobBudget({ ...over, budgetGrants: [{ spent: 'x' }] }, cfg).state, 'stop', 'a malformed grant opens nothing');
   const inst = instanceBudget([over, job({ usage: [rec({ output: 1e6, recordedAt: '2026-12-13T23:59:00Z' })] })], cfg, Date.parse('2026-12-14T12:00:00Z'));
@@ -22927,7 +22930,7 @@ const DB_JOBS = [
 ];
 
 test('dashboardSummary: windows, rates, time to ship, attention oldest first, twelve weeks and recent merges', () => {
-  const s = dashboardSummary(DB_JOBS, DEFAULT_CONFIG, DB_NOW);
+  const s = dashboardSummary(DB_JOBS, mergeConfig(DEFAULT_CONFIG, { budget: { unit: 'usd' } }), DB_NOW);
   assert.deepEqual(s.current, { merged: 2, rejected: 1, successRate: 2 / 3, autonomy: 0.5, firstPass: 0.5, cycleMs: 3 * 3_600_000, costPerMerge: 10, spend: 20 });
   assert.deepEqual([s.previous.merged, s.previous.rejected, s.previous.spend], [1, 0, 0]);
   assert.deepEqual(s.attention.map((a) => [a.id, a.waitingFor, a.ageMs]), [['f', 'plan', 26 * 3_600_000], ['e', 'budget', 2 * 3_600_000]]);
@@ -22937,6 +22940,10 @@ test('dashboardSummary: windows, rates, time to ship, attention oldest first, tw
   assert.deepEqual(s.weeks.at(-2), { week: '2026-12-07', started: 4, merged: 2, rejected: 1, spend: 20 });
   assert.deepEqual(s.recent.map((r) => [r.id, r.mergedBy, r.cost, r.pr]), [['b', 'human', 0, 'https://example.test/pr/2'], ['a', 'approver', 20, null], ['d', 'human', 0, null]]);
   assert.deepEqual([s.totals.jobs, s.totals.merged, s.totals.spend, s.budget.state], [7, 3, 20, 'off']);
+  assert.deepEqual(s.spendBy.stage, { build: 20 });
+  assert.deepEqual(s.jobSpend, { a: 20, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0 });
+  const tok = dashboardSummary(DB_JOBS, DEFAULT_CONFIG, DB_NOW);
+  assert.deepEqual([tok.unit, tok.current.spend, tok.totals.spend], ['tokens', 5e6, 5e6], 'weighted tokens are the default: 1M output weighs 5M');
   const empty = dashboardSummary([null, 7, {}, { stage: 'merged', history: 'x', usage: 'x' }], undefined, DB_NOW);
   assert.deepEqual([empty.current.merged, empty.current.successRate, empty.current.cycleMs, empty.attention.length], [0, null, null, 0]);
   assert.equal(dashboardSummary(undefined, null, DB_NOW).totals.jobs, 0);
@@ -22949,7 +22956,7 @@ test('settingsProblems and applySettings: the form changes only its own settings
   assert.deepEqual(settingsProblems({ concurency: 2, $schema: 'x', modelEvidence: {} }), ['Unknown setting "concurency".']);
   assert.deepEqual(settingsProblems({ concurrency: 0, approval: { autoMerge: 'yes', escalateRisk: ['huge'] }, budget: { instance: { day: -5 } }, models: { spec: 'rm -rf' } }), [
     'Jobs at once must be from 1 to 20.', 'Merge without a person must be on or off.', 'Escalate risk may hold only low, medium, high.',
-    'Budget per day ($) must be above 0, or empty for no cap.', 'Spec must be a short name of letters, digits, dots, dashes or slashes.']);
+    'Budget per day must be above 0, or empty for no cap.', 'Spec must be a short name of letters, digits, dots, dashes or slashes.']);
   const before = { concurrency: 3, approval: { autoMerge: false } };
   const ok = applySettings(before, { concurrency: 5, 'approval.autoMerge': true, 'budget.job.default.low': 12.5, 'budget.instance.day': null, 'models.spec': 'claude-opus-5-5' });
   assert.deepEqual(ok, { problems: [], cfg: { concurrency: 5, approval: { autoMerge: true }, budget: { job: { default: { low: 12.5 } }, instance: { day: null } }, models: { spec: 'claude-opus-5-5' } } });
@@ -22986,4 +22993,39 @@ test('every top-level config key the factory reads is known to the settings chec
   };
   walk(fileURLToPath(new URL('../factory', import.meta.url)));
   assert.deepEqual([...unknown], []);
+});
+
+test('budget in weighted tokens and agent runs: plan-neutral limits that every CLI can be held to (#149)', () => {
+  assert.deepEqual(TOKEN_WEIGHTS, { input: 1, output: 5, cacheRead: 0.05, cacheWrite5m: 1.25, cacheWrite1h: 2 });
+  assert.equal(weightedTokens({ source: 'transcript', input: 10, output: 10, cacheRead: 1000, cacheWrite: 100, cacheWrite1h: 20 }), 250);
+  assert.deepEqual([weightedTokens({ tokens: 400 }), weightedTokens(null), weightedTokens({ source: 'transcript', cacheWrite: 1, cacheWrite1h: 9 })], [400, 0, 2]);
+  assert.deepEqual([budgetAmount(5.02e6, 'tokens'), budgetAmount(1.5e9, 'tokens'), budgetAmount(850, 'tokens'), budgetAmount(3, 'usd'), budgetAmount(NaN, 'usd')],
+    ['5.0M weighted tokens', '1.50B weighted tokens', '850 weighted tokens', '~$3.00', '~$0.00']);
+
+  const cfg = mergeConfig(DEFAULT_CONFIG, { budget: { job: { default: { low: 1000, medium: 1000, high: 1000 } }, runs: { job: 3, day: 2 } } });
+  const at = (h) => `2026-12-14T${h}:00:00.000Z`;
+  const rec = (o) => ({ source: 'transcript', model: 'gpt-5', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, stage: 'build', recordedAt: at('09'), ...o });
+  const job = (o) => ({ type: 'feature', risk: 'low', stage: 'build', round: 1, verdicts: {}, usage: [], history: [], ...o });
+  // Any model is measured: a model no price list holds weighs the same as any other.
+  const spender = job({ usage: [rec({ output: 300 })] });
+  const b = jobBudget(spender, cfg);
+  assert.deepEqual([b.unit, b.windowSpent, b.cap, b.spendState, b.state, b.estimated], ['tokens', 1500, 1000, 'stop', 'stop', 0]);
+  assert.match(budgetHold(spender, cfg).reason, /^Spending cap reached: 1\.5k weighted tokens since the job started against the 1\.0k weighted tokens cap for a low-risk feature job; 1\.5k weighted tokens in all\. By stage: build 1\.5k weighted tokens\. By model: gpt-5 1\.5k/);
+  assert.equal(jobBudget(job({ usage: [{ tokens: 200, stage: 'spec' }] }), cfg).estimated, 200, 'an unsplit number is an estimate');
+
+  // A CLI that reports no tokens is still held by its runs: one per visit to an agent stage; the gate is code.
+  const visits = ['intake', 'spec', 'gate', 'build'].map((stage, i) => ({ stage, at: at(`0${i + 1}`) }));
+  const runner = job({ history: visits });
+  assert.deepEqual([jobBudget(runner, cfg).runs, jobBudget(runner, cfg).state], [{ count: 3, cap: 3, state: 'stop' }, 'stop']);
+  assert.match(budgetHold(runner, cfg).reason, /^Agent run limit reached: 3 runs since the job started against the limit of 3 for one job\./);
+  const granted = { ...runner, budgetGrants: [budgetGrant(runner, cfg, Date.parse(at('05')))] };
+  assert.deepEqual([granted.budgetGrants[0].unit, jobBudget(granted, cfg).runs.count, budgetHold(granted, cfg)], ['tokens', 0, null]);
+  assert.deepEqual(budgetGrant(spender, cfg, Date.parse(at('10'))), { at: at('10'), spent: 1500, unit: 'tokens' });
+  assert.equal(jobBudget({ ...spender, budgetGrants: [{ at: at('10'), spent: 1500, unit: 'usd' }] }, cfg).windowSpent, 0, 'a grant counts by time, whatever unit it was made in');
+
+  const inst = instanceBudget([runner, job({ history: [{ stage: 'spec', at: '2026-12-13T23:00:00Z' }] })], cfg, Date.parse(at('12')));
+  assert.deepEqual([inst.unit, inst.runs.spent, inst.runs.cap, inst.runs.state, inst.state], ['tokens', 3, 2, 'stop', 'stop']);
+  assert.match(instanceStop(inst), /^This checkout ran 3 agent runs today, its limit of 2 \(resets 2026-12-15T00:00:00\.000Z\)\./);
+  assert.deepEqual(budgetSettings({ budget: { unit: 'euros', runs: { job: 1.5 } } }).problems, [
+    'budget.unit is "euros", not tokens or usd; using "tokens".', 'budget.runs.job is 1.5, not a whole number above 0 or null; using null.']);
 });

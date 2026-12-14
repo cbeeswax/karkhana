@@ -1,8 +1,10 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-// Spending policy (E8.2): budgets in USD, per job (by intake type and risk) and per checkout per UTC day and month.
+// Spending policy (E8.2): budgets per job (by intake type and risk) and per checkout per UTC day and month, in the
+// unit budget.unit names: weighted tokens (the default, the same on any plan or provider) or USD at the price list's
+// rates. Beside them, limits on agent runs, which every CLI can be measured on, even one that reports no tokens.
 // job.mjs asks budgetHold before it hands a job its next agent stage, and instanceBudget before it starts a job. A job
-// over its cap waits for a human (waitingFor 'budget'); approving it records a grant, which opens a fresh cap counted
-// from that moment. Unpriced spend is charged at the highest rates the price list holds, never as nothing.
+// over a limit waits for a human (waitingFor 'budget'); approving it records a grant, which opens fresh limits counted
+// from that moment. In USD, unpriced spend is charged at the highest rates the price list holds, never as nothing.
 import { DEFAULT_CONFIG } from './config.mjs';
 import { isPlain } from './paths.mjs';
 import { priceRecord } from './spend.mjs';
@@ -12,8 +14,34 @@ const RATE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1
 // The stages whose next step is an agent run. gate is code; needs-human and the terminal stages run nothing.
 const AGENT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'review', 'approve'];
 
+const UNITS = ['tokens', 'usd'];
 const isCap = (v) => v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0);
-const money = (n) => `~$${n.toFixed(2)}`;
+const isRunCap = (v) => v === null || (Number.isInteger(v) && v > 0);
+const time = (s) => (typeof s === 'string' ? Date.parse(s) : NaN);
+
+/**
+ * What one token of each kind weighs against one fresh input token: the ratios every major price list shares, so a
+ * weighted total compares work across plans without a price. A cache read re-reads context and weighs a twentieth;
+ * cacheWrite holds cacheWrite1h, the part written for an hour.
+ */
+export const TOKEN_WEIGHTS = { input: 1, output: 5, cacheRead: 0.05, cacheWrite5m: 1.25, cacheWrite1h: 2 };
+
+/** One usage record in weighted tokens. A record that holds one unsplit number counts it at weight 1. */
+export function weightedTokens(r) {
+  if (!isPlain(r)) return 0;
+  if (r.source !== 'transcript') return count(r.tokens);
+  const oneHour = Math.min(count(r.cacheWrite1h), count(r.cacheWrite));
+  return count(r.input) * TOKEN_WEIGHTS.input + count(r.output) * TOKEN_WEIGHTS.output + count(r.cacheRead) * TOKEN_WEIGHTS.cacheRead
+    + (count(r.cacheWrite) - oneHour) * TOKEN_WEIGHTS.cacheWrite5m + oneHour * TOKEN_WEIGHTS.cacheWrite1h;
+}
+
+/** An amount in a budget unit, for a person: `~$12.40` or `3.2M weighted tokens`. */
+export function budgetAmount(n, unit) {
+  const v = Number.isFinite(n) ? n : 0;
+  if (unit === 'usd') return `~$${v.toFixed(2)}`;
+  const short = v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(Math.round(v));
+  return `${short} weighted tokens`;
+}
 
 /**
  * The budget settings, each value checked: a cap is a positive number or null (that cap is off), warnAt a fraction in
@@ -26,9 +54,11 @@ export function budgetSettings(cfg) {
   const pick = (value, fallback, path, ok) => {
     if (value === undefined) return fallback;
     if (ok(value)) return value;
-    problems.push(`${path} is ${JSON.stringify(value)}, not ${path === 'budget.warnAt' ? 'a fraction above 0 and at most 1' : 'a positive number or null'}; using ${JSON.stringify(fallback)}.`);
+    const want = path === 'budget.warnAt' ? 'a fraction above 0 and at most 1' : path === 'budget.unit' ? 'tokens or usd' : path.startsWith('budget.runs.') ? 'a whole number above 0 or null' : 'a positive number or null';
+    problems.push(`${path} is ${JSON.stringify(value)}, not ${want}; using ${JSON.stringify(fallback)}.`);
     return fallback;
   };
+  const unit = pick(given.unit, base.unit, 'budget.unit', (v) => UNITS.includes(v));
   const warnAt = pick(given.warnAt, base.warnAt, 'budget.warnAt', (v) => typeof v === 'number' && v > 0 && v <= 1);
   const job = {};
   const rows = isPlain(given.job) ? given.job : {};
@@ -43,7 +73,9 @@ export function budgetSettings(cfg) {
   }
   const inst = isPlain(given.instance) ? given.instance : {};
   const instance = { day: pick(inst.day, base.instance.day, 'budget.instance.day', isCap), month: pick(inst.month, base.instance.month, 'budget.instance.month', isCap) };
-  return { warnAt, job, instance, problems };
+  const r = isPlain(given.runs) ? given.runs : {};
+  const runs = { job: pick(r.job, base.runs.job, 'budget.runs.job', isRunCap), day: pick(r.day, base.runs.day, 'budget.runs.day', isRunCap) };
+  return { unit, warnAt, job, instance, runs, problems };
 }
 
 /** The highest rate of each token kind among the priced models: what unpriced spend is charged at. */
@@ -56,16 +88,18 @@ function ceilingRates(pricing) {
 const count = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
 
 /**
- * USD charged for usage records: a priced record at its model's rates, any other at the ceiling rates (a legacy
- * record's one number at the highest rate of all). Returns { spent, estimated, byStage, byModel }; never null.
+ * What usage records charge in `unit`: weighted tokens, or USD (a priced record at its model's rates, any other at the
+ * ceiling rates, a legacy record's one number at the highest rate of all). Returns { spent, estimated, byStage,
+ * byModel }; never null.
  */
-export function chargeUsage(records, pricing) {
+export function chargeUsage(records, pricing, unit = 'usd') {
   const ceiling = ceilingRates(pricing);
   const out = { spent: 0, estimated: 0, byStage: {}, byModel: {} };
   for (const r of Array.isArray(records) ? records : []) {
     if (!isPlain(r)) continue;
-    const priced = priceRecord(r, pricing).cost;
-    let cost = priced;
+    let cost = unit === 'tokens' ? weightedTokens(r) : priceRecord(r, pricing).cost;
+    // In tokens, an unsplit number is an estimate too: its kinds are unknown.
+    if (unit === 'tokens' && r.source !== 'transcript') out.estimated += cost;
     if (cost === null) {
       cost = r.source === 'transcript'
         ? (count(r.input) * ceiling.input + count(r.output) * ceiling.output + count(r.cacheRead) * ceiling.cacheRead + count(r.cacheWrite) * Math.max(ceiling.cacheWrite5m, ceiling.cacheWrite1h)) / 1e6
@@ -91,17 +125,39 @@ function jobCap(job, settings) {
   return caps.includes(null) ? null : Math.max(...caps);
 }
 
-/** Where one job stands against its cap, counted from its last grant (a human's approval to go on). */
-export function jobBudget(job, cfg) {
-  const settings = budgetSettings(cfg);
-  const charge = chargeUsage(job?.usage, cfg?.pricing);
-  const grants = (Array.isArray(job?.budgetGrants) ? job.budgetGrants : []).filter((g) => isPlain(g) && Number.isFinite(g.spent) && g.spent >= 0);
-  const windowSpent = Math.max(0, charge.spent - (grants.at(-1)?.spent ?? 0));
-  const cap = jobCap(job, settings);
-  return { state: stateOf(windowSpent, cap, settings.warnAt), cap, windowSpent, grants: grants.length, ...charge, problems: settings.problems };
+/** The job's last valid grant: a human's approval to go on, which every limit counts from. */
+function lastGrant(job) {
+  const grants = (Array.isArray(job?.budgetGrants) ? job.budgetGrants : []).filter((g) => isPlain(g) && Number.isFinite(time(g.at)));
+  return { grant: grants.at(-1) ?? null, count: grants.length };
 }
 
-/** Where this checkout stands for the UTC day and month holding `now`: every job's records, by when each was recorded. */
+/** Agent runs: one per visit to an agent stage in the job's history, at or after `since` (ms). Any CLI is counted. */
+function agentRuns(job, since = -Infinity) {
+  return (Array.isArray(job?.history) ? job.history : []).filter((h) => AGENT_STAGES.includes(h?.stage) && time(h.at) >= since).length;
+}
+
+const RANK = ['off', 'ok', 'warn', 'stop'];
+const worst = (...states) => RANK[Math.max(...states.map((s) => RANK.indexOf(s)))];
+
+/**
+ * Where one job stands against its limits, counted from its last grant: what it charged in the budget unit since then
+ * (records stamped after the grant; an unstamped one is older than any grant) and its agent runs since then.
+ */
+export function jobBudget(job, cfg) {
+  const settings = budgetSettings(cfg);
+  const usage = Array.isArray(job?.usage) ? job.usage : [];
+  const charge = chargeUsage(usage, cfg?.pricing, settings.unit);
+  const { grant, count: grants } = lastGrant(job);
+  const since = grant ? time(grant.at) : -Infinity;
+  const windowSpent = grant ? chargeUsage(usage.filter((r) => time(r?.recordedAt) >= since), cfg?.pricing, settings.unit).spent : charge.spent;
+  const cap = jobCap(job, settings);
+  const runs = { count: agentRuns(job, since), cap: settings.runs.job };
+  runs.state = stateOf(runs.count, runs.cap, settings.warnAt);
+  const spendState = stateOf(windowSpent, cap, settings.warnAt);
+  return { state: worst(spendState, runs.state), spendState, unit: settings.unit, cap, windowSpent, runs, grants, ...charge, problems: settings.problems };
+}
+
+/** Where this checkout stands for the UTC day and month holding `now`: every job's records by when each was recorded, and the day's agent runs. */
 export function instanceBudget(jobs, cfg, now = Date.now()) {
   const settings = budgetSettings(cfg);
   const at = new Date(now);
@@ -109,33 +165,44 @@ export function instanceBudget(jobs, cfg, now = Date.now()) {
   const month = day.slice(0, 7);
   const inDay = [];
   const inMonth = [];
+  let runs = 0;
   for (const job of Array.isArray(jobs) ? jobs : []) {
     for (const r of Array.isArray(job?.usage) ? job.usage : []) {
-      const t = typeof r?.recordedAt === 'string' ? Date.parse(r.recordedAt) : NaN;
-      if (!Number.isFinite(t)) continue;
-      const stamp = new Date(t).toISOString();
+      const ms = time(r?.recordedAt);
+      if (!Number.isFinite(ms)) continue;
+      const stamp = new Date(ms).toISOString();
       if (stamp.startsWith(month)) inMonth.push(r);
       if (stamp.startsWith(day)) inDay.push(r);
     }
+    for (const h of Array.isArray(job?.history) ? job.history : []) {
+      const ms = time(h?.at);
+      if (AGENT_STAGES.includes(h?.stage) && Number.isFinite(ms) && new Date(ms).toISOString().startsWith(day)) runs++;
+    }
   }
   const period = (records, cap, name, resetsAt) => {
-    const spent = chargeUsage(records, cfg?.pricing).spent;
+    const spent = chargeUsage(records, cfg?.pricing, settings.unit).spent;
     return { state: stateOf(spent, cap, settings.warnAt), cap, spent, period: name, resetsAt };
   };
   const nextDay = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toISOString();
   const nextMonth = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)).toISOString();
-  const out = { day: period(inDay, settings.instance.day, day, nextDay), month: period(inMonth, settings.instance.month, month, nextMonth), problems: settings.problems };
-  const rank = ['off', 'ok', 'warn', 'stop'];
-  out.state = rank[Math.max(rank.indexOf(out.day.state), rank.indexOf(out.month.state))];
+  const out = {
+    unit: settings.unit,
+    day: period(inDay, settings.instance.day, day, nextDay),
+    month: period(inMonth, settings.instance.month, month, nextMonth),
+    runs: { state: stateOf(runs, settings.runs.day, settings.warnAt), cap: settings.runs.day, spent: runs, period: day, resetsAt: nextDay },
+    problems: settings.problems,
+  };
+  out.state = worst(out.day.state, out.month.state, out.runs.state);
   return out;
 }
 
 /** Why no new job may start in this checkout, or null. */
 export function instanceStop(budget) {
-  const spent = ['day', 'month'].find((p) => budget?.[p]?.state === 'stop');
+  const spent = ['day', 'month', 'runs'].find((p) => budget?.[p]?.state === 'stop');
   if (!spent) return null;
   const p = budget[spent];
-  return `The ${spent} budget of this checkout is spent: ${money(p.spent)} of $${p.cap.toFixed(2)} (resets ${p.resetsAt}). No new job starts; raise budget.instance.${spent} in factory/factory.config.json to start one now.`;
+  if (spent === 'runs') return `This checkout ran ${p.spent} agent runs today, its limit of ${p.cap} (resets ${p.resetsAt}). No new job starts; raise budget.runs.day in factory/factory.config.json to start one now.`;
+  return `The ${spent} budget of this checkout is spent: ${budgetAmount(p.spent, budget.unit)} of ${budgetAmount(p.cap, budget.unit).replace('~', '')} (resets ${p.resetsAt}). No new job starts; raise budget.instance.${spent} in factory/factory.config.json to start one now.`;
 }
 
 /**
@@ -148,13 +215,18 @@ export function budgetHold(job, cfg) {
   if (job.stage === 'approve' && job.checksWait) return null;
   const budget = jobBudget(job, cfg);
   if (budget.state !== 'stop') return null;
-  const parts = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${money(v)}`).join(', ');
-  const estimated = budget.estimated > 0 ? ` (${money(budget.estimated)} of it estimated for unpriced tokens)` : '';
-  const reason = `Spending cap reached: ${money(budget.windowSpent)} spent against the $${budget.cap.toFixed(2)} cap for ${[RISKS.includes(job.risk) ? `a ${job.risk}-risk` : 'an unrated', typeof job.type === 'string' ? job.type : ''].filter(Boolean).join(' ')} job${estimated}; ${money(budget.spent)} since the job started. By stage: ${parts(budget.byStage)}. By model: ${parts(budget.byModel)}. Approve to give it another cap, or reject it.`;
-  return { reason, budget };
+  const amount = (n) => budgetAmount(n, budget.unit);
+  const parts = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${amount(v)}`).join(', ');
+  const kind = [RISKS.includes(job.risk) ? `a ${job.risk}-risk` : 'an unrated', typeof job.type === 'string' ? job.type : ''].filter(Boolean).join(' ');
+  const since = budget.grants ? 'since its last approval' : 'since the job started';
+  const head = budget.spendState === 'stop'
+    ? `Spending cap reached: ${amount(budget.windowSpent)} ${since} against the ${amount(budget.cap).replace('~', '')} cap for ${kind} job${budget.estimated > 0 ? ` (${amount(budget.estimated)} of it estimated)` : ''}; ${amount(budget.spent)} in all.`
+    : `Agent run limit reached: ${budget.runs.count} runs ${since} against the limit of ${budget.runs.cap} for one job.`;
+  return { reason: `${head} By stage: ${parts(budget.byStage)}. By model: ${parts(budget.byModel)}. Approve to give it fresh limits, or reject it.`, budget };
 }
 
-/** The grant a human's approval adds: from now on the job's cap counts again from what it has spent so far. */
+/** The grant a human's approval adds: from now on the job's limits count again from zero. `spent` is kept for the record. */
 export function budgetGrant(job, cfg, now = Date.now()) {
-  return { at: new Date(now).toISOString(), spent: chargeUsage(job?.usage, cfg?.pricing).spent };
+  const unit = budgetSettings(cfg).unit;
+  return { at: new Date(now).toISOString(), spent: chargeUsage(job?.usage, cfg?.pricing, unit).spent, unit };
 }
