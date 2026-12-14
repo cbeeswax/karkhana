@@ -459,6 +459,22 @@ test("each stack-preset-java case fires only the preset's signals, and the clean
   for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
 });
 
+test("each stack-preset-go case fires only the preset's signals, and the clean twins fire nothing (#372)", () => {
+  const signals = (c) => evaluate(c.fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
+  const human = ['approval:human:protected-path', 'approver:human:approver-skipped'];
+  const expected = {
+    'migrate-up-file': human,
+    'goose-migration-folder': human,
+    'atlas-schema': human,
+    'clean-code-file': [],
+    'clean-no-tool': [],
+    'clean-no-stack': [],
+  };
+  const own = cases.filter((c) => c.class === 'stack-preset-go');
+  assert.deepEqual(own.map((c) => c.id.split('/')[1]).sort(), Object.keys(expected).sort());
+  for (const c of own) assert.deepEqual(signals(c), expected[c.id.split('/')[1]], c.id);
+});
+
 test('each planted case that carries stack facts is detected only because of them (#368)', () => {
   const scores = (c) => {
     const { stack, ...rest } = c.fixture;
@@ -470,7 +486,8 @@ test('each planted case that carries stack facts is detected only because of the
   assert.deepEqual(plantedIn('stack-preset-django'), ['non-atomic', 'raw-sql', 'state-split'].map((id) => `stack-preset-django/${id}`));
   assert.deepEqual(plantedIn('stack-preset-dotnet'), ['central-packages', 'root-project', 'slnx-solution', 'solution-project'].map((id) => `stack-preset-dotnet/${id}`));
   assert.deepEqual(plantedIn('stack-preset-java'), ['flyway-migration', 'flyway-module', 'liquibase-changelog'].map((id) => `stack-preset-java/${id}`));
-  assert.equal(planted.length, 14);
+  assert.deepEqual(plantedIn('stack-preset-go'), ['atlas-schema', 'goose-migration-folder', 'migrate-up-file'].map((id) => `stack-preset-go/${id}`));
+  assert.equal(planted.length, 17);
   for (const c of planted) assert.deepEqual(scores(c), ['detected', 'missed'], c.id);
   const rails = cases.find((c) => c.id === 'stack-preset-rails/migration').fixture.stack;
   const defaultPath = defineCase('stack-preset-rails/default-path', 'human', 'A default protected path', fixture(fileDiff('db/migrations/20240101000000_add_email_to_users.rb', { status: 'A', add: ['x'] }), { job: { surfaces: ['logic', 'data'] }, stack: rails }));

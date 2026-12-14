@@ -372,6 +372,7 @@ import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK
 import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj } from './stack-fixtures.mjs';
 import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS, JAVA_LIQUIBASE_PATHS, JAVA_MAVEN, JAVA_NOTE, JAVA_PLAIN_GRADLE, JAVA_POM, MVNW } from './stack-fixtures.mjs';
+import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 // core.mjs re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
@@ -11702,8 +11703,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-60, -51).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-63, -54).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -21191,6 +21192,7 @@ const PRESET_FIXTURES = {
   django: [DJANGO_REQ_FACTS, DJANGO_PYPROJECT_FACTS, DJANGO_PIPFILE_FACTS, DJANGO_LOCK_FACTS, DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE],
   dotnet: [DOTNET_SOLUTION, DOTNET_PROJECT, DOTNET_CENTRAL],
   java: [JAVA_MAVEN, JAVA_GRADLE, JAVA_PLAIN_GRADLE],
+  go: [GO_GOOSE, GO_MIGRATE, GO_PLAIN],
 };
 
 // ------------------------------------------------ stack presets (#117): a new install recognises a Rails project
@@ -21208,8 +21210,8 @@ const readTemplate = () => JSON.parse(readFileSync(new URL('../factory/factory.c
 const hasBreaker = (s) => new RegExp(LINE_BREAKERS.source).test(s);
 
 test('stack presets: the Rails entry, its probes and the probe union are frozen (#117 AC1)', () => {
-  assert.equal(STACK_PRESETS.length, 4);
-  const [rails, django, dotnet, java] = STACK_PRESETS;
+  assert.equal(STACK_PRESETS.length, 5);
+  const [rails, django, dotnet, java, go] = STACK_PRESETS;
   assert.deepEqual([rails.id, rails.name, rails.note], ['rails', 'Ruby on Rails', RAILS_NOTE]);
   assert.deepEqual(rails.probes, ['Gemfile', 'Gemfile.lock', 'config/application.rb', 'config/database.yml', '.rubocop.yml', 'packwerk.yml', 'test']);
   assert.deepEqual([typeof rails.detect, typeof rails.config], ['function', 'function']);
@@ -21220,14 +21222,16 @@ test('stack presets: the Rails entry, its probes and the probe union are frozen 
   assert.deepEqual(dotnet.probes, ['global.json', 'Directory.Packages.props', 'Directory.Build.props', 'ProjectSettings/ProjectVersion.txt']);
   assert.deepEqual(dotnet.rootGlobs, ['*.sln', '*.slnx', '*.slnf', '*.*proj']);
   assert.deepEqual([typeof dotnet.follow, typeof dotnet.detect, typeof dotnet.config], ['function', 'function', 'function']);
-  for (const p of [rails, django, java]) assert.ok(!Object.hasOwn(p, 'rootGlobs') && !Object.hasOwn(p, 'follow'), p.id);
+  for (const p of [rails, django, java, go]) assert.ok(!Object.hasOwn(p, 'rootGlobs') && !Object.hasOwn(p, 'follow'), p.id);
   assert.deepEqual([java.id, java.name, java.note], ['java', 'Java', JAVA_NOTE]);
   assert.deepEqual(java.probes, ['pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', 'mvnw', 'gradlew']);
-  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes, ...dotnet.probes, ...java.probes]);
-  assert.equal(STACK_PROBES.length, 28);
+  assert.deepEqual([go.id, go.name, go.note], ['go', 'Go', GO_NOTE]);
+  assert.deepEqual(go.probes, ['go.mod', '.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json', 'sqlc.yaml', 'sqlc.yml', 'sqlc.json', 'atlas.hcl']);
+  assert.deepEqual(STACK_PROBES, [...rails.probes, ...django.probes, ...dotnet.probes, ...java.probes, ...go.probes]);
+  assert.equal(STACK_PROBES.length, 37);
   assert.deepEqual(STACK_ROOT_GLOBS, dotnet.rootGlobs);
   assert.deepEqual([STACK_ROOT_MAX, STACK_FOLLOW_MAX], [32, 64]);
-  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, dotnet, dotnet.probes, dotnet.rootGlobs, java, java.probes, STACK_PROBES, STACK_ROOT_GLOBS]) assert.ok(Object.isFrozen(v));
+  for (const v of [STACK_PRESETS, rails, rails.probes, django, django.probes, dotnet, dotnet.probes, dotnet.rootGlobs, java, java.probes, go, go.probes, STACK_PROBES, STACK_ROOT_GLOBS]) assert.ok(Object.isFrozen(v));
 });
 
 test('stack presets: Rails detection holds every Boundary probes row (#117 AC2)', () => {
@@ -21416,7 +21420,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
     assert.match(preset.id, /^[a-z][a-z0-9-]*$/);
     for (const s of [preset.name, preset.note]) assert.ok(typeof s === 'string' && !hasBreaker(s));
     for (const p of preset.probes) assert.ok(!p.startsWith('/') && !p.includes(String.fromCharCode(92)) && !p.split('/').includes('..') && !p.split('/').includes(''), p);
-    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON, ...PRESET_FIXTURES.dotnet, DOTNET_UNITY, ...PRESET_FIXTURES.java]) {
+    for (const facts of [RAILS_FULL, RAILS_MINITEST, RAILS_BARE, { files: {}, dirs: [] }, ...PRESET_FIXTURES.django, PLAIN_PYTHON, ...PRESET_FIXTURES.dotnet, DOTNET_UNITY, ...PRESET_FIXTURES.java, ...PRESET_FIXTURES.go]) {
       const config = preset.config(facts);
       assert.deepEqual(JSON.parse(JSON.stringify(config)), config);
       assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
@@ -21601,6 +21605,48 @@ test('stack presets: detection stays strict across presets (#369 AC8)', () => {
   assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, 'Tools.csproj': DOTNET_WEB_CSPROJ }, dirs: [] }), { stack: null, matched: ['rails', 'dotnet'], config: null });
   assert.deepEqual(stackPreset({ files: { ...DJANGO_REQ_FACTS.files, 'Shop.sln': DOTNET_SOLUTION.files['Shop.sln'] }, dirs: [] }).matched, ['django', 'dotnet']);
   assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, ...JAVA_MAVEN.files }, dirs: [] }).matched, ['rails', 'java']);
+  // A Rails or Django project that carries a go.mod for a tool matches two presets, so neither applies.
+  assert.deepEqual(stackPreset({ files: { ...RAILS_BARE.files, ...GO_PLAIN.files }, dirs: [] }), { stack: null, matched: ['rails', 'go'], config: null });
+  assert.deepEqual(stackPreset({ files: { ...DJANGO_REQ_FACTS.files, ...GO_PLAIN.files }, dirs: [] }).matched, ['django', 'go']);
+});
+
+test('stack presets: Go is detected by a go.mod with a module line, and by nothing else (#372)', () => {
+  const go = STACK_PRESETS.find((p) => p.id === 'go');
+  for (const mod of [GO_PLAIN_MOD, GO_MOD, '// tools' + LF + 'module tools' + CR + LF]) assert.ok(go.detect({ files: { 'go.mod': mod }, dirs: [] }), mod);
+  for (const files of [{}, { 'go.mod': '' }, { 'go.mod': 'go 1.23' + LF }, { 'go.mod': '// module x' + LF }, { 'go.sum': 'x' }, { 'tools/go.mod': GO_PLAIN_MOD }, { '.golangci.yml': 'x' }]) {
+    assert.equal(go.detect({ files, dirs: [] }), false, JSON.stringify(files));
+  }
+});
+
+test('stack presets: Go checks vet and test, and golangci-lint only with its config at the root (#372)', () => {
+  const checks = (files) => stackPreset({ files, dirs: [] }).config.checks.map((c) => c.cmd);
+  assert.deepEqual(checks(GO_PLAIN.files), ['go vet ./...', 'go test ./...']);
+  for (const name of ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json']) assert.deepEqual(checks({ ...GO_PLAIN.files, [name]: 'x' }), ['go vet ./...', 'golangci-lint run', 'go test ./...'], name);
+  for (const facts of PRESET_FIXTURES.go) {
+    const config = stackPreset(facts).config;
+    assert.ok(!Object.hasOwn(config, 'regression') && !Object.hasOwn(config, 'setup'), 'go test runs packages, not files, and fetches modules itself');
+  }
+});
+
+test('stack presets: Go escalates only the migration paths the default misses, for the tools the module uses (#372)', () => {
+  const escalate = (files) => stackPreset({ files: { 'go.mod': GO_PLAIN_MOD, ...files }, dirs: [] }).config.approval?.escalatePaths ?? [];
+  const mod = (...ls) => ({ 'go.mod': ['module x', '', ...ls].join(LF) + LF });
+  assert.deepEqual(escalate({}), []);
+  assert.deepEqual(escalate(GO_GOOSE.files), ['**/migration/**']);
+  assert.deepEqual(escalate(GO_MIGRATE.files), ['**/*.up.sql', '**/*.down.sql', '**/migration/**']);
+  assert.deepEqual(escalate(mod('require ariga.io/atlas v0.28.0')), ['**/schema.hcl', '**/*.schema.hcl', '**/schema.sql']);
+  assert.deepEqual(escalate({ 'atlas.hcl': 'env "dev" {}' }), ['**/schema.hcl', '**/*.schema.hcl', '**/schema.sql']);
+  assert.deepEqual(escalate({ 'sqlc.yaml': 'version: "2"' }), ['**/schema.sql', '**/schema/*.sql']);
+  assert.deepEqual(escalate(mod('tool github.com/sqlc-dev/sqlc/cmd/sqlc')), ['**/schema.sql', '**/schema/*.sql'], 'a Go 1.24 tool directive');
+  assert.deepEqual(escalate(mod('tool (', '	github.com/pressly/goose/v3/cmd/goose', ')', 'require github.com/golang-migrate/migrate/v4 v4.18.1')), ['**/*.up.sql', '**/*.down.sql', '**/migration/**']);
+  // A commented requirement, a lookalike module and a mention outside a directive do not count.
+  assert.deepEqual(escalate(mod('// require github.com/pressly/goose/v3 v3.22.1')), []);
+  assert.deepEqual(escalate(mod('require github.com/pressly/goosebumps v1.0.0')), []);
+  assert.deepEqual(escalate(mod('replace github.com/pressly/goose/v3 => ../goose')), []);
+  const hit = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
+  const migrate = escalate(GO_MIGRATE.files);
+  assert.ok(hit('db/1700000000_add_note.up.sql', migrate) && hit('internal/store/migration/0002_note.sql', migrate));
+  assert.ok(!hit('db/queries/orders.sql', migrate));
 });
 
 test('stack presets: Java is detected by a Maven or Gradle build file at the root, and by nothing else (#371)', () => {

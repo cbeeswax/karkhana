@@ -345,6 +345,63 @@ function javaConfig({ files }) {
   return out;
 }
 
+// ------------------------------------------------ Go (#372): a module at the root, with its migration tools
+
+const GO_MODULE = /^module[ \t]+\S/;
+const GOLANGCI_FILES = ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'];
+const SQLC_FILES = ['sqlc.yaml', 'sqlc.yml', 'sqlc.json'];
+// Each migration tool: the module path go.mod requires it by, and the paths it writes that the default
+// **/migrations/** misses. golang-migrate names its files <version>_<name>.up.sql and .down.sql wherever they live;
+// goose and golang-migrate projects often use a singular migration folder; atlas keeps its desired schema in HCL or
+// SQL files; sqlc reads the schema from the files its config names, by convention schema.sql or a schema folder.
+const GO_TOOLS = Object.freeze([
+  { module: 'github.com/golang-migrate/migrate', paths: ['**/*.up.sql', '**/*.down.sql', '**/migration/**'] },
+  { module: 'github.com/pressly/goose', paths: ['**/migration/**'] },
+  { module: 'ariga.io/atlas', paths: ['**/schema.hcl', '**/*.schema.hcl', '**/schema.sql'], file: 'atlas.hcl' },
+  { module: 'github.com/sqlc-dev/sqlc', paths: ['**/schema.sql', '**/schema/*.sql'], files: SQLC_FILES },
+]);
+
+/**
+ * The module paths go.mod names in a require or tool directive, single-line or inside a block, with `//` comments
+ * dropped. A major version suffix stays on the path (github.com/pressly/goose/v3), so callers match by prefix.
+ */
+function goRequires(text) {
+  const out = [];
+  let block = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (block) {
+      if (line === ')') block = null;
+      else if (line) out.push(line.split(/\s+/)[0]);
+      continue;
+    }
+    const m = /^(require|tool)\s*(\(|\S+)/.exec(line);
+    if (!m) continue;
+    if (m[2] === '(') block = m[1];
+    else out.push(m[2]);
+  }
+  return out;
+}
+
+/** Does go.mod require `module` (or one of its major versions or packages)? */
+const goUses = (required, module) => required.some((p) => p === module || p.startsWith(`${module}/`));
+
+function goConfig({ files }) {
+  const required = typeof files['go.mod'] === 'string' ? goRequires(files['go.mod']) : [];
+  const checks = [{ name: 'vet', cmd: 'go vet ./...' }];
+  if (anyFile(files, GOLANGCI_FILES)) checks.push({ name: 'golangci-lint', cmd: 'golangci-lint run' });
+  checks.push({ name: 'test', cmd: 'go test ./...' });
+  const escalate = [];
+  for (const tool of GO_TOOLS) {
+    const used = goUses(required, tool.module) || (tool.file && typeof files[tool.file] === 'string') || (tool.files && anyFile(files, tool.files));
+    if (used) for (const p of tool.paths) if (!escalate.includes(p)) escalate.push(p);
+  }
+  const out = {};
+  if (escalate.length) out.approval = { escalatePaths: escalate };
+  out.checks = checks;
+  return out;
+}
+
 /** The stack presets a new install chooses from: { id, name, note, probes, rootGlobs?, follow?, detect(facts), config(facts) }. */
 export const STACK_PRESETS = Object.freeze([
   Object.freeze({
@@ -380,6 +437,14 @@ export const STACK_PRESETS = Object.freeze([
     probes: Object.freeze([...JAVA_BUILD_FILES, 'mvnw', 'gradlew']),
     detect: ({ files }) => anyFile(files, [...MAVEN_FILES, ...GRADLE_FILES]),
     config: javaConfig,
+  }),
+  Object.freeze({
+    id: 'go',
+    name: 'Go',
+    note: "Its checks run the Go toolchain, so each job's worktree needs the Go version go.mod names (or a toolchain allowed to download it), network access the first time it downloads the modules, golangci-lint when the lint check is set, and any database the tests use reachable from it.",
+    probes: Object.freeze(['go.mod', ...GOLANGCI_FILES, ...SQLC_FILES, 'atlas.hcl']),
+    detect: ({ files }) => typeof files['go.mod'] === 'string' && files['go.mod'].split('\n').some((line) => GO_MODULE.test(line.trim())),
+    config: goConfig,
   }),
 ]);
 /** Every literal probe path, in first-seen order: the first paths stackReads names, and the only ones that may be directories. */

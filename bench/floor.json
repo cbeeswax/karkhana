@@ -33,6 +33,7 @@
     "slow-check": { "detected": 3 },
     "stack-preset-django": { "detected": 3 },
     "stack-preset-dotnet": { "detected": 4 },
+    "stack-preset-go": { "detected": 3 },
     "stack-preset-java": { "detected": 3 },
     "stack-preset-rails": { "detected": 4 },
     "stale-base": { "detected": 7 },

@@ -85,7 +85,7 @@ Everything is in `factory/factory.config.json`.
 
 ## Checks
 
-`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails, Django, .NET or Java project gets them from the [stack preset](#stack-presets). For example:
+`checks` in `factory/factory.config.json` holds the commands that prove a build is good. The gate runs each in the job's worktree, and a non-zero exit fails it. With none set, the factory guesses them from `package.json` and similar files. A new install of a Rails, Django, .NET, Java or Go project gets them from the [stack preset](#stack-presets). For example:
 
 ```json
 "checks": [
@@ -104,7 +104,7 @@ A job's branch may change `checks` in its own `factory/factory.config.json`. Its
 
 ## Stack presets
 
-When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root (and, for .NET, the project files a root solution lists) and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are four presets, Ruby on Rails, Django, .NET and Java.
+When `install.mjs` creates `factory/factory.config.json` (never when one exists), it reads a few files at the project root (and, for .NET, the project files a root solution lists) and, when exactly one stack preset matches, adds that preset's settings to the new config. The result is ordinary config: edit it like any other. The installer prints the stack it found and every line it added. When two presets match it applies neither and says which matched. Today there are five presets, Ruby on Rails, Django, .NET, Java and Go.
 
 A preset only adds. A list (`approval.escalatePaths`, `checks`, `setup`, `slop.rules`) keeps every entry it had and gains the preset's entries that are not already in it; settings inside an object are merged one by one; any other value is replaced.
 
@@ -169,6 +169,21 @@ With no target (several solutions at the root, or no solution and several projec
 | `regression` | nothing | both select tests by class name (`--tests`, `-Dtest=`), never by source file, so nothing fits `{files}` |
 
 The test task runs the unit tests, not the packaging and integration-test phases `verify` or `check` add; change the check if the project relies on those. On Windows, where the wrapper is `gradlew.bat` or `mvnw.cmd`, change `./gradlew` or `./mvnw` to the `.bat` or `.cmd` form. Each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.
+
+**Go** is detected when `go.mod` at the root has a `module` line. A Go module only in a subfolder does not count. A Rails, Django or other project that also carries a root `go.mod` (for a tool, say) matches two presets, so the installer applies neither, says which matched and writes the default config. A migration tool counts as used when `go.mod` names its module in a `require` or `tool` directive (commented lines and `replace` do not count); atlas also counts with `atlas.hcl` at the root, and sqlc with `sqlc.yaml`, `sqlc.yml` or `sqlc.json`.
+
+| Setting | Added | Only when |
+|---|---|---|
+| `checks` | `vet`: `go vet ./...`; `test`: `go test ./...` | always |
+| `checks` | `golangci-lint`: `golangci-lint run`, between the two | `.golangci.yml`, `.golangci.yaml`, `.golangci.toml` or `.golangci.json` is at the root |
+| `approval.escalatePaths` | `**/*.up.sql`, `**/*.down.sql` and `**/migration/**` | the module uses golang-migrate (`github.com/golang-migrate/migrate`) |
+| `approval.escalatePaths` | `**/migration/**` | the module uses goose (`github.com/pressly/goose`) |
+| `approval.escalatePaths` | `**/schema.hcl`, `**/*.schema.hcl` and `**/schema.sql` | the module uses atlas (`ariga.io/atlas` or `atlas.hcl`) |
+| `approval.escalatePaths` | `**/schema.sql` and `**/schema/*.sql` | the module uses sqlc (`github.com/sqlc-dev/sqlc` or a sqlc config) |
+| `setup` | nothing | `go test` downloads the modules it needs |
+| `regression` | nothing | `go test` runs packages; given files, it builds only those files as one package, so nothing fits `{files}` |
+
+The default `**/migrations/**` already sends a folder named `migrations` to a human, where these tools' migrations usually live, so the preset adds only what it misses: golang-migrate's up and down files elsewhere, a singular `migration` folder, and the schema files atlas and sqlc read. Each job's worktree needs the Go version `go.mod` names (or a toolchain allowed to download it), network access the first time it downloads the modules, `golangci-lint` when that check is set, and any database the tests use reachable from it.
 
 ## Project slop rules
 

@@ -15,6 +15,7 @@ import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAIL
 import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mjs';
 import { JAVA_FLYWAY_PATHS, JAVA_MAVEN, JAVA_STACK_LINES, JAVA_STEP } from './stack-fixtures.mjs';
+import { GO_GOOSE, GO_PLAIN, GO_STACK_LINES, GO_STEP } from './stack-fixtures.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
@@ -365,4 +366,30 @@ test('a new install of a Maven project gets the Java preset and sends Flyway mig
     assert.deepEqual(protectedReasons(cfg, migration), [`Touches protected paths: ${migration}`]);
   });
   assert.deepEqual(protectedReasons(empty, migration), []);
+});
+
+// ------------------------------------------------ stack presets (#372): Go, a module at the root
+test('a new install of a Go module gets the Go preset, and a Rails app with a go.mod gets neither (#372)', () => {
+  const empty = emptyConfig();
+  const migration = 'internal/store/migration/00002_add_order_note.sql';
+  withRepo((dir) => {
+    writeFacts(dir, GO_GOOSE);
+    const out = installText(dir);
+    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(cfg.checks, [{ name: 'vet', cmd: 'go vet ./...' }, { name: 'golangci-lint', cmd: 'golangci-lint run' }, { name: 'test', cmd: 'go test ./...' }]);
+    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/migration/**']);
+    const rest = (c) => ({ ...c, checks: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(rest(cfg), rest(empty));
+    assert.deepEqual(afterSkills(out), GO_STACK_LINES);
+    const ls = outputLines(out);
+    assert.deepEqual(ls.slice(ls.indexOf('Next:') + 1, ls.indexOf('Next:') + 3), GO_STEP);
+    assert.deepEqual(protectedReasons(cfg, migration), [`Touches protected paths: ${migration}`]);
+  });
+  assert.deepEqual(protectedReasons(empty, migration), []);
+  withRepo((dir) => {
+    writeFacts(dir, { files: { ...RAILS_FULL.files, ...GO_PLAIN.files }, dirs: RAILS_FULL.dirs });
+    const out = installText(dir);
+    assert.deepEqual(afterSkills(out), ['Stack: found rails, go; no preset applied']);
+    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+  });
 });

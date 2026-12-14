@@ -1,4 +1,4 @@
-// Fixtures for the stack preset tests (#117, #369, #370, #371): a Rails app's, a Django project's, a .NET project's and a Java project's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
+// Fixtures for the stack preset tests (#117, #369, #370, #371, #372): a Rails app's, a Django project's, a .NET project's, a Java project's and a Go module's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
 const LF = String.fromCharCode(10);
 const lines = (...ls) => ls.join(LF) + LF;
 export const APP_RB = 'require_relative "boot"' + LF;
@@ -168,4 +168,17 @@ export const JAVA_NOTE = "Its check runs the project's own Maven or Gradle build
 export const JAVA_STEP = [
   '  1. Review what the Java preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + JAVA_NOTE,
+];
+// Go (#372): a module at the root, with its migration tool in go.mod.
+export const GO_MOD = lines('module example.com/shop', '', 'go 1.23', '', 'require (', '	github.com/jackc/pgx/v5 v5.7.1', '	github.com/pressly/goose/v3 v3.22.1 // migrations', ')');
+export const GO_MIGRATE_MOD = lines('module example.com/shop', '', 'go 1.23', '', 'require github.com/golang-migrate/migrate/v4 v4.18.1');
+export const GO_PLAIN_MOD = lines('module example.com/tool', '', 'go 1.23');
+export const GO_GOOSE = { files: { 'go.mod': GO_MOD, '.golangci.yml': lines('version: "2"') }, dirs: [] };
+export const GO_MIGRATE = { files: { 'go.mod': GO_MIGRATE_MOD }, dirs: [] };
+export const GO_PLAIN = { files: { 'go.mod': GO_PLAIN_MOD }, dirs: [] };
+export const GO_NOTE = "Its checks run the Go toolchain, so each job's worktree needs the Go version go.mod names (or a toolchain allowed to download it), network access the first time it downloads the modules, golangci-lint when the lint check is set, and any database the tests use reachable from it.";
+export const GO_STACK_LINES = ['Stack: Go (preset applied)', '  escalate to a human: **/migration/**', '  check vet: go vet ./...', '  check golangci-lint: golangci-lint run', '  check test: go test ./...'];
+export const GO_STEP = [
+  '  1. Review what the Go preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
+  '     ' + GO_NOTE,
 ];
