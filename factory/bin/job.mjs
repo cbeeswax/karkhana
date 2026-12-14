@@ -24,10 +24,12 @@ import {
   RESUME_STAGES,
   RISKS,
   SHA,
+  SHARE_REF,
   SURFACES,
   TERMINAL,
   TRANSCRIPT_ID,
   TYPES,
+  WORK_REF,
   acceptedPlan,
   addLesson,
   addNote,
@@ -115,6 +117,7 @@ import {
   isCodeDecision,
   isDependencyManifest,
   isInstanceName,
+  isJobId,
   isTicketId,
   jobAtlas,
   jobAtlasNote,
@@ -215,7 +218,9 @@ import {
   runnerLockState,
   runsByStage,
   scanDiff,
+  scanSecrets,
   setAtlasProse,
+  shareDecision,
   skippedCheckRows,
   sliceAfterMark,
   sloppyEntry,
@@ -229,6 +234,7 @@ import {
   summarizeTestOutput,
   summarizeUsage,
   teamConfigProblems,
+  teamRows,
   ticketId,
   ticketRef,
   trustedComment,
@@ -388,6 +394,59 @@ function takeClaim(issue) {
 /** Posts the release of a claim; a failure is not thrown, and the claim goes stale after team.claimHours. */
 function releaseClaim(issue, claim) {
   attempt(() => tracker.comment(issue, hostText(null, `**Factory** instance \`${claim.instance}\` releases this ticket.\n\n${releaseLine(claim.instance, claim.nonce)}`)));
+}
+
+// ---------------------------------------------------------------- shared job state (E6.2)
+
+/** Runs git with `input` on stdin; returns trimmed stdout, or throws with git's message. */
+function gitIn(args, input) {
+  return execFileSync('git', args, { cwd: ROOT, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+}
+
+/**
+ * With team.share on, publishes each job this command saved to origin (E6.2): the job folder as one commit under
+ * refs/factory/jobs/<id>, each file with the local roots blanked and none the secrets scan flags (shareDecision), and
+ * the job's branch under refs/factory/work/<id> while it exists, so another instance can list the job and adopt it.
+ * Never fails the command: a share that cannot be pushed is said and tried again at the job's next save.
+ */
+function shareSaved(since) {
+  if (!cfg.team?.share || !hasOrigin()) return;
+  const saved = listJobIds().filter((id) => isJobId(id) && (() => { try { return statSync(join(jobDir(id), 'job.json')).mtimeMs >= since; } catch { return false; } })());
+  if (!saved.length) return;
+  const instance = instanceName();
+  const push = [];
+  for (const id of saved) {
+    const job = JSON.parse(readFileSync(join(jobDir(id), 'job.json'), 'utf8'));
+    const roots = localRoots(job.worktree);
+    const entries = [];
+    for (const name of readdirSync(jobDir(id)).sort()) {
+      if (!statSync(join(jobDir(id), name)).isFile()) continue;
+      const text = blankRoots(readFileSync(join(jobDir(id), name), 'utf8'), roots);
+      if (!shareDecision(name, text, scanSecrets).share) continue;
+      entries.push(`100644 blob ${gitIn(['hash-object', '-w', '--stdin'], text)}\t${name}`);
+    }
+    const sharedBy = JSON.stringify({ instance, at: new Date().toISOString() }, null, 2);
+    entries.push(`100644 blob ${gitIn(['hash-object', '-w', '--stdin'], `${sharedBy}\n`)}\tshared.json`);
+    const tree = gitIn(['mktree'], `${entries.sort((a, b) => a.split('\t')[1].localeCompare(b.split('\t')[1])).join('\n')}\n`);
+    const commit = gitIn(['commit-tree', tree, '-m', `Factory job ${id} at ${job.stage}, shared by ${instance}`], '');
+    gitTry(['update-ref', `${SHARE_REF}${id}`, commit]);
+    push.push(`+${SHARE_REF}${id}:${SHARE_REF}${id}`);
+    if (gitTry(['rev-parse', '--verify', '--quiet', `refs/heads/${job.branch}`]).ok) push.push(`+refs/heads/${job.branch}:${WORK_REF}${id}`);
+    // A finished job's work ref goes: its branch is merged or dropped. A ref already gone is fine.
+    else if (TERMINAL.includes(job.stage)) gitTry(['push', '-q', 'origin', `:${WORK_REF}${id}`]);
+  }
+  const pushed = gitTry(['push', '-q', 'origin', ...push]);
+  if (!pushed.ok) say(`Could not share ${saved.join(', ')} with the team: ${pushed.err.split('\n')[0]}. The next save tries again.`);
+}
+
+/** Fetches every shared job record; returns `{ id, job, shared, ref }` for each, job and shared null when unreadable. */
+function sharedRecords() {
+  const fetched = gitTry(['fetch', '-q', '--prune', 'origin', `+${SHARE_REF}*:${SHARE_REF}*`]);
+  if (!fetched.ok) fail(`Could not fetch the team's jobs from origin: ${fetched.err.split('\n')[0]}`);
+  const refs = gitTry(['for-each-ref', '--format=%(refname)', SHARE_REF]).out.split('\n').filter(Boolean);
+  const read = (spec) => { const r = gitTry(['show', spec]); try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; } };
+  return refs.map((ref) => ref.slice(SHARE_REF.length)).filter(isJobId)
+    .map((id) => ({ id, ref: `${SHARE_REF}${id}`, job: read(`${SHARE_REF}${id}:job.json`), shared: read(`${SHARE_REF}${id}:shared.json`) }));
 }
 
 /** Every failure along the way is kept: this is the raw material the factory learns from. */
@@ -3723,6 +3782,59 @@ commands.learned = ({ _, flags }) => {
   fileLessonTickets(lessons);
 };
 
+// team: every job any instance shared, whoever started it, with its stage and who last moved it.
+commands.team = ({ flags }) => {
+  if (!hasOrigin()) fail('team reads the jobs shared on origin, and this checkout has no origin remote.');
+  const rows = teamRows(sharedRecords(), listJobIds());
+  if (flags.json) return say(JSON.stringify(rows, null, 2));
+  if (!rows.length) return say(`No job is shared yet. Each instance shares its jobs with team.share on.`);
+  for (const r of rows) say(`${String(r.stage ?? 'unreadable').padEnd(12)} ${r.id.padEnd(44)} ${String(r.instance ?? '?').padEnd(20)} ${r.updatedAt ?? ''}${r.here ? '  (here)' : ''}`);
+};
+
+/**
+ * adopt <job>: resumes here a job another instance shared (E6.2). Copies its record into factory/jobs, cuts its
+ * worktree from the shared work, and with team.claim takes over the ticket's claim, which needs --force while the
+ * other instance's claim is live. The job then moves as if it had started here.
+ */
+commands.adopt = ({ _, flags }) => {
+  const id = _[0];
+  if (!isJobId(id)) fail('adopt takes the id of a shared job, as team lists it.');
+  if (existsSync(join(jobDir(id), 'job.json'))) fail(`Job ${id} is already here.`);
+  if (!hasOrigin()) fail('adopt reads the jobs shared on origin, and this checkout has no origin remote.');
+  const record = sharedRecords().find((r) => r.id === id);
+  if (!record?.job) fail(`No job ${id} is shared on origin${record ? ' in a readable form' : ''}. Run: ${SELF} team`);
+  const job = record.job;
+  const me = instanceName();
+  let claim = null;
+  if (job.issue && cfg.team?.claim && tracker.enabled && !TERMINAL.includes(job.stage)) {
+    const read = attempt(() => tracker.comments(job.issue));
+    if (!read.ok) fail(`Could not read ticket ${ticketRef(job.issue)}'s comments to take its claim: ${read.err}`);
+    const holder = claimHolder(read.value, { now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
+    if (holder && holder.instance !== me && !flags.force) fail(`Ticket ${ticketRef(job.issue)} is claimed by the factory instance ${holder.instance}. If it has stopped, run adopt ${id} --force to take the job over.`);
+    if (holder) releaseClaim(job.issue, holder);
+    claim = takeClaim(job.issue);
+  }
+  const live = !TERMINAL.includes(job.stage);
+  if (live) {
+    const fetched = gitTry(['fetch', '-q', 'origin', `+${WORK_REF}${id}:refs/heads/${job.branch}`]);
+    if (!fetched.ok) fail(`Could not fetch the work of ${id}: ${fetched.err.split('\n')[0]}`);
+    job.worktree = resolve(ROOT, cfg.worktreeDir, id);
+    mkdirSync(resolve(ROOT, cfg.worktreeDir), { recursive: true });
+    const wt = gitTry(['worktree', 'add', job.worktree, job.branch]);
+    if (!wt.ok) fail(`Could not create the worktree for ${id}: ${wt.err}`);
+  } else job.worktree = null;
+  mkdirSync(jobDir(id), { recursive: true });
+  for (const name of gitTry(['ls-tree', '--name-only', record.ref]).out.split('\n')) {
+    if (!name || name === 'job.json' || name === 'shared.json' || !shareDecision(name, '', () => []).share) continue;
+    writeFileSync(join(jobDir(id), name), gitRaw(['show', `${record.ref}:${name}`]).out);
+  }
+  job.adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
+  if (claim) job.claim = claim;
+  else delete job.claim;
+  saveJob(job);
+  report(job, `Adopted job ${id} from ${job.adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
+};
+
 commands.help = () => say(`Factory job control. The only writer of factory/jobs/<id>/job.json.
 
   queue                                   What is running, what is waiting, what to start
@@ -3754,9 +3866,14 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   note add|update|verify|remove|list|show Research notes: facts from outside sources, with their source and when they were last verified
   prose set|remove                        Module prose: a purpose line and conventions for one atlas module, stamped with its file's hash
   stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it
+  team [--json]                           Every job any instance shared on origin (team.share), with its stage and who last moved it
+  adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
   status <job>                            One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes
   next <job> [--json] | status [job] | list`);
 
 const [cmd = 'help', ...rest] = process.argv.slice(2);
 if (!commands[cmd]) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
+// A job saved by this command is shared after it, once, whatever the command (team.share).
+const started = Date.now() - 1;
 try { commands[cmd](parseArgs(rest)); } catch (e) { fail(String(e.stderr || e.message).trim()); }
+if (cmd !== 'team') shareSaved(started);

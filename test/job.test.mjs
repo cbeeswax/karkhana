@@ -10154,6 +10154,49 @@ test('watch: a production error after a release becomes a ticket naming the job 
   } finally { r.cleanup(); }
 });
 
+test('team: a job one instance shares is listed by another, which can adopt it with its work, files and claim (#136)', () => {
+  const team = { tracker: { type: 'fake' }, team: { claim: true, share: true } };
+  const a = makeRepo(team);
+  const b = makeRepo(team);
+  try {
+    const origin = bareOrigin(a);
+    b.g('remote', 'add', 'origin', origin);
+    a.env.FACTORY_INSTANCE = 'alice-laptop';
+    b.env.FACTORY_INSTANCE = 'bob-desk';
+    fakeState(a, { ...FT1, tickets: FT1.tickets.map((x) => ({ ...x, comments: [], ...(x.id === 7 ? { body: `See ${a.root}/notes.md` } : {}) })) });
+    const id = createFrom7(a);
+    a.commit(id, 'a.txt', 'alice was here\n');
+    a.jobFile(id, 'gate-1-unit-tests.log', 'raw output\n');
+    a.jobFile(id, 'secret-note.md', `token ${['gh', 'p_'].join('')}${'a1B2'.repeat(9)}\n`);
+    assert.equal(a.job('block', id, '--reason', 'Alice is away').code, 0);
+    fakeState(b, fakeState(a));
+
+    const rows = JSON.parse(b.job('team', '--json').out);
+    assert.deepEqual(rows.map((r) => [r.id, r.stage, r.instance, r.here]), [[id, 'needs-human', 'alice-laptop', false]]);
+    const shown = b.job('team').out;
+    assert.ok(shown.startsWith(`needs-human  ${id}`), shown);
+
+    const refused = b.job('adopt', id);
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /Ticket #7 is claimed by the factory instance alice-laptop\. If it has stopped, run adopt \S+ --force/);
+    const adopted = b.job('adopt', id, '--force');
+    assert.equal(adopted.code, 0, adopted.out);
+    assert.match(adopted.out, /Adopted job \S+ from alice-laptop, on branch factory\//);
+    const s = b.state(id);
+    assert.deepEqual([s.stage, s.claim.instance, s.adoptedFrom.instance], ['needs-human', 'bob-desk', 'alice-laptop']);
+    assert.equal(readFileSync(join(s.worktree, 'a.txt'), 'utf8'), 'alice was here\n', "the adopted worktree holds the other instance's work");
+    assert.ok(s.worktree.startsWith(b.root));
+    const files = readdirSync(join(b.root, 'factory', 'jobs', id));
+    assert.ok(files.includes('issue.md') && !files.includes('gate-1-unit-tests.log') && !files.includes('secret-note.md') && !files.includes('shared.json'), files.join(', '));
+    assert.ok(readFileSync(join(b.root, 'factory', 'jobs', id, 'issue.md'), 'utf8').includes('See <root>/notes.md'), 'local paths never leave the machine');
+    const comments = fakeTicket(b, 7).comments.map((c) => c.body).join('\n');
+    assert.match(comments, /Factory-Release: alice-laptop [0-9a-f]{12}[\s\S]*Factory-Claim: bob-desk [0-9a-f]{12}/);
+    // Adopting saved the job here, so it is shared again, now by this instance.
+    assert.deepEqual(JSON.parse(b.job('team', '--json').out).map((r) => [r.instance, r.here]), [['bob-desk', true]]);
+    assert.match(b.job('adopt', id).out, /is already here/);
+  } finally { a.cleanup(); b.cleanup(); }
+});
+
 /** Adds a bare origin remote, so hasOrigin() holds while the code host stays as it is. Returns its folder. */
 function bareOrigin(r) {
   const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));

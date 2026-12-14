@@ -396,11 +396,16 @@ export {
 } from './core/release.mjs';
 export {
   DEFAULT_CLAIM_HOURS,
+  SHARE_REF,
+  WORK_REF,
   claimHolder,
   claimLine,
   isInstanceName,
+  isJobId,
   releaseLine,
+  shareDecision,
   teamConfigProblems,
+  teamRows,
 } from './core/team.mjs';
 export {
   gitlabPullView,

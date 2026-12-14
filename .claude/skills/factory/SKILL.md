@@ -77,6 +77,7 @@ The user's words after `/factory` are free-form. Map them to one of these:
 | `run` | Process everything in the queue (the loop below). |
 | `run 12` | Process only issue 12. |
 | a feature description | `job.mjs create --title "<short title>" --body "<their description>"`, then run that job. No GitHub issue needed. If that job ends as `split` with a `TRACKING:` hint, keep running `queue`: advance only its descendants (the jobs you created through `create --parent` for it or for one of its descendants; track them by the ids you created, since `queue`'s `running` entries carry only `id`, `stage`, `round`, `next`, `step` and `stalled`), following each one's `NEXT:`, and start only the `startNow` commands whose `--parent` is that job or a descendant. Stop when its hint reads `DONE:`, or when `queue` lists no descendant under `running` and no `startNow` command for one. What is left then waits on a person, on slots held by other jobs, or on a running job that names the same files (`heldBack`), and `/factory run` picks it up. |
+| `team` | `job.mjs team`: every job the team's instances shared (`team.share`), with its stage and who last moved it. `adopt <job>` resumes one here; only when the person asks, since `--force` takes over another person's claim. |
 | `status` or a question about a job | `job.mjs status [job]`, read the job's files, answer plainly. |
 | `approve 12` | `job.mjs approve-human 12`, then keep running that job. |
 | `grill 12`, or answers to a job's questions | Walk them through the open questions (see "When a job needs a human"). |

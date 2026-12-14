@@ -185,6 +185,7 @@ import {
   isDependencyManifest,
   isFlag,
   isInstanceName,
+  isJobId,
   jobAtlas,
   jobAtlasNote,
   jobFiles,
@@ -322,6 +323,7 @@ import {
   scoreEvalAttempt,
   selectLessons,
   setAtlasProse,
+  shareDecision,
   sharedPaths,
   signalAction,
   sizeBand,
@@ -353,6 +355,7 @@ import {
   surfacesFromPaths,
   suspectJobs,
   teamConfigProblems,
+  teamRows,
   touchedSections,
   unarchiveLesson,
   unbackedRunClaims,
@@ -11724,8 +11727,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the one of team claims (#135), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
-  assert.deepEqual(gaps.slice(-70, -61).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the two of team mode (#135, #136), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385).
+  assert.deepEqual(gaps.slice(-71, -62).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',
@@ -22580,10 +22583,29 @@ test('team: the earliest live claim holds a ticket, a release frees it, silence 
   assert.deepEqual([isInstanceName('bob-desk.2'), isInstanceName('bob desk'), isInstanceName(''), isInstanceName('x'.repeat(65))], [true, false, false, false]);
   assert.deepEqual(teamConfigProblems({}), []);
   assert.deepEqual(teamConfigProblems({ team: { claim: true, claimHours: 24, assignedOnly: false } }), []);
-  assert.deepEqual(teamConfigProblems({ team: [] }), ['team must be an object with claim, claimHours and assignedOnly.']);
+  assert.deepEqual(teamConfigProblems({ team: [] }), ['team must be an object with claim, claimHours, assignedOnly and share.']);
   assert.deepEqual(teamConfigProblems({ team: { claim: 'yes', claimHours: 0, owner: 'x' } }), [
     'team.claim must be true or false (it is "yes").',
     'team.claimHours must be a whole number of hours from 1 to 720 (it is 0).',
-    'team has an unknown key "owner"; it takes claim, claimHours and assignedOnly.',
+    'team has an unknown key "owner"; it takes claim, claimHours, assignedOnly and share.',
   ]);
+});
+
+test('team: which job files are shared, which ids a shared ref may name, and the team list order (#136)', () => {
+  const none = () => [];
+  assert.deepEqual(shareDecision('spec.md', 'text', none), { share: true });
+  assert.deepEqual(shareDecision('gate-1-unit.log', 'x', none), { share: false, reason: 'raw output stays on the machine that ran it' });
+  assert.deepEqual(shareDecision('job.json.tmp', 'x', none), { share: false, reason: 'raw output stays on the machine that ran it' });
+  assert.deepEqual(shareDecision('../x.md', 'x', none), { share: false, reason: 'not a plain file name' });
+  assert.deepEqual(shareDecision('.hidden', 'x', none), { share: false, reason: 'not a plain file name' });
+  assert.deepEqual(shareDecision('a.md', 'x', () => [{ rule: 'github-token' }, { rule: 'github-token' }]), { share: false, reason: 'the secrets scan flags it (github-token)' });
+  assert.deepEqual(['7-add-a', 'L12-x.r2', '../x', 'a/b', '', '-x', 'a..b'].map(isJobId), [true, true, false, false, false, false, false]);
+  const rows = teamRows([
+    { id: 'old', job: { stage: 'merged', updatedAt: '2026-12-14T09:00:00Z', title: 'Old', issue: 1 }, shared: { instance: 'a' } },
+    { id: 'b', job: { stage: 'build', updatedAt: '2026-12-14T08:00:00Z' }, shared: { instance: 'b' } },
+    { id: 'c', job: { stage: 'spec', updatedAt: '2026-12-14T10:00:00Z' }, shared: null },
+    { id: 'bad', job: null, shared: null },
+  ], ['b']);
+  assert.deepEqual(rows.map((r) => [r.id, r.stage, r.instance, r.here]), [['c', 'spec', null, false], ['b', 'build', 'b', true], ['bad', null, null, false], ['old', 'merged', 'a', false]]);
+  assert.deepEqual(teamConfigProblems({ team: { share: 1 } }), ['team.share must be true or false (it is 1).']);
 });

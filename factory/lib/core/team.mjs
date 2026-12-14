@@ -12,19 +12,19 @@ const RELEASE = /^Factory-Release: (\S+) (\S+)$/;
 const INSTANCE = /^[A-Za-z0-9._-]{1,64}$/;
 export const DEFAULT_CLAIM_HOURS = 72;
 
-/** What is wrong with the `team` block: claim and assignedOnly are booleans, claimHours a whole number from 1 to 720. */
+/** What is wrong with the `team` block: claim, assignedOnly and share are booleans, claimHours a whole number from 1 to 720. */
 export function teamConfigProblems(cfg) {
   const team = isPlain(cfg) ? cfg.team : undefined;
   if (team === undefined) return [];
-  if (!isPlain(team)) return ['team must be an object with claim, claimHours and assignedOnly.'];
+  if (!isPlain(team)) return ['team must be an object with claim, claimHours, assignedOnly and share.'];
   const problems = [];
-  for (const key of ['claim', 'assignedOnly']) {
+  for (const key of ['claim', 'assignedOnly', 'share']) {
     if (team[key] !== undefined && typeof team[key] !== 'boolean') problems.push(`team.${key} must be true or false (it is ${JSON.stringify(team[key])}).`);
   }
   if (team.claimHours !== undefined && !(Number.isInteger(team.claimHours) && team.claimHours >= 1 && team.claimHours <= 720)) {
     problems.push(`team.claimHours must be a whole number of hours from 1 to 720 (it is ${JSON.stringify(team.claimHours)}).`);
   }
-  for (const key of Object.keys(team)) if (!['claim', 'claimHours', 'assignedOnly'].includes(key)) problems.push(`team has an unknown key ${JSON.stringify(key)}; it takes claim, claimHours and assignedOnly.`);
+  for (const key of Object.keys(team)) if (!['claim', 'claimHours', 'assignedOnly', 'share'].includes(key)) problems.push(`team has an unknown key ${JSON.stringify(key)}; it takes claim, claimHours, assignedOnly and share.`);
   return problems;
 }
 
@@ -56,4 +56,46 @@ export function claimHolder(comments, { now, claimHours = DEFAULT_CLAIM_HOURS } 
   const newest = Math.max(...list.map((c) => Date.parse(c.createdAt)).filter(Number.isFinite));
   if (Number.isFinite(newest) && Number.isFinite(now) && now - newest > claimHours * 3_600_000) return null;
   return live[0];
+}
+
+// ---------------------------------------------------------------- shared job state (E6.2)
+
+// Where a shared job lives on the remote: its folder as one commit, and its branch's work.
+export const SHARE_REF = 'refs/factory/jobs/';
+export const WORK_REF = 'refs/factory/work/';
+// A job id as job.mjs makes them: the only names a shared ref may carry, so a ref name can never climb out of jobs/.
+const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+export const isJobId = (s) => typeof s === 'string' && JOB_ID.test(s) && !s.includes('..');
+
+/**
+ * Whether one file of a job folder is shared, given its text with the local roots already blanked: logs (the gate's
+ * raw check output) and temporary files never are, nor is a file the secrets scan flags, nor a name that is not a
+ * plain file name. Returns `{ share: true }` or `{ share: false, reason }`.
+ */
+export function shareDecision(name, text, scan) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return { share: false, reason: 'not a plain file name' };
+  if (/\.(log|tmp)$/.test(name)) return { share: false, reason: 'raw output stays on the machine that ran it' };
+  const hits = scan(text);
+  if (hits.length) return { share: false, reason: `the secrets scan flags it (${[...new Set(hits.map((h) => h.rule))].join(', ')})` };
+  return { share: true };
+}
+
+/**
+ * The team's jobs, one row each, from the shared records (`{ id, job, shared }`, `shared` being who shared it and
+ * when) and this checkout's own job ids: running ones first, then by last update, newest first. A record whose job.json
+ * cannot be read is listed with a null stage, so a bad record is seen rather than hidden.
+ */
+export function teamRows(records, localIds) {
+  const local = new Set(localIds);
+  const rows = records.map(({ id, job, shared }) => ({
+    id,
+    stage: typeof job?.stage === 'string' ? job.stage : null,
+    title: typeof job?.title === 'string' ? job.title : null,
+    issue: job?.issue ?? null,
+    instance: typeof shared?.instance === 'string' ? shared.instance : null,
+    updatedAt: typeof job?.updatedAt === 'string' ? job.updatedAt : null,
+    here: local.has(id),
+  }));
+  const done = (r) => ['merged', 'rejected', 'split'].includes(r.stage);
+  return rows.sort((a, b) => Number(done(a)) - Number(done(b)) || String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')) || a.id.localeCompare(b.id));
 }
