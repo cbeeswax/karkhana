@@ -1022,6 +1022,7 @@ function plannerQueue(choice, jobs, idle) {
   const problems = [...runs.unreadable.map(unreadableRun), ...choice.problems];
   const facts = { planner: choice.planner, trackerOn: tracker.enabled, idle, forced: false, run: runs.open?.id ?? null, last: runs.last };
   let d = decidePlanner(facts);
+  let pick = null;
   if (d.action === 'offer') {
     let tickets;
     try {
@@ -1029,12 +1030,13 @@ function plannerQueue(choice, jobs, idle) {
     } catch (e) {
       return { key: { warning: `Could not read open issues: ${trackerError(e)}` }, problems };
     }
-    const { pick, candidates } = plannerFacts(choice.planner, jobs, tickets);
-    d = decidePlanner({ ...facts, pick, key: candidates.key });
-    if (d.action === 'pick-open') return { key: { pick: { job: pick.job, issue: pick.issue, summary: pick.summary } }, problems };
+    const read = plannerFacts(choice.planner, jobs, tickets);
+    pick = read.pick;
+    d = decidePlanner({ ...facts, pick, key: read.candidates.key });
   }
   const keys = {
     'run-open': () => ({ run: runs.open.id, next: plannerHandoff(runs.open.id) }),
+    'pick-open': () => ({ pick: { job: pick.job, issue: pick.issue, summary: pick.summary } }),
     unchanged: () => ({ unchanged: runs.last.id }),
     'none-eligible': () => ({ eligible: 0 }),
     offer: () => ({ offer: `${SELF} plan` }),
