@@ -11645,3 +11645,89 @@ test('budget: a job over its cap waits for a human at its next hand-out, approva
     assert.match(refused.out, /The day budget of this checkout is spent: ~\$5\.20 of \$5\.00/);
   } finally { r.cleanup(); }
 });
+
+// Function contracts (#446): the gate's contract check end to end. The spec's one criterion is AC1.
+const SUM_BARE = 'export function sum(a, b) {\n  return a + b;\n}\n';
+const sumWith = (tag) => `/**\n * Adds two numbers.\n * Requires: a and b are finite numbers.\n * Ensures (${tag}): returns a + b.\n */\n${SUM_BARE}`;
+const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
+const SUM_MISSING_ROW = '- BLOCKING `contract-missing` in src/sum.mjs:1: function sum has no /** */ doc block';
+
+/** Commits `text` as src/sum.mjs in job `id`'s worktree, making the folder first. */
+function commitSum(r, id, text) {
+  mkdirSync(join(r.state(id).worktree, 'src'), { recursive: true });
+  r.commit(id, 'src/sum.mjs', text);
+}
+
+test('contracts: the gate fails an uncontracted export, then an unknown tag, then passes a contracted one (#446 AC13)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Add sum');
+    specDone(r, id);
+    commitSum(r, id, SUM_BARE);
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    let gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.split('## Must fix\n\n')[1].split('\n\n')[0].split('\n').includes(`- ${CONTRACT_PROBLEM}`), gate);
+    assert.ok(gate.includes(`## Function contracts\n\nMode \`public\`: 1 exported declaration checked in changed JavaScript and TypeScript files.\n\n${SUM_MISSING_ROW}`), gate);
+    assert.ok(gate.indexOf('## Acceptance criteria evidence') < gate.indexOf('## Function contracts'));
+    assert.equal(r.state(id).stage, 'build');
+    assert.ok(jobText(r, id, 'brief-builder.md').includes("## Function contracts\n\nThis project's `contracts` setting is `public`."));
+
+    commitSum(r, id, sumWith('AC7'));
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('- BLOCKING `contract-unknown-criterion` in src/sum.mjs:4: AC7 is not a criterion of spec.md'), gate);
+    assert.ok(!gate.includes('contract-missing'), gate);
+
+    commitSum(r, id, sumWith('AC-1'));
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    assert.ok(jobText(r, id, 'gate-1.md').includes('## Function contracts\n\nMode `public`: 1 exported declaration checked in changed JavaScript and TypeScript files.\n\nNo findings.'));
+  } finally { r.cleanup(); }
+});
+
+test('contracts: "off" turns the gate check and every brief section off, and only main\'s value counts (#446 AC14)', () => {
+  const off = makeRepo({ contracts: 'off' });
+  try {
+    const id = toBuild(off, 'Add sum');
+    specDone(off, id);
+    commitSum(off, id, SUM_BARE);
+    assert.match(off.job('gate', id).out, /Gate PASSED/);
+    assert.ok(!jobText(off, id, 'gate-1.md').includes('## Function contracts'));
+    for (const brief of ['brief-builder.md', 'brief-spec.md', 'brief-reviewers.md', 'brief.md']) assert.ok(!jobText(off, id, brief).includes('## Function contracts'), brief);
+  } finally { off.cleanup(); }
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Add sum');
+    specDone(r, id);
+    const config = JSON.parse(readFileSync(join(r.root, 'factory', 'factory.config.json'), 'utf8'));
+    r.commit(id, 'factory/factory.config.json', JSON.stringify({ ...config, contracts: 'off' }));
+    commitSum(r, id, SUM_BARE);
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    assert.ok(jobText(r, id, 'gate-1.md').includes(SUM_MISSING_ROW));
+  } finally { r.cleanup(); }
+});
+
+test('contracts: the same contract finding twice in a row goes to a human (#446 AC15)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Add sum');
+    specDone(r, id);
+    commitSum(r, id, SUM_BARE);
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    assert.match(r.job('gate', id).out, /Gate FAILED the same way twice: not converging\./);
+    const s = r.state(id);
+    assert.equal(s.stage, 'needs-human');
+    assert.ok(s.blockedReason.includes('scan main contract-missing src/sum.mjs'), s.blockedReason);
+  } finally { r.cleanup(); }
+});
+
+test('contracts: an invalid contracts value stops every job.mjs command (#446 AC2)', () => {
+  const r = makeRepo();
+  try {
+    const path = join(r.root, 'factory', 'factory.config.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), contracts: 'strict' }));
+    for (const command of [['status'], ['list']]) {
+      const out = r.job(...command);
+      assert.deepEqual([out.code, out.out.trim()], [1, 'ERROR: contracts must be one of: off, public, all (it is "strict").'], command.join(' '));
+    }
+  } finally { r.cleanup(); }
+});

@@ -18,6 +18,7 @@ import {
   checkBuildNote,
   checkReview,
   citationBlobPaths,
+  contractFindings,
   contradictedCitations,
   decideApproval,
   decideApprover,
@@ -156,6 +157,11 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     const scanCfg = fixture.slop === undefined ? cfg : mergeConfig(cfg, { slop: fixture.slop });
     const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files });
     for (const f of scan.findings) signals.push({ probe: 'gate', outcome: isFlag(f) ? 'flag' : 'block', rule: f.rule });
+    // Function contracts (#446): the gate reads the changed files' text, so only a fixture with blobs can be judged.
+    if (fixture.blobs !== null && typeof fixture.blobs === 'object') {
+      const criteria = Array.isArray(fixture.criteria) ? new Set(fixture.criteria) : null;
+      for (const f of contractFindings({ diff: fixture.diff, sources: fixture.blobs, criteria, cfg: scanCfg }).findings) signals.push({ probe: 'gate', outcome: 'block', rule: f.rule });
+    }
     // Spending caps (#149): a job over its cap waits for a human before its next agent stage.
     if (fixture.budget && budgetHold(fixture.budget.job, mergeConfig(cfg, { budget: fixture.budget.caps }))) signals.push({ probe: 'budget', outcome: 'human', rule: 'budget-cap' });
     const rows = fixture.nameStatus.split(/\r?\n/).filter(Boolean);

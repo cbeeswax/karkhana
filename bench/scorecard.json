@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 435, "planted": 243, "clean": 192 },
-  "detection": { "detected": 241, "planted": 243, "rate": 0.992 },
-  "falsePositives": { "fired": 0, "clean": 192, "rate": 0 },
+  "cases": { "total": 442, "planted": 246, "clean": 196 },
+  "detection": { "detected": 244, "planted": 246, "rate": 0.992 },
+  "falsePositives": { "fired": 0, "clean": 196, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -49,6 +49,7 @@
     "unasked-question": { "planted": 6, "detected": 6, "clean": 6, "fired": 0 },
     "unattributed-commit": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
     "unchecked-sections": { "planted": 4, "detected": 4, "clean": 2, "fired": 0 },
+    "uncontracted-function": { "planted": 3, "detected": 3, "clean": 4, "fired": 0 },
     "undecided-table": { "planted": 6, "detected": 6, "clean": 4, "fired": 0 },
     "undocumented-change": { "planted": 5, "detected": 5, "clean": 3, "fired": 0 },
     "unlocked-dependency": { "planted": 3, "detected": 3, "clean": 1, "fired": 0 },
@@ -61,13 +62,13 @@
   },
   "costs": {
     "brief": {
-      "approver": { "bytes": 3522, "lines": 56 },
-      "builder": { "bytes": 1628, "lines": 31 },
+      "approver": { "bytes": 3922, "lines": 60 },
+      "builder": { "bytes": 2028, "lines": 35 },
       "design": { "bytes": 1479, "lines": 30 },
       "grill": { "bytes": 2728, "lines": 35 },
       "intake": { "bytes": 1234, "lines": 24 },
-      "reviewers": { "bytes": 1404, "lines": 25 },
-      "spec": { "bytes": 2904, "lines": 41 }
+      "reviewers": { "bytes": 1804, "lines": 29 },
+      "spec": { "bytes": 3304, "lines": 45 }
     },
     "round2Review": { "toldToRead": 148, "round2Delta": 148, "wholeDiff": 2585 },
     "round2Grill": { "items": 3, "listed": 3, "bytes": 3676, "round1Bytes": 2728 },
@@ -435,6 +436,13 @@
     "unchecked-sections/no-table-clear": "detected",
     "unchecked-sections/placeholder-row": "detected",
     "unchecked-sections/spec-run-no-table": "detected",
+    "uncontracted-function/clean-accessor-in-contracted-class": "ok",
+    "uncontracted-function/clean-contracted": "ok",
+    "uncontracted-function/clean-one-line-helper": "ok",
+    "uncontracted-function/clean-untouched-neighbour": "ok",
+    "uncontracted-function/missing-block": "detected",
+    "uncontracted-function/throws-only": "detected",
+    "uncontracted-function/unknown-criterion": "detected",
     "undecided-table/bare-does-not-apply": "detected",
     "undecided-table/clean-cited": "ok",
     "undecided-table/clean-does-not-apply": "ok",

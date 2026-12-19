@@ -73,6 +73,9 @@ import {
   computeStats,
   contextPack,
   contextPackNote,
+  contractFindings,
+  contractSourcePaths,
+  contractsConfigProblems,
   contradictedCitations,
   coordinatorConfigProblems,
   countedSpecRounds,
@@ -215,6 +218,7 @@ import {
   renderCheckOutput,
   renderCheckPace,
   renderCodeDecision,
+  renderContracts,
   renderEvidence,
   renderFindings,
   renderLessons,
@@ -250,6 +254,7 @@ import {
   slugify,
   sourceKeyOf,
   specCheckRecord,
+  specCriteria,
   specTestPaths,
   splitTime,
   stageDurations,
@@ -313,6 +318,8 @@ import { HostError, attempt, openCodeHost, openTracker } from '../lib/hosts.mjs'
 
 const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';
+// The gate's problem line when a function-contract finding blocks (#446).
+const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
 
 /** `{ _, flags, repeated }`: the words, each flag's last value (true when bare), and every flag occurrence as a `[flag, value]` pair in command-line order. */
 function parseArgs(argv) {
@@ -336,7 +343,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -1966,7 +1973,7 @@ function branchView(job) {
   return { diff, nameStatus, tracked };
 }
 
-/** checkBuildNote over spec.md and build-<job.round>.md in the job folder, with view's diff and tracked files. Writes nothing. */
+/** checkBuildNote over spec.md and build-<job.round>.md in the job folder, with view's diff and tracked files, and spec.md's text (null when missing). Writes nothing. */
 function noteEvidence(job, { diff, tracked }) {
   const dir = jobDir(job.id);
   const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
@@ -1974,7 +1981,7 @@ function noteEvidence(job, { diff, tracked }) {
   const spec = read('spec.md');
   const noteText = read(note);
   const evidence = checkBuildNote({ spec, note: noteText, files: tracked, round: job.round, diff }, cfg);
-  return { note, noteText, specProblem: checkSpecCriteria(spec), evidence };
+  return { note, noteText, spec, specProblem: checkSpecCriteria(spec), evidence };
 }
 
 /** Has the job a record of where its attribution check starts? A job from before the check has none. */
@@ -2015,6 +2022,7 @@ const attributionFailed = (a) => [...a.missing, ...a.foreign, ...a.badStage];
  * at the gated commit, or [] when the gate stopped before its checks.
  * It also checks the commits the job added for this job's trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.
  * For a bug job that reaches its checks it also runs the regression check (regressionPlan, decideRegressionTest) and returns record.regression.
+ * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  */
 function runGate(job, file, title, { intro = '', base, sections: first = [] } = {}) {
   const wt = job.worktree;
@@ -2053,10 +2061,21 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     sections.push(`## Pull request description\n\nRequired headings, in this order: ${PR_SECTIONS.join(', ')}.\n\n${prProblems.map((p) => `- ${p}`).join('\n')}`);
   }
 
-  const { note, noteText, specProblem, evidence } = noteEvidence(job, { diff, tracked });
+  const { note, noteText, spec, specProblem, evidence } = noteEvidence(job, { diff, tracked });
   sections.push(renderEvidence(evidence, job.round));
   if (specProblem) problems.push(specProblem.message);
   else if (evidence.problems.length) problems.push(`The build note (${note} in ${dir}) does not prove every acceptance criterion. Fix what is listed under "Acceptance criteria evidence".`);
+
+  // Function contracts (#446), under main's config only: tags are judged only against a spec whose criteria could be read.
+  const contracts = contractFindings({
+    diff,
+    sources: citedBlobs(gated, contractSourcePaths(diff, cfg), wt),
+    criteria: specProblem ? null : new Set(specCriteria(spec).keys()),
+    cfg,
+  });
+  const contractSection = renderContracts(contracts);
+  if (contractSection) sections.push(contractSection);
+  if (contracts.findings.some(isBlocking)) problems.push(CONTRACT_PROBLEM);
 
   let checks = { results: [], pass: true, none: false };
   let ownChecks = { results: [], pass: true };
@@ -2157,7 +2176,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const failure = {
     roots: [wt, ROOT, tmpdir()], dirty: dirty ? dirty.split(/\r?\n/) : [], noCommits: !ahead, conflict: mt.code === 1 ? { base: baseSha, files: [] } : null,
     prProblems: pr === null ? ['pr.md is missing'] : prProblems, evidence: evidence.problems,
-    findings: [...scan.findings.map((f) => ({ ...f, set: 'main' })), ...ownFindings.map((f) => ({ ...f, set: 'job' }))],
+    findings: [...scan.findings.map((f) => ({ ...f, set: 'main' })), ...contracts.findings.map((f) => ({ ...f, set: 'main' })), ...ownFindings.map((f) => ({ ...f, set: 'job' }))],
     jobConfigError: ownError || null, checks: [...checks.results, ...ownChecks.results], attribution: unattributed.map((c) => c.sha),
     regression: regression ? { rule: regression.decision.rule, files: regression.files } : null,
   };

@@ -263,6 +263,7 @@ export {
   renderBrief,
   renderBriefs,
   renderLessons,
+  specCriteria,
   validatePrDescription,
 } from './core/text.mjs';
 export {
