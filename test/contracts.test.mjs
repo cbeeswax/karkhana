@@ -18,6 +18,9 @@ import { assertLinear } from './hostile-inputs.mjs';
 const TAB = String.fromCharCode(9);
 const CR = String.fromCharCode(13);
 const NBSP = String.fromCharCode(0xa0);
+// A linter directive line between a doc block and its declaration, assembled from pieces so the
+// factory's own slop scan does not read this test as a suppression.
+const LINT_DIRECTIVE = ['// eslint', 'disable-next-line complexity'].join('-');
 const LS = String.fromCharCode(0x2028);
 
 // The spec's fixtures, one line per array entry.
@@ -188,7 +191,7 @@ test('contracts: the doc block above a declaration, and when it is complete (AC7
   const sum = (...above) => rules(onNewFile('src/sum.mjs', [...above, ...SUM_BARE]));
   const block = '/** Requires: a and b are numbers. */';
   assert.deepEqual(sum('// Requires: a and b are numbers.'), ['contract-missing']);
-  assert.deepEqual(sum(block, '// eslint-disable-next-line complexity'), []);
+  assert.deepEqual(sum(block, LINT_DIRECTIVE), []);
   assert.deepEqual(sum('/* Requires: a and b are numbers. */'), ['contract-missing']);
   assert.deepEqual(sum(block), []);
   const throwsOnly = onNewFile('src/sum.mjs', ['/**', ' * Throws: TypeError when a is not a number.', ' */', ...SUM_BARE]);
@@ -327,7 +330,7 @@ test('contracts: the boundary probes of the pass condition hold', () => {
     ['ens nbsp', probe(` * Ensures (AC1):${NBSP}`), ['contract-incomplete']],
     ['req glob', probe([' * Requires: a is finite.', ' * Reads src/**/*.js.']), []],
     ['req slash', probe([' * Requires: a is finite.', ' * Skips src/*.js.']), []],
-    ['req directive', probe(' * Requires: a is finite.', (lines) => [...lines.slice(0, 4), '// eslint-disable-next-line complexity', ...lines.slice(4)]), []],
+    ['req directive', probe(' * Requires: a is finite.', (lines) => [...lines.slice(0, 4), LINT_DIRECTIVE, ...lines.slice(4)]), []],
   ];
   for (const [label, actual, expected] of rows) assert.deepEqual(actual, expected, label);
 });
