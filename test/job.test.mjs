@@ -11684,7 +11684,7 @@ test('contracts: the gate fails an uncontracted export, then an unknown tag, the
   } finally { r.cleanup(); }
 });
 
-test('contracts: "off" turns the gate check and every brief section off, and only main\'s value counts (#446 AC14)', () => {
+test('contracts: off turns the gate check and every brief section off, and a branch cannot turn it off (#446 AC14)', () => {
   const off = makeRepo({ contracts: 'off' });
   try {
     const id = toBuild(off, 'Add sum');

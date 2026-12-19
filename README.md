@@ -14,7 +14,7 @@ An agentic software factory: tickets go in, and reviewed pull requests come out.
 
 ![Work from GitHub issues, Sentry errors, inbox notes or any command goes through intake, spec, build, GATE, reviews, approve and ship. The spec check sends gaps back to spec; fails from GATE and reviews go back to the builder. A human can reject at intake, answers questions and approves the plan at the spec check, and approves at approve when risk, protected paths or a spot-check say so.](docs/images/factory-line.png)
 
-Design and the spec check run only when a job's plan needs them. The full flowchart, with every stop for a person, is in [How it works](docs/how-it-works.md).
+Design and the spec check run only when a job's plan needs them; the full flowchart is in [How it works](docs/how-it-works.md).
 
 - **Intake** reads the issue against the codebase, decides whether it is worth building, rates the risk and picks the job's plan; a request that is too big is split into tickets. [More](docs/how-it-works.md#what-it-does)
 - **Design, spec and spec check** work out how the change fits, write testable acceptance criteria, and grill the spec for gaps before any code is written. [More](docs/how-it-works.md#what-it-does)
@@ -55,7 +55,7 @@ Then:
 
 1. Set `checks` in `factory/factory.config.json` to the commands that prove a build is good ([Checks](docs/configuration.md#checks)). A project a [stack preset](docs/configuration.md#stack-presets) recognises starts with them filled: review them instead.
 2. Commit the new files.
-3. Add the `factory` label to an issue. Only labelled issues are ever picked up, unless you turn on the backlog planner (`planner.enabled`), which labels one eligible issue at a time.
+3. Add the `factory` label to an issue. Only labelled issues are picked up, unless you turn on the backlog planner (`planner.enabled`), which labels one eligible issue at a time.
 4. Start Claude Code or GitHub Copilot in the project and type `/factory run`.
 
 ## Safe by default
