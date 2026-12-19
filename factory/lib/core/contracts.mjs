@@ -6,7 +6,7 @@ import { LINE_BREAKERS } from './base.mjs';
 import { DEFAULT_CONFIG, contractsMode } from './config.mjs';
 import { parseDiff } from './gate.mjs';
 import { isPlain, matchesAny } from './paths.mjs';
-import { SOURCE_EXTENSIONS } from './spec-checks.mjs';
+import { SOURCE_EXTENSIONS, stringList } from './spec-checks.mjs';
 
 // Type declarations hold no code, so they never need a contract.
 const DECLARATION_FILES = ['.d.ts', '.d.mts', '.d.cts'];
@@ -26,13 +26,10 @@ const ARROW_AFTER_PARAMS = /^\([^()]*\) *(?::[^=;]*)?=>/;
 const ARROW_AFTER_CLOSE = /^\) *(?::[^=;]*)?=>/;
 const TAG_ID = /^AC-?\d+[A-Za-z]?$/i;
 
-/** A plain object's string-only list at `key`: anything else reads as empty, so matchesAny never meets a non-string. */
-const strings = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []);
-
 /** The globs that take a path out of both checks: test files, generated files and ignored paths. */
 function excludedGlobs(cfg) {
   const slop = isPlain(cfg.slop) ? cfg.slop : {};
-  return [...strings(slop.testPaths), ...strings(slop.generated), ...strings(slop.ignorePaths)];
+  return [...stringList(slop.testPaths), ...stringList(slop.generated), ...stringList(slop.ignorePaths)];
 }
 
 /** A config the checks can read: anything but a plain object reads as DEFAULT_CONFIG. */
@@ -303,7 +300,7 @@ export function renderContracts(result) {
   const checked = Number.isInteger(result.checked) && result.checked >= 0 ? result.checked : 0;
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}:${f.line}: ${f.detail}`));
-  const skipped = strings(result.skipped);
+  const skipped = stringList(result.skipped);
   const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} exported declaration${checked === 1 ? '' : 's'} checked in changed JavaScript and TypeScript files.`, ''];
   lines.push(rows.length ? rows.join('\n') : 'No findings.');
   if (skipped.length) lines.push('', oneLine(`Not read, so not checked: ${skipped.join(', ')}`));
