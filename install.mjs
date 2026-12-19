@@ -29,6 +29,8 @@ const done = [];
 const copy = (rel) => { cpSync(join(src, rel), join(target, rel), { recursive: true }); done.push(rel); };
 
 copy('.claude/skills/factory');
+// The factory's own rules skill goes with it, whatever --no-skills says: that flag governs third-party skills only.
+copy('.claude/skills/function-contracts');
 mkdirSync(join(target, '.claude/agents'), { recursive: true });
 for (const f of readdirSync(join(src, '.claude/agents')).filter((n) => n.startsWith('factory-'))) copy(`.claude/agents/${f}`);
 mkdirSync(join(target, '.github/agents'), { recursive: true });

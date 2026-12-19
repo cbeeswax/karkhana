@@ -853,7 +853,11 @@ function skillsNamedIn(text) {
 }
 
 test('skills: every skill an agent or a playbook names is installed by the factory, or declared optional', () => {
-  const provided = new Set([...cfg.skills.sources.flatMap((s) => s.skills), ...cfg.skills.optional]);
+  // The factory's own skills (each a folder under .claude/skills, copied by install.mjs) count as installed too (#446).
+  const ownSkills = readdirSync(new URL('../.claude/skills/', import.meta.url), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  assert.ok(ownSkills.includes('function-contracts'), 'the function-contracts skill is one of the factory\'s own');
+  const provided = new Set([...cfg.skills.sources.flatMap((s) => s.skills), ...cfg.skills.optional, ...ownSkills]);
+  assert.ok(!provided.has('no-such-skill'), 'a name that is no skill still counts as unknown');
   const notSkills = new Set(['agent-skills']);
   const agentsDir = new URL('../.claude/agents/', import.meta.url);
   const named = [];
@@ -8059,7 +8063,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick', 'contracts', 'contractFindings'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -8362,7 +8366,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-13, -3), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-15, -5), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -9786,6 +9790,8 @@ test('charter: the brief does not change when there is no charter', () => {
     '- **Kind of job:** feature', '- **Risk:** low | **Cost of reversing the design:** low | **Touches:** logic', '- **Pipeline:** build → gate', '',
     '## How to approach this kind of job', '', 'Build it small.', '',
     '## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', '- **builder:** `tdd`', '',
+    '## Function contracts', '',
+    "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", '',
     '## Lessons from earlier jobs', '',
     'Each of these is a mistake this factory already made on this codebase. Do not repeat it. Read the ones for your stage and the ones for everyone.', '',
     '**Builder**', '- Read the base first. (this has gone wrong 2 times) [L1]', '',
@@ -10081,18 +10087,19 @@ test('charter: an empty or turned-off charter leaves the brief as it is', () => 
 });
 
 test('charter: the brief lists the charter files before the lessons', () => {
-  const section = `## Product charter\n\n${CHARTER_PARAGRAPH}\n\n- \`PRODUCT.md\`\n- \`docs/adr/0001-x.md\`\n\n## Lessons from earlier jobs`;
+  const list = `## Product charter\n\n${CHARTER_PARAGRAPH}\n\n- \`PRODUCT.md\`\n- \`docs/adr/0001-x.md\``;
+  const section = `${list}\n\n## Lessons from earlier jobs`;
   const withPlan = renderBrief(briefJob, [briefLesson], cfg, ['PRODUCT.md', 'docs/adr/0001-x.md']);
-  assert.ok(withPlan.includes(`- **builder:** \`tdd\`\n\n${section}`), withPlan);
+  assert.ok(withPlan.includes(`- **builder:** \`tdd\`\n\n${list}\n\n## Function contracts`), withPlan);
   assert.ok(renderBrief(bareJob, [], cfg, ['PRODUCT.md', 'docs/adr/0001-x.md']).includes(`This job has not been through intake yet.\n\n${section}`));
   const paths = (n) => Array.from({ length: n }, (_, i) => `docs/adr/${i}.md`);
-  const body = (n) => renderBrief(briefJob, [], cfg, paths(n)).split('## Product charter\n\n')[1].split('\n\n## Lessons')[0].split('\n');
+  const body = (n) => renderBrief(briefJob, [], cfg, paths(n)).split('## Product charter\n\n')[1].split('\n\n## Function contracts')[0].split('\n');
   assert.deepEqual(body(23).slice(2), [...paths(20).map((p) => `- \`${p}\``), '- and 3 more']);
   assert.deepEqual(body(20).slice(2), paths(20).map((p) => `- \`${p}\``));
 });
 
 test('charter: when the base could not be read the brief names the globs to read', () => {
-  const unread = (c) => renderBrief(briefJob, [], c, null).split('## Product charter\n\n')[1].split('\n\n## Lessons')[0];
+  const unread = (c) => renderBrief(briefJob, [], c, null).split('## Product charter\n\n')[1].split('\n\n## Function contracts')[0];
   assert.equal(unread(cfg), 'The factory could not list the charter files on the base branch. If any of these exist at the repository root, read them yourself and treat them as binding: `PRODUCT.md`, `DESIGN.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `CONTEXT.md`, `docs/adr/**`.');
   assert.match(unread(mergeConfig(cfg, { charter: ['VISION.md'] })), /treat them as binding: `VISION.md`\.$/);
 });
@@ -10311,8 +10318,10 @@ test('role brief: no role, or null, gives the full brief', () => {
 
 test('role brief: it names its reader and keeps the facts, the approach and the charter', () => {
   const charter = ['PRODUCT.md'];
-  const full = renderBrief(briefJob, [briefLesson], cfg, charter);
+  const withContracts = renderBrief(briefJob, [briefLesson], cfg, charter);
   for (const role of BRIEF_ROLES) {
+    // Only the spec, builder and reviewers briefs carry the function contracts section (#446 AC16).
+    const full = ['intake', 'design', 'grill'].includes(role) ? withContracts.replace(/## Function contracts\n\n[^\n]*\n\n/, '') : withContracts;
     const mine = renderBrief(briefJob, [briefLesson], cfg, charter, role);
     assert.deepEqual(mine.split('\n').slice(0, 6), [...full.split('\n').slice(0, 4), `This copy is for the ${ROLE_LABEL[role]}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.`, '']);
     assert.equal(between(mine, '- **Kind of job:**', '## Lessons'), between(full, '- **Kind of job:**', '## Lessons').replace(/## Skills that fit this job[\s\S]*?\n\n(?=## Product charter)/, role === 'builder' ? '$&' : ''));
@@ -14786,18 +14795,18 @@ const orderBrief = (lessons, role, earlier = null, scope = null) => renderBrief(
 const PER_ROUND = /^## (Earlier spec check items|Spec changes since round|Read the whole spec)/m;
 
 test('brief order: each brief lists its sections in the stable-first order, and each role keeps its own set (#281 AC1)', () => {
-  const [approach, skills, charter, lessons, waiting, earlier, scope] = [
-    '## How to approach this kind of job', '## Skills that fit this job', '## Product charter', '## Lessons from earlier jobs',
+  const [approach, skills, charter, contracts, lessons, waiting, earlier, scope] = [
+    '## How to approach this kind of job', '## Skills that fit this job', '## Product charter', '## Function contracts', '## Lessons from earlier jobs',
     '## Lessons waiting for a check', '## Earlier spec check items', '## Spec changes since round 1',
   ];
   const expected = {
-    null: [approach, skills, charter, lessons, waiting, earlier, scope],
+    null: [approach, skills, charter, contracts, lessons, waiting, earlier, scope],
     intake: [approach, charter, lessons],
     design: [approach, charter, lessons],
-    spec: [approach, charter, lessons, waiting],
+    spec: [approach, charter, contracts, lessons, waiting],
     grill: [approach, charter, lessons, waiting, earlier, scope],
-    builder: [approach, skills, charter, lessons],
-    reviewers: [approach, charter, lessons],
+    builder: [approach, skills, charter, contracts, lessons],
+    reviewers: [approach, charter, contracts, lessons],
   };
   assert.deepEqual(Object.keys(expected).slice(1), BRIEF_ROLES);
   for (const role of [null, ...BRIEF_ROLES]) {

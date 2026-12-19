@@ -26,8 +26,12 @@ A refuted claim is a blocker. An unverifiable claim about something irreversible
 
 Also look for the claim that is missing: the risk nobody mentioned. For a high-risk change, name the single worst thing that could happen when this ships, and say whether anything in the diff or the tests guards against it.
 
+When your brief has a `## Function contracts` section, every `Requires`, `Ensures` and `Throws` line on a function, method or class this diff adds or changes is a claim too: check it against the code. A contract line the code does not keep is refuted, and so a blocker.
+
 List every claim and its status under "What I checked", including the confirmed ones. That list is the value of this review.
 
 ## Skills
 
 Load this if your harness has it (in Claude Code, through the Skill tool; with the agent-skills plugin it is listed as `agent-skills:doubt-driven-development`): `doubt-driven-development`. Its claim, extract, doubt, reconcile, stop sequence is the method above. Skip its optional escalation to another model.
+
+When your brief has a `## Function contracts` section, also load `function-contracts` for what each contract line promises.

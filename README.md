@@ -18,7 +18,7 @@ Design and the spec check run only when a job's plan needs them. The full flowch
 
 - **Intake** reads the issue against the codebase, decides whether it is worth building, rates the risk and picks the job's plan; a request that is too big is split into tickets. [More](docs/how-it-works.md#what-it-does)
 - **Design, spec and spec check** work out how the change fits, write testable acceptance criteria, and grill the spec for gaps before any code is written. [More](docs/how-it-works.md#what-it-does)
-- **Build and gate**: an agent builds test-first in its own worktree, then a script with no agent runs your checks and scans the diff for lowered bars and credentials. [More](docs/how-it-works.md#what-makes-this-more-than-a-prompt)
+- **Build and gate**: an agent builds test-first in its own worktree, then a script with no agent runs your checks, scans the diff for lowered bars and credentials, and checks that changed exported JavaScript and TypeScript functions carry a contract. [More](docs/how-it-works.md#what-makes-this-more-than-a-prompt)
 - **Reviews and approve**: reviewers matched to the job's risk read the diff in parallel, and an approver recommends merge or a person, unless a rule already needs a person. [More](docs/how-it-works.md#what-it-does)
 - **Base check and merge**: before any merge, the job's branch is checked again against the latest base branch. [More](docs/how-it-works.md#what-it-does)
 - **The human stops and learn**: a person answers open questions, approves plans that are hard to reverse or hit a design trigger and approves merges; whatever went wrong becomes a lesson in the briefs of later jobs. [More](docs/how-it-works.md#what-it-does)

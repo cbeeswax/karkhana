@@ -167,6 +167,9 @@ export const DEFAULT_CONFIG = {
     keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
       'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
   },
+  // Function contracts (#446): 'public' gates changed exported JS/TS functions and classes on a Requires/Ensures block, 'all' also
+  // widens what the agents write and check, 'off' turns the gate check, the brief section and the agents' rules off (contractsMode).
+  contracts: 'public',
   slop: {
     mode: 'fail',
     maxDiffLines: 800,
@@ -360,6 +363,8 @@ export const DEFAULT_CONFIG = {
       'RUNNER_COMMANDS',
       'allowedRunnerCommand',
       'autoPick',
+      'contracts',
+      'contractFindings',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
     traceAnchors: [
@@ -480,6 +485,29 @@ export function hostChoice(cfg) {
   const codeHost = pick('codeHost', CODE_HOST_TYPES);
   if (tracker === 'azure' || codeHost === 'azure') problems.push(...azureConfigProblems(cfg, { codeHost: codeHost === 'azure' }));
   return { tracker, codeHost, problems };
+}
+
+const CONTRACT_MODES = ['off', 'public', 'all'];
+
+/**
+ * The project's function-contract mode.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns cfg.contracts when it is exactly 'off', 'public' or 'all', and 'public' otherwise, so a typo never turns the check off.
+ */
+export function contractsMode(cfg) {
+  const value = isPlain(cfg) ? cfg.contracts : undefined;
+  return CONTRACT_MODES.includes(value) ? value : 'public';
+}
+
+/**
+ * What is wrong with the `contracts` key, for job.mjs's start-up check.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns [] for a missing key or one of the three modes, else one problem naming the value as JSON on one line.
+ */
+export function contractsConfigProblems(cfg) {
+  const value = isPlain(cfg) ? cfg.contracts : undefined;
+  if (value === undefined || CONTRACT_MODES.includes(value)) return [];
+  return [`contracts must be one of: ${CONTRACT_MODES.join(', ')} (it is ${JSON.stringify(value).replace(LINE_BREAKERS, ' ')}).`];
 }
 
 /** The CLI adapters the headless orchestrator can start agents with (runner.adapter; factory/lib/adapters.mjs). */

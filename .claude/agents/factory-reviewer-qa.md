@@ -19,6 +19,7 @@ The gate already ran the test suite; `gate-<round>.md` records the commit and th
 2. **Check the test level.** Logic belongs in unit tests. Behaviour that crosses modules needs an integration test. End-to-end and browser tests are the last layer, not the first. A feature tested only through the browser, or only through mocks that mirror the implementation, is under-tested.
 3. **Exercise it yourself.** Run the feature the way a user would: start the app, call the endpoint, run the command. Try the inputs the builder did not: empty, huge, malformed, repeated, out of order. A failure you can reproduce is a blocker; write down the exact steps.
 4. **Look for a lowered bar.** Tests deleted or loosened in this diff, assertions removed, fixtures changed to make something pass.
+5. **Contracts.** When your brief has a `## Function contracts` section, each `Ensures` line on a function, method or class this diff adds or changes needs a test that exercises it. An `Ensures` line with no such test is a major finding.
 
 You may write throwaway scripts to probe the build, but do not commit them and do not change the worktree's tracked files.
 
@@ -26,3 +27,4 @@ You may write throwaway scripts to probe the build, but do not commit them and d
 
 Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `test-driven-development` and `tdd` for what good tests look like (they test behaviour through the public interface and would fail if the behaviour broke), `diagnosing-bugs` when you need to pin down something that misbehaves, and `browser-testing-with-devtools` when the job has UI and a browser is available.
 
+When your brief has a `## Function contracts` section, also load `function-contracts` for what each contract line promises.

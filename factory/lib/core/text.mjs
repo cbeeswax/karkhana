@@ -5,6 +5,7 @@ import {
   DEFAULT_CONFIG,
   LESSON_AGENTS,
   SURFACES,
+  contractsMode,
 } from './config.mjs';
 import { isPlain } from './paths.mjs';
 import { readable } from './review.mjs';
@@ -157,6 +158,17 @@ export function planReviewReason(job) {
   }
 }
 
+// The briefs whose readers write or check function contracts (#446); null is the full brief.
+const CONTRACT_ROLES = [null, 'spec', 'builder', 'reviewers'];
+
+/** The brief's "## Function contracts" section for a contracts mode: nothing when it is off. Fixed text, so briefs stay cacheable. */
+function contractLines(mode) {
+  if (mode === 'off') return [];
+  const all = mode === 'all' ? ' Under `all`, also write and check contract blocks on functions that are not exported but have real logic (money, dates, limits, state changes, parsing); the gate checks exported ones only.' : '';
+  return ['## Function contracts', '',
+    `This project's \`contracts\` setting is \`${mode}\`. Load the \`function-contracts\` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a \`/** */\` doc block holding a \`Requires:\` or \`Ensures:\` line, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
+}
+
 /**
  * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
  * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
@@ -166,6 +178,7 @@ export function planReviewReason(job) {
  * atlas: true when the job folder holds atlas.md, which adds the fixed "## Repo atlas" section to every brief; any other value adds nothing.
  * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
  * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
+ * A planned job's full, spec, builder and reviewers briefs carry the "## Function contracts" section after the charter while contractsMode(cfg) is not 'off'.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
  */
 export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], role = null, earlier = null, scope = null, atlas = false, notes = false) {
@@ -185,6 +198,7 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
     if (skills.length) lines.push('## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', ...skills.map(([agent, list]) => `- **${agent}:** ${list.map((s) => `\`${s}\``).join(', ')}`), '');
   } else lines.push('This job has not been through intake yet.', '');
   lines.push(...charterLines(charter, cfg));
+  if (plan && CONTRACT_ROLES.includes(role)) lines.push(...contractLines(contractsMode(cfg)));
   if (atlas === true) lines.push(...ATLAS_POINTER);
   if (notes === true && (!role || NOTE_ROLES.includes(role))) lines.push(...NOTES_POINTER);
   lines.push(...recurrenceLines(job.recurrence));

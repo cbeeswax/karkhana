@@ -15,6 +15,8 @@ export {
   TERMINAL,
   TRACKER_TYPES,
   TYPES,
+  contractsConfigProblems,
+  contractsMode,
   hostChoice,
   mergeConfig,
   modelFamily,
@@ -22,6 +24,11 @@ export {
   runnerChoice,
   stageRun,
 } from './core/config.mjs';
+export {
+  contractFindings,
+  contractSourcePaths,
+  renderContracts,
+} from './core/contracts.mjs';
 export {
   STACK_FOLLOW_MAX,
   STACK_PRESETS,

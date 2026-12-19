@@ -21,6 +21,7 @@ Before you hand back with your final `RESULT:` line, stop or wait for every back
 - **Readability.** Could someone new follow it without the build notes? Each new function and each line whose reason is not obvious needs a short comment saying why. Missing comments are minor; code a maintainer could not change safely is major.
 - **Depth.** Did the build add guards, locks, retries or options for cases this project will not meet in practice (judge by the charter files and the README)? That is unnecessary code: name it.
 - **The description.** `<job dir>/pr.md` is what a human will read instead of the diff. If its summary, component diagram or sequence diagram does not match the code, that is a major finding.
+- **Contracts.** When your brief has a `## Function contracts` section, a contract line the code plainly contradicts is a major finding; on a high-risk job the doubt reviewer checks every line.
 
 Security, privacy, tests and UI have their own reviewers when the job warrants them. Mention something alarming if you see it, but do not fail on their ground.
 
@@ -32,4 +33,5 @@ Load these if your harness has them (in Claude Code, through the Skill tool; wit
 - `code-review`: its two questions are whether the code follows this repository's own documented standards, and whether it does what the spec asked. Answer both.
 - `code-simplification` and `codebase-design`: is there a simpler shape, a deeper module, a seam in a better place?
 - `constraint-driven-development`: look for a lowered bar. A new suppression, a skipped or deleted test, a weakened assertion or an edited threshold is at least major, whatever the reason given.
+- `function-contracts`, when your brief has a `## Function contracts` section: what each contract line promises.
 

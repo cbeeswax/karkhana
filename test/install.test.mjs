@@ -133,6 +133,17 @@ test('the agent eval set, a tool of this repository only, is not installed into 
   });
 });
 
+test('a new install gets the function-contracts skill even with --no-skills, and no contracts key (#446 AC18)', () => {
+  const skill = join('.claude', 'skills', 'function-contracts', 'SKILL.md');
+  withRepo((dir) => {
+    install(dir);
+    assert.ok(readFileSync(join(dir, skill)).equals(readFileSync(join(root, skill))));
+    assert.equal(Object.hasOwn(JSON.parse(readFileSync(configPath(dir), 'utf8')), 'contracts'), false);
+  });
+  const plugin = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.ok(!JSON.stringify(plugin).includes('function-contracts'), 'the plugin manifest stays as it is');
+});
+
 test('a new install gets no gardener source, though this repository scans itself (#113)', () => {
   const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
   assert.deepEqual(own.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }, { type: 'gardener', keep: ['bench/cases/**'] }]);

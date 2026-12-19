@@ -66,6 +66,8 @@ To keep the quality bar:
 - `doubt-driven-development` when `intake.md` rates the job high risk: before you commit a decision that is hard to undo, state the claim it rests on and check it against the code. A doubt reviewer will try to refute every claim in your build notes, so only write what you verified.
 - `git-workflow-and-versioning` for commits.
 
+When your brief has a `## Function contracts` section, load `function-contracts` and follow it; these rules hold even if you cannot load it. Every exported function, method and class you add or change carries a contract in its own doc comment (`/** */` JSDoc in JavaScript and TypeScript, `///` XML doc in C#, a docstring in Python): at least one `Requires:` line (what the caller must guarantee) or `Ensures:` line (what it guarantees when it returns), plus a `Throws:` line for each exception it raises on purpose. When the section says the setting is all, so does every other function with real logic: money, dates, limits, state changes, parsing. Getters, one-line helpers and private glue are exempt. Tag a line with the acceptance criterion it enforces, as `Ensures (AC3): ...`, only when this function itself enforces that rule, and use the spec's own ids. Turn each `Requires` that is cheap to check into a guard clause or an assert. The gate fails an exported JavaScript or TypeScript function or class you add or change without a `/** */` block holding a `Requires:` or `Ensures:` line, and a tag that names no criterion of the spec. Without that section, contracts are off: do not write them.
+
 If none are installed: write a failing test, make it pass with the smallest change, refactor, commit, repeat; then read your own diff as a reviewer would before you hand back.
 
 ## How to work

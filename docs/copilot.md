@@ -7,6 +7,7 @@ The factory is written once and runs in both.
 | Piece | Claude Code | GitHub Copilot |
 |---|---|---|
 | The `/factory` skill | `.claude/skills/factory` | reads the same folder |
+| The function-contracts skill | `.claude/skills/function-contracts` | reads the same folder |
 | Stage agents | `.claude/agents/factory-*.md` | `.github/agents/factory-*.agent.md`, generated from the Claude files by `node factory/bin/sync-agents.mjs` |
 | Project guidance | `CLAUDE.md` | `AGENTS.md` |
 | Agent skills | `.claude/skills`, or the agent-skills plugin | reads `.claude/skills` |
@@ -17,7 +18,7 @@ The orchestrator instructions say "delegate to agent X" and let each harness do 
 
 ## Installing and upgrading
 
-Either route in the README's [Quick start](../README.md#quick-start) runs the factory's installer, `install.mjs`. It copies the skill, the agents (for both Claude Code and Copilot) and the `factory/` folder into your project, adds a section to your `CLAUDE.md` and `AGENTS.md`, adds the ignore rules, installs any agent skills that are missing, registers a Claude Code hook that blocks credentials from being written, and creates the `factory`, `factory:triage`, `factory:running` and `factory:needs-human` labels on GitHub. When it creates `factory/factory.config.json`, it fills it from a [stack preset](configuration.md#stack-presets) if it recognises the project's stack. Run it again to upgrade; it never overwrites your config or lessons.
+Either route in the README's [Quick start](../README.md#quick-start) runs the factory's installer, `install.mjs`. It copies the factory's two skills (factory and function-contracts), the agents (for both Claude Code and Copilot) and the `factory/` folder into your project, adds a section to your `CLAUDE.md` and `AGENTS.md`, adds the ignore rules, installs any agent skills that are missing, registers a Claude Code hook that blocks credentials from being written, and creates the `factory`, `factory:triage`, `factory:running` and `factory:needs-human` labels on GitHub. When it creates `factory/factory.config.json`, it fills it from a [stack preset](configuration.md#stack-presets) if it recognises the project's stack. Run it again to upgrade; it never overwrites your config or lessons.
 
 The Claude Code plugin copies nothing by itself. It adds only the `/factory` skill, and the first `/factory` in a project without the factory asks you, then runs the same installer, so the project ends up identical to one installed from a clone. It then asks you to start a new session, because the agents it copied load only then. The plugin does nothing for GitHub Copilot; use the clone route there.
 
@@ -59,4 +60,4 @@ Each agent also carries its own fallback instructions, so the factory works with
 
 `node factory/bin/skills.mjs ensure` checks for every skill listed under `skills.sources` in the config and installs the missing ones into `.claude/skills` with the open [`skills`](https://github.com/vercel-labs/skills) installer. The project installer runs it, and so does the orchestrator at the start of each run. Commit the installed skills and everyone on the project has them, in either harness. Set `skills.autoInstall` to `false` to only report what is missing. If you already have the agent-skills plugin in Claude Code, its skills count as installed.
 
-A few agents also name skills that are neither set's (`review-security`, `humanize-writing` and the like, listed under `skills.optional`). They are used when you already have them and never installed. A test fails if an agent or a playbook names a skill that is in neither list, so the agents cannot drift from what the factory installs.
+A few agents also name skills that are neither set's (`review-security`, `humanize-writing` and the like, listed under `skills.optional`). They are used when you already have them and never installed. A test fails if an agent or a playbook names a skill that is in neither list nor a folder of the factory's own .claude/skills, so the agents cannot drift from what the factory installs.
