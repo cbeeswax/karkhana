@@ -18,7 +18,8 @@ import {
   optionalCounts,
   unquoteGitPath,
 } from './routing.mjs';
-import { renderTestResults } from './results.mjs';
+import { namedTests, regressionByTest } from './evidence.mjs';
+import { readTestResults, renderTestResults, resultsSetting } from './results.mjs';
 import { readable } from './review.mjs';
 import { SHA } from './host.mjs';
 import { own } from './spend.mjs';
@@ -1483,6 +1484,7 @@ export function regressionPlan(input, cfg = DEFAULT_CONFIG) {
     if (!isPlain(r) || typeof r.cmd !== 'string' || r.cmd.split('{files}').length !== 2) return plan('config-invalid');
     const pathsSet = r.paths !== undefined && r.paths !== null;
     if (pathsSet && !(Array.isArray(r.paths) && r.paths.length && r.paths.every((g) => typeof g === 'string' && g))) return plan('config-invalid');
+    if (resultsSetting(r.results).error) return plan('config-invalid');
     const slop = isPlain(cfg.slop) ? cfg.slop : {};
     const globs = (v) => (Array.isArray(v) ? v.filter((g) => typeof g === 'string') : []);
     const isTest = globMatcher(pathsSet ? r.paths : globs(slop.testPaths));
@@ -1516,7 +1518,7 @@ export function decideRegressionTest(input) {
   const notBug = { pass: true, rule: 'not-bug', reason: null, section: null };
   try {
     if (!isPlain(input) || !isPlain(input.plan)) return notBug;
-    const { plan, branch, base, baseRef, baseSha } = input;
+    const { plan, branch, base, baseRef, baseSha, roots } = input;
     if (!['not-configured', 'config-invalid', 'no-test', 'unsafe-path', 'run'].includes(plan.rule)) return notBug;
     const line = (v) => String(v).replace(LINE_BREAKERS, ' ');
     const code = (run) => (isPlain(run) && Number.isInteger(run.code) ? run.code : null);
@@ -1531,6 +1533,11 @@ export function decideRegressionTest(input) {
       else if (setup) rule = 'base-setup-failed';
       else rule = code(base) !== null && code(base) !== 0 ? 'reproduced' : 'passes-on-base';
     }
+    // A base run that fails proves the bug only through a test that ran there and failed: a test file that does not
+    // load on the base code (it imports what the fix adds) fails the run without testing anything.
+    const perTest = (run) => (isPlain(run) ? (isPlain(run.perTest) ? run.perTest : readTestResults({ out: run.out })) : null);
+    const byTest = rule === 'reproduced' ? regressionByTest({ branch: perTest(branch), base: perTest(base), roots }) : { judged: false };
+    if (byTest.judged && !byTest.reproduced.length) rule = 'not-reproduced-by-test';
     const reasons = {
       'no-test': 'Regression check (no-test): this is a bug job, but the branch adds or changes no test file. Add a test that fails without the fix and passes with it.',
       'unsafe-path': `Regression check (unsafe-path): the gate cannot pass ${list} to a shell command on every system. Rename each so that every part of its path is non-empty, holds only ASCII letters, digits, ".", "_" and "-", does not start with "-", and is not "." or "..".`,
@@ -1541,8 +1548,9 @@ export function decideRegressionTest(input) {
     const verdicts = {
       reproduced: 'PASS: the regression test files fail on the base code and pass on the branch.',
       'not-configured': `${notRun}\`regression.cmd\` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of \`{files}\`, such as \`node --test {files}\`.`,
-      'config-invalid': `${notRun}\`regression\` in factory/factory.config.json on the base branch is not valid. \`regression.cmd\` must be null or a string holding \`{files}\` exactly once, and \`regression.paths\` null or a non-empty list of non-empty strings.`,
+      'config-invalid': `${notRun}\`regression\` in factory/factory.config.json on the base branch is not valid. \`regression.cmd\` must be null or a string holding \`{files}\` exactly once, \`regression.paths\` null or a non-empty list of non-empty strings, and \`regression.results\` null or a relative path inside the checkout, or a list of 1 to 20 of them.`,
       'base-setup-failed': 'WARNING: this is a bug job, but the regression check did not finish: a setup command failed on the base code, so the test files were not run there.',
+      'not-reproduced-by-test': `WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: ${byTest.judged && byTest.missing.length ? `${namedTests(byTest.missing)} did not run on the base code at all (a test file that does not load there, for example because it imports what the fix adds, fails without testing anything)` : 'the base run failed outside the tests'}. Write the regression test against code the base already has, so that it fails there and passes with the fix. Not blocking.`,
     };
     const pass = !REGRESSION_FAILURES.includes(rule);
     const reason = pass ? null : reasons[rule];
@@ -1550,11 +1558,13 @@ export function decideRegressionTest(input) {
     if (files.length) details.push(`- Files: ${list}`);
     if (typeof plan.cmd === 'string') details.push(`- Command: \`${cmd}\``);
     if (plan.rule === 'run') details.push(`- On the branch: exit code ${code(branch) ?? '?'}`);
-    if ((rule === 'reproduced' || rule === 'passes-on-base') && code(base) !== null) details.push(`- On ${at}: exit code ${code(base)}`);
+    if ((rule === 'reproduced' || rule === 'passes-on-base' || rule === 'not-reproduced-by-test') && code(base) !== null) details.push(`- On ${at}: exit code ${code(base)}`);
+    if (rule === 'reproduced' && byTest.judged) details.push(`- Reproduced by: ${namedTests(byTest.reproduced)}`);
+    if (rule === 'reproduced' && !byTest.judged) details.push('- Judged by exit code: the per-test results of the two runs could not both be read.');
     if (rule === 'base-setup-failed') details.push(`- On ${at}: setup \`${typeof setup.cmd === 'string' ? line(setup.cmd) : '?'}\` exit code ${Number.isInteger(setup.code) ? setup.code : '?'}`);
     const verdict = pass ? verdicts[rule] : `FAIL: ${reason}`;
     const section = ['## Regression test', '', verdict, ...(details.length ? ['', details.join('\n')] : [])].join('\n');
-    return { pass, rule, reason, section };
+    return { pass, rule, reason, section, byTest };
   } catch {
     return notBug;
   }

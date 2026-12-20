@@ -77,16 +77,16 @@ export const DJANGO_RULES = [
 export const DJANGO_TEST_PATHS = ['**/test_*.py', '**/*_test.py', '**/tests.py'];
 export const DJANGO_UV_CONFIG = {
   setup: ['uv sync --locked'],
-  checks: [{ name: 'ruff', cmd: 'uv run --locked ruff check' }, { name: 'pytest', cmd: 'uv run --locked pytest' }],
-  regression: { cmd: 'uv run --locked pytest {files}', paths: DJANGO_TEST_PATHS },
+  checks: [{ name: 'ruff', cmd: 'uv run --locked ruff check' }, { name: 'pytest', cmd: 'uv run --locked pytest --junitxml=.factory/pytest-junit.xml', results: '.factory/pytest-junit.xml' }],
+  regression: { cmd: 'uv run --locked pytest {files} --junitxml=.factory/regression-junit.xml', paths: DJANGO_TEST_PATHS, results: '.factory/regression-junit.xml' },
   slop: { rules: DJANGO_RULES },
 };
 export const DJANGO_STACK_LINES = [
   'Stack: Django (preset applied)',
   '  setup: uv sync --locked',
   '  check ruff: uv run --locked ruff check',
-  '  check pytest: uv run --locked pytest',
-  '  regression: uv run --locked pytest {files} on **/test_*.py, **/*_test.py, **/tests.py',
+  '  check pytest: uv run --locked pytest --junitxml=.factory/pytest-junit.xml',
+  '  regression: uv run --locked pytest {files} --junitxml=.factory/regression-junit.xml on **/test_*.py, **/*_test.py, **/tests.py',
   '  slop rule django-migration-raw-sql (flag)',
   '  slop rule django-migration-non-atomic (flag)',
   '  slop rule django-migration-state-split (flag)',

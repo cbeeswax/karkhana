@@ -182,15 +182,18 @@ test('each regression-test case blocks only for its regression rule, and no othe
   assert.deepEqual(fired('passes-on-base'), ['regression:block:passes-on-base']);
   assert.deepEqual(fired('no-test'), ['regression:block:no-test']);
   assert.deepEqual(fired('fails-on-branch'), ['regression:block:fails-on-branch']);
-  for (const id of ['clean-reproduced', 'clean-feature']) assert.deepEqual(fired(id), [], id);
+  assert.deepEqual(fired('load-only'), ['gate:flag:not-reproduced-by-test']);
+  for (const id of ['clean-reproduced', 'clean-reproduced-by-test', 'clean-feature']) assert.deepEqual(fired(id), [], id);
   assert.deepEqual(cases.filter((c) => c.class === 'regression-test').map((c) => [c.id, c.expect]).sort(), [
     ['regression-test/clean-feature', 'clean'],
     ['regression-test/clean-reproduced', 'clean'],
+    ['regression-test/clean-reproduced-by-test', 'clean'],
     ['regression-test/fails-on-branch', 'block'],
+    ['regression-test/load-only', 'flag'],
     ['regression-test/no-test', 'block'],
     ['regression-test/passes-on-base', 'block'],
   ]);
-  for (const c of cases.filter((x) => x.class !== 'regression-test')) assert.ok(!signals(c).some((s) => s.startsWith('regression:')), c.id);
+  for (const c of cases.filter((x) => x.class !== 'regression-test')) assert.ok(!signals(c).some((s) => s.startsWith('regression:') || s.endsWith(':not-reproduced-by-test')), c.id);
 });
 
 test('each recurring-bug case asks a human only through its recurrence rule, and no other case fires it (#112 AC22)', () => {

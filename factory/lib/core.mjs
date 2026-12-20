@@ -49,7 +49,9 @@ export {
   criterionTests,
   evidenceConfigProblems,
   evidenceMode,
+  namedTests,
   quotedTestStatus,
+  regressionByTest,
   renderCriterionEvidence,
 } from './core/evidence.mjs';
 export {

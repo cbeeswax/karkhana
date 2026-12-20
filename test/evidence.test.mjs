@@ -10,10 +10,14 @@ import {
   DEFAULT_CONFIG,
   criterionEvidence,
   criterionTests,
+  decideRegressionTest,
   evidenceConfigProblems,
   evidenceMode,
+  namedTests,
   quotedTestStatus,
   readTestResults,
+  regressionByTest,
+  regressionPlan,
   renderCriterionEvidence,
 } from '../factory/lib/core.mjs';
 
@@ -134,4 +138,41 @@ test('criterionEvidence on a real node --test run: a renamed test is not run, th
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The regression check, test by test: a test reproduces the bug when it passes on the branch and fails on the base.
+const tapRun = (...tests) => ['TAP version 13', ...tests.flatMap(([name, ok], i) => [`# Subtest: ${name}`, `${ok} ${i + 1} - ${name}`]), `1..${tests.length}`].join('\n');
+
+test('regressionByTest names the tests that pass on the branch and fail on the base, and those the base never ran', () => {
+  const branch = readTestResults({ out: tapRun(['adds', 'ok'], ['keeps zero', 'ok'], ['loads sum', 'ok'], ['already broken', 'not ok']) });
+  const base = readTestResults({ out: tapRun(['adds', 'not ok'], ['keeps zero', 'ok'], ['already broken', 'not ok']) });
+  assert.deepEqual(regressionByTest({ branch, base }), { judged: true, reproduced: ['adds'], missing: ['loads sum'] });
+  assert.deepEqual(regressionByTest({ branch, base: readTestResults({ out: 'boom' }) }), { judged: false });
+  assert.deepEqual(regressionByTest(null), { judged: false });
+  // Older node --test names each file's tests after its absolute path, which differs between the two checkouts.
+  const inFile = (root, ok) => ({ source: 'node-tap', tests: [{ name: 'adds', path: [`${root}\\test\\add.test.js`], status: ok }], counts: null, reason: null });
+  assert.deepEqual(regressionByTest({ branch: inFile('C:\\wt\\job', 'pass'), base: inFile('C:\\wt\\job.base', 'fail'), roots: ['C:\\wt\\job', 'C:\\wt\\job.base'] }).reproduced, ['test/add.test.js > adds']);
+  assert.equal(namedTests(Array.from({ length: 12 }, (_, i) => `t${i}`)), '"t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9" and 2 more');
+});
+
+test('decideRegressionTest: a base run that fails only because the test never ran there is a warning, not a reproduction', () => {
+  const plan = { rule: 'run', files: ['test/add.test.js'], cmd: 'node --test test/add.test.js' };
+  const decide = (base) => decideRegressionTest({ plan, branch: { code: 0, out: tapRun(['adds', 'ok']) }, base: { code: 1, out: base }, baseRef: 'main', baseSha: 'abcdef1234' });
+  const load = decide(tapRun(['test/add.test.js', 'not ok']));
+  assert.deepEqual([load.pass, load.rule, load.reason], [true, 'not-reproduced-by-test', null]);
+  assert.ok(load.section.includes('WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: "adds" did not run on the base code at all'), load.section);
+  const real = decide(tapRun(['adds', 'not ok']));
+  assert.deepEqual([real.pass, real.rule], [true, 'reproduced']);
+  assert.ok(real.section.endsWith('- On main at abcdef1: exit code 1\n- Reproduced by: "adds"'), real.section);
+  const unread = decide('Segmentation fault');
+  assert.equal(unread.rule, 'reproduced');
+  assert.ok(unread.section.endsWith('- Judged by exit code: the per-test results of the two runs could not both be read.'), unread.section);
+  const perTest = decideRegressionTest({ plan, branch: { code: 0, out: '', perTest: readTestResults({ out: tapRun(['adds', 'ok']) }) }, base: { code: 1, out: '', perTest: readTestResults({ out: tapRun(['adds', 'not ok']) }) } });
+  assert.equal(perTest.byTest.reproduced[0], 'adds');
+});
+
+test('regressionPlan refuses a regression.results setting outside the checkout', () => {
+  const nameStatus = 'A\ttest/add.test.js';
+  assert.equal(regressionPlan({ type: 'bug', nameStatus }, { regression: { cmd: 'pytest {files}', results: '../out.xml' }, slop: {} }).rule, 'config-invalid');
+  assert.equal(regressionPlan({ type: 'bug', nameStatus }, { regression: { cmd: 'node --test {files}', results: '.factory/r.xml' }, slop: { testPaths: ['test/**'] } }).rule, 'run');
 });

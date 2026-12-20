@@ -322,7 +322,7 @@ import {
   worktreeSources,
   writeJobFile,
 } from '../lib/env.mjs';
-import { detectSetup, readCheckRun, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
+import { detectSetup, readCheckRun, readReports, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
 import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
@@ -726,10 +726,17 @@ function regressionBase(job, mergeBase, gated, plan) {
       const r = sh(cmd, path);
       if (r.code !== 0) return { setupFailed: { cmd, code: r.code } };
     }
-    return sh(plan.cmd, path);
+    return regressionRun(plan.cmd, path);
   } finally {
     removeRegressionBase(path);
   }
+}
+
+/** One run of the regression command in `dir`, with the per-test results read from its output or its `regression.results` reports. */
+function regressionRun(cmd, dir) {
+  const started = Date.now();
+  const run = sh(cmd, dir);
+  return { ...run, perTest: readTestResults({ out: run.out, ...readReports(dir, cfg.regression?.results, started) }) };
 }
 
 /**
@@ -744,13 +751,14 @@ function regressionCheck(job, { gated, baseSha, nameStatus, stem }) {
   let branchRun = null;
   let baseRun = null;
   if (plan.rule === 'run') {
-    branchRun = sh(plan.cmd, job.worktree);
+    branchRun = regressionRun(plan.cmd, job.worktree);
     if (branchRun.code === 0) {
       mergeBase = git(['merge-base', gated, baseSha], job.worktree);
       baseRun = regressionBase(job, mergeBase, gated, plan);
     }
   }
-  const decision = decideRegressionTest({ plan, branch: branchRun, base: baseRun, baseRef: job.baseRef, baseSha: mergeBase ?? baseSha });
+  const roots = [job.worktree, resolve(ROOT, cfg.worktreeDir, `${job.id}.base`)];
+  const decision = decideRegressionTest({ plan, branch: branchRun, base: baseRun, baseRef: job.baseRef, baseSha: mergeBase ?? baseSha, roots });
   const sections = decision.section ? [decision.section] : [];
   const failed = decision.rule === 'fails-on-branch' ? ['branch', branchRun] : decision.rule === 'passes-on-base' ? ['base', baseRun] : null;
   if (failed) {
@@ -765,6 +773,7 @@ function regressionCheck(job, { gated, baseSha, nameStatus, stem }) {
   const record = decision.rule === 'not-bug' ? null : {
     rule: decision.rule, files: plan.files, base: mergeBase, branch: ran(branchRun),
     baseRun: baseRun?.setupFailed ? { setupFailed: baseRun.setupFailed } : ran(baseRun),
+    ...(decision.byTest?.judged && { byTest: { reproduced: decision.byTest.reproduced.length, missing: decision.byTest.missing.length } }),
   };
   return { decision, sections, record, files: plan.files };
 }

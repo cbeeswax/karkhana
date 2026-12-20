@@ -207,6 +207,7 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       const plan = regressionPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd: fixture.regression.cmd ?? 'node --test {files}' } }));
       const decision = decideRegressionTest({ plan, branch: fixture.regression.branch ?? null, base: fixture.regression.base ?? null, baseRef: 'main', baseSha: null });
       if (!decision.pass) signals.push({ probe: 'regression', outcome: 'block', rule: decision.rule });
+      if (decision.rule === 'not-reproduced-by-test') signals.push({ probe: 'gate', outcome: 'flag', rule: decision.rule });
     }
     // One full run per job (#399): the gate takes a check's result from the builder's recorded run when reusableCheckRun
     // allows it, and otherwise from its own run (`run`). A failing result blocks.

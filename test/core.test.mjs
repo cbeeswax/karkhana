@@ -344,6 +344,7 @@ import {
   resolveImportList,
   resolveRunIdentity,
   restatedSettledItems,
+  resultsSetting,
   resumeDecision,
   retroBatch,
   retroReason,
@@ -19759,13 +19760,13 @@ test('the comments, the builder instructions and the docs describe the attributi
     assert.equal(planOnly('no-test').section, '## Regression test' + LF + LF + 'FAIL: ' + NO_TEST);
     const head = ['- Files: `test/add.test.js`, `test/other.test.js`', '- Command: `node --test test/add.test.js test/other.test.js`', '- On the branch: exit code 0'];
     const lines = (over) => decide(over).section.split(LF).slice(2);
-    assert.deepEqual(lines({ base: { code: 1 } }), ['PASS: the regression test files fail on the base code and pass on the branch.', '', ...head, '- On main at abcdef1: exit code 1']);
+    assert.deepEqual(lines({ base: { code: 1 } }), ['PASS: the regression test files fail on the base code and pass on the branch.', '', ...head, '- On main at abcdef1: exit code 1', '- Judged by exit code: the per-test results of the two runs could not both be read.']);
     assert.deepEqual(lines({ branch: { code: 1 }, base: null }).slice(-1), ['- On the branch: exit code 1']);
     assert.deepEqual(lines({ base: { setupFailed: { cmd: 'npm ci', code: 2 } } }),
       ['WARNING: this is a bug job, but the regression check did not finish: a setup command failed on the base code, so the test files were not run there.', '', ...head, '- On main at abcdef1: setup `npm ci` exit code 2']);
     assert.ok(decide({ base: { setupFailed: { cmd: 7 } } }).section.endsWith('- On main at abcdef1: setup `?` exit code ?'));
     assert.equal(planOnly('not-configured').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`.');
-    assert.equal(planOnly('config-invalid').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression` in factory/factory.config.json on the base branch is not valid. `regression.cmd` must be null or a string holding `{files}` exactly once, and `regression.paths` null or a non-empty list of non-empty strings.');
+    assert.equal(planOnly('config-invalid').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression` in factory/factory.config.json on the base branch is not valid. `regression.cmd` must be null or a string holding `{files}` exactly once, `regression.paths` null or a non-empty list of non-empty strings, and `regression.results` null or a relative path inside the checkout, or a list of 1 to 20 of them.');
     assert.deepEqual(planOnly('unsafe-path', ['test/a b.js']).section.split(LF).slice(-1), ['- Files: `test/a b.js`']);
   });
 
@@ -21515,9 +21516,11 @@ test('stack presets: every preset only adds plain config the factory can read (#
         assert.equal(config.regression.cmd.split('{files}').length, 2);
         assert.ok(config.regression.paths.length > 0 && config.regression.paths.every((p) => typeof p === 'string' && p));
       }
+      if (config.regression?.results !== undefined) assert.deepEqual(resultsSetting(config.regression.results).error, undefined);
       for (const check of config.checks ?? []) {
-        assert.deepEqual(Object.keys(check), ['name', 'cmd']);
+        assert.ok([['name', 'cmd'], ['name', 'cmd', 'results']].some((keys) => JSON.stringify(Object.keys(check)) === JSON.stringify(keys)), Object.keys(check).join());
         assert.ok(check.name && check.cmd && typeof check.name === 'string' && typeof check.cmd === 'string');
+        if (check.results !== undefined) assert.deepEqual(resultsSetting(check.results).error, undefined);
       }
       prefixes(template, applyPreset(template, config), 'template');
     }
@@ -21657,9 +21660,9 @@ test('the Django ruff check follows ruff.toml and [tool.ruff] tables, not [tool.
 test('stack presets: the Django config for each installer (#369 AC5, AC6)', () => {
   const slop = { rules: DJANGO_RULES };
   assert.deepEqual(stackPreset(DJANGO_UV).config, DJANGO_UV_CONFIG);
-  assert.deepEqual(stackPreset(DJANGO_POETRY).config, { setup: ['poetry install --no-root'], checks: [{ name: 'pytest', cmd: 'poetry run pytest' }], regression: { cmd: 'poetry run pytest {files}', paths: DJANGO_TEST_PATHS }, slop });
+  assert.deepEqual(stackPreset(DJANGO_POETRY).config, { setup: ['poetry install --no-root'], checks: [{ name: 'pytest', cmd: 'poetry run pytest --junitxml=.factory/pytest-junit.xml', results: '.factory/pytest-junit.xml' }], regression: { cmd: 'poetry run pytest {files} --junitxml=.factory/regression-junit.xml', paths: DJANGO_TEST_PATHS, results: '.factory/regression-junit.xml' }, slop });
   assert.deepEqual(stackPreset(DJANGO_PIPENV).config, { setup: ['pipenv sync --dev'], checks: [{ name: 'ruff', cmd: 'pipenv run ruff check' }, { name: 'test', cmd: 'pipenv run python manage.py test --noinput' }], slop });
-  assert.deepEqual(stackPreset(DJANGO_PIP).config, { setup: ['python -m pip install -r requirements.txt -r requirements-dev.txt'], checks: [{ name: 'ruff', cmd: 'python -m ruff check' }, { name: 'pytest', cmd: 'python -m pytest' }], regression: { cmd: 'python -m pytest {files}', paths: DJANGO_TEST_PATHS }, slop });
+  assert.deepEqual(stackPreset(DJANGO_PIP).config, { setup: ['python -m pip install -r requirements.txt -r requirements-dev.txt'], checks: [{ name: 'ruff', cmd: 'python -m ruff check' }, { name: 'pytest', cmd: 'python -m pytest --junitxml=.factory/pytest-junit.xml', results: '.factory/pytest-junit.xml' }], regression: { cmd: 'python -m pytest {files} --junitxml=.factory/regression-junit.xml', paths: DJANGO_TEST_PATHS, results: '.factory/regression-junit.xml' }, slop });
   assert.deepEqual(stackPreset(DJANGO_BARE).config, { checks: [{ name: 'ruff', cmd: 'ruff check' }, { name: 'test', cmd: MANAGE_TEST }], slop });
   assert.deepEqual(stackPreset(DJANGO_UV), { stack: { id: 'django', name: 'Django', note: DJANGO_NOTE }, matched: ['django'], config: DJANGO_UV_CONFIG });
   for (const facts of [DJANGO_UV, DJANGO_POETRY, DJANGO_PIPENV, DJANGO_PIP, DJANGO_BARE]) assert.ok(!Object.hasOwn(stackPreset(facts).config, 'approval'));

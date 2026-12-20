@@ -138,6 +138,9 @@ const DJANGO_RULES = [
   { name: 'django-migration-state-split', pattern: '\\bSeparateDatabaseAndState\\(', message: "SeparateDatabaseAndState changes the database and Django's model state separately, so the two can drift apart; say in the pull request how they were checked to match" },
 ];
 
+const PYTEST_REPORT = '.factory/pytest-junit.xml';
+const PYTEST_REGRESSION_REPORT = '.factory/regression-junit.xml';
+
 function djangoConfig({ files }) {
   const deps = pythonDependencies(files);
   const tool = pythonTool(files);
@@ -148,11 +151,13 @@ function djangoConfig({ files }) {
   const checks = [];
   if (deps.has('ruff')) checks.push({ name: 'ruff', cmd: `${run}ruff check` });
   else if (ruffConfigured) checks.push({ name: 'ruff', cmd: 'ruff check' });
-  checks.push(pytest ? { name: 'pytest', cmd: `${run}pytest` } : { name: 'test', cmd: manage });
+  // pytest writes JUnit XML into .factory/, which the installer's .gitignore lines leave out of git, so the gate can
+  // read which tests ran (the check's and the regression check's `results`).
+  checks.push(pytest ? { name: 'pytest', cmd: `${run}pytest --junitxml=${PYTEST_REPORT}`, results: PYTEST_REPORT } : { name: 'test', cmd: manage });
   const out = {};
   if (tool) out.setup = [PY_TOOLS[tool].setup(files)];
   out.checks = checks;
-  if (pytest) out.regression = { cmd: `${run}pytest {files}`, paths: ['**/test_*.py', '**/*_test.py', '**/tests.py'] };
+  if (pytest) out.regression = { cmd: `${run}pytest {files} --junitxml=${PYTEST_REGRESSION_REPORT}`, paths: ['**/test_*.py', '**/*_test.py', '**/tests.py'], results: PYTEST_REGRESSION_REPORT };
   out.slop = { rules: DJANGO_RULES.map((rule) => ({ name: rule.name, pattern: rule.pattern, paths: [...DJANGO_MIGRATIONS], message: rule.message, severity: 'flag' })) };
   return out;
 }

@@ -101,7 +101,7 @@ const MTIME_SLACK_MS = 2000;
  * problem }`. A path is a file, or a folder whose own .xml files are read (not its subfolders). Only regular files
  * modified since `started` are read; older ones are counted as `stale`, and links and missing paths are skipped.
  */
-function readReports(dir, value, started) {
+export function readReports(dir, value, started) {
   if (value === undefined || value === null) return { configured: false };
   const setting = resultsSetting(value);
   if (setting.error) return { configured: true, problem: 'config-invalid' };

@@ -9318,6 +9318,34 @@ test('regression check: a regression log that cannot be written stops the gate w
 
 // ---------------------------------------------------------------- code growth (#110)
 
+// The regression check, test by test: with node --test TAP output, the gate names the tests that reproduce the bug, and
+// warns when the base run failed only because a test never ran there.
+const RG_TAP = { regression: { cmd: 'node --test --test-reporter=tap {files}' } };
+const SUM_TEST = `${RG_HEAD}const sum = require('../sum.js');\ntest('sums', () => assert.equal(sum([1, 2]), 3));\n`;
+
+test('regression check by test: the gate names the test that fails on the base and passes on the branch', () => {
+  const r = makeRepo(RG_TAP);
+  try {
+    const id = regressionJob(r, RG_REPRODUCED);
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('- Reproduced by: "adds"\n'), gate);
+    assert.deepEqual(r.state(id).lastGate.regression.byTest, { reproduced: 1, missing: 0 });
+  } finally { r.cleanup(); }
+});
+
+test('regression check by test: a test file that does not load on the base code is a warning, not a reproduction', () => {
+  const r = makeRepo(RG_TAP);
+  try {
+    const id = regressionJob(r, [['sum.js', 'module.exports = (xs) => xs.reduce((a, b) => a + b, 0);\n'], ['test/sum.test.js', SUM_TEST]]);
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: "sums" did not run on the base code at all'), gate);
+    const { regression } = r.state(id).lastGate;
+    assert.deepEqual([regression.rule, regression.byTest], ['not-reproduced-by-test', { reproduced: 0, missing: 1 }]);
+  } finally { r.cleanup(); }
+});
+
 // Criterion tests: the build note's quoted test names are looked up among the tests the gate's checks ran.
 const EV_TEST = `const test = require('node:test');\ntest('splits evenly (#1 AC1)', () => {});\n`;
 const EV_CHECKS = { checks: [{ name: 'test', cmd: 'node --test --test-reporter=tap test/split.test.js' }] };

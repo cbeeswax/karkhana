@@ -77,7 +77,7 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
    Under each check the gate shows how many tests it read from the run and how each ended, from `node --test` output or from the JUnit XML files the check's `results` setting names ([Configuration](configuration.md#checks)).
    For each criterion the build note proves with tests, the gate looks up every quoted test name among those tests, and lists any that did not run, failed or were skipped under `## Acceptance criteria tests`; with `evidence: block` they fail the build ([Configuration](configuration.md)).
 
-   For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). A test that also passes on the old code fails the gate. Until a project sets the command, the gate file says the check did not run.
+   For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). A test that also passes on the old code fails the gate. When the gate can read each run's tests (`node --test` output, or the JUnit XML `regression.results` names), it names the tests that reproduce the bug, and warns when the old code failed only because a test never ran there, such as a test file that imports what the fix adds. Until a project sets the command, the gate file says the check did not run.
 7. **Reviews.** Reviewers are chosen per job and run in parallel:
 
    | Reviewer | Runs when | Looks for |
