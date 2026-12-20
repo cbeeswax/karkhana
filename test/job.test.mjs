@@ -9389,8 +9389,17 @@ test('criterion tests: with evidence block, a quoted test that never ran fails t
   } finally { r.cleanup(); }
 });
 
-test('criterion tests: by default (flag) a test file cited with no name is a warning and the gate passes', () => {
+test('criterion tests: by default (block, #466) a test file cited with no name fails the gate', () => {
   const r = makeRepo(EV_CHECKS);
+  try {
+    const id = evidenceJob(r, 'Proven by `test/split.test.js`.');
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    assert.ok(jobText(r, id, 'gate-1.md').includes('These block the gate (evidence: block):'));
+  } finally { r.cleanup(); }
+});
+
+test('criterion tests: under evidence: flag a test file cited with no name is a warning and the gate passes', () => {
+  const r = makeRepo({ ...EV_CHECKS, evidence: 'flag' });
   try {
     const id = evidenceJob(r, 'Proven by `test/split.test.js`.');
     assert.match(r.job('gate', id).out, /Gate PASSED/);

@@ -42,13 +42,14 @@ const NOTE = [
   '- AC1: met again. Proven by `test/split.test.js` ("splits evenly (#12 AC1)").',
 ].join('\n');
 
-test('evidenceMode is flag unless the config says off, flag or block; evidenceConfigProblems names any other value', () => {
-  assert.equal(evidenceMode(DEFAULT_CONFIG), 'flag');
-  assert.equal(evidenceMode({}), 'flag');
+test('evidenceMode is block unless the config says off, flag or block; evidenceConfigProblems names any other value (#466)', () => {
+  assert.equal(evidenceMode(DEFAULT_CONFIG), 'block');
+  assert.equal(evidenceMode({}), 'block');
+  assert.equal(evidenceMode({ evidence: 'flag' }), 'flag');
   assert.equal(evidenceMode({ evidence: 'block' }), 'block');
   assert.equal(evidenceMode({ evidence: 'off' }), 'off');
-  assert.equal(evidenceMode({ evidence: 'strict' }), 'flag');
-  assert.equal(evidenceMode(null), 'flag');
+  assert.equal(evidenceMode({ evidence: 'strict' }), 'block');
+  assert.equal(evidenceMode(null), 'block');
   assert.deepEqual(evidenceConfigProblems({}), []);
   assert.deepEqual(evidenceConfigProblems({ evidence: 'block' }), []);
   assert.deepEqual(evidenceConfigProblems({ evidence: true }), ['evidence must be one of: off, flag, block (it is true).']);
@@ -92,7 +93,7 @@ test('quotedTestStatus matches a name, a suite path, a JUnit classname form, a p
 test('criterionEvidence gives each test-backed criterion a status, and a finding for every status but ran-passed and unverified', () => {
   const runs = [run([t('splits evenly (#12 AC1)'), t('keeps the remainder')]), run([t('rounds half up', 'fail')])];
   const r = criterionEvidence({ note: NOTE, runs, cfg: DEFAULT_CONFIG });
-  assert.equal(r.mode, 'flag');
+  assert.equal(r.mode, 'block');
   assert.equal(r.readable, true);
   assert.deepEqual(r.rows.map((row) => `${row.id} ${row.status}`), ['AC1 ran-passed', 'AC2 cited-failed', 'AC4 no-test-named']);
   assert.deepEqual(r.findings.map((f) => `${f.criterion} ${f.rule}`), ['AC2 cited-failed', 'AC4 no-test-named']);
@@ -116,7 +117,7 @@ test('criterionEvidence leaves quoted tests unverified when no check printed rea
 
 test('renderCriterionEvidence shows the table, says whether findings block, and nothing when off or empty', () => {
   const runs = [run([t('splits evenly (#12 AC1)'), t('keeps the remainder')])];
-  const flag = renderCriterionEvidence(criterionEvidence({ note: NOTE, runs }));
+  const flag = renderCriterionEvidence(criterionEvidence({ note: NOTE, runs, cfg: { ...DEFAULT_CONFIG, evidence: 'flag' } }));
   assert.ok(flag.startsWith('## Acceptance criteria tests\n\nEach quoted test is looked up among the tests this gate\'s checks ran.\n\n| Criterion | Status | Quoted tests |\n|---|---|---|\n| AC1 | ran-passed | "splits evenly (#12 AC1)" passed; "keeps the remainder" passed |'), flag);
   assert.ok(flag.includes('\n\nWarnings, not blocking (evidence: flag):\n\n- AC2 quotes "rounds half up", which is not among'), flag);
   assert.ok(flag.includes('\n- AC4 cites a test file but quotes no test name'), flag);
@@ -227,4 +228,22 @@ test('renderEvidenceSummary shows each criterion and names every one not proven 
   assert.ok(clean.text.endsWith('Regression test: reproduced by "adds".\n\nEvery criterion with a test is proven by a test that ran and passed.'), clean.text);
   assert.deepEqual(clean.unproven, []);
   for (const bad of [null, {}, { version: 99, criteria: [] }, 'x']) assert.equal(renderEvidenceSummary(bad), null);
+});
+
+test('criterionEvidence judges a quoted test only by runs that speak for its file, so a check without results never makes it not-run (#466)', () => {
+  const note = [
+    '## Acceptance criteria',
+    '',
+    '- AC1: met. Proven by `test/split.test.js` ("splits evenly").',
+    '- AC2: met. Proven by `tests/test_split.py` ("test_even").',
+    '- AC3: met. Proven by `tests/test_round.py` ("test_half").',
+  ].join('\n');
+  const node = run([t('splits evenly')]);
+  const junit = { perTest: { source: 'junit', tests: [t('test_half', 'fail', { classname: 'tests.test_round' })], counts: {} } };
+  const r = criterionEvidence({ note, runs: [node, junit] });
+  assert.deepEqual(r.rows.map((row) => `${row.id} ${row.status}`), ['AC1 ran-passed', 'AC2 unverified', 'AC3 cited-failed']);
+  assert.deepEqual(r.findings.map((f) => f.criterion), ['AC3']);
+  const byFile = { perTest: { source: 'junit', tests: [t('other', 'pass', { file: 'tests/test_split.py' })], counts: {} } };
+  assert.equal(criterionEvidence({ note, runs: [byFile] }).rows[1].status, 'cited-not-run', 'a JUnit run that names the file speaks for it');
+  assert.equal(criterionEvidence({ note, runs: [node, { perTest: { source: 'junit', tests: [t('test_even', 'pass', { classname: 'tests.test_split' }), t('splits evenly', 'skip', { classname: 'x' })], counts: {} } }] }).rows[0].status, 'ran-passed', 'a JUnit run that does not name a JS file does not judge it');
 });

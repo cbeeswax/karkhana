@@ -23,11 +23,33 @@ const MODES = Object.freeze(['off', 'flag', 'block']);
 
 /**
  * Requires: nothing; any value is read.
- * Ensures: returns cfg.evidence when it is 'off', 'flag' or 'block', else 'flag'.
+ * Ensures: returns cfg.evidence when it is 'off', 'flag' or 'block', else 'block'.
  */
 export function evidenceMode(cfg) {
   const value = isPlain(cfg) ? cfg.evidence : undefined;
-  return MODES.includes(value) ? value : 'flag';
+  return MODES.includes(value) ? value : 'block';
+}
+
+const NODE_TEST_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i;
+
+/**
+ * Whether a run's per-test results can say that a test in this file did not run.
+ * Requires: run is a check run with perTest.tests an array; path is the test file the build note cites.
+ * Ensures: true for `node --test` output (node-tap, node-spec) and a JavaScript or TypeScript file; true for JUnit
+ * results when one of its tests names the file (`file`) or a classname holding the file's base name (`test_split`
+ * in `tests.test_split`, `SplitTests` in `Acme.SplitTests`); false otherwise, so a test of a check that gave no
+ * results stays unverified rather than not run.
+ */
+function speaksFor(run, path) {
+  const source = run.perTest.source;
+  if (source === 'node-tap' || source === 'node-spec') return NODE_TEST_FILE.test(path);
+  const file = String(path).replace(/\\/g, '/');
+  const stem = file.split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
+  if (!stem) return false;
+  return run.perTest.tests.some((t) => {
+    if (typeof t.file === 'string' && t.file.replace(/\\/g, '/').replace(/^\.\//, '') === file.replace(/^\.\//, '')) return true;
+    return typeof t.classname === 'string' && t.classname.toLowerCase().split(/[.:/\\]/).includes(stem);
+  });
 }
 
 /**
@@ -134,8 +156,8 @@ export function criterionEvidence(input) {
   const mode = evidenceMode(cfg);
   try {
     if (mode === 'off' || typeof note !== 'string') return empty(mode);
-    const tests = (Array.isArray(runs) ? runs : []).flatMap((r) => (Array.isArray(r?.perTest?.tests) ? r.perTest.tests : []));
-    const readable = (Array.isArray(runs) ? runs : []).some((r) => Array.isArray(r?.perTest?.tests));
+    const readableRuns = (Array.isArray(runs) ? runs : []).filter((r) => Array.isArray(r?.perTest?.tests));
+    const readable = readableRuns.length > 0;
     const globs = (v) => (Array.isArray(v) ? v.filter((g) => typeof g === 'string') : []);
     const isTestFile = globMatcher([...globs(cfg?.slop?.testPaths ?? DEFAULT_CONFIG.slop.testPaths), ...languageTestGlobs()]);
     const quoted = criterionTests(note);
@@ -155,9 +177,13 @@ export function criterionEvidence(input) {
         rows.push({ id, status: 'unverified', tests: named.map((t) => ({ ...t, status: 'unverified' })) });
         continue;
       }
-      const judged = named.map((t) => ({ ...t, status: quotedTestStatus(t.test, tests) }));
+      // A quoted test is judged only against the runs that can speak for its file; else it stays unverified.
+      const judged = named.map((t) => {
+        const covering = readableRuns.filter((r) => speaksFor(r, t.path));
+        return { ...t, status: covering.length ? quotedTestStatus(t.test, covering.flatMap((r) => r.perTest.tests)) : 'unverified' };
+      });
       const worst = ['failed', 'not-run', 'skipped'].find((s) => judged.some((t) => t.status === s));
-      const status = worst ? STATUS_OF[worst] : 'ran-passed';
+      const status = worst ? STATUS_OF[worst] : judged.every((t) => t.status === 'passed') ? 'ran-passed' : 'unverified';
       rows.push({ id, status, tests: judged });
       if (worst) {
         const bad = judged.filter((t) => t.status === worst).map((t) => `"${t.test}"`).join(', ');

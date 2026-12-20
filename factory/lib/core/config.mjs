@@ -176,7 +176,7 @@ export const DEFAULT_CONFIG = {
   // Criterion tests: 'block' fails a build whose note proves a criterion with a test that did not run and pass in the
   // gate's checks, or cites a test file with no test name; 'flag' reports the same as warnings; 'off' skips it
   // (evidenceMode, criterionEvidence).
-  evidence: 'flag',
+  evidence: 'block',
   slop: {
     mode: 'fail',
     maxDiffLines: 800,
