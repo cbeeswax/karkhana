@@ -447,7 +447,8 @@ test('contracts: the documentation names the check (AC21, AC22)', () => {
   assert.ok(followsLine(design, '- **Regression check (bug jobs):**', DOC_DESIGN_BULLET));
   assert.ok(design.includes('copies the factory and function-contracts skills, the agents and the program into the project'));
   const gaps = design.split('\n## Known gaps\n')[1].split('\n## ')[0].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  assert.deepEqual(gaps.slice(-3), KNOWN_GAPS);
+  // The base branch gap (#445) follows these three.
+  assert.deepEqual(gaps.slice(-4, -1), KNOWN_GAPS);
   const copilot = read('docs/copilot.md');
   assert.ok(copilot.includes('| The function-contracts skill | `.claude/skills/function-contracts` | reads the same folder |'));
   assert.ok(copilot.includes("It copies the factory's two skills (factory and function-contracts), the agents"));
