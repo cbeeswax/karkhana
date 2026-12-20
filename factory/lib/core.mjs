@@ -273,6 +273,7 @@ export {
   CHECK_KINDS,
   LESSON_SET_REASONS,
   NOTE_ROLES,
+  PROFILE_POINTER,
   addLesson,
   archiveLessons,
   changePromotion,
@@ -387,6 +388,10 @@ export {
   specCodeNames,
   updateNote,
 } from './core/context.mjs';
+export {
+  profileLimit,
+  projectProfile,
+} from './core/profile.mjs';
 export {
   AUTO_ANSWER_NOTE,
   autoAnswerCount,

@@ -96,5 +96,6 @@ Planted problems detected: 299 of 301; false positives: 0 of 231; replay finding
 | Lessons no job sighted in 30 counted jobs, among 15 (one waiting, one landed, two sighted since) | 11 archived; 0 of them in the next spec brief; a sighting brings one back: yes |
 | Repo atlas in a job: 4 stored entries, one changed in the worktree, one new file | 3 of 4 entries shown; the changed one left out: yes, listed as changed: yes; atlas.md 612 bytes; 411 bytes added to each brief; atlas off: nothing written |
 | Research notes in a job: 4 stored notes, 3 fresh, one stale, one holding a credential | 2 shown, the one matching the job first: yes; the stale one left out: yes; withheld by the scans: 1; notes.md 1178 bytes; 388 bytes added to the spec brief; notes off: nothing written |
+| Project profile in a job: 11 tracked files, one generated, one over 40 KB | test naming stated: yes; the large file listed to read in parts: yes; the lockfile left out: yes; profile.md 961 bytes; 343 bytes added to each brief; profile off: nothing written |
 
 This measures how well the factory's brakes catch bad work and what agents are made to read. It does not measure the quality of the software the factory builds.

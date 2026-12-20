@@ -10,7 +10,7 @@ flowchart TD
   subgraph reads["What agents read first"]
     brief["brief per role"]
     pack["context pack"]
-    atlas["repo atlas"]
+    atlas["atlas, profile"]
     notes["research notes"]
   end
   subgraph line["The line"]

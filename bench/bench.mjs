@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, specSectionCount } from './adapter.mjs';
+import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, projectProfileFor, specSectionCount } from './adapter.mjs';
 import { ATLAS_CURRENT, ATLAS_STORED, BRIEF_JOB, CHECK_OUTPUT, FIRST_FAILING_TEST, FIRST_FAILURE, LESSONS, NODE_TEST_OUTPUT, NOTES_JOB, NOTES_STORED, RANKED_JOB, RANKED_LESSONS, RETIRE_JOB, RETIRE_JOBS, RETIRE_LESSONS, RETIRE_NOW, ROUND1_GRILL, ROUND1_ITEMS, ROUND1_SPEC, ROUND2_DELTA, ROUND2_SPEC, SCOPE_HISTORY, WHOLE_DIFF } from './costs.mjs';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -104,6 +104,28 @@ function notesDelivery() {
   };
 }
 
+// A small project as profile.md sees it (#470): JavaScript sources and tests, one Python tool, a lockfile, one large file.
+const PROFILE_FILES = [
+  ...['split-rows', 'join-rows', 'csv-quote'].flatMap((n) => [{ path: `src/${n}.js`, bytes: 2000 }, { path: `test/${n}.test.js`, bytes: 1500 }]),
+  { path: 'src/index.js', bytes: 90000 }, { path: 'tools/build_site.py', bytes: 800 }, { path: 'eslint.config.js', bytes: 300 },
+  { path: 'package-lock.json', bytes: 400000 }, { path: 'README.md', bytes: 1200 },
+];
+const PROFILE_SUBJECTS = ['feat(csv): quote fields', 'fix: skip empty rows', 'chore: bump node', 'Add a README'];
+
+/** What a job's profile.md says of a small project, and what the pointer adds to a brief. */
+function profileDelivery() {
+  const { text } = projectProfileFor(PROFILE_FILES, PROFILE_SUBJECTS, { ...BENCH_CONFIG, checks: [{ name: 'test', cmd: 'npm test' }] });
+  return {
+    files: PROFILE_FILES.length,
+    profileBytes: bytes(text),
+    namesTests: text.includes('`x.test.js` (3)'),
+    namesLargeFile: text.includes('`src/index.js` (90 KB)'),
+    generatedLeftOut: !text.includes('package-lock'),
+    pointerBytes: bytes(briefFor(BRIEF_JOB, LESSONS, 'spec', BENCH_CONFIG, null, null, false, false, true)) - bytes(briefFor(BRIEF_JOB, LESSONS, 'spec')),
+    offGivesNothing: projectProfileFor(PROFILE_FILES, PROFILE_SUBJECTS, { ...BENCH_CONFIG, profile: { maxBytes: 0 } }).text === null,
+  };
+}
+
 export function measureCosts() {
   const brief = sortKeys(Object.fromEntries(ROLES.map((role) => {
     const text = briefFor(BRIEF_JOB, LESSONS, role);
@@ -140,6 +162,7 @@ export function measureCosts() {
     lessonRetirement: lessonRetirement(RETIRE_LESSONS, RETIRE_JOBS, RETIRE_JOB, RETIRE_NOW),
     atlasDelivery: atlasDelivery(),
     notesDelivery: notesDelivery(),
+    profileDelivery: profileDelivery(),
   };
 }
 
@@ -215,7 +238,7 @@ const pct = (n, d) => (d ? ((100 * n) / d).toFixed(1) : '0.0');
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 export function renderMarkdown(s) {
-  const { brief, round2Review: r2, round2Grill: g2, round2GrillScope: gs, round2GrillOpening: go, failureLine: fl, failingTest: ft, lessonRanking: lr, lessonRetirement: lt, atlasDelivery: ad, notesDelivery: nd } = s.costs;
+  const { brief, round2Review: r2, round2Grill: g2, round2GrillScope: gs, round2GrillOpening: go, failureLine: fl, failingTest: ft, lessonRanking: lr, lessonRetirement: lt, atlasDelivery: ad, notesDelivery: nd, profileDelivery: pd } = s.costs;
   const roles = Object.entries(brief);
   const same = roles.every(([, v]) => v.bytes === roles[0][1].bytes && v.lines === roles[0][1].lines);
   const briefRows = same
@@ -246,7 +269,8 @@ export function renderMarkdown(s) {
     `| Oldest seen-2 lesson matching both of a job's two surfaces, among ${lr.lessons} for a ${lr.cap}-lesson brief | ${lr.kept ? 'kept' : 'lost'} |`,
     `| Lessons no job sighted in 30 counted jobs, among ${lt.lessons} (one waiting, one landed, two sighted since) | ${lt.archived} archived; ${lt.inBrief} of them in the next spec brief; a sighting brings one back: ${lt.restored ? 'yes' : 'no'} |`,
     `| Repo atlas in a job: ${ad.entries} stored entries, one changed in the worktree, one new file | ${ad.kept} of ${ad.entries} entries shown; the changed one left out: ${ad.staleLeftOut ? 'yes' : 'no'}, listed as changed: ${ad.staleListed ? 'yes' : 'no'}; atlas.md ${ad.atlasBytes} bytes; ${ad.pointerBytes} bytes added to each brief; atlas off: ${ad.offGivesNothing ? 'nothing written' : 'written'} |`,
-    `| Research notes in a job: ${nd.notes} stored notes, ${nd.fresh} fresh, one stale, one holding a credential | ${nd.shown} shown, the one matching the job first: ${nd.relevantFirst ? 'yes' : 'no'}; the stale one left out: ${nd.staleLeftOut ? 'yes' : 'no'}; withheld by the scans: ${nd.withheld}; notes.md ${nd.notesBytes} bytes; ${nd.pointerBytes} bytes added to the spec brief; notes off: ${nd.offGivesNothing ? 'nothing written' : 'written'} |`, '',
+    `| Research notes in a job: ${nd.notes} stored notes, ${nd.fresh} fresh, one stale, one holding a credential | ${nd.shown} shown, the one matching the job first: ${nd.relevantFirst ? 'yes' : 'no'}; the stale one left out: ${nd.staleLeftOut ? 'yes' : 'no'}; withheld by the scans: ${nd.withheld}; notes.md ${nd.notesBytes} bytes; ${nd.pointerBytes} bytes added to the spec brief; notes off: ${nd.offGivesNothing ? 'nothing written' : 'written'} |`,
+    `| Project profile in a job: ${pd.files} tracked files, one generated, one over 40 KB | test naming stated: ${pd.namesTests ? 'yes' : 'no'}; the large file listed to read in parts: ${pd.namesLargeFile ? 'yes' : 'no'}; the lockfile left out: ${pd.generatedLeftOut ? 'yes' : 'no'}; profile.md ${pd.profileBytes} bytes; ${pd.pointerBytes} bytes added to each brief; profile off: ${pd.offGivesNothing ? 'nothing written' : 'written'} |`, '',
     'This measures how well the factory\'s brakes catch bad work and what agents are made to read. It does not measure the quality of the software the factory builds.', '',
   ].join('\n');
 }

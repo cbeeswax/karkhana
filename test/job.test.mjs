@@ -3090,6 +3090,29 @@ test('spec check: a human can answer the questions or accept the recommendations
   } finally { r.cleanup(); }
 });
 
+test('project profile (#470): a job gets profile.md once, from its base, and every brief points to it; maxBytes 0 writes none', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Profile a job');
+    const dir = join(r.root, 'factory', 'jobs', id);
+    const profile = readFileSync(join(dir, 'profile.md'), 'utf8');
+    assert.match(profile, /^# Project profile\n/);
+    assert.match(profile, /## Checks the gate runs\n/);
+    assert.match(profile, /## Commit subjects\n\n/);
+    for (const name of readdirSync(dir).filter((n) => /^brief(?:-[a-z]+)?\.md$/.test(n))) assert.match(readFileSync(join(dir, name), 'utf8'), /\n## Project profile\n\n`profile\.md` in this folder/, name);
+    writeFileSync(join(dir, 'profile.md'), 'kept\n');
+    assert.equal(r.job('spec-done', id).code, 0);
+    assert.equal(readFileSync(join(dir, 'profile.md'), 'utf8'), 'kept\n', 'written once: a later brief does not rewrite it');
+  } finally { r.cleanup(); }
+  const off = makeRepo({ profile: { maxBytes: 0 } });
+  try {
+    const id = toBuild(off, 'No profile');
+    const dir = join(off.root, 'factory', 'jobs', id);
+    assert.equal(existsSync(join(dir, 'profile.md')), false);
+    assert.doesNotMatch(readFileSync(join(dir, 'brief.md'), 'utf8'), /## Project profile/);
+  } finally { off.cleanup(); }
+});
+
 test('spec size (#471): spec-done refuses a spec over specSize.ceiling with its largest sections, and accepts one over budget as sloppy work', () => {
   const base = `# Spec\n\n## Plan\nEdit \`src/a.js\`.\n${CRITERIA}`;
   const budget = Buffer.byteLength(base) + 500;

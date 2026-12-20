@@ -618,7 +618,7 @@ test('reasked items: each planted case gives its one settled count, each clean c
 });
 
 test('cost measures show what agents read today', () => {
-  const { brief, round2Review, round2Grill, round2GrillScope, round2GrillOpening, failureLine, failingTest, lessonRanking, lessonRetirement, atlasDelivery, notesDelivery } = measureCosts();
+  const { brief, round2Review, round2Grill, round2GrillScope, round2GrillOpening, failureLine, failingTest, lessonRanking, lessonRetirement, atlasDelivery, notesDelivery, profileDelivery } = measureCosts();
   assert.deepEqual(Object.keys(brief), ['approver', 'builder', 'design', 'grill', 'intake', 'reviewers', 'spec']);
   for (const [role, size] of Object.entries(brief)) if (role !== 'approver') assert.ok(size.bytes < brief.approver.bytes, `${role} reads as much as the approver`);
   assert.equal(round2Review.toldToRead, round2Review.round2Delta);
@@ -637,6 +637,9 @@ test('cost measures show what agents read today', () => {
   assert.deepEqual(atlasDelivery, { entries: 4, kept: 3, staleLeftOut: true, staleListed: true, atlasBytes, pointerBytes: 411, offGivesNothing: true }, 'atlas.md shows the three current entries and lists the changed one; the pointer adds 411 bytes');
   const notesBytes = Buffer.byteLength(jobNotesFor(NOTES_STORED, NOTES_JOB).text);
   assert.deepEqual(notesDelivery, { notes: 4, fresh: 3, shown: 2, relevantFirst: true, staleLeftOut: true, withheld: 1, notesBytes, pointerBytes: 388, offGivesNothing: true }, 'notes.md shows the two clean fresh notes, the matching one first; the pointer adds 388 bytes');
+  const { profileBytes, ...profile } = profileDelivery;
+  assert.deepEqual(profile, { files: 11, namesTests: true, namesLargeFile: true, generatedLeftOut: true, pointerBytes: 343, offGivesNothing: true }, 'profile.md states the test naming and the large file, leaves the lockfile out; the pointer adds 343 bytes');
+  assert.ok(profileBytes > 0 && profileBytes <= 3000, `profile.md is ${profileBytes} bytes`);
 });
 
 test('replay is skipped, not thrown, for a commit that does not exist', () => {

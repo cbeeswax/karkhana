@@ -195,6 +195,8 @@ import {
   planReviewReason,
   planStarts,
   plannerChoice,
+  profileLimit,
+  projectProfile,
   promotionOf,
   promotionTicket,
   prosePathShown,
@@ -973,6 +975,47 @@ function writeAtlasFile(job) {
   return [written, removed, proseNote].filter(Boolean).join(' ');
 }
 
+const PROFILE_MD = 'profile.md';
+
+/** Whether the job folder holds profile.md as a regular file (lstat: a link or a directory is not). */
+function hasProfileFile(job) {
+  try { return lstatSync(join(jobDir(job.id), PROFILE_MD)).isFile(); } catch { return false; }
+}
+
+/**
+ * The tracked files at a commit as [{ path, bytes }], from one `git ls-tree -r -l`, or null when git cannot list them.
+ * Submodules and links have no size and are left out.
+ */
+function filesAt(ref) {
+  const r = gitTry(['ls-tree', '-r', '-l', '-z', '--full-tree', ref]);
+  if (!r.ok) return null;
+  return r.out.split('\0').flatMap((row) => {
+    const tab = row.indexOf('\t');
+    const size = tab < 0 ? NaN : Number(row.slice(0, tab).trim().split(/\s+/)[3]);
+    return Number.isSafeInteger(size) ? [{ path: row.slice(tab + 1), bytes: size }] : [];
+  });
+}
+
+/**
+ * Writes profile.md, the project profile (projectProfile), once per job: from the files tracked at the job's base and
+ * the base's last 50 commit subjects. A job folder that already holds it, a job with no base yet, or profile.maxBytes 0
+ * writes nothing. Never throws: returns '' when it wrote profile.md or had nothing to write, else the report's line.
+ */
+function writeProfileFile(job) {
+  if (hasProfileFile(job) || !job.baseRef || profileLimit(cfg) === 0) return '';
+  try {
+    const files = filesAt(job.baseRef);
+    if (!files) return `profile.md not written: git could not list the files at ${job.baseRef}.`;
+    const log = gitTry(['log', '-50', '--format=%s', job.baseRef]);
+    const result = projectProfile({ files, subjects: log.ok ? log.out.split('\n') : [] }, cfg);
+    if (typeof result.text !== 'string') return '';
+    writeJobFile(job, PROFILE_MD, result.text);
+    return '';
+  } catch (e) {
+    return `profile.md not written (${errorCode(e)}).`;
+  }
+}
+
 const NOTES_MD = 'notes.md';
 
 /** Whether the job folder holds notes.md as a regular file (lstat: a link or a directory is not). */
@@ -1019,8 +1062,9 @@ function writeNotesFile(job) {
 /**
  * Writes the full brief.md and one brief-<role>.md per stage, while the job is not finished, from the job's lessons
  * (lessonsForJob). In stage grill from spec round 2 the full and grill briefs also carry scopeFor's spec scope. It
- * writes or removes atlas.md first (writeAtlasFile), then notes.md (writeNotesFile), and passes hasAtlasFile(job) and
- * hasNotesFile(job) to the briefs, which then carry the "## Repo atlas" and "## Research notes" sections. Returns
+ * writes profile.md once (writeProfileFile), writes or removes atlas.md (writeAtlasFile), then notes.md (writeNotesFile), and
+ * passes hasAtlasFile(job), hasNotesFile(job) and hasProfileFile(job) to the briefs, which then carry the "## Repo atlas",
+ * "## Research notes" and "## Project profile" sections. A profile.md failure line goes before the atlas line. Returns
  * { problem, atlas, notes }: problem null, or the message saying why the job's lesson set cannot be read, in which case
  * atlas.md, notes.md and the brief files are left as they are; atlas writeAtlasFile's line or ''; notes writeNotesFile's
  * line or ''.
@@ -1029,9 +1073,10 @@ function writeBrief(job) {
   if (TERMINAL.includes(job.stage)) return { problem: null, atlas: '', notes: '' };
   const read = lessonsForJob(job);
   if (!read.ok) return { problem: read.problem, atlas: '', notes: '' };
-  const atlas = writeAtlasFile(job);
+  const profile = writeProfileFile(job);
+  const atlas = [profile, writeAtlasFile(job)].filter(Boolean).join(' ');
   const notes = writeNotesFile(job);
-  const briefs = renderBriefs(job, read.lessons, cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job));
+  const briefs = renderBriefs(job, read.lessons, cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job));
   for (const [name, text] of Object.entries(briefs)) writeJobFile(job, name, text);
   return { problem: null, atlas, notes };
 }
@@ -3594,7 +3639,7 @@ commands.brief = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const read = lessonsForJob(job);
   if (!read.ok) fail(read.problem);
-  say(renderBrief(job, read.lessons, cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job)));
+  say(renderBrief(job, read.lessons, cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job)));
 };
 
 /** `atlas [--full]`: refresh the repo atlas of the main checkout's tracked files in .factory/atlas.json, or rebuild it whole with --full. Touches no job. */

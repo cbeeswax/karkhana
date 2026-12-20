@@ -586,6 +586,12 @@ export const ATLAS_POINTER = [
   "`atlas.md` in this folder lists the repository's modules: for each, its exported names, the line each is declared on, and the files that import and use it. Search it or read it before you open a file in the worktree, and open a file only when the atlas does not answer your question. Files this job's worktree has changed since the atlas was built are listed there without an entry: open those.",
   '',
 ];
+// The brief's pointer to profile.md (#470): fixed text, like ATLAS_POINTER, so a brief stays a byte prefix of its next round's.
+export const PROFILE_POINTER = [
+  '## Project profile', '',
+  "`profile.md` in this folder says how this project is laid out: its languages, where its tests live and how they are named, the checks the gate runs, its file-name style, its lint and format settings, its commit style, and the files too large to read whole. Read it before you list folders or open files to find these out.",
+  '',
+];
 /** The stages told to read notes.md and to record research notes (#324): the ones that look facts up outside the repository. */
 export const NOTE_ROLES = ['design', 'spec', 'grill', 'builder'];
 // The brief's pointer to notes.md (#324): fixed text, like ATLAS_POINTER, so the notes' own dates never enter a brief.

@@ -84,7 +84,8 @@
     "lessonRanking": { "lessons": 15, "cap": 12, "kept": true },
     "lessonRetirement": { "lessons": 15, "archived": 11, "inBrief": 0, "restored": true },
     "atlasDelivery": { "entries": 4, "kept": 3, "staleLeftOut": true, "staleListed": true, "atlasBytes": 612, "pointerBytes": 411, "offGivesNothing": true },
-    "notesDelivery": { "notes": 4, "fresh": 3, "shown": 2, "relevantFirst": true, "staleLeftOut": true, "withheld": 1, "notesBytes": 1178, "pointerBytes": 388, "offGivesNothing": true }
+    "notesDelivery": { "notes": 4, "fresh": 3, "shown": 2, "relevantFirst": true, "staleLeftOut": true, "withheld": 1, "notesBytes": 1178, "pointerBytes": 388, "offGivesNothing": true },
+    "profileDelivery": { "files": 11, "profileBytes": 961, "namesTests": true, "namesLargeFile": true, "generatedLeftOut": true, "pointerBytes": 343, "offGivesNothing": true }
   },
   "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
   "results": {

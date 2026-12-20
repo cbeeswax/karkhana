@@ -72,6 +72,7 @@ import {
   missingTestPlan,
   parseGrill,
   planJob,
+  projectProfile,
   readLessonSet,
   readTestResults,
   regressionPlan,
@@ -435,10 +436,15 @@ export const specSectionCount = (previous, current) => specSectionDiff(previous,
  * atlas: true when the job folder holds atlas.md, which adds the brief's "## Repo atlas" section.
  * notes: true when the job folder holds notes.md, which adds the brief's "## Research notes" section to the full brief and the NOTE_ROLES briefs.
  */
-export function briefFor(job, lessons, role, cfg = BENCH_CONFIG, grillTexts = null, specTexts = null, atlas = false, notes = false) {
+export function briefFor(job, lessons, role, cfg = BENCH_CONFIG, grillTexts = null, specTexts = null, atlas = false, notes = false, profile = false) {
   const earlier = grillTexts === null ? null : earlierGrillItems(job, grillTexts);
   const plan = planJob(job, cfg);
-  return renderBrief({ ...job, plan }, lessons, cfg, [], BRIEF_ROLES.includes(role) ? role : null, earlier, specScope({ ...job, plan }, specTexts, cfg), atlas, notes);
+  return renderBrief({ ...job, plan }, lessons, cfg, [], BRIEF_ROLES.includes(role) ? role : null, earlier, specScope({ ...job, plan }, specTexts, cfg), atlas, notes, profile);
+}
+
+/** The profile.md a job reads (#470): from the files tracked at its base and the base's recent commit subjects. */
+export function projectProfileFor(files, subjects, cfg = BENCH_CONFIG) {
+  return projectProfile({ files, subjects }, cfg);
 }
 
 /** The atlas.md a job reads: the stored repo atlas checked against the worktree's `[{ path, sha256 }]`. */

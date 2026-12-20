@@ -48,6 +48,9 @@ export const DEFAULT_CONFIG = {
   atlas: { maxBytes: 40000 },
   // Research notes (job.mjs note): how many days a note stays fresh after it was last verified (a note's own freshDays overrides it), and the size cap, in UTF-8 bytes, of the fresh notes each job's notes.md shows; 0 turns delivery off.
   notes: { freshDays: 90, maxBytes: 8000 },
+  // profile.md (#470): the project's languages, test layout, checks, naming, tool settings, commit style and large files,
+  // written once per job from the base's files; 0 turns it off (projectProfile).
+  profile: { maxBytes: 3000 },
   models: {
     intake: 'fable',
     decompose: 'opus',
