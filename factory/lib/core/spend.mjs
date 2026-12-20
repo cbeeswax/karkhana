@@ -38,6 +38,7 @@ export const SLOPPY_WORK_KINDS = Object.freeze({
   'spec-same-failure': Object.freeze({ stage: 'spec', label: 'Boundary probes failed the same way again' }),
   'spec-reworded': Object.freeze({ stage: 'spec', label: 'spec.md only reworded after a failed spec check' }),
   'spec-checks-refused': Object.freeze({ stage: 'spec', label: 'spec-done refused the spec for a check it failed' }),
+  'spec-over-budget': Object.freeze({ stage: 'spec', label: 'spec.md is over the size budget' }),
   'rework-repeated': Object.freeze({ stage: 'build', label: 'review finding marked not fixed' }),
   'rework-unchanged': Object.freeze({ stage: 'build', label: 'review saw the same commit as the last failed round' }),
   'gate-stall': Object.freeze({ stage: 'build', label: 'gate failed the same way twice' }),

@@ -264,6 +264,8 @@ import {
   sourceKeyOf,
   specCheckRecord,
   specCriteria,
+  specSize,
+  specSizeConfigProblems,
   specTestPaths,
   splitTime,
   stageDurations,
@@ -359,7 +361,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -1736,6 +1738,7 @@ commands['spec-done'] = ({ _ }) => {
   if (noCriteria) refuseSloppy(job, detectedSloppy('spec-done', { rule: noCriteria.rule }), noCriteria.message);
   // One read of the worktree, shared by the Boundary probes check and the context pack.
   const read = worktreeSources(job.worktree, (files) => callerSourcePaths(files, cfg));
+  const size = specSize(spec, cfg);
   const failed = [
     { title: 'Boundary probes', lesson: 'L10', ...missingBoundaryProbes(spec, cfg, read.sources) },
     { title: 'I/O trace', lesson: 'L14', ...missingIoTrace(spec, cfg) },
@@ -1754,6 +1757,7 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Plan risks', key: 'plan-risks', scope: 'every spec whose Plan writes through a temporary or lock file, cuts text into tokens, or adds a stored field', ...missingRiskCriteria(spec) },
     { title: 'Spec pins', key: 'spec-pins', scope: 'every spec with acceptance criteria', ...missingSpecPins(spec, baseCoreExports(job)) },
     { title: 'Fresh test names', lesson: 'L121', scope: 'every spec that names a test file and declares a top-level const', ...missingFreshTestNames(spec, namedTestFiles(job, spec)) },
+    { title: 'Spec size', key: 'spec-size', scope: 'every spec', problems: size.problems },
   ].filter((c) => c.problems.length);
   if (failed.length) {
     const file = writeProbes(job, failed);
@@ -1765,7 +1769,10 @@ commands['spec-done'] = ({ _ }) => {
   const { estimate, problem } = readSizeEstimate(spec);
   // Recorded on every accepted spec, never refused on: a later round's estimate replaces the earlier one.
   job.estimate = estimate ? { ...estimate, specRound: job.specRound } : null;
-  const sizeLine = estimate ? `Size estimate: +${estimate.added} -${estimate.removed}.` : `No size estimate read: ${problem}.`;
+  const sizeLine = (estimate ? `Size estimate: +${estimate.added} -${estimate.removed}.` : `No size estimate read: ${problem}.`)
+    + (size.over ? `\nspec.md is ${size.bytes} bytes, over the ${size.budget}-byte budget (specSize.budget), recorded as sloppy work. Largest sections: ${size.sections.slice(0, 3).map((s) => `${s.title} ${s.bytes}`).join(', ')}.` : '');
+  // Over budget but under the ceiling: accepted, and recorded once per spec round, so the retro and stats see it (#471).
+  if (size.over) recordSloppy(job, [{ kind: 'spec-over-budget', detail: `${size.bytes} bytes, spec round ${job.specRound}` }]);
   const note = writeContextPack(job, spec, read);
   if (job.plan ? job.plan.specCheck : cfg.specReview) {
     transition(job, 'grill');

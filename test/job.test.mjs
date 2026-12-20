@@ -3090,6 +3090,44 @@ test('spec check: a human can answer the questions or accept the recommendations
   } finally { r.cleanup(); }
 });
 
+test('spec size (#471): spec-done refuses a spec over specSize.ceiling with its largest sections, and accepts one over budget as sloppy work', () => {
+  const base = `# Spec\n\n## Plan\nEdit \`src/a.js\`.\n${CRITERIA}`;
+  const budget = Buffer.byteLength(base) + 500;
+  const r = makeRepo({ specSize: { budget, ceiling: budget + 2000 } });
+  try {
+    const id = toBuild(r, 'Size a spec', undefined, 'feature');
+    const dir = join(r.root, 'factory', 'jobs', id);
+    r.jobFile(id, 'spec.md', `${base}\n## Notes\n\n${'n'.repeat(3000)}\n`);
+    const refused = r.job('spec-done', id);
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /the Spec size check/);
+    assert.match(refused.out, new RegExp(`over the ${budget + 2000}-byte ceiling \\(specSize\\.ceiling; the budget is ${budget}\\)\\..*Largest sections: Notes \\d+`));
+    assert.deepEqual(refusals(dir), [['spec-checks-refused', 'spec-size']]);
+    assert.equal(r.state(id).stage, 'spec');
+
+    r.jobFile(id, 'spec.md', `${base}\n## Notes\n\n${'n'.repeat(1000)}\n`);
+    const accepted = r.job('spec-done', id);
+    assert.equal(accepted.code, 0, accepted.out);
+    assert.match(accepted.out, new RegExp(`spec\\.md is \\d+ bytes, over the ${budget}-byte budget \\(specSize\\.budget\\), recorded as sloppy work\\. Largest sections: Notes \\d+`));
+    const [, over] = refusals(dir);
+    assert.equal(over[0], 'spec-over-budget');
+    assert.match(over[1], /^\d+ bytes, spec round 1$/);
+    assert.notEqual(r.state(id).stage, 'spec');
+  } finally { r.cleanup(); }
+});
+
+test('spec size (#471): a spec under budget is accepted with no size line and nothing recorded', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Size a small spec', undefined, 'feature');
+    r.jobFile(id, 'spec.md', `# Spec\n\n## Plan\nEdit \`src/a.js\`.\n${CRITERIA}`);
+    const out = r.job('spec-done', id);
+    assert.equal(out.code, 0, out.out);
+    assert.doesNotMatch(out.out, /byte budget/);
+    assert.equal((r.state(id).sloppyWork ?? []).some((e) => e.kind === 'spec-over-budget'), false);
+  } finally { r.cleanup(); }
+});
+
 // Lesson L10: a spec naming a skip rule (afterGrill) with a Boundary probes section that passes.
 const PROBED_SPEC = '# Spec\n\n## Plan\nChange `afterGrill`.\n\n## Boundary probes\n\n- S1: `<n:n> rows`\n\n| Probe | Input | Expected |\n|---|---|---|\n'
   + '| S1 missing | none | hold |\n| S1 twice | two | hold |\n| S1 stray | extra | hold |\n| n=0 | 0 rows | hold |\n| n=max | 9999 rows | pass |\n' + CRITERIA;

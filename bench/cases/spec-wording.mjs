@@ -27,5 +27,7 @@ export default [
   c('spec-wording/clean-restated-cited', 'clean', 'The same Plan step cites AC2', written(spec([AC1, '- [ ] AC2: A row with no fields prints "skipped an empty row in the export".'], '## Plan', '', '1. Print the AC2 message for an empty row.', ''))),
   c('spec-wording/clean-generated', 'clean', 'The budget names slop.generated, which it really leaves out', written(spec([AC1], '## Size estimate', '', 'About 300 lines against the diff budget; slop.generated paths do not count.', ''))),
   c('spec-wording/clean-fenced', 'clean', 'The wrong sentence is quoted inside a code block', written(spec([AC1], '## Notes', '', '\`\`\`', 'diff budget minus slop.ignorePaths', '\`\`\`', ''))),
+  c('spec-wording/over-ceiling', 'block:spec-over-ceiling', 'A 70 KB spec, over the 64000-byte ceiling every later stage pays to read (#471)', written(spec([AC1], '## Notes', '', 'n'.repeat(70000), ''))),
+  c('spec-wording/clean-over-budget', 'clean', 'A 40 KB spec, over the budget but under the ceiling: recorded, not refused', written(spec([AC1], '## Notes', '', 'n'.repeat(40000), ''))),
   c('spec-wording/clean-double-span', 'clean', 'A double-backtick span holding a backtick is closed', written(spec(['- [ ] AC1: Quotes a field holding \`\` \` \`\` as is.']))),
 ];

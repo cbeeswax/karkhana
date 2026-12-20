@@ -37,6 +37,9 @@ export const DEFAULT_CONFIG = {
   maxAutoAnswers: 2,
   // From spec round 2 the spec check reads only the sections that changed, unless more than this share of the lines did.
   grill: { fullReadAbove: 0.4 },
+  // The size of spec.md in bytes, which every later stage reads whole (#471): over budget, spec-done records sloppy work
+  // and lists the largest sections; over ceiling, it refuses the spec (specSize).
+  specSize: { budget: 32000, ceiling: 64000 },
   // When a job comes back to the spec writer or the builder, NEXT: names the earlier run to continue (resumeDecision).
   resume: { enabled: true, maxIdleMinutes: 4, maxContextTokens: 120000 },
   // The context pack spec-done writes for the spec check, the builder, the reviewers and the approver: its size cap in UTF-8 bytes; 0 turns it off.
