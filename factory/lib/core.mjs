@@ -200,6 +200,7 @@ export {
 } from './core/gate.mjs';
 export {
   BUILD_NOTE_SLOPPY_KINDS,
+  CONTEXT_TOP,
   OVERSPEND,
   OVERSPEND_CAUSES,
   RESUME_FALLBACKS,
@@ -216,6 +217,8 @@ export {
   briefFileFor,
   changedLines,
   computeStats,
+  contextKey,
+  contextReport,
   detectedSloppy,
   explainSpend,
   findMark,
@@ -247,6 +250,7 @@ export {
   stageDurations,
   stalledJobs,
   summarizeUsage,
+  transcriptContext,
   usagePasses,
   usageRecords,
 } from './core/spend.mjs';

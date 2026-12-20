@@ -5024,6 +5024,29 @@ test('usage --transcript records split tokens per model, keeps no text or path, 
   } finally { t.cleanup(); r.cleanup(); }
 });
 
+test('usage --transcript records what the run read into context by kind of call, with no text, and stats pools it (#472)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Context spend');
+    const sentinel = ['SENT', 'INEL', String(process.pid)].join('-');
+    const withTool = JSON.parse(tline('m1'));
+    withTool.message.content = [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: `sed -n 1,9p ${sentinel}.js` } }];
+    const file = t.write('sess-ctx/subagents/agent-c1.jsonl', [
+      JSON.stringify(withTool),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: `${sentinel} ${'x'.repeat(200)}` }] } }),
+      tline('m2'),
+    ]);
+    const out = r.job('usage', id, '--stage', 'build', '--transcript', file);
+    assert.equal(out.code, 0, out.out);
+    const [rec] = transcriptRecords(r, id);
+    assert.deepEqual(rec.context, { toolChars: sentinel.length + 201, calls: 1, top: [{ key: 'shell:sed', chars: sentinel.length + 201, calls: 1 }] });
+    assert.equal(readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8').includes(sentinel), false, 'no command or result text in job.json');
+    const stats = JSON.parse(r.job('stats').out);
+    assert.deepEqual(stats.context.byStage.build, { runs: 1, toolChars: sentinel.length + 201, top: [{ key: 'shell:sed', chars: sentinel.length + 201, calls: 1, share: 1 }] });
+  } finally { t.cleanup(); r.cleanup(); }
+});
+
 test('usage --transcript records only what a resumed subagent added, and nothing when nothing is new', () => {
   const r = makeRepo();
   const t = transcripts();
@@ -5363,7 +5386,7 @@ test('stats reports input tokens and cache-read share, split by finish time with
     const plain = stats();
     assert.equal(plain.status, 0, plain.stderr);
     const s = JSON.parse(plain.stdout);
-    assert.equal(Object.keys(s).at(-1), 'inputTokens');
+    assert.deepEqual(Object.keys(s).slice(-2), ['inputTokens', 'context'], 'the context report (#472) comes last');
     assert.deepEqual([s.inputTokens.byJob['t-before'].cacheReadShare, s.inputTokens.all.jobs, s.inputTokens.split], [0.75, 2, null]);
     for (const key of ['usage', 'passCost', 'sloppyWork']) assert.ok(Object.hasOwn(s, key), key);
     const split = stats('--split', '2026-12-01');
@@ -5389,7 +5412,7 @@ test('help lists stats and its --split flag on a line of its own, and status <jo
     assert.ok(stats.startsWith('  stats [--split <date>]'), stats);
     const column = lines.find((l) => l.startsWith('  queue ')).indexOf('What is running');
     assert.equal(column, 42);
-    assert.equal(stats.slice(column), "Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it");
+    assert.equal(stats.slice(column), "Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context");
     assert.equal(stats.slice(0, column).trimEnd(), '  stats [--split <date>]');
     assert.equal(lines.filter(Boolean).at(-1), '  next <job> [--json] | status [job] | list');
     assert.equal(lines.filter(Boolean).at(-2), `${'  status <job>'.padEnd(column)}One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes`);
@@ -5501,7 +5524,7 @@ test('stats lists the finished overspent jobs and the causes ranked across them 
     assert.equal(res.code, 0, res.out);
     const s = JSON.parse(res.out);
     const keys = Object.keys(s);
-    assert.deepEqual(keys.slice(-2), ['overspend', 'inputTokens']);
+    assert.deepEqual(keys.slice(-3), ['overspend', 'inputTokens', 'context']);
     assert.deepEqual(Object.keys(s.overspend), ['rules', 'judged', 'notJudged', 'noNorm', 'overspent', 'ranked']);
     assert.deepEqual(s.overspend.overspent.map((o) => o.id), ['t1', 'd6']);
     assert.equal(s.overspend.judged, 15);
@@ -9543,7 +9566,7 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const stats = JSON.parse(r.job('stats').out);
     const keys = Object.keys(stats);
     assert.deepEqual(keys.slice(keys.indexOf('gapsPerSpecRound'), keys.indexOf('gapsPerSpecRound') + 3), ['gapsPerSpecRound', 'growth', 'lessons']);
-    assert.deepEqual(keys.slice(-2), ['overspend', 'inputTokens']);
+    assert.deepEqual(keys.slice(-3), ['overspend', 'inputTokens', 'context']);
     assert.deepEqual(stats.growth, growthStats(records, growthRules(undefined)));
     assert.deepEqual(stats.growth.over.map((o) => o.id), ['gd', 'ga']);
     const file = join(r.root, 'factory', 'factory.config.json');

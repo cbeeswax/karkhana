@@ -73,6 +73,7 @@ import {
   computeStats,
   contextPack,
   contextPackNote,
+  contextReport,
   contractFindings,
   contractSourcePaths,
   contractTestPaths,
@@ -276,6 +277,7 @@ import {
   teamRows,
   ticketId,
   ticketRef,
+  transcriptContext,
   trustedComment,
   unarchiveLesson,
   unbackedRunClaims,
@@ -3375,7 +3377,9 @@ commands.usage = ({ _, flags }) => {
   if (!messages.length) return say(mark ? `No new usage since ${mark.lastAt}.` : 'No new usage in the transcript.');
   const agentType = key.agent === null ? undefined : metaAgentType(flags.transcript, key.agent);
   const identity = runIdentityFor(job, flags, { agentType, version: messages.at(-1).version });
-  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, identity, now });
+  // What the slice's tool calls read into context, by kind (#472): sizes and kinds only, never the text.
+  const context = transcriptContext(text.split(/\r?\n/), new Set(messages.map((m) => m.id)), [ROOT]);
+  const records = usageRecords(messages, { stage: flags.stage, ...key, ms, identity, context, now });
   job.usage.push(...records);
   saveJob(job);
   const parts = records.map((r) => `${r.model} in ${fmtTokens(r.input)} out ${fmtTokens(r.output)} cache read ${fmtTokens(r.cacheRead)} cache write ${fmtTokens(r.cacheWrite)}`);
@@ -3545,7 +3549,7 @@ commands.stats = ({ flags }) => {
   const jobs = listJobs();
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = spendReport(jobs);
-  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split) }, null, 2));
+  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs) }, null, 2));
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.
@@ -4168,7 +4172,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   atlas [--full]                          Refresh the repo atlas of the main checkout in .factory/atlas.json; --full rebuilds it whole
   note add|update|verify|remove|list|show Research notes: facts from outside sources, with their source and when they were last verified
   prose set|remove                        Module prose: a purpose line and conventions for one atlas module, stamped with its file's hash
-  stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it
+  stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context
   team [--json]                           Every job any instance shared on origin (team.share), with its stage and who last moved it
   adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
   restore                                 Bring back every job this instance shared and this checkout lacks (a CI run's fresh clone)

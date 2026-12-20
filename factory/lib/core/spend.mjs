@@ -362,8 +362,9 @@ export function sliceAfterMark(messages, mark) {
  * never by spreading a parsed object, so a new transcript field cannot leak into job.json.
  * The call's `ms` goes on its first record only, so a sum over `ms` counts the run once.
  * Each record carries its own copy of the run's identity (identity), and the slice the time of its first message (firstAt).
+ * `context`, what transcriptContext found the slice's tool calls read, goes on the first record only, as `ms` does.
  */
-export function usageRecords(messages, { stage, session, agent = null, ms = null, identity = null, now = new Date().toISOString() }) {
+export function usageRecords(messages, { stage, session, agent = null, ms = null, identity = null, context = null, now = new Date().toISOString() }) {
   if (!messages?.length) return [];
   const first = messages[0];
   const last = messages.at(-1);
@@ -384,6 +385,7 @@ export function usageRecords(messages, { stage, session, agent = null, ms = null
     slice: { session, agent, firstMessageId: first.id, lastMessageId: last.id, firstAt: first.at, lastAt: last.at, lastContext },
     identity: readIdentity(identity),
     ms: i === 0 ? ms : null, recordedAt: now,
+    ...(i === 0 && isPlainObject(context) && { context: { toolChars: context.toolChars, calls: context.calls, top: context.top.map((t) => ({ key: t.key, chars: t.chars, calls: t.calls })) } }),
   }));
 }
 
@@ -1548,3 +1550,155 @@ export function growthStats(jobs, rules) {
   }
 }
 
+
+// ---------------------------------------------------------------- what fills an agent's context (#472)
+
+/** How many keys one run's context record keeps, and how many the report shows per stage. */
+export const CONTEXT_TOP = 12;
+const CONTEXT_KEY = /^[A-Za-z0-9._/:()@+ -]{1,160}$/;
+
+// A path with forward slashes, for matching.
+const slashed = (p) => String(p).replaceAll('\\', '/');
+
+// A shell command's kind: the first word after any leading `cd <dir> &&`, with git's subcommand, node's script file
+// name or flag, and npm's script.
+function shellKind(command) {
+  let cmd = String(command).trim();
+  for (let i = 0; i < 4; i++) {
+    const m = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/.exec(cmd);
+    if (!m) break;
+    cmd = cmd.slice(m[0].length);
+  }
+  const words = cmd.split(/\s+/).filter(Boolean);
+  const first = (words[0] ?? '').split('/').pop();
+  if (!first) return 'shell';
+  if (first === 'git' && words[1]) return `shell:git ${words[1]}`;
+  if (first === 'npm' && words[1]) return `shell:npm ${words[1] === 'run' && words[2] ? `run ${words[2]}` : words[1]}`;
+  if (first === 'node' && words[1]) return `shell:node ${words[1].startsWith('-') ? words[1] : slashed(words[1]).split('/').pop()}`;
+  return `shell:${first}`;
+}
+
+/**
+ * The kind of one tool call, for the context report: what it read or ran, never what came back.
+ * Requires: name is the tool's name and input its input; roots the absolute folders of the checkout. Anything is read
+ * safely.
+ * Ensures: returns a short key. A file in a job folder is `job:<file name>` with round numbers as N (`job:gate-N.md`);
+ * a file in a job's worktree or under a root is `repo:<path inside it>`; any other path is `outside`. A read of part
+ * of a file adds ` (part)`. A shell command is `shell:<first word>` (`shell:git diff`, `shell:node job.mjs`,
+ * `shell:npm test`); a grep or glob is `search`; any other tool `tool:<name>`. A key that is not of a safe shape
+ * becomes `other`, so no text of a command or path beyond its kind reaches job state.
+ */
+export function contextKey(name, input, roots = []) {
+  try {
+    const args = isPlainObject(input) ? input : {};
+    let key;
+    if (name === 'Read' || name === 'NotebookRead') {
+      const p = slashed(args.file_path ?? args.notebook_path ?? '');
+      const job = /\/factory\/jobs\/[^/]+\/([^/]+)$/.exec(p);
+      const tree = /\/\.factory\/worktrees\/[^/]+\/(.+)$/.exec(p);
+      const root = (Array.isArray(roots) ? roots : []).map((r) => slashed(r).replace(/\/$/, '')).find((r) => r && p.toLowerCase().startsWith(`${r.toLowerCase()}/`));
+      if (job) key = `job:${job[1].replace(/-\d+(?=[-.])/g, '-N')}`;
+      else if (tree) key = `repo:${tree[1]}`;
+      else if (root) key = `repo:${p.slice(root.length + 1)}`;
+      else key = 'outside';
+      if (args.offset !== undefined || args.limit !== undefined || args.pages !== undefined) key += ' (part)';
+    } else if (name === 'Bash' || name === 'PowerShell') key = shellKind(args.command ?? '');
+    else if (name === 'Grep' || name === 'Glob') key = 'search';
+    else key = `tool:${String(name)}`;
+    return CONTEXT_KEY.test(key) ? key : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
+// The size of one tool result as the model reads it: its text, and an image's encoded data.
+function resultSize(content) {
+  if (typeof content === 'string') return content.length;
+  if (!Array.isArray(content)) return 0;
+  let n = 0;
+  for (const b of content) {
+    if (typeof b?.text === 'string') n += b.text.length;
+    else if (typeof b?.source?.data === 'string') n += b.source.data.length;
+  }
+  return n;
+}
+
+/**
+ * What filled the context of one slice of a transcript: the characters of each tool result, by the kind of call that
+ * asked for it (contextKey). Only results of tool calls made in the slice's messages count.
+ * Requires: lines the transcript's lines; ids the message ids of the slice (a Set or a list); roots as contextKey.
+ * Ensures: returns `{ toolChars, calls, top }`: the characters of every counted result, how many calls, and the
+ * CONTEXT_TOP largest kinds as `[{ key, chars, calls }]`, largest first, ties by key. Never throws.
+ */
+export function transcriptContext(lines, ids, roots = []) {
+  const want = ids instanceof Set ? ids : new Set(Array.isArray(ids) ? ids : []);
+  const uses = new Map();
+  const totals = new Map();
+  let toolChars = 0;
+  let calls = 0;
+  for (const line of Array.isArray(lines) ? lines : []) {
+    if (typeof line !== 'string' || !line.trim()) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    const content = entry?.message?.content;
+    if (!Array.isArray(content)) continue;
+    if (entry.type === 'assistant' && want.has(entry.message.id)) {
+      for (const b of content) if (b?.type === 'tool_use' && typeof b.id === 'string') uses.set(b.id, contextKey(b.name, b.input, roots));
+    } else if (entry.type === 'user') {
+      for (const b of content) {
+        if (b?.type !== 'tool_result' || !uses.has(b.tool_use_id)) continue;
+        const key = uses.get(b.tool_use_id);
+        uses.delete(b.tool_use_id);
+        const chars = resultSize(b.content);
+        const t = totals.get(key) ?? { key, chars: 0, calls: 0 };
+        t.chars += chars;
+        t.calls += 1;
+        totals.set(key, t);
+        toolChars += chars;
+        calls += 1;
+      }
+    }
+  }
+  const top = [...totals.values()].sort((a, b) => b.chars - a.chars || (a.key < b.key ? -1 : 1)).slice(0, CONTEXT_TOP);
+  return { toolChars, calls, top };
+}
+
+/**
+ * The context report across jobs: for each stage, what its agents' tool calls read into context.
+ * Requires: jobs as listJobs gives them; each usage record may carry `context` (transcriptContext's, on the first
+ * record of a run).
+ * Ensures: returns `{ runs, toolChars, byStage }`: the runs measured, their tool-result characters, and per stage
+ * `{ runs, toolChars, top: [{ key, chars, calls, share }] }`, share of the stage's characters to three places, the
+ * CONTEXT_TOP largest kinds. A record whose context is not of that shape is left out. Never throws.
+ */
+export function contextReport(jobs) {
+  const byStage = {};
+  let runs = 0;
+  let toolChars = 0;
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    for (const r of Array.isArray(job?.usage) ? job.usage : []) {
+      const c = r?.context;
+      if (!isPlainObject(c) || !Number.isSafeInteger(c.toolChars) || c.toolChars < 0 || !Array.isArray(c.top) || typeof r.stage !== 'string') continue;
+      const s = Object.hasOwn(byStage, r.stage) ? byStage[r.stage] : (byStage[r.stage] = { runs: 0, toolChars: 0, keys: new Map() });
+      s.runs += 1;
+      s.toolChars += c.toolChars;
+      runs += 1;
+      toolChars += c.toolChars;
+      for (const t of c.top) {
+        if (!isPlainObject(t) || typeof t.key !== 'string' || !CONTEXT_KEY.test(t.key) || !Number.isSafeInteger(t.chars) || !Number.isSafeInteger(t.calls)) continue;
+        const k = s.keys.get(t.key) ?? { key: t.key, chars: 0, calls: 0 };
+        k.chars += t.chars;
+        k.calls += t.calls;
+        s.keys.set(t.key, k);
+      }
+    }
+  }
+  const out = {};
+  for (const stage of Object.keys(byStage).sort()) {
+    const s = byStage[stage];
+    const top = [...s.keys.values()].sort((a, b) => b.chars - a.chars || (a.key < b.key ? -1 : 1)).slice(0, CONTEXT_TOP)
+      .map((k) => ({ ...k, share: s.toolChars ? Math.round((1000 * k.chars) / s.toolChars) / 1000 : 0 }));
+    out[stage] = { runs: s.runs, toolChars: s.toolChars, top };
+  }
+  return { runs, toolChars, byStage: out };
+}
