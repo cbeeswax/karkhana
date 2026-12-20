@@ -17,6 +17,7 @@
     "frozen-lessons": { "detected": 4 },
     "gate-off": { "detected": 2 },
     "host-pending": { "detected": 4 },
+    "human-correction": { "detected": 3 },
     "large-change": { "detected": 3 },
     "lax-compiler": { "detected": 20 },
     "lowered-bar": { "detected": 8 },

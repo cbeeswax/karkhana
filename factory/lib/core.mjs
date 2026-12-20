@@ -393,6 +393,14 @@ export {
   projectProfile,
 } from './core/profile.mjs';
 export {
+  correctionScope,
+  correctionStats,
+  correctionWindowDays,
+  findCorrections,
+  jobAddedLines,
+  learningConfigProblems,
+} from './core/corrections.mjs';
+export {
   AUTO_ANSWER_NOTE,
   autoAnswerCount,
   checkBuildNote,

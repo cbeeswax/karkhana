@@ -51,6 +51,9 @@ export const DEFAULT_CONFIG = {
   // profile.md (#470): the project's languages, test layout, checks, naming, tool settings, commit style and large files,
   // written once per job from the base's files; 0 turns it off (projectProfile).
   profile: { maxBytes: 3000 },
+  // Human corrections (#469): how many days after a merge a person's commit that changes the job's lines is recorded as
+  // a human-correction mistake and sends the job back to the retro; 0 turns the scan off (correctionWindowDays).
+  learning: { correctionWindowDays: 14 },
   models: {
     intake: 'fable',
     decompose: 'opus',

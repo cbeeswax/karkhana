@@ -80,6 +80,8 @@ import {
   contractsConfigProblems,
   contradictedCitations,
   coordinatorConfigProblems,
+  correctionScope,
+  correctionStats,
   countedSpecRounds,
   countsAsRunning,
   criterionEvidence,
@@ -117,6 +119,7 @@ import {
   failureSignature,
   filedChild,
   filesRecord,
+  findCorrections,
   findMark,
   findNotes,
   finishPrDescription,
@@ -139,6 +142,7 @@ import {
   isNewDecision,
   isRecordFile,
   isTicketId,
+  jobAddedLines,
   jobAtlas,
   jobAtlasNote,
   jobBudget,
@@ -150,6 +154,7 @@ import {
   knownGapsPath,
   lastReviewed,
   learnOnFinish,
+  learningConfigProblems,
   lessonSet,
   lessonsToFile,
   lessonsToPromote,
@@ -363,7 +368,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -3601,7 +3606,7 @@ commands.stats = ({ flags }) => {
   const jobs = listJobs();
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = spendReport(jobs);
-  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs) }, null, 2));
+  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs) }, null, 2));
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.
@@ -4043,11 +4048,69 @@ commands.lesson = ({ _, flags }) => {
 };
 
 /** `/factory learn`: the retro hand-off over the oldest jobs waiting to be learned, below the batch size too. Writes nothing. */
+// The base branch's commits as the correction scan reads them: sha, committer time, subject, Factory-Job trailers.
+const CORRECTION_LOG = '%H%x1f%cI%x1f%s%x1f%(trailers:key=Factory-Job,valueonly,unfold,separator=%x2c)%x1e';
+
+/**
+ * Human corrections (#469): for each merged job still inside learning.correctionWindowDays of its merge, reads the
+ * base branch's commits after the merge that touch the job's files (at most 200 per job), and records each commit
+ * findCorrections calls a correction once: on job.corrections, as a human-correction mistake, and by setting the job's
+ * learn to pending, which sends it back to the retro. Reads git only; a job git cannot read is skipped. Returns
+ * [{ id, fresh }], the jobs with new corrections.
+ */
+function scanCorrections(jobs, now = new Date().toISOString()) {
+  const found = [];
+  const shown = new Map();
+  const showDiff = (sha) => {
+    if (!shown.has(sha)) { const r = gitRaw(['show', '--no-color', '--no-ext-diff', '--no-renames', '--format=', '-U0', sha]); shown.set(sha, r.ok ? r.out : null); }
+    return shown.get(sha);
+  };
+  for (const job of jobs) {
+    const scope = correctionScope(job, now, cfg);
+    if (!scope.open || !job.baseRef) continue;
+    const d = gitRaw(['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `${job.lastGate.base}...${job.lastGate.head}`]);
+    if (!d.ok) continue;
+    const added = jobAddedLines(d.out);
+    const paths = Object.keys(added);
+    if (!paths.length) continue;
+    const log = gitTry(['log', '--no-merges', '-n', '200', `--since=${scope.since}`, `--until=${scope.until}`, `--format=${CORRECTION_LOG}`, job.baseRef, '--', ...paths.map((p) => `:(literal)${p}`)]);
+    if (!log.ok) continue;
+    const commits = log.out.split('\x1e').map((rec) => rec.replace(/^\s+/, '')).filter(Boolean).reverse().map((rec) => {
+      const [sha, at, subject, trailer] = rec.split('\x1f');
+      const factoryJob = (trailer ?? '').trim() || null;
+      return { sha, at, subject, factoryJob, diff: factoryJob ? null : showDiff(sha) };
+    });
+    const { corrections } = findCorrections(added, commits);
+    const seen = new Set((Array.isArray(job.corrections) ? job.corrections : []).map((c) => c?.sha));
+    const fresh = corrections.filter((c) => !seen.has(c.sha));
+    if (!fresh.length) continue;
+    job.corrections = [...(Array.isArray(job.corrections) ? job.corrections : []), ...fresh];
+    for (const c of fresh) recordMistake(job, 'build', 'human-correction', `${c.sha.slice(0, 12)} changed ${c.lines} line(s) this job added, in ${c.files.join(', ')}`);
+    job.learn = 'pending';
+    saveJob(job);
+    found.push({ id: job.id, fresh });
+  }
+  return found;
+}
+
+/** The report line for scanCorrections' result: one line per job with new corrections, or that none were found. */
+function correctionLines(found) {
+  if (!found.length) return 'No new human corrections of merged jobs.';
+  return found.map(({ id, fresh }) => `Job ${id}: ${fresh.length} human correction(s) recorded (${fresh.map((c) => c.sha.slice(0, 12)).join(', ')}); it goes back to the retro.`).join('\n');
+}
+
+commands.corrections = ({ _ }) => {
+  if (_.length) fail('Usage: corrections');
+  say(correctionLines(scanCorrections(listJobs())));
+};
+
 commands.learn = ({ _ }) => {
   if (_.length) fail('Usage: learn');
   const jobs = listJobs();
+  // Corrections first, so a job a person corrected since its merge is in this retro batch.
+  const found = scanCorrections(jobs);
   const { ids } = retroBatch(jobs, cfg, true);
-  say(ids.length ? retroHandoff(ids, jobs) : 'Nothing waiting to be learned.');
+  say(`${found.length ? `${correctionLines(found)}\n` : ''}${ids.length ? retroHandoff(ids, jobs) : 'Nothing waiting to be learned.'}`);
 };
 
 const LEARNED_USAGE = 'Usage: learned <job> [<job> ...]  |  learned --pending';
@@ -4216,6 +4279,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   plan apply <run> [--no-setup]           Apply the planner's ranking: pick, create the job, comment, label
   usage <job> --stage --transcript <f>    Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)
   lesson add|seen|edit|draft|landed|file|remove|list|unarchive  The factory's memory of its own mistakes
+  corrections                             Record human commits that changed lines a merged job added, within learning.correctionWindowDays of its merge; each sends the job back to the retro
   learn                                   Offer the retro now over the oldest jobs waiting to be learned, at most max(memory.retroBatch, 15)
   learned <job> [<job> ...] | --pending   The retro over finished jobs is done; files lesson tickets once
   pr-preview <job>                        Check pr.md and print the pull request description as it will be posted
@@ -4224,7 +4288,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   atlas [--full]                          Refresh the repo atlas of the main checkout in .factory/atlas.json; --full rebuilds it whole
   note add|update|verify|remove|list|show Research notes: facts from outside sources, with their source and when they were last verified
   prose set|remove                        Module prose: a purpose line and conventions for one atlas module, stamped with its file's hash
-  stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context
+  stats [--split <date>]                  Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context; corrections counts merged jobs a person corrected after the merge
   team [--json]                           Every job any instance shared on origin (team.share), with its stage and who last moved it
   adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
   restore                                 Bring back every job this instance shared and this checkout lacks (a CI run's fresh clone)

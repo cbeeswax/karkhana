@@ -42,8 +42,10 @@ import {
   earlierGapAnswers,
   earlierGrillItems,
   failureSignature,
+  findCorrections,
   grillFormatProblems,
   isFlag,
+  jobAddedLines,
   jobAtlas,
   jobFiles,
   jobNotes,
@@ -328,6 +330,11 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     if (fixture.trackerChild !== undefined) {
       const { rule } = decideTrackerChildIntake(fixture.trackerChild.issue, fixture.trackerChild.jobs, cfg);
       if (['ambiguous-parent', 'already-run', 'invalid-classification'].includes(rule)) signals.push({ probe: 'prescope-tracker', outcome: 'block', rule });
+    }
+    // Human corrections (#469): a later commit that changed the merged job's lines. Only counted, as job.mjs records it.
+    if (fixture.corrections !== undefined) {
+      const { jobDiff, commits, refs } = fixture.corrections;
+      for (const found of findCorrections(jobAddedLines(jobDiff), commits, refs).corrections) signals.push({ probe: 'corrections', outcome: 'count', rule: 'human-correction', sha: found.sha });
     }
     if (fixture.gateBase) {
       const d = decideGateBase(fixture.gateBase);

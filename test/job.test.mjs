@@ -3090,6 +3090,32 @@ test('spec check: a human can answer the questions or accept the recommendations
   } finally { r.cleanup(); }
 });
 
+test('human corrections (#469): a person fixing a merged job\'s lines is recorded once and sends the job to the retro', () => {
+  const r = makeRepo();
+  try {
+    const id = toApprove(r, 'Write rules', 'rules.txt', 'alpha rule one\nbeta rule two\ngamma rule three\n');
+    assert.match(r.job('approve', id, '--decision', 'merge', '--reason', 'clean').out, /Merged/);
+    assert.equal(r.state(id).learn, 'none');
+    assert.equal(r.job('corrections').out.trim(), 'No new human corrections of merged jobs.');
+    // A person's commit a minute after the merge: two of the job's three lines changed, and an unrelated file.
+    const later = new Date(Date.now() + 60000).toISOString();
+    writeFileSync(join(r.root, 'rules.txt'), 'alpha rule one\nbeta rule TWO\ngamma rule THREE\n');
+    writeFileSync(join(r.root, 'other.txt'), 'unrelated\n');
+    r.g('add', '-A');
+    execFileSync('git', ['commit', '-q', '-m', 'Fix the rules'], { cwd: r.root, env: { ...process.env, GIT_AUTHOR_DATE: later, GIT_COMMITTER_DATE: later } });
+    const fix = r.g('rev-parse', 'HEAD').trim();
+    const out = r.job('corrections');
+    assert.equal(out.code, 0, out.out);
+    assert.equal(out.out.trim(), `Job ${id}: 1 human correction(s) recorded (${fix.slice(0, 12)}); it goes back to the retro.`);
+    const s = r.state(id);
+    assert.deepEqual(s.corrections.map(({ sha, files, lines, focus }) => ({ sha, files, lines, focus })), [{ sha: fix, files: ['rules.txt'], lines: 2, focus: 1 }]);
+    assert.deepEqual(s.mistakes.filter((m) => m.kind === 'human-correction').map((m) => [m.stage, m.detail]), [['build', `${fix.slice(0, 12)} changed 2 line(s) this job added, in rules.txt`]]);
+    assert.equal(s.learn, 'pending');
+    assert.equal(r.job('corrections').out.trim(), 'No new human corrections of merged jobs.', 'recorded once');
+    assert.deepEqual(JSON.parse(r.job('stats').out).corrections, { merged: 1, corrected: 1, commits: 1, lines: 2 });
+  } finally { r.cleanup(); }
+});
+
 test('project profile (#470): a job gets profile.md once, from its base, and every brief points to it; maxBytes 0 writes none', () => {
   const r = makeRepo();
   try {
@@ -5447,7 +5473,7 @@ test('stats reports input tokens and cache-read share, split by finish time with
     const plain = stats();
     assert.equal(plain.status, 0, plain.stderr);
     const s = JSON.parse(plain.stdout);
-    assert.deepEqual(Object.keys(s).slice(-2), ['inputTokens', 'context'], 'the context report (#472) comes last');
+    assert.deepEqual(Object.keys(s).slice(-3), ['inputTokens', 'context', 'corrections'], 'the context report (#472), then human corrections (#469), come last');
     assert.deepEqual([s.inputTokens.byJob['t-before'].cacheReadShare, s.inputTokens.all.jobs, s.inputTokens.split], [0.75, 2, null]);
     for (const key of ['usage', 'passCost', 'sloppyWork']) assert.ok(Object.hasOwn(s, key), key);
     const split = stats('--split', '2026-12-01');
@@ -5473,7 +5499,7 @@ test('help lists stats and its --split flag on a line of its own, and status <jo
     assert.ok(stats.startsWith('  stats [--split <date>]'), stats);
     const column = lines.find((l) => l.startsWith('  queue ')).indexOf('What is running');
     assert.equal(column, 42);
-    assert.equal(stats.slice(column), "Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context");
+    assert.equal(stats.slice(column), "Totals across jobs as JSON, with overspent jobs and their causes ranked under overspend (a cause's excess is its jobs' whole excess, so it does not add up across causes); --split adds input tokens and cache-read share for jobs finished before <date> (YYYY-MM-DD or a UTC time) and on or after it; context lists, per stage, the kinds of tool call that filled the agents' context; corrections counts merged jobs a person corrected after the merge");
     assert.equal(stats.slice(0, column).trimEnd(), '  stats [--split <date>]');
     assert.equal(lines.filter(Boolean).at(-1), '  next <job> [--json] | status [job] | list');
     assert.equal(lines.filter(Boolean).at(-2), `${'  status <job>'.padEnd(column)}One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes`);
@@ -5585,7 +5611,7 @@ test('stats lists the finished overspent jobs and the causes ranked across them 
     assert.equal(res.code, 0, res.out);
     const s = JSON.parse(res.out);
     const keys = Object.keys(s);
-    assert.deepEqual(keys.slice(-3), ['overspend', 'inputTokens', 'context']);
+    assert.deepEqual(keys.slice(-4), ['overspend', 'inputTokens', 'context', 'corrections']);
     assert.deepEqual(Object.keys(s.overspend), ['rules', 'judged', 'notJudged', 'noNorm', 'overspent', 'ranked']);
     assert.deepEqual(s.overspend.overspent.map((o) => o.id), ['t1', 'd6']);
     assert.equal(s.overspend.judged, 15);
@@ -9627,7 +9653,7 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const stats = JSON.parse(r.job('stats').out);
     const keys = Object.keys(stats);
     assert.deepEqual(keys.slice(keys.indexOf('gapsPerSpecRound'), keys.indexOf('gapsPerSpecRound') + 3), ['gapsPerSpecRound', 'growth', 'lessons']);
-    assert.deepEqual(keys.slice(-3), ['overspend', 'inputTokens', 'context']);
+    assert.deepEqual(keys.slice(-4), ['overspend', 'inputTokens', 'context', 'corrections']);
     assert.deepEqual(stats.growth, growthStats(records, growthRules(undefined)));
     assert.deepEqual(stats.growth.over.map((o) => o.id), ['gd', 'ga']);
     const file = join(r.root, 'factory', 'factory.config.json');

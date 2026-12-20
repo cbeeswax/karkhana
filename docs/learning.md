@@ -10,6 +10,7 @@ flowchart TD
     sloppy["sloppy work caught by a check"]
   end
   record --> waits["finished job waits to be learned from"]
+  corrected["a person changes the job's lines after it merged"] -->|job.mjs corrections or learn| waits
   waits -->|retroBatch jobs waiting, or /factory learn| retro("retro agent reads the batch")
   retro -->|one-off| drop(["no lesson"])
   retro -->|new, or seen in two jobs| lessons["lessons.json, tagged by agents, kinds of job, areas of code"]
@@ -24,7 +25,7 @@ flowchart TD
   classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   classDef human fill:#fef3c7,stroke:#b45309,color:#451a03
   classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
-  class gatefail,reviewfail,gap,human,sloppy,waits,seen code
+  class gatefail,reviewfail,gap,human,sloppy,waits,seen,corrected code
   class retro agent
   class waiting human
   class lessons,briefs,archived,check file
@@ -44,6 +45,7 @@ Separately, `job.sloppyWork` counts each time a code check caught an agent handi
    `plan.skills` keys that are not stage names appear only in the full brief. Lessons that match more of the job's areas of code come first, then the most-repeated, then the most recent; a lesson tagged with no area ranks as one that matches one area.
 5. **A lesson that keeps recurring becomes a check.** When the same mistake happens three times despite the lesson, it waits for a check: the factory files a ticket with a drafted check (once the retro's jobs are marked learned) (a `slop.rules` entry, a `spec-done` reader or a gate check), and until someone records the check with `node factory/bin/job.mjs lesson landed`, every job whose brief carries the lesson must answer it in its spec check. A job planned while the lesson waited still answers it after the check lands, and a lesson that starts waiting mid-job holds only jobs planned afterwards. Closing the ticket without a check leaves the lesson waiting: record an existing check with `lesson landed`, or delete the advice with `lesson remove`.
 6. **A lesson that stops firing is archived.** When the retro's jobs are marked learned, a lesson that no job sighted in the last `memory.retireAfterJobs` finished jobs it applies to (30 by default) is archived: it stays in `factory/memory/lessons.json`, is listed under "Archived" in `factory/LESSONS.md` and by `node factory/bin/job.mjs lesson list`, and is left out of the briefs of jobs planned from then on. Jobs are counted from this checkout's job folders, and only jobs that merged or were learned from, so a fresh clone archives nothing until jobs finish there. A lesson waiting for a check is never archived, and neither is one whose check landed: landed lessons stay in briefs. Seeing the mistake again (`lesson seen`, or a `lesson add` with the same text) brings the lesson back, and so does `node factory/bin/job.mjs lesson unarchive <id>`.
+7. **A person's fix after the merge is a mistake too.** Within `learning.correctionWindowDays` (14) of a job's merge, `job.mjs corrections`, and `job.mjs learn` before it offers the retro, look for a person's commit that is mostly a change of the job's own lines: at least two of them, and at least half of what the commit changes. Factory jobs, reverts and lines moved elsewhere do not count. Each one is recorded once as a `human-correction` mistake naming the commit and sends the job back to the retro, which reads the commit to see what this project expected.
 
 You can teach it directly too: `/factory lessons` lists what it knows, and `node factory/bin/job.mjs lesson add --text "..." --agents builder` adds one.
 
