@@ -38,7 +38,7 @@ const configOf = (cfg) => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
  * The paths whose exported declarations the presence check reads, in diff order.
  * Requires: nothing; any JSON value is read (a non-string diff reads as empty, cfg as configOf reads it).
  * Ensures: each file of the diff with an added line, once, in a language the contract check reads (JavaScript, TypeScript
- *   but not a type declaration file, C#, Python), that git did not quote and that matches no test, generated or ignored
+ *   but not a type declaration file, C#, Python, Java, Go, Ruby), that git did not quote and that matches no test, generated or ignored
  *   glob; [] when the mode is off.
  */
 export function contractSourcePaths(diff, cfg) {
@@ -300,15 +300,50 @@ function listHasItems(lines, i, from = 0) {
   return false;
 }
 
-/** C# public and protected types (class, record, struct) and methods, each with the /// lines above it. */
-function csharpDeclarations(lines) {
+/** The /// lines directly above line `i`, past blank lines and [Attribute] lines, as `{ start, end }`, or null. */
+function slashDocAbove(lines, i) {
+  let k = i - 1;
+  while (k >= 0 && (isBlank(lines[k]) || lines[k].trim().startsWith('['))) k -= 1;
+  let start = k;
+  while (start >= 0 && lines[start].trim().startsWith('///')) start -= 1;
+  return start < k ? { start: start + 1, end: k } : null;
+}
+
+/** The /** *\/ block directly above line `i`, at any indentation, past blank lines and @Annotation lines, or null. */
+function javadocAbove(lines, i) {
+  let k = i - 1;
+  while (k >= 0 && (isBlank(lines[k]) || lines[k].trim().startsWith('@'))) k -= 1;
+  if (k < 0 || !lines[k].trim().endsWith('*/')) return null;
+  for (let open = k; open >= 0; open -= 1) {
+    const text = lines[open].trim();
+    if (text.startsWith('/*')) return text.startsWith('/**') ? { start: open, end: k } : null;
+  }
+  return null;
+}
+
+const JAVA_MODIFIERS = new Set(['public', 'protected', 'private', 'static', 'final', 'abstract', 'synchronized', 'native', 'default', 'strictfp', 'sealed', 'non-sealed', 'transient', 'volatile']);
+const JAVA_TYPE = /\b(class|record|interface|enum)\s+([A-Za-z_$][\w$]*)/;
+const JAVA_NOT_METHOD = /=[^=]|\bnew\b/;
+const BRACE_STYLES = {
+  csharp: { modifiers: CS_MODIFIERS, type: CS_TYPE, notMethod: CS_NOT_METHOD, docAbove: slashDocAbove, annotation: /^\[[^\]]*\]\s*/ },
+  java: { modifiers: JAVA_MODIFIERS, type: JAVA_TYPE, notMethod: JAVA_NOT_METHOD, docAbove: javadocAbove, annotation: /^@[\w.]+(?:\([^)]*\))?\s+/ },
+};
+
+/**
+ * Public and protected types (class, record, struct) and methods of a brace language (C#, Java), each with the doc
+ * comment above it. Interfaces and enums are not read: their members carry no body of their own.
+ */
+function braceDeclarations(lines, style) {
+  const s = BRACE_STYLES[style];
   const found = [];
   for (let i = 0; i < lines.length; i += 1) {
-    const code = csCode(lines[i]).trim();
+    let code = csCode(lines[i]).trim();
+    // Attributes or annotations on the declaration's own line, one at a time.
+    for (let next = code.replace(s.annotation, ''); next !== code; next = code.replace(s.annotation, '')) code = next;
     const words = code.split(/\s+/);
     if (words[0] !== 'public' && words[0] !== 'protected') continue;
     if (words[0] === 'protected' && words[1] === 'private') continue;
-    const type = code.match(CS_TYPE);
+    const type = code.match(s.type);
     const paren = code.indexOf('(');
     let kind = null;
     let name = null;
@@ -316,22 +351,90 @@ function csharpDeclarations(lines) {
       if (type[1] === 'interface' || type[1] === 'enum') continue;
       kind = 'class';
       name = type[2];
-    } else if (paren > 0 && !CS_NOT_METHOD.test(code.slice(0, paren))) {
+    } else if (paren > 0 && !s.notMethod.test(code.slice(0, paren))) {
       const head = code.slice(0, paren).replace(/<[^<>]*>\s*$/, '').trim();
       name = head.split(/\s+/).at(-1);
-      if (!/^[A-Za-z_]\w*$/.test(name) || CS_MODIFIERS.has(name)) continue;
+      if (!/^[A-Za-z_$][\w$]*$/.test(name) || s.modifiers.has(name)) continue;
       kind = 'function';
     } else continue;
     const last = csExtentEnd(lines, i);
-    // A one-line declaration (an expression-bodied member, a positional record) is a helper.
+    // A one-line declaration (an expression-bodied member, a positional record, an abstract method) is a helper.
     if (last === i) continue;
-    let k = i - 1;
-    while (k >= 0 && (isBlank(lines[k]) || lines[k].trim().startsWith('['))) k -= 1;
-    let start = k;
-    while (start >= 0 && lines[start].trim().startsWith('///')) start -= 1;
-    const doc = start < k ? { start: start + 1, end: k } : null;
-    const at = lines[i].indexOf(name) + name.length;
-    found.push({ kind, name, first: i, last, doc, params: kind === 'function' && listHasItems(lines, i, at), ownLineOnly: kind === 'class' });
+    const at = lines[i].indexOf(name, lines[i].indexOf(words[0])) + name.length;
+    found.push({ kind, name, first: i, last, doc: s.docAbove(lines, i), params: kind === 'function' && listHasItems(lines, i, at), ownLineOnly: kind === 'class' });
+  }
+  return found;
+}
+
+/** A Go line with its strings, runes and any // comment removed, so braces can be counted. */
+const goCode = (line) => line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`/g, '""').replace(/\/\/.*$/, '');
+const GO_FUNC = /^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)/;
+const GO_TYPE = /^type\s+([A-Za-z_]\w*)\b/;
+
+/** Go exported (capitalized) functions, methods and types at column 0, each with the // lines directly above it. */
+function goDeclarations(lines) {
+  const found = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const fn = lines[i].match(GO_FUNC);
+    const ty = fn ? null : lines[i].match(GO_TYPE);
+    const name = fn?.[1] ?? ty?.[1];
+    if (!name || !/^[A-Z]/.test(name)) continue;
+    let depth = 0;
+    let opened = false;
+    let last = lines.length - 1;
+    outer: for (let j = i; j < lines.length; j += 1) {
+      for (const ch of goCode(lines[j])) {
+        if (ch === '{') { depth += 1; opened = true; } else if (ch === '}') depth -= 1;
+        if (opened && depth === 0) { last = j; break outer; }
+      }
+      if (!opened && j > i && atColumn0(lines[j])) { last = j - 1; break; }
+      if (!opened && j === i) { last = i; break; }
+    }
+    if (last === i) continue;
+    let start = i - 1;
+    while (start >= 0 && lines[start].startsWith('//')) start -= 1;
+    const doc = start < i - 1 ? { start: start + 1, end: i - 1 } : null;
+    const at = lines[i].indexOf(name, fn ? lines[i].indexOf(')') + 1 : 0) + name.length;
+    found.push({ kind: fn ? 'function' : 'class', name, first: i, last, doc, params: Boolean(fn) && listHasItems(lines, i, at), ownLineOnly: false });
+  }
+  return found;
+}
+
+const RB_DEF = /^(\s*)(?:(private|protected|public)\s+)?def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?)/;
+const RB_TYPE = /^(\s*)(class|module)\s+([A-Z][\w:]*)/;
+const RB_MAGIC = /^#\s*(?:frozen_string_literal|typed|encoding|warn_indent):/;
+
+/** Ruby classes, modules and public methods (not after a bare private or protected, no leading underscore), with their # comment. */
+function rubyDeclarations(lines) {
+  const found = [];
+  const hidden = new Map();
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const indent = line.length - line.trimStart().length;
+    const bare = line.trim().match(/^(private|protected|public)$/);
+    if (bare) {
+      hidden.set(indent, bare[1] !== 'public');
+      continue;
+    }
+    const ty = line.match(RB_TYPE);
+    const def = ty ? null : line.match(RB_DEF);
+    if (!ty && !def) continue;
+    if (ty) for (const k of [...hidden.keys()]) if (k > indent) hidden.delete(k);
+    const name = ty ? ty[3] : def[3];
+    if (def && (def[2] === 'private' || def[2] === 'protected' || hidden.get(indent) || name.startsWith('_'))) continue;
+    const rest = line.slice(line.indexOf(name) + name.length);
+    // An endless method (def x = 1) or one closed on its own line is a helper.
+    if (def && (/^\s*(?:\([^)]*\))?\s*=[^=~]/.test(rest) || /;\s*end\s*$/.test(rest))) continue;
+    let last = lines.length - 1;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const l = lines[j];
+      if (l.length - l.trimStart().length === indent && /^end\b/.test(l.trim())) { last = j; break; }
+    }
+    let start = i - 1;
+    while (start >= 0 && lines[start].trim().startsWith('#') && !RB_MAGIC.test(lines[start].trim())) start -= 1;
+    const doc = start < i - 1 ? { start: start + 1, end: i - 1 } : null;
+    const params = Boolean(def) && (/^\s*\(\s*[^)\s]/.test(rest) || /^\s+[A-Za-z_*&]/.test(rest));
+    found.push({ kind: ty ? 'class' : 'function', name, first: i, last, doc, params, ownLineOnly: Boolean(ty) });
   }
   return found;
 }
@@ -392,9 +495,9 @@ function pythonDeclarations(lines) {
   return found;
 }
 
-const READERS = { js: jsDeclarations, csharp: csharpDeclarations, python: pythonDeclarations };
-const MISSING = { js: 'has no /** */ doc block', csharp: 'has no /// doc comment', python: 'has no docstring' };
-const BLOCK = { js: 'doc block', csharp: 'doc comment', python: 'docstring' };
+const READERS = { js: jsDeclarations, csharp: (l) => braceDeclarations(l, 'csharp'), java: (l) => braceDeclarations(l, 'java'), python: pythonDeclarations, go: goDeclarations, ruby: rubyDeclarations };
+const MISSING = { js: 'has no /** */ doc block', csharp: 'has no /// doc comment', java: 'has no /** */ Javadoc', python: 'has no docstring', go: 'has no // doc comment', ruby: 'has no # comment above it' };
+const BLOCK = { js: 'doc block', csharp: 'doc comment', java: 'Javadoc', python: 'docstring', go: 'doc comment', ruby: 'comment' };
 
 /**
  * The presence findings, the count of checked declarations and the names of contracted functions the diff declares anew
@@ -506,7 +609,7 @@ export function renderContracts(result) {
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}:${f.line}: ${f.detail}`));
   const skipped = stringList(result.skipped);
-  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} public declaration${checked === 1 ? '' : 's'} checked in changed JavaScript, TypeScript, C# and Python files.`, ''];
+  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} public declaration${checked === 1 ? '' : 's'} checked in changed JavaScript, TypeScript, C#, Python, Java, Go and Ruby files.`, ''];
   lines.push(rows.length ? rows.join('\n') : 'No findings.');
   if (skipped.length) lines.push('', oneLine(`Not read, so not checked: ${skipped.join(', ')}`));
   const unchecked = uncheckedLines(result.unchecked, 'no contract rule for this language yet');

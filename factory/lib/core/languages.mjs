@@ -9,15 +9,15 @@
  * (reported as not checked), and null when it has none to hold strict (plain JavaScript). `testFiles` are globs of its test files beyond slop.testPaths.
  */
 export const LANGUAGES = [
-  { id: 'javascript', name: 'JavaScript', extensions: ['.js', '.mjs', '.cjs', '.jsx'], exclude: [], contracts: 'js', strict: null, testFiles: [] },
+  { id: 'javascript', name: 'JavaScript', extensions: ['.js', '.mjs', '.cjs', '.jsx'], exclude: [], contracts: 'js', strict: true, testFiles: [] },
   { id: 'typescript', name: 'TypeScript', extensions: ['.ts', '.mts', '.cts', '.tsx'], exclude: ['.d.ts', '.d.mts', '.d.cts'], contracts: 'js', strict: true, testFiles: [] },
   { id: 'csharp', name: 'C#', extensions: ['.cs'], exclude: [], contracts: 'csharp', strict: true, testFiles: ['**/*Tests.cs', '**/*Test.cs', '**/*.Tests/**', '**/*.Test/**'] },
   { id: 'python', name: 'Python', extensions: ['.py'], exclude: [], contracts: 'python', strict: true, testFiles: ['**/*_test.py', '**/conftest.py'] },
-  { id: 'java', name: 'Java', extensions: ['.java'], exclude: [], contracts: null, strict: false, testFiles: ['**/src/test/**', '**/*Test.java', '**/*Tests.java'] },
+  { id: 'java', name: 'Java', extensions: ['.java'], exclude: [], contracts: 'java', strict: true, testFiles: ['**/src/test/**', '**/*Test.java', '**/*Tests.java'] },
   { id: 'kotlin', name: 'Kotlin', extensions: ['.kt', '.kts'], exclude: [], contracts: null, strict: false, testFiles: ['**/src/test/**'] },
-  { id: 'go', name: 'Go', extensions: ['.go'], exclude: [], contracts: null, strict: false, testFiles: ['**/*_test.go'] },
+  { id: 'go', name: 'Go', extensions: ['.go'], exclude: [], contracts: 'go', strict: true, testFiles: ['**/*_test.go'] },
   { id: 'rust', name: 'Rust', extensions: ['.rs'], exclude: [], contracts: null, strict: false, testFiles: [] },
-  { id: 'ruby', name: 'Ruby', extensions: ['.rb'], exclude: [], contracts: null, strict: false, testFiles: ['**/spec/**', '**/*_spec.rb', '**/*_test.rb'] },
+  { id: 'ruby', name: 'Ruby', extensions: ['.rb'], exclude: [], contracts: 'ruby', strict: true, testFiles: ['**/spec/**', '**/*_spec.rb', '**/*_test.rb'] },
   { id: 'php', name: 'PHP', extensions: ['.php'], exclude: [], contracts: null, strict: false, testFiles: ['**/*Test.php'] },
   { id: 'swift', name: 'Swift', extensions: ['.swift'], exclude: [], contracts: null, strict: false, testFiles: ['**/*Tests.swift'] },
   { id: 'c', name: 'C', extensions: ['.c', '.h'], exclude: [], contracts: null, strict: false, testFiles: [] },

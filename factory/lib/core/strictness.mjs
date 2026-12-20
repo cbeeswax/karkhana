@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-// Strict compiler settings: the gate check that a TypeScript, C# or Python change is compiled or type-checked with the
-// safety checks on (null tracking, overflow, unchecked indexes, warnings as errors), and that a configured check runs
-// that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
+// Strict compiler settings: the gate check that a TypeScript, C#, Python, Java, Go or Ruby change (or JavaScript, once
+// a project turns on checkJs) is compiled or type-checked with the safety checks on (null tracking, overflow, unchecked
+// indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mjs';
 import { DEFAULT_CONFIG } from './config.mjs';
@@ -20,13 +20,22 @@ const TS_OPTIONS = ['strict', 'noUncheckedIndexedAccess', 'noImplicitReturns', '
 const TS_STRICT_FAMILY = ['strictNullChecks', 'noImplicitAny', 'strictFunctionTypes', 'strictBindCallApply', 'strictPropertyInitialization', 'noImplicitThis', 'useUnknownInCatchVariables', 'alwaysStrict', 'strictBuiltinIteratorReturn'];
 const CS_PROPERTIES = [['Nullable', 'enable'], ['CheckForOverflowUnderflow', 'true'], ['TreatWarningsAsErrors', 'true']];
 // A check command that runs each language's checker. A `build` script is not enough for TypeScript: many bundlers skip types.
+const TS_CHECKER = /(?<![\w-])(?:tsc|vue-tsc|tsgo|typecheck|type-check|check-types)(?![\w-])/;
 const CHECKERS = {
-  typescript: /(?<![\w-])(?:tsc|vue-tsc|tsgo|typecheck|type-check|check-types)(?![\w-])/,
+  typescript: TS_CHECKER,
+  javascript: TS_CHECKER,
   csharp: /(?<![\w-])(?:dotnet\s+(?:build|test|msbuild)|msbuild)(?![\w-])/i,
   python: /(?<![\w-])(?:mypy|pyright|basedpyright)(?![\w-])/,
+  java: /(?<![\w-])(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\b.*?(?<![\w-])(?:compile|test-compile|compileJava|verify|test|build|check|package|install|assemble)(?![\w-])/,
+  go: /(?<![\w-])(?:go\s+vet|staticcheck|golangci-lint)(?![\w-])/,
+  ruby: /(?<![\w-])(?:srb\s+(?:tc|typecheck)|steep\s+check)(?![\w-])/,
 };
-const NAMES = { typescript: 'TypeScript', csharp: 'C#', python: 'Python' };
-const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright' };
+// The order findings and the section name languages in.
+const ORDER = ['typescript', 'javascript', 'csharp', 'python', 'java', 'go', 'ruby'];
+const JAVA_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+const RUBY_CONFIGS = ['sorbet/config', 'Steepfile'];
+const NAMES = { typescript: 'TypeScript', javascript: 'JavaScript', csharp: 'C#', python: 'Python', java: 'Java', go: 'Go', ruby: 'Ruby' };
+const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', javascript: 'tsc or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright', java: 'mvn or gradle compiling the code', go: 'go vet, staticcheck or golangci-lint', ruby: 'srb tc or steep check' };
 
 /**
  * The project's strict-compiler mode.
@@ -69,6 +78,10 @@ function languageOf(path) {
   if (TS_FILE.test(path) && !DECLARATION_FILE.test(path)) return 'typescript';
   if (path.endsWith('.cs')) return 'csharp';
   if (path.endsWith('.py') || path.endsWith('.pyi')) return 'python';
+  if (/\.(?:js|mjs|cjs|jsx)$/.test(path)) return 'javascript';
+  if (path.endsWith('.java')) return 'java';
+  if (path.endsWith('.go')) return 'go';
+  if (path.endsWith('.rb')) return 'ruby';
   return null;
 }
 
@@ -76,7 +89,7 @@ function languageOf(path) {
 function changedSources(diff, cfg, unchecked = {}) {
   const slop = isPlain(cfg.slop) ? cfg.slop : {};
   const excluded = [...stringList(slop.generated), ...stringList(slop.ignorePaths)];
-  const byLanguage = { typescript: [], csharp: [], python: [] };
+  const byLanguage = Object.fromEntries(ORDER.map((l) => [l, []]));
   for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
     if (file.path.startsWith('"') || !file.added.length || matchesAny(file.path, excluded)) continue;
     const lang = languageOf(file.path);
@@ -92,8 +105,10 @@ function changedSources(diff, cfg, unchecked = {}) {
 /**
  * The settings files the check reads for a diff, sorted.
  * Requires: nothing; any JSON value is read (tracked as a list of repository paths, others ignored).
- * Ensures: every tracked tsconfig*.json when a TypeScript source changed; every tracked .csproj and Directory.Build.props
- *   in a changed C# file's directory or above; every tracked Python checker config there for a changed Python file.
+ * Ensures: every tracked tsconfig*.json when a TypeScript or JavaScript source changed, and every jsconfig*.json for a
+ *   JavaScript one; every tracked .csproj and Directory.Build.props in a changed C# file's directory or above; every
+ *   tracked Python checker config there for a changed Python file; every pom.xml and build.gradle(.kts) there for a
+ *   changed Java file; every sorbet/config and Steepfile there for a changed Ruby file, and the changed Ruby file itself.
  *   [] when the mode is off.
  */
 export function strictSettingsPaths(diff, tracked, cfg) {
@@ -102,12 +117,18 @@ export function strictSettingsPaths(diff, tracked, cfg) {
   const files = stringList(tracked);
   const changed = changedSources(diff, config);
   const want = new Set();
-  if (changed.typescript.length) for (const p of files) if (/^tsconfig.*\.json$/.test(baseOf(p))) want.add(p);
+  const js = changed.javascript.length > 0;
+  if (changed.typescript.length || js) for (const p of files) if (/^tsconfig.*\.json$/.test(baseOf(p)) || (js && /^jsconfig.*\.json$/.test(baseOf(p)))) want.add(p);
   const above = (paths, pick) => {
     for (const src of paths) for (const dir of ancestors(dirOf(src))) for (const p of files) if (dirOf(p) === dir && pick(baseOf(p))) want.add(p);
   };
   above(changed.csharp, (b) => b.endsWith('.csproj') || b === 'Directory.Build.props');
   above(changed.python, (b) => PY_CONFIGS.includes(b));
+  above(changed.java, (b) => JAVA_BUILDS.includes(b));
+  for (const src of changed.ruby) {
+    if (files.includes(src)) want.add(src);
+    for (const dir of ancestors(dirOf(src))) for (const name of RUBY_CONFIGS) if (files.includes(join(dir, name))) want.add(join(dir, name));
+  }
   return [...want].sort();
 }
 
@@ -231,7 +252,9 @@ const finding = (rule, file, detail, blocking) => ({ kind: 'strict', rule, file,
  *   strict-settings-missing when no settings file governs a changed file, strict-settings-off naming each safety option
  *   that is not on, strict-checker-not-run when no check command runs that language's checker. A setting the check
  *   cannot read (a package it extends, a file that does not parse) is strict-settings-unverified, a warning only.
- *   Findings block under block and are warnings under flag; they come by language (TypeScript, C#, Python), then by path.
+ *   Findings block under block and are warnings under flag; they come by language (TypeScript, JavaScript, C#, Python,
+ *   Java, Ruby; Go has no settings), then by path; the checker findings come last. JavaScript is judged only under a
+ *   tsconfig.json or jsconfig.json with checkJs on; otherwise its paths are in unchecked.javascript.
  */
 export function strictnessFindings(input) {
   const fields = isPlain(input) ? input : {};
@@ -246,11 +269,15 @@ export function strictnessFindings(input) {
   const unchecked = {};
   const changed = changedSources(fields.diff, cfg, unchecked);
   const findings = [];
-  const languages = Object.keys(changed).filter((l) => changed[l].length);
   const add = (rule, file, detail, block = blocking) => {
     if (!findings.some((f) => f.rule === rule && f.file === file)) findings.push(finding(rule, file, detail, block));
   };
 
+  const tsFindings = (config, options, unread) => {
+    const off = [...TS_OPTIONS.filter((o) => options[o] !== true), ...TS_STRICT_FAMILY.filter((o) => options[o] === false)];
+    if (off.length && unread) add('strict-settings-unverified', config, `extends ${unread}, which the gate cannot read; it does not set ${off.join(', ')} itself`, false);
+    else if (off.length) add('strict-settings-off', config, `compilerOptions must set ${off.map((o) => `"${o}": true`).join(', ')}`);
+  };
   for (const src of changed.typescript) {
     const config = nearest(src, has, 'tsconfig.json');
     if (!config) {
@@ -258,9 +285,20 @@ export function strictnessFindings(input) {
       continue;
     }
     const { options, unread } = tsOptions(config, files);
-    const off = [...TS_OPTIONS.filter((o) => options[o] !== true), ...TS_STRICT_FAMILY.filter((o) => options[o] === false)];
-    if (off.length && unread) add('strict-settings-unverified', config, `extends ${unread}, which the gate cannot read; it does not set ${off.join(', ')} itself`, false);
-    else if (off.length) add('strict-settings-off', config, `compilerOptions must set ${off.map((o) => `"${o}": true`).join(', ')}`);
+    tsFindings(config, options, unread);
+  }
+
+  // Plain JavaScript is checked only once the project type-checks it: a tsconfig.json or jsconfig.json with checkJs on.
+  const judgedJs = [];
+  for (const src of changed.javascript) {
+    const config = ancestors(dirOf(src)).flatMap((d) => [join(d, 'tsconfig.json'), join(d, 'jsconfig.json')]).find(has) ?? null;
+    const read = config ? tsOptions(config, files) : null;
+    if (!read || read.options.checkJs !== true) {
+      (unchecked.javascript ??= []).push(src);
+      continue;
+    }
+    judgedJs.push(src);
+    tsFindings(config, read.options, read.unread);
   }
 
   for (const src of changed.csharp) {
@@ -289,6 +327,35 @@ export function strictnessFindings(input) {
     else add('strict-settings-missing', src, 'no mypy or pyright configuration at or above this Python file');
   }
 
+  for (const src of changed.java) {
+    const builds = ancestors(dirOf(src)).flatMap((d) => JAVA_BUILDS.map((n) => join(d, n))).filter(has);
+    if (!builds.length) {
+      add('strict-settings-missing', src, 'no pom.xml or build.gradle at or above this Java file');
+      continue;
+    }
+    // A parent build may hold the flags for its modules, so any build file at or above counts.
+    const text = builds.map((p) => files[p].replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '')).join('\n');
+    const off = [];
+    if (!/-Xlint(?::all)?(?![:\w-])/.test(text)) off.push('-Xlint:all');
+    if (!/-Werror(?![\w-])/.test(text) && !/<failOnWarning>\s*true\s*<\/failOnWarning>/i.test(text)) off.push('-Werror');
+    if (off.length) add('strict-settings-off', builds[0], `add ${off.join(' and ')} to the compiler arguments (compilerArgs of maven-compiler-plugin, or options.compilerArgs in Gradle)`);
+  }
+
+  for (const src of changed.ruby) {
+    const steep = ancestors(dirOf(src)).map((d) => join(d, 'Steepfile')).find(has);
+    const sorbet = ancestors(dirOf(src)).map((d) => join(d, 'sorbet/config')).find(has);
+    if (steep) {
+      if (!/D::Ruby\.(?:strict|all_error)\b/.test(files[steep])) add('strict-settings-off', steep, 'call configure_code_diagnostics(D::Ruby.strict) in each target');
+    } else if (sorbet) {
+      if (!has(src)) add('strict-settings-unverified', src, 'the gate could not read this file, so its Sorbet sigil is unknown', false);
+      else {
+        const sigil = files[src].match(/^#\s*typed:\s*(\w+)/m)?.[1];
+        if (sigil !== 'strict' && sigil !== 'strong') add('strict-settings-off', src, `start the file with # typed: strict (its sigil is ${sigil ? `typed: ${sigil}` : 'missing'})`);
+      }
+    } else add('strict-settings-missing', src, 'no sorbet/config or Steepfile at or above this Ruby file');
+  }
+
+  const languages = ORDER.filter((l) => (l === 'javascript' ? judgedJs : changed[l]).length);
   for (const lang of languages) {
     if (!commands.some((c) => CHECKERS[lang].test(c))) add('strict-checker-not-run', `checks (${NAMES[lang]})`, `no configured check runs the ${NAMES[lang]} checker (${CHECKER_NAMES[lang]})`);
   }
@@ -303,8 +370,13 @@ export function strictnessFindings(input) {
  */
 export function renderStrictness(result) {
   if (!isPlain(result) || (result.mode !== 'flag' && result.mode !== 'block')) return '';
-  const languages = stringList(result.languages).filter((l) => Object.hasOwn(NAMES, l));
-  const unchecked = uncheckedLines(result.unchecked, 'no strict-compiler rule for this language yet');
+  const languages = ORDER.filter((l) => stringList(result.languages).includes(l));
+  const notes = isPlain(result.unchecked) ? result.unchecked : {};
+  const js = stringList(notes.javascript);
+  const unchecked = [
+    ...(js.length ? [`Not checked, JavaScript is not type-checked: ${js.join(', ')}. Set "checkJs": true and "strict": true in a jsconfig.json or tsconfig.json, and run tsc in a check.`] : []),
+    ...uncheckedLines({ ...notes, javascript: [] }, 'no strict-compiler rule for this language yet'),
+  ];
   if (!languages.length && !unchecked.length) return '';
   const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)

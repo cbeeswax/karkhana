@@ -26,10 +26,10 @@ test('languages: every row has a unique id and no extension belongs to two rows'
   const exts = LANGUAGES.flatMap((l) => l.extensions);
   assert.equal(new Set(exts).size, exts.length);
   for (const l of LANGUAGES) {
-    assert.ok([null, 'js', 'csharp', 'python'].includes(l.contracts), l.id);
+    assert.ok([null, 'js', 'csharp', 'python', 'java', 'go', 'ruby'].includes(l.contracts), l.id);
     assert.ok([true, false, null].includes(l.strict), l.id);
   }
-  assert.deepEqual(LANGUAGES.filter((l) => l.strict === true).map((l) => l.id), ['typescript', 'csharp', 'python']);
+  assert.deepEqual(LANGUAGES.filter((l) => l.strict === true).map((l) => l.id), ['javascript', 'typescript', 'csharp', 'python', 'java', 'go', 'ruby']);
 });
 
 test('languages: languageOf reads the extension, leaves out type declarations, and never throws', () => {
@@ -165,16 +165,168 @@ test('languages: Python and C# test files are not sources, and they count as tes
 });
 
 test('languages: a language with no contract reader is reported as not checked, never as a finding', () => {
-  const diff = `${newFile('pkg/split.go', ['package pkg'])}\n${newFile('pkg/split_test.go', ['package pkg'])}\n${newFile('src/A.java', ['class A {}'])}`;
+  const diff = `${newFile('src/lib.rs', ['fn a() {}'])}\n${newFile('src/lib_test.rs', ['x'])}\n${newFile('web/a.php', ['<?php'])}`;
   const r = contractFindings({ diff, sources: {}, cfg: DEFAULT_CONFIG });
   assert.deepEqual(r.findings, []);
-  assert.deepEqual(r.unchecked, { go: ['pkg/split.go'], java: ['src/A.java'] });
-  assert.ok(renderContracts(r).endsWith('\n\nNot checked, no contract rule for this language yet: Java (src/A.java).\nNot checked, no contract rule for this language yet: Go (pkg/split.go).'));
+  assert.deepEqual(r.unchecked, { rust: ['src/lib.rs', 'src/lib_test.rs'], php: ['web/a.php'] });
+  assert.ok(renderContracts(r).endsWith('\n\nNot checked, no contract rule for this language yet: Rust (src/lib.rs, src/lib_test.rs).\nNot checked, no contract rule for this language yet: PHP (web/a.php).'));
 });
 
-test('languages: the strictness section names a compiled language it has no rule for, and plain JavaScript stays silent', () => {
-  const s = strictnessFindings({ diff: `${newFile('pkg/split.go', ['package pkg'])}\n${newFile('web/a.js', ['x'])}`, files: {}, checks: [] });
-  assert.deepEqual(s.unchecked, { go: ['pkg/split.go'] });
-  assert.equal(renderStrictness(s), '## Compiler strictness\n\nNot checked, no strict-compiler rule for this language yet: Go (pkg/split.go).');
-  assert.equal(renderStrictness(strictnessFindings({ diff: newFile('web/a.js', ['x']), files: {}, checks: [] })), '');
+test('languages: the strictness section names a language it has no rule for, and JavaScript that is not type-checked', () => {
+  const s = strictnessFindings({ diff: `${newFile('src/lib.rs', ['fn a() {}'])}\n${newFile('web/a.js', ['x'])}`, files: {}, checks: [] });
+  assert.deepEqual(s.findings, []);
+  assert.deepEqual(s.unchecked, { javascript: ['web/a.js'], rust: ['src/lib.rs'] });
+  assert.equal(renderStrictness(s), '## Compiler strictness\n\nNot checked, JavaScript is not type-checked: web/a.js. Set "checkJs": true and "strict": true in a jsconfig.json or tsconfig.json, and run tsc in a check.\nNot checked, no strict-compiler rule for this language yet: Rust (src/lib.rs).');
+});
+
+const JAVA = [
+  'package bills;',
+  '',
+  'public class Bill {',
+  '    public int total(int a) {',
+  '        return a;',
+  '    }',
+  '',
+  '    /**',
+  '     * Ensures: returns 1.',
+  '     */',
+  '    @Override',
+  '    public int one(int a) {',
+  '        return 1;',
+  '    }',
+  '',
+  '    /**',
+  '     * Requires: a is not null.',
+  '     */',
+  '    @Deprecated @SuppressWarnings("x") public static <T> List<T> wrap(T a) {',
+  '        return List.of(a);',
+  '    }',
+  '    public abstract int size();',
+  '    private int hidden(int a) {',
+  '        return a;',
+  '    }',
+  '    public int x = compute(1);',
+  '    public interface Shape {',
+  '    }',
+  '}',
+];
+
+test('languages: Java public classes and methods need a Javadoc contract, past annotations', () => {
+  assert.deepEqual(rules('src/main/java/Bill.java', JAVA), ['contract-missing@3', 'contract-missing@4', 'contract-no-requires@12']);
+});
+
+const GO = [
+  'package pkg',
+  '',
+  'func Split(a int) int {',
+  '\treturn a',
+  '}',
+  '',
+  '// Requires: a is at least 0.',
+  'func (b *Bill) Total(a int) int {',
+  '\treturn a',
+  '}',
+  '',
+  '// Ensures: N is never negative.',
+  'type Bill struct {',
+  '\tN int',
+  '}',
+  'func helper(a int) int {',
+  '\treturn a',
+  '}',
+  'type ID string',
+  '// Count counts.',
+  'func Count() int {',
+  '\ts := "}"',
+  '\treturn len(s)',
+  '}',
+  'func Map[T any](xs []T) []T {',
+  '\treturn xs',
+  '}',
+];
+
+test('languages: Go exported functions, methods and types need a // contract; unexported and one-line ones do not', () => {
+  assert.deepEqual(rules('pkg/split.go', GO), ['contract-missing@3', 'contract-incomplete@21', 'contract-missing@25']);
+});
+
+const RUBY = [
+  '# frozen_string_literal: true',
+  '',
+  'class Bill',
+  '  def total(a)',
+  '    a',
+  '  end',
+  '',
+  '  # Ensures: returns 1.',
+  '  def one a',
+  '    1',
+  '  end',
+  '',
+  '  def short = 1',
+  '  def size; 0; end',
+  '  def self.build',
+  '    new',
+  '  end',
+  '',
+  '  private def secret(a)',
+  '    a',
+  '  end',
+  '',
+  '  private',
+  '',
+  '  def hidden(a)',
+  '    a',
+  '  end',
+  'end',
+  '',
+  '# Requires: nothing.',
+  'module Bills::Util',
+  '  # Requires: x is an Integer.',
+  '  def self.twice(x)',
+  '    2 * x',
+  '  end',
+  'end',
+];
+
+test('languages: Ruby classes, modules and public methods need a # contract; private and one-line methods do not', () => {
+  assert.deepEqual(rules('lib/bill.rb', RUBY), ['contract-missing@3', 'contract-missing@4', 'contract-no-requires@9', 'contract-missing@15']);
+});
+
+/** The rendered strictness section for a diff, settings and check commands. */
+const section = (diff, files, cmds = []) => renderStrictness(strictnessFindings({ diff, files, checks: cmds.map((cmd) => ({ name: 'c', cmd })), cfg: DEFAULT_CONFIG }));
+const rows = (text) => text.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.replace(/ in .*/, ''));
+
+test('languages: Java needs -Xlint:all and -Werror in its build, at any level above, and a check that compiles it', () => {
+  const java = newFile('svc/src/main/java/A.java', ['class A {}']);
+  assert.deepEqual(rows(section(java, {})), ['- BLOCKING `strict-settings-missing`', '- BLOCKING `strict-checker-not-run`']);
+  assert.deepEqual(rows(section(java, { 'pom.xml': '<project><!-- -Xlint:all -Werror --></project>' }, ['mvn -q verify'])), ['- BLOCKING `strict-settings-off`']);
+  assert.match(section(java, { 'pom.xml': '<arg>-Xlint:all</arg><arg>-Werror</arg>', 'svc/pom.xml': '<project/>' }, ['./mvnw test']), /Strict settings are on/);
+  assert.match(section(java, { 'build.gradle.kts': 'options.compilerArgs.addAll(listOf("-Xlint:all"))\n<failOnWarning>true</failOnWarning>' }, ['./gradlew build']), /Strict settings are on/);
+  assert.deepEqual(rows(section(java, { 'build.gradle': '// "-Xlint:all", "-Werror"\noptions.compilerArgs << "-Xlint"' }, ['gradle check'])), ['- BLOCKING `strict-settings-off`']);
+});
+
+test('languages: Go needs a check that runs go vet, staticcheck or golangci-lint', () => {
+  const go = newFile('pkg/a.go', ['package pkg']);
+  assert.deepEqual(rows(section(go, {}, ['go test ./...'])), ['- BLOCKING `strict-checker-not-run`']);
+  for (const cmd of ['go vet ./...', 'staticcheck ./...', 'golangci-lint run']) assert.match(section(go, {}, [cmd]), /Strict settings are on/, cmd);
+});
+
+test('languages: Ruby needs Sorbet with a strict sigil, or Steep with strict diagnostics, and a check that runs it', () => {
+  const rb = newFile('lib/a.rb', ['x']);
+  assert.deepEqual(rows(section(rb, {})), ['- BLOCKING `strict-settings-missing`', '- BLOCKING `strict-checker-not-run`']);
+  const sorbet = { 'sorbet/config': '--dir .' };
+  assert.match(section(rb, { ...sorbet, 'lib/a.rb': '# typed: true\nclass A; end' }, ['bundle exec srb tc']), /its sigil is typed: true/);
+  assert.match(section(rb, { ...sorbet, 'lib/a.rb': 'class A; end' }, ['srb tc']), /its sigil is missing/);
+  assert.match(section(rb, { ...sorbet, 'lib/a.rb': '# typed: strict\nclass A; end' }, ['srb tc']), /Strict settings are on/);
+  assert.deepEqual(rows(section(rb, sorbet, ['srb tc'])), ['- warning `strict-settings-unverified`']);
+  assert.deepEqual(rows(section(rb, { Steepfile: 'target :app do\nend' }, ['steep check'])), ['- BLOCKING `strict-settings-off`']);
+  assert.match(section(rb, { Steepfile: 'target :app do\n  configure_code_diagnostics(D::Ruby.strict)\nend' }, ['bundle exec steep check']), /Strict settings are on/);
+});
+
+test('languages: JavaScript is judged like TypeScript once a jsconfig.json or tsconfig.json turns checkJs on', () => {
+  const js = newFile('src/a.mjs', ['x']);
+  const on = { strict: true, noUncheckedIndexedAccess: true, noImplicitReturns: true, noFallthroughCasesInSwitch: true };
+  assert.match(section(js, { 'tsconfig.json': JSON.stringify({ compilerOptions: on }) }), /^## Compiler strictness\n\nNot checked, JavaScript is not type-checked: src\/a\.mjs\./);
+  assert.deepEqual(rows(section(js, { 'jsconfig.json': '{ "compilerOptions": { "checkJs": true } }' }, ['npm test'])), ['- BLOCKING `strict-settings-off`', '- BLOCKING `strict-checker-not-run`']);
+  assert.match(section(js, { 'jsconfig.json': JSON.stringify({ compilerOptions: { ...on, checkJs: true } }) }, ['tsc --noEmit']), /Mode `block`, for the JavaScript files this diff changes\.\n\nStrict settings are on/);
 });

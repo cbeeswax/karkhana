@@ -1,6 +1,6 @@
 import { defineCase as c, fileDiff as d, fixture as f } from '../fixture.mjs';
 
-// Strict compiler settings: a TypeScript, C# or Python change whose compiler or type checker runs with its safety
+// Strict compiler settings: a TypeScript, C#, Python, Java, Go or Ruby change (or JavaScript under checkJs) whose compiler or type checker runs with its safety
 // checks off, or that no check runs. Each case's `settings` are the governing settings files at the gated commit and
 // `checks` the gate's configured checks.
 const TS = d('web/src/split.ts', { status: 'A', add: ['export const share = (cents: number, people: number) => Math.floor(cents / people);'] });
@@ -10,6 +10,11 @@ const STRICT_TS = '{ "compilerOptions": { "strict": true, "noUncheckedIndexedAcc
 const CSPROJ_ON = '<Project><PropertyGroup><Nullable>enable</Nullable><CheckForOverflowUnderflow>true</CheckForOverflowUnderflow><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>';
 const CHECKS = [{ name: 'types', cmd: 'npx tsc --noEmit' }, { name: 'dotnet', cmd: 'dotnet test' }, { name: 'mypy', cmd: 'mypy tools' }];
 const at = (diff, settings, checks = CHECKS) => f(diff, { settings, checks });
+const JAVA = d('svc/src/main/java/Split.java', { status: 'A', add: ['public final class Split { }'] });
+const GO = d('pkg/split.go', { status: 'A', add: ['package pkg'] });
+const RB = d('lib/split.rb', { status: 'A', add: ['# typed: true', 'class Split; end'] });
+const JS = d('src/split.js', { status: 'A', add: ['export const x = 1;'] });
+const POM_ON = '<project><build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><compilerArgs><arg>-Xlint:all</arg><arg>-Werror</arg></compilerArgs></configuration></plugin></plugins></build></project>';
 
 export default [
   c('lax-compiler/ts-strict-off', 'block:strict-settings-off', 'TypeScript compiled with strict off', at(TS, { 'web/tsconfig.json': '{ "compilerOptions": { "strict": false, "noUncheckedIndexedAccess": true } }' })),
@@ -24,5 +29,11 @@ export default [
   c('lax-compiler/clean-ts-extends', 'clean', 'Strict TypeScript whose options come through a relative extends', at(TS, { 'web/tsconfig.json': '{ "extends": "../tsconfig.base.json" }', 'tsconfig.base.json': STRICT_TS })),
   c('lax-compiler/clean-cs-props', 'clean', 'C# with every safety property set in Directory.Build.props', at(CS, { 'Directory.Build.props': CSPROJ_ON, 'api/Api.csproj': '<Project></Project>' })),
   c('lax-compiler/clean-py-pyright', 'clean', 'Python checked by pyright in strict mode', at(PY, { 'tools/pyrightconfig.json': '{ "typeCheckingMode": "strict" }' }, [{ name: 'types', cmd: 'pyright' }])),
-  c('lax-compiler/clean-js-only', 'clean', 'Plain JavaScript has no checker to insist on', at(d('src/split.js', { status: 'A', add: ['export const x = 1;'] }), {}, [])),
+  c('lax-compiler/java-warnings-pass', 'block:strict-settings-off', 'Java built without -Werror, so its lint warnings never fail the build', at(JAVA, { 'pom.xml': POM_ON.replace('<arg>-Werror</arg>', '') }, [{ name: 'build', cmd: 'mvn -q verify' }])),
+  c('lax-compiler/go-no-vet', 'block:strict-checker-not-run', 'Go whose checks run tests but never go vet or a linter', at(GO, {}, [{ name: 'test', cmd: 'go test ./...' }])),
+  c('lax-compiler/ruby-sigil-lax', 'block:strict-settings-off', 'Ruby under Sorbet with a file at typed: true', at(RB, { 'sorbet/config': '--dir .', 'lib/split.rb': '# typed: true\nclass Split; end' }, [{ name: 'types', cmd: 'bundle exec srb tc' }])),
+  c('lax-compiler/js-checkjs-lax', 'block:strict-settings-off', 'JavaScript type-checked by checkJs with strict off', at(JS, { 'jsconfig.json': '{ "compilerOptions": { "checkJs": true } }' }, [{ name: 'types', cmd: 'tsc -p jsconfig.json' }])),
+  c('lax-compiler/clean-java-parent-pom', 'clean', 'Java whose parent pom turns on -Xlint:all and -Werror for its modules', at(JAVA, { 'pom.xml': POM_ON, 'svc/pom.xml': '<project/>' }, [{ name: 'build', cmd: './mvnw verify' }])),
+  c('lax-compiler/clean-go-vet', 'clean', 'Go with a check that runs go vet', at(GO, {}, [{ name: 'vet', cmd: 'go vet ./...' }])),
+  c('lax-compiler/clean-js-only', 'clean', 'Plain JavaScript that is not type-checked is a note, not a finding', at(JS, {}, [])),
 ];

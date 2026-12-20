@@ -53,6 +53,31 @@ public Refund RefundPart(Charge charge, decimal amount)
 
 The `///` lines sit directly above the declaration; attributes such as `[Pure]` may sit between them. The gate reads `public` and `protected` classes, records, structs and methods; a one-line member (`=> x`) is a helper.
 
+### Go
+
+```go
+// Split splits a bill evenly between people, in cents.
+// Requires: people is at least 1 and cents at least 0.
+// Ensures (AC2): the shares add up to cents.
+func Split(cents, people int) []int {
+```
+
+The `//` lines sit directly above an exported (capitalized) function, method or type, with no blank line between.
+
+### Java
+
+```java
+/**
+ * Refunds part of a charge.
+ * Requires: amount is greater than zero.
+ * Ensures (AC3): total refunded never exceeds the charge.
+ * Throws: IllegalStateException when the charge is already fully refunded.
+ */
+public Refund refundPart(Charge charge, BigDecimal amount) {
+```
+
+Annotations may sit between the Javadoc and the declaration. The gate reads `public` and `protected` classes, records and methods.
+
 ### JavaScript and TypeScript
 
 ```js
@@ -80,6 +105,17 @@ def parse_window(text: str) -> Window:
 ```
 
 The contract goes in the docstring, the first statement of the body. The gate reads top-level functions and classes whose name has no leading underscore; a method is covered by its class docstring, and a one-line `def` is a helper.
+
+### Ruby
+
+```ruby
+# Splits a bill evenly between people, in cents.
+# Requires: people is an Integer of at least 1.
+# Ensures (AC2): the shares add up to cents.
+def split(cents, people)
+```
+
+The `#` lines sit directly above the `def`, `class` or `module`. A method after a bare `private` or `protected`, or a one-line method, needs none.
 
 ## Good and bad lines
 
@@ -134,18 +170,22 @@ Name each test after the contract line it proves, so a reader can match them.
 
 ## Strict compiler settings
 
-The compiler is the cheapest checker there is, and its safety checks are off by default. When you add or change TypeScript, C# or Python, the gate checks that they are on for that code and that one of the project's checks runs the checker:
+The compiler is the cheapest checker there is, and its safety checks are off by default. When you add or change TypeScript, C#, Python, Java, Go or Ruby (or JavaScript under `checkJs`), the gate checks that they are on for that code and that one of the project's checks runs the checker:
 
 - TypeScript: `"strict": true` with none of the checks it turns on set back to false (such as `"strictNullChecks": false`), plus `"noUncheckedIndexedAccess"`, `"noImplicitReturns"` and `"noFallthroughCasesInSwitch"` set to `true`, in the governing `tsconfig.json` (relative `extends` are followed), and a check that runs `tsc`, `vue-tsc`, `tsgo` or a `typecheck` script.
 - C#: `<Nullable>enable</Nullable>`, `<CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>` and `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` in the project or a `Directory.Build.props` above it, and a check that runs `dotnet build`, `dotnet test` or `msbuild`.
 - Python: `strict = true` for mypy or `typeCheckingMode = "strict"` for pyright, in a config at or above the file, and a check that runs `mypy` or `pyright`.
+- Java: `-Xlint:all` and `-Werror` (or `<failOnWarning>true</failOnWarning>`) in the compiler arguments of a `pom.xml` or `build.gradle` at or above the file, and a check that runs `mvn` or `gradle` with a goal that compiles.
+- Go: the compiler has no switches to turn on, so a check must run `go vet`, `staticcheck` or `golangci-lint`.
+- Ruby: Sorbet (a `sorbet/config`) with each changed file starting `# typed: strict` or `# typed: strong`, or Steep (a `Steepfile`) with `configure_code_diagnostics(D::Ruby.strict)`, and a check that runs `srb tc` or `steep check`.
+- JavaScript: only once a `jsconfig.json` or `tsconfig.json` sets `"checkJs": true`; then the TypeScript rules apply. Otherwise the gate file notes that the JavaScript is not type-checked.
 
 Never weaken one of these settings to get to green: fix what the checker reports. Only a human may turn the check down, with `strictCompiler` set to `flag` or `off` in `factory.config.json`.
 
 ## What checks it
 
-- The gate, for JavaScript, TypeScript, C# and Python: a public function or class that the diff adds or changes (exported in JavaScript and TypeScript, `public` or `protected` in C#, a top-level name without a leading underscore in Python) needs a doc comment holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block. C# and Python get no contract check yet.
-- The gate, for TypeScript, C# and Python: the strict compiler settings above.
+- The gate, for JavaScript, TypeScript, C#, Python, Java, Go and Ruby: a public function or class that the diff adds or changes (exported in JavaScript and TypeScript, `public` or `protected` in C# and Java, a capitalized name at column 0 in Go, a top-level name without a leading underscore in Python, a method not under `private` in Ruby) needs a doc comment holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block.
+- The gate, for TypeScript, C#, Python, Java, Go and Ruby, and JavaScript under `checkJs`: the strict compiler settings above. A file in a language with no rule is listed as not checked.
 - The QA reviewer: each `Ensures` line on a changed function needs a test that exercises it, and each `Requires` range needs edge-value tests.
 - The code reviewer: a contract line the code plainly contradicts is a finding.
 - The doubt reviewer, on high-risk jobs: every contract line is a claim, and one the code does not keep is a blocker.

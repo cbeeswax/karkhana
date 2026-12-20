@@ -11747,7 +11747,7 @@ test('contracts: the gate fails an uncontracted export, then an unknown tag, the
     assert.match(r.job('gate', id).out, /Gate FAILED/);
     let gate = jobText(r, id, 'gate-1.md');
     assert.ok(gate.split('## Must fix\n\n')[1].split('\n\n')[0].split('\n').includes(`- ${CONTRACT_PROBLEM}`), gate);
-    assert.ok(gate.includes(`## Function contracts\n\nMode \`public\`: 1 public declaration checked in changed JavaScript, TypeScript, C# and Python files.\n\n${SUM_MISSING_ROW}`), gate);
+    assert.ok(gate.includes(`## Function contracts\n\nMode \`public\`: 1 public declaration checked in changed JavaScript, TypeScript, C#, Python, Java, Go and Ruby files.\n\n${SUM_MISSING_ROW}`), gate);
     assert.ok(gate.indexOf('## Acceptance criteria evidence') < gate.indexOf('## Function contracts'));
     assert.equal(r.state(id).stage, 'build');
     assert.ok(jobText(r, id, 'brief-builder.md').includes("## Function contracts\n\nThis project's `contracts` setting is `public`."));
@@ -11765,7 +11765,7 @@ test('contracts: the gate fails an uncontracted export, then an unknown tag, the
     mkdirSync(join(r.state(id).worktree, 'test'), { recursive: true });
     r.commit(id, 'test/sum.test.mjs', "import { sum } from '../src/sum.mjs';\nif (sum(1, 2) !== 3) throw new Error('sum');\n");
     assert.match(r.job('gate', id).out, /Gate PASSED/);
-    assert.ok(jobText(r, id, 'gate-1.md').includes('## Function contracts\n\nMode `public`: 1 public declaration checked in changed JavaScript, TypeScript, C# and Python files.\n\nNo findings.'));
+    assert.ok(jobText(r, id, 'gate-1.md').includes('## Function contracts\n\nMode `public`: 1 public declaration checked in changed JavaScript, TypeScript, C#, Python, Java, Go and Ruby files.\n\nNo findings.'));
   } finally { r.cleanup(); }
 });
 

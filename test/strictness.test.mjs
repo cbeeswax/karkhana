@@ -38,12 +38,14 @@ test('strictness: only the settings files that govern the changed languages are 
   assert.deepEqual(strictSettingsPaths(TS, tracked, DEFAULT_CONFIG), ['tsconfig.json', 'web/tsconfig.base.json', 'web/tsconfig.json']);
   assert.deepEqual(strictSettingsPaths(CS, tracked, DEFAULT_CONFIG), ['Directory.Build.props', 'api/Billing/Billing.csproj']);
   assert.deepEqual(strictSettingsPaths(PY, tracked, DEFAULT_CONFIG), ['pyproject.toml', 'tools/pyproject.toml']);
-  assert.deepEqual(strictSettingsPaths(newFile('src/a.js', ['x']), tracked, DEFAULT_CONFIG), []);
+  // JavaScript reads the tsconfig files too, since one may turn checkJs on.
+  assert.deepEqual(strictSettingsPaths(newFile('src/a.js', ['x']), tracked, DEFAULT_CONFIG), ['tsconfig.json', 'web/tsconfig.base.json', 'web/tsconfig.json']);
+  assert.deepEqual(strictSettingsPaths(newFile('README.md', ['x']), tracked, DEFAULT_CONFIG), []);
   assert.deepEqual(strictSettingsPaths(newFile('src/a.d.ts', ['x']), tracked, DEFAULT_CONFIG), []);
   assert.deepEqual(strictSettingsPaths(TS, tracked, { strictCompiler: 'off' }), []);
 });
 
-test('strictness: strict TypeScript, C# and Python with their checkers pass', () => {
+test('strictness: strict TypeScript, C# and Python with their checkers pass (Java, Go, Ruby and JavaScript: languages.test.mjs)', () => {
   const files = { 'web/tsconfig.json': STRICT_TS, 'api/Billing/Billing.csproj': CSPROJ_ON, 'tools/pyproject.toml': '[tool.mypy]\nstrict = true\n' };
   const r = run(TS + CS + PY, files);
   assert.deepEqual(r.findings, []);
@@ -101,7 +103,7 @@ test('strictness: flag turns findings into warnings, off reads nothing, and the 
   const flagged = run(TS, {}, CHECKS, { ...DEFAULT_CONFIG, strictCompiler: 'flag' });
   assert.equal(flagged.findings.every((f) => f.blocking === false), true);
   assert.deepEqual(run(TS, {}, CHECKS, { strictCompiler: 'off' }), { mode: 'off', findings: [], languages: [], unchecked: {} });
-  assert.equal(renderStrictness(run(newFile('a.js', ['x']), {})), '');
+  assert.equal(renderStrictness(run(newFile('README.md', ['x']), {})), '');
   assert.equal(renderStrictness(flagged), ['## Compiler strictness', '', 'Mode `flag`, for the TypeScript files this diff changes.', '', '- warning `strict-settings-missing` in web/src/app.ts: no tsconfig.json at or above this TypeScript file, so it compiles with strict checks off'].join('\n'));
   assert.match(renderStrictness(run(TS, { 'web/tsconfig.json': STRICT_TS })), /Strict settings are on, and a check runs the checker\.$/);
 });
