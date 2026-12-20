@@ -66,7 +66,8 @@ test('contracts: contractsMode reads only the three modes, and anything else as 
   const keys = Object.keys(DEFAULT_CONFIG);
   assert.equal(keys.indexOf('contracts'), keys.indexOf('designTriggers') + 1);
   assert.equal(keys.indexOf('strictCompiler'), keys.indexOf('contracts') + 1);
-  assert.equal(keys.indexOf('slop'), keys.indexOf('strictCompiler') + 1);
+  assert.equal(keys.indexOf('evidence'), keys.indexOf('strictCompiler') + 1);
+  assert.equal(keys.indexOf('slop'), keys.indexOf('evidence') + 1);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.equal(Object.hasOwn(repo, 'contracts'), false);
   assert.equal(contractsMode({ contracts: 'off' }), 'off');

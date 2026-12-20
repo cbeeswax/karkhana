@@ -81,6 +81,7 @@ import {
   coordinatorConfigProblems,
   countedSpecRounds,
   countsAsRunning,
+  criterionEvidence,
   currentPick,
   decideApproval,
   decideApprover,
@@ -107,6 +108,7 @@ import {
   earlierGapAnswers,
   earlierGrillItems,
   editLesson,
+  evidenceConfigProblems,
   explainSpend,
   exportedNames,
   extendLessonSet,
@@ -221,6 +223,7 @@ import {
   renderCheckPace,
   renderCodeDecision,
   renderContracts,
+  renderCriterionEvidence,
   renderEvidence,
   renderFindings,
   renderLessons,
@@ -327,6 +330,7 @@ const SELF = 'node factory/bin/job.mjs';
 // The gate's problem line when a function-contract finding blocks (#446).
 const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
 // The gate's problem line when a strict-compiler finding blocks.
+const EVIDENCE_PROBLEM = 'An acceptance criterion is proved by a test that did not run and pass in the gate\'s checks, or by a test file with no test name quoted (listed under "Acceptance criteria tests"). Make each quoted test run and pass, and quote each test\'s name exactly as its file writes it.';
 const STRICT_PROBLEM = 'The changed TypeScript, C# or Python code is compiled or type-checked with safety checks off, or no check runs the checker (listed under "Compiler strictness"). Turn the settings on and fix what the checker then reports, or add a check that runs it. Do not weaken a setting; a human who must keep them off sets strictCompiler to flag or off in factory.config.json.';
 
 /** `{ _, flags, repeated }`: the words, each flag's last value (true when bare), and every flag occurrence as a `[flag, value]` pair in command-line order. */
@@ -351,7 +355,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -2154,6 +2158,12 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     if (!regression.decision.pass) problems.push(regression.decision.reason);
     sections.push(...regression.sections);
   }
+  // Criterion tests: each test the build note quotes for a criterion must be among the tests the checks ran, and pass.
+  const criteria = ranChecks ? criterionEvidence({ spec, note: noteText, runs: [...checks.results, ...ownChecks.results], cfg }) : null;
+  const criteriaSection = renderCriterionEvidence(criteria);
+  if (criteriaSection) sections.push(criteriaSection);
+  const criteriaBlocking = criteria?.mode === 'block' ? criteria.findings : [];
+  if (criteriaBlocking.length) problems.push(EVIDENCE_PROBLEM);
   const ownScanBlocking = ownFindings.some(isBlocking);
   const sets = combineRuleSets({ main: { scanBlocking: scan.blocking, checksPass: checks.pass }, job: { scanBlocking: ownScanBlocking, checksPass: ownChecks.pass, error: ownError } });
   if (sets.failed.includes('job')) {
@@ -2185,6 +2195,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const perTestFields = (r) => (r.perTest?.tests ? { perTest: { source: r.perTest.source, ...r.perTest.counts } } : {});
   const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
+  if (criteria?.rows.length) record.criterionTests = { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) };
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };
   const citations = ranChecks
@@ -2193,7 +2204,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   // What made the gate fail, for the stall brake: the full check output, and no local path from the gate file.
   const failure = {
     roots: [wt, ROOT, tmpdir()], dirty: dirty ? dirty.split(/\r?\n/) : [], noCommits: !ahead, conflict: mt.code === 1 ? { base: baseSha, files: [] } : null,
-    prProblems: pr === null ? ['pr.md is missing'] : prProblems, evidence: evidence.problems,
+    prProblems: pr === null ? ['pr.md is missing'] : prProblems, evidence: [...evidence.problems, ...criteriaBlocking],
     findings: [...scan.findings.map((f) => ({ ...f, set: 'main' })), ...contracts.findings.map((f) => ({ ...f, set: 'main' })), ...strictness.findings.map((f) => ({ ...f, set: 'main' })), ...ownFindings.map((f) => ({ ...f, set: 'job' }))],
     jobConfigError: ownError || null, checks: [...checks.results, ...ownChecks.results], attribution: unattributed.map((c) => c.sha),
     regression: regression ? { rule: regression.decision.rule, files: regression.files } : null,

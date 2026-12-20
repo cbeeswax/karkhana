@@ -173,6 +173,10 @@ export const DEFAULT_CONFIG = {
   // Strict compiler settings: 'block' fails a TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift change whose compiler or type checker runs with
   // its safety checks off, or that no check runs; 'flag' reports the same as warnings; 'off' skips it (strictCompilerMode).
   strictCompiler: 'block',
+  // Criterion tests: 'block' fails a build whose note proves a criterion with a test that did not run and pass in the
+  // gate's checks, or cites a test file with no test name; 'flag' reports the same as warnings; 'off' skips it
+  // (evidenceMode, criterionEvidence).
+  evidence: 'flag',
   slop: {
     mode: 'fail',
     maxDiffLines: 800,

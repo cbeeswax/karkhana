@@ -9318,6 +9318,55 @@ test('regression check: a regression log that cannot be written stops the gate w
 
 // ---------------------------------------------------------------- code growth (#110)
 
+// Criterion tests: the build note's quoted test names are looked up among the tests the gate's checks ran.
+const EV_TEST = `const test = require('node:test');\ntest('splits evenly (#1 AC1)', () => {});\n`;
+const EV_CHECKS = { checks: [{ name: 'test', cmd: 'node --test --test-reporter=tap test/split.test.js' }] };
+function evidenceJob(r, note) {
+  const id = toBuild(r, 'Split evenly');
+  specDone(r, id);
+  writeAt(r.state(id).worktree, 'test/split.test.js', EV_TEST);
+  r.commit(id, 'test/split.test.js', EV_TEST);
+  r.jobFile(id, 'build-1.md', `# Build, round 1\n\n## Acceptance criteria\n- AC1: met. ${note}\n`);
+  return id;
+}
+
+test('criterion tests: a quoted test that ran and passed proves its criterion, and the gate record keeps the status', () => {
+  const r = makeRepo({ ...EV_CHECKS, evidence: 'block' });
+  try {
+    const id = evidenceJob(r, 'Proven by `test/split.test.js` ("splits evenly (#1 AC1)").');
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('| AC1 | ran-passed | "splits evenly (#1 AC1)" passed |'), gate);
+    assert.ok(gate.includes('  Per-test results: 1 test read from the node --test TAP output: 1 passed, 0 failed, 0 skipped.'), gate);
+    assert.deepEqual(r.state(id).lastGate.criterionTests, { mode: 'block', readable: true, statuses: { AC1: 'ran-passed' } });
+  } finally { r.cleanup(); }
+});
+
+test('criterion tests: with evidence block, a quoted test that never ran fails the gate and the job goes back to build', () => {
+  const r = makeRepo({ ...EV_CHECKS, evidence: 'block' });
+  try {
+    const id = evidenceJob(r, 'Proven by `test/split.test.js` ("splits fairly").');
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('- An acceptance criterion is proved by a test that did not run and pass'), gate);
+    assert.ok(gate.includes('| AC1 | cited-not-run | "splits fairly" not-run |'), gate);
+    assert.ok(gate.includes('These block the gate (evidence: block):'), gate);
+    assert.equal(r.state(id).stage, 'build');
+  } finally { r.cleanup(); }
+});
+
+test('criterion tests: by default (flag) a test file cited with no name is a warning and the gate passes', () => {
+  const r = makeRepo(EV_CHECKS);
+  try {
+    const id = evidenceJob(r, 'Proven by `test/split.test.js`.');
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('| AC1 | no-test-named | - |'), gate);
+    assert.ok(gate.includes('Warnings, not blocking (evidence: flag):'), gate);
+  } finally { r.cleanup(); }
+});
+
 const outLines = (res) => res.out.split(/\r?\n/);
 const sizedSpec = (added) => `${FX_SPEC.replace(/\n*$/, '\n')}\n## Size estimate\n- Added: ${added}\n- Removed: 3\n`;
 // The line `status <id>` prints directly after its time: line.

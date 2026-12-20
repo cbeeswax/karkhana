@@ -132,6 +132,7 @@ The gate reads the Acceptance criteria section and fails the build unless it fol
 
 - One item per criterion id in the spec, starting at column 0. Every round's note accounts for every criterion, not only the ones this round changed. `AC7 to AC10` or `AC11, AC12` counts only for the first id.
 - Cite committed files in backticks with their folder, or `./name` at the root, with forward slashes. Globs and wildcards are not citations. Put test names in quotes, not backticks.
+- When a criterion cites a test file, quote the name of each test that proves it in parentheses straight after the file, exactly as the test file writes it: `test/split.test.mjs` ("splits evenly (#12 AC1)"). The gate looks each quoted name up among the tests its checks ran, and lists any that did not run, failed or were skipped, and any test file cited with no name, under "Acceptance criteria tests"; with `evidence: block` in the config they fail the build.
 - A docs or config criterion cites the file it changed (`./README.md`, `factory/DESIGN.md`); a heading in backticks is not a citation.
 - With no file to cite, write `Verified by hand: <how>`. "Met by reading the diff" is not evidence; write `Verified by hand: <what you read and what you saw>`.
 - Only lines indented by two spaces or a tab continue an item, and no blank lines inside an item.
