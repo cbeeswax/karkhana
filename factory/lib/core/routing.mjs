@@ -38,6 +38,10 @@ import {
 } from './spec-checks.mjs';
 import { at } from './context.mjs';
 import { autoAnswerHeld } from './grill.mjs';
+import { resultsSetting } from './results.mjs';
+
+// The keys a check may have: name and cmd always, baselineMs and results when set.
+const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results']);
 
 /** What a job's own branch config adds at the gate: `checks` and `slop` only, on top of main's, so a job cannot lower its own bar. raw: the parsed file, or null. mainChecks: main's resolved checks. Any other shape is an `error`; never throws. */
 export function jobRules(mainCfg, raw, mainChecks) {
@@ -56,11 +60,13 @@ export function jobRules(mainCfg, raw, mainChecks) {
     const mainsOwn = (c) => isPlain(c) && mains.some((m) => isPlain(m) && same(m, c));
     for (const [i, c] of raw.checks.entries()) {
       if (mainsOwn(c)) continue;
-      if (!isPlain(c) || !['cmd,name', 'baselineMs,cmd,name'].includes(Object.keys(c).sort().join())) return invalid(`checks[${i}] must have the keys name and cmd, and may have baselineMs`);
+      if (!isPlain(c) || !['name', 'cmd'].every((k) => Object.hasOwn(c, k)) || Object.keys(c).some((k) => !CHECK_KEYS.includes(k))) return invalid(`checks[${i}] must have the keys name and cmd, and may have baselineMs and results`);
       for (const key of ['name', 'cmd']) if (typeof c[key] !== 'string' || !c[key].trim()) return invalid(`checks[${i}].${key} must be a non-blank string`);
       const timed = Object.hasOwn(c, 'baselineMs');
       if (timed && !(Number.isSafeInteger(c.baselineMs) && c.baselineMs > 0)) return invalid(`checks[${i}].baselineMs must be a whole number of milliseconds above 0`);
-      if (!seen.has(c.cmd)) checks.push({ name: c.name, cmd: c.cmd, ...(timed && { baselineMs: c.baselineMs }) });
+      const reports = Object.hasOwn(c, 'results') ? resultsSetting(c.results) : null;
+      if (reports?.error) return invalid(`checks[${i}].results: ${reports.error}`);
+      if (!seen.has(c.cmd)) checks.push({ name: c.name, cmd: c.cmd, ...(timed && { baselineMs: c.baselineMs }), ...(reports && { results: c.results }) });
       seen.add(c.cmd);
     }
     markReplacements(checks, raw.checks, mainChecks);

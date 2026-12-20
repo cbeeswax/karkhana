@@ -74,6 +74,7 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
    A failed check shows its first 40 and last 80 lines in the gate file, with the number of lines left out between them, and its full output is saved to a log in the job folder that the gate file names.
 
    A check whose `checks` entry carries `baselineMs` and that took more than twice it is named under `## Check timing` in the gate file; that section never fails the gate ([Configuration](configuration.md#checks)).
+   Under each check the gate shows how many tests it read from the run and how each ended, from `node --test` output or from the JUnit XML files the check's `results` setting names ([Configuration](configuration.md#checks)).
 
    For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). A test that also passes on the old code fails the gate. Until a project sets the command, the gate file says the check did not run.
 7. **Reviews.** Reviewers are chosen per job and run in parallel:

@@ -202,6 +202,7 @@ import {
   readRanking,
   readRunnerState,
   readSizeEstimate,
+  readTestResults,
   recordLink,
   recordsConfigProblems,
   recurrenceComment,
@@ -2105,7 +2106,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     const run = (set, c) => {
       const reused = reusableCheckRun({ record: builderRun, head: gated, check: c });
       if (!reused) return runChecks(wt, cfg, { set, checks: [c] }).results[0];
-      return { name: c.name, ...reused, set, ...(Object.hasOwn(c, 'baselineMs') && { baselineMs: c.baselineMs }) };
+      return { name: c.name, ...reused, set, perTest: readTestResults({ out: reused.out }), resultsConfigured: false, ...(Object.hasOwn(c, 'baselineMs') && { baselineMs: c.baselineMs }) };
     };
     const ran = new Map(); // each branch check -> its result
     const decisions = new Map(); // each replacement -> decideReplacement's answer
@@ -2180,7 +2181,9 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     const { failing, ...counts } = summary;
     return counts;
   };
-  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
+  // What the per-test results held, as counts: the tests themselves stay in memory for this gate run only.
+  const perTestFields = (r) => (r.perTest?.tests ? { perTest: { source: r.perTest.source, ...r.perTest.counts } } : {});
+  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };

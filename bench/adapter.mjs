@@ -72,11 +72,13 @@ import {
   parseGrill,
   planJob,
   readLessonSet,
+  readTestResults,
   regressionPlan,
   renderBrief,
   renderCheck,
   renderCheckOutput,
   renderCheckPace,
+  renderTestResults,
   restatedSettledItems,
   reusableCheckRun,
   reviewFindings,
@@ -215,6 +217,12 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     // Check timing (#390): each line the gate writes under `## Check timing` is a flag, never a block.
     for (const line of renderCheckPace(fixture.checkPace).split('\n').filter((l) => l.startsWith('- '))) {
       signals.push({ probe: 'gate', outcome: 'flag', rule: line.includes(': baseline ignored,') ? 'baseline-ignored' : 'slow-check' });
+    }
+    // Per-test results: a check whose `results` setting gave nothing readable gets a warning line, a flag, never a block.
+    if (fixture.testResults) {
+      const { configured = false } = fixture.testResults;
+      const results = readTestResults(fixture.testResults);
+      if (renderTestResults(results, configured)?.startsWith('  WARNING:')) signals.push({ probe: 'gate', outcome: 'flag', rule: results.reason });
     }
     const job = { id: 'bench', title: 'bench', ...fixture.job, lastGate: fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] }, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
     // Run claims (#243), as the gate and verdict judge them: in a build note the detector only counts (a `count` signal);

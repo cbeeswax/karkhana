@@ -18,6 +18,7 @@ import {
   optionalCounts,
   unquoteGitPath,
 } from './routing.mjs';
+import { renderTestResults } from './results.mjs';
 import { readable } from './review.mjs';
 import { SHA } from './host.mjs';
 import { own } from './spend.mjs';
@@ -1280,11 +1281,19 @@ export function reusableCheckRun({ record, head, check } = {}) {
   if (!Array.isArray(record.results)) return null;
   const r = record.results.find((x) => isPlain(x) && x.cmd === check.cmd);
   if (!r || r.pass !== true || r.code !== 0 || !Number.isFinite(r.ms) || r.ms < 0 || typeof r.out !== 'string') return null;
+  // A check with a `results` setting writes report files the record does not keep: the gate runs it, so they are fresh.
+  if (check.results !== undefined && check.results !== null) return null;
   return { cmd: r.cmd, pass: true, code: 0, ms: r.ms, out: r.out, reused: true };
 }
 
 /** One check's lines in the gate file. The first starts with `- `, every other with two spaces. */
-export function renderCheck({ cmd, pass, code, ms, out, reused }) {
+export function renderCheck({ cmd, pass, code, ms, out, reused, perTest, resultsConfigured }) {
+  const lines = checkLines({ cmd, pass, code, ms, out, reused });
+  const results = renderTestResults(perTest, resultsConfigured === true);
+  return results ? `${lines}\n${results}` : lines;
+}
+
+function checkLines({ cmd, pass, code, ms, out, reused }) {
   const clean = (s) => String(s).replace(LINE_BREAKERS, ' ');
   const from = reused === true ? " Reused the builder's `node factory/bin/checks.mjs` run on this commit." : '';
   const head = `- ${pass ? 'PASS' : 'FAIL'} \`${clean(cmd)}\` (${formatDuration(ms)}). Exit code ${code}.${from}`;

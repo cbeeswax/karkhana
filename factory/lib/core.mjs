@@ -45,6 +45,14 @@ export {
   uncheckedLines,
 } from './core/languages.mjs';
 export {
+  MAX_REPORT_BYTES,
+  MAX_REPORT_FILES,
+  MAX_TESTS,
+  readTestResults,
+  renderTestResults,
+  resultsSetting,
+} from './core/results.mjs';
+export {
   STACK_FOLLOW_MAX,
   STACK_PRESETS,
   STACK_PROBES,

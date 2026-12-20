@@ -1332,7 +1332,7 @@ test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
     const base = r.checks.map((c) => (Object.hasOwn(c, 'baselineMs') ? c.baselineMs : '-')).join('+') || '-';
     return `checks ${r.checks.map((c) => c.cmd).join('+') || '-'} base ${base}`;
   };
-  const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs';
+  const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs and results';
   const BAD = (i) => `error checks[${i}].baselineMs must be a whole number of milliseconds above 0`;
   for (const [probe, raw, want] of [
     ['cname any, cmd any', '{"checks":[{"name":"lint","cmd":"node lint.js"}]}', 'checks node lint.js base -'],

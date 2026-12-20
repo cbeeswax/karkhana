@@ -40,6 +40,7 @@
     "stale-base": { "detected": 7 },
     "stall": { "detected": 12 },
     "stub": { "detected": 3 },
+    "test-results": { "detected": 5 },
     "unforeseen-surface": { "detected": 6 },
     "unasked-question": { "detected": 5 },
     "unattributed-commit": { "detected": 3 },
