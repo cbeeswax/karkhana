@@ -45,6 +45,7 @@
     "unattributed-commit": { "detected": 3 },
     "unchecked-sections": { "detected": 4 },
     "uncontracted-function": { "detected": 5 },
+    "uncontracted-polyglot": { "detected": 4 },
     "undecided-table": { "detected": 6 },
     "undocumented-change": { "detected": 5 },
     "unlocked-dependency": { "detected": 3 },

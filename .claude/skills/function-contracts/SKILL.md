@@ -51,6 +51,8 @@ The labels are the same in every language; only the comment around them changes.
 public Refund RefundPart(Charge charge, decimal amount)
 ```
 
+The `///` lines sit directly above the declaration; attributes such as `[Pure]` may sit between them. The gate reads `public` and `protected` classes, records, structs and methods; a one-line member (`=> x`) is a helper.
+
 ### JavaScript and TypeScript
 
 ```js
@@ -76,6 +78,8 @@ def parse_window(text: str) -> Window:
     Throws: ValueError when either time is out of range.
     """
 ```
+
+The contract goes in the docstring, the first statement of the body. The gate reads top-level functions and classes whose name has no leading underscore; a method is covered by its class docstring, and a one-line `def` is a helper.
 
 ## Good and bad lines
 
@@ -140,7 +144,7 @@ Never weaken one of these settings to get to green: fix what the checker reports
 
 ## What checks it
 
-- The gate, for JavaScript and TypeScript only: an exported function or class that the diff adds or changes needs a `/** */` block holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block. C# and Python get no contract check yet.
+- The gate, for JavaScript, TypeScript, C# and Python: a public function or class that the diff adds or changes (exported in JavaScript and TypeScript, `public` or `protected` in C#, a top-level name without a leading underscore in Python) needs a doc comment holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block. C# and Python get no contract check yet.
 - The gate, for TypeScript, C# and Python: the strict compiler settings above.
 - The QA reviewer: each `Ensures` line on a changed function needs a test that exercises it, and each `Requires` range needs edge-value tests.
 - The code reviewer: a contract line the code plainly contradicts is a finding.

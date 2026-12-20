@@ -100,7 +100,7 @@ test('strictness: each language needs a check that runs its checker; a build scr
 test('strictness: flag turns findings into warnings, off reads nothing, and the section says what it checked', () => {
   const flagged = run(TS, {}, CHECKS, { ...DEFAULT_CONFIG, strictCompiler: 'flag' });
   assert.equal(flagged.findings.every((f) => f.blocking === false), true);
-  assert.deepEqual(run(TS, {}, CHECKS, { strictCompiler: 'off' }), { mode: 'off', findings: [], languages: [] });
+  assert.deepEqual(run(TS, {}, CHECKS, { strictCompiler: 'off' }), { mode: 'off', findings: [], languages: [], unchecked: {} });
   assert.equal(renderStrictness(run(newFile('a.js', ['x']), {})), '');
   assert.equal(renderStrictness(flagged), ['## Compiler strictness', '', 'Mode `flag`, for the TypeScript files this diff changes.', '', '- warning `strict-settings-missing` in web/src/app.ts: no tsconfig.json at or above this TypeScript file, so it compiles with strict checks off'].join('\n'));
   assert.match(renderStrictness(run(TS, { 'web/tsconfig.json': STRICT_TS })), /Strict settings are on, and a check runs the checker\.$/);

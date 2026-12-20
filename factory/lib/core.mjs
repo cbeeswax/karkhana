@@ -38,6 +38,13 @@ export {
   strictnessFindings,
 } from './core/strictness.mjs';
 export {
+  LANGUAGES,
+  languageName,
+  languageOf,
+  languageTestGlobs,
+  uncheckedLines,
+} from './core/languages.mjs';
+export {
   STACK_FOLLOW_MAX,
   STACK_PRESETS,
   STACK_PROBES,

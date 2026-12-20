@@ -6,6 +6,7 @@
 import { LINE_BREAKERS } from './base.mjs';
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
+import { languageOf as tableLanguage, uncheckedLines } from './languages.mjs';
 import { isPlain, matchesAny } from './paths.mjs';
 import { stringList } from './spec-checks.mjs';
 
@@ -72,13 +73,17 @@ function languageOf(path) {
 }
 
 /** The changed source paths the check judges, by language: files with an added line that no generated or ignored glob takes. */
-function changedSources(diff, cfg) {
+function changedSources(diff, cfg, unchecked = {}) {
   const slop = isPlain(cfg.slop) ? cfg.slop : {};
   const excluded = [...stringList(slop.generated), ...stringList(slop.ignorePaths)];
   const byLanguage = { typescript: [], csharp: [], python: [] };
   for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
+    if (file.path.startsWith('"') || !file.added.length || matchesAny(file.path, excluded)) continue;
     const lang = languageOf(file.path);
-    if (!lang || file.path.startsWith('"') || !file.added.length || matchesAny(file.path, excluded)) continue;
+    const row = lang ? null : tableLanguage(file.path);
+    // A language with a compiler the check has no rule for is reported, never passed in silence.
+    if (row && row.strict === false) (unchecked[row.id] ??= []).includes(file.path) || unchecked[row.id].push(file.path);
+    if (!lang) continue;
     if (!byLanguage[lang].includes(file.path)) byLanguage[lang].push(file.path);
   }
   return byLanguage;
@@ -221,7 +226,8 @@ const finding = (rule, file, detail, blocking) => ({ kind: 'strict', rule, file,
  * Requires: nothing; any JSON value is read. input.diff is the branch's unified diff, input.files maps a settings path
  *   (strictSettingsPaths) to its text at the gated commit, input.checks lists the gate's checks as { name, cmd },
  *   input.cfg is read as strictSettingsPaths reads it.
- * Ensures: returns { mode, findings, languages }; with mode off, no finding. For each language a changed source uses:
+ * Ensures: returns { mode, findings, languages, unchecked }; with mode off, no finding and nothing unchecked. unchecked maps
+ *   each changed language the check has no rule for (a LANGUAGES row with strict false, such as Go or Java) to its paths. For each language a changed source uses:
  *   strict-settings-missing when no settings file governs a changed file, strict-settings-off naming each safety option
  *   that is not on, strict-checker-not-run when no check command runs that language's checker. A setting the check
  *   cannot read (a package it extends, a file that does not parse) is strict-settings-unverified, a warning only.
@@ -231,13 +237,14 @@ export function strictnessFindings(input) {
   const fields = isPlain(input) ? input : {};
   const cfg = configOf(fields.cfg);
   const mode = strictCompilerMode(cfg);
-  if (mode === 'off') return { mode, findings: [], languages: [] };
+  if (mode === 'off') return { mode, findings: [], languages: [], unchecked: {} };
   const blocking = mode === 'block';
   const files = {};
   if (isPlain(fields.files)) for (const [p, t] of Object.entries(fields.files)) if (typeof t === 'string') files[p] = t;
   const has = (p) => Object.hasOwn(files, p);
   const commands = (Array.isArray(fields.checks) ? fields.checks : []).filter(isPlain).map((c) => [c.cmd, c.command].find((x) => typeof x === 'string') ?? '');
-  const changed = changedSources(fields.diff, cfg);
+  const unchecked = {};
+  const changed = changedSources(fields.diff, cfg, unchecked);
   const findings = [];
   const languages = Object.keys(changed).filter((l) => changed[l].length);
   const add = (rule, file, detail, block = blocking) => {
@@ -285,20 +292,25 @@ export function strictnessFindings(input) {
   for (const lang of languages) {
     if (!commands.some((c) => CHECKERS[lang].test(c))) add('strict-checker-not-run', `checks (${NAMES[lang]})`, `no configured check runs the ${NAMES[lang]} checker (${CHECKER_NAMES[lang]})`);
   }
-  return { mode, findings, languages };
+  return { mode, findings, languages, unchecked };
 }
 
 /**
  * The gate file's "## Compiler strictness" section.
  * Requires: nothing; any JSON value is read.
- * Ensures: returns '' unless result.mode is flag or block and result.languages names a language; every line is one line.
+ * Ensures: returns '' unless result.mode is flag or block and result.languages or result.unchecked names a language; every
+ *   line is one line. Each unchecked language gets a line saying its files were not checked.
  */
 export function renderStrictness(result) {
   if (!isPlain(result) || (result.mode !== 'flag' && result.mode !== 'block')) return '';
   const languages = stringList(result.languages).filter((l) => Object.hasOwn(NAMES, l));
-  if (!languages.length) return '';
+  const unchecked = uncheckedLines(result.unchecked, 'no strict-compiler rule for this language yet');
+  if (!languages.length && !unchecked.length) return '';
   const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}: ${f.detail}`));
-  return ['## Compiler strictness', '', `Mode \`${result.mode}\`, for the ${languages.map((l) => NAMES[l]).join(', ')} files this diff changes.`, '', rows.length ? rows.join('\n') : 'Strict settings are on, and a check runs the checker.'].join('\n');
+  const lines = ['## Compiler strictness', ''];
+  if (languages.length) lines.push(`Mode \`${result.mode}\`, for the ${languages.map((l) => NAMES[l]).join(', ')} files this diff changes.`, '', rows.length ? rows.join('\n') : 'Strict settings are on, and a check runs the checker.');
+  if (unchecked.length) lines.push(...(languages.length ? [''] : []), ...unchecked.map(oneLine));
+  return lines.join('\n');
 }

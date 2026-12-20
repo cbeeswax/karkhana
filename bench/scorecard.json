@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 458, "planted": 257, "clean": 201 },
-  "detection": { "detected": 255, "planted": 257, "rate": 0.992 },
-  "falsePositives": { "fired": 0, "clean": 201, "rate": 0 },
+  "cases": { "total": 465, "planted": 261, "clean": 204 },
+  "detection": { "detected": 259, "planted": 261, "rate": 0.992 },
+  "falsePositives": { "fired": 0, "clean": 204, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -51,6 +51,7 @@
     "unattributed-commit": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
     "unchecked-sections": { "planted": 4, "detected": 4, "clean": 2, "fired": 0 },
     "uncontracted-function": { "planted": 5, "detected": 5, "clean": 5, "fired": 0 },
+    "uncontracted-polyglot": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
     "undecided-table": { "planted": 6, "detected": 6, "clean": 4, "fired": 0 },
     "undocumented-change": { "planted": 5, "detected": 5, "clean": 3, "fired": 0 },
     "unlocked-dependency": { "planted": 3, "detected": 3, "clean": 1, "fired": 0 },
@@ -63,13 +64,13 @@
   },
   "costs": {
     "brief": {
-      "approver": { "bytes": 4037, "lines": 60 },
-      "builder": { "bytes": 2143, "lines": 35 },
+      "approver": { "bytes": 4039, "lines": 60 },
+      "builder": { "bytes": 2145, "lines": 35 },
       "design": { "bytes": 1479, "lines": 30 },
       "grill": { "bytes": 2728, "lines": 35 },
       "intake": { "bytes": 1234, "lines": 24 },
-      "reviewers": { "bytes": 1919, "lines": 29 },
-      "spec": { "bytes": 3419, "lines": 45 }
+      "reviewers": { "bytes": 1921, "lines": 29 },
+      "spec": { "bytes": 3421, "lines": 45 }
     },
     "round2Review": { "toldToRead": 148, "round2Delta": 148, "wholeDiff": 2585 },
     "round2Grill": { "items": 3, "listed": 3, "bytes": 3676, "round1Bytes": 2728 },
@@ -460,6 +461,13 @@
     "uncontracted-function/throws-only": "detected",
     "uncontracted-function/unknown-criterion": "detected",
     "uncontracted-function/untested": "detected",
+    "uncontracted-polyglot/clean-csharp": "ok",
+    "uncontracted-polyglot/clean-private-helpers": "ok",
+    "uncontracted-polyglot/clean-python": "ok",
+    "uncontracted-polyglot/csharp-missing": "detected",
+    "uncontracted-polyglot/csharp-no-requires": "detected",
+    "uncontracted-polyglot/python-incomplete": "detected",
+    "uncontracted-polyglot/python-missing": "detected",
     "undecided-table/bare-does-not-apply": "detected",
     "undecided-table/clean-cited": "ok",
     "undecided-table/clean-does-not-apply": "ok",

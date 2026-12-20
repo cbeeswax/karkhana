@@ -44,12 +44,12 @@ const RENDER_INPUT = {
   skipped: ['src/big.mjs', 'src/gone.ts'],
 };
 const CONTRACTS_SECTION = [
-  '## Function contracts', '', 'Mode `public`: 2 exported declarations checked in changed JavaScript and TypeScript files.', '',
+  '## Function contracts', '', 'Mode `public`: 2 public declarations checked in changed JavaScript, TypeScript, C# and Python files.', '',
   '- BLOCKING `contract-missing` in src/a.mjs:3: function a has no /** */ doc block',
   '- BLOCKING `contract-unknown-criterion` in src/a.mjs:9: AC7 is not a criterion of spec.md', '',
   'Not read, so not checked: src/big.mjs, src/gone.ts',
 ].join('\n');
-const CONTRACTS_EMPTY = ['## Function contracts', '', 'Mode `public`: 0 exported declarations checked in changed JavaScript and TypeScript files.', '', 'No findings.'].join('\n');
+const CONTRACTS_EMPTY = ['## Function contracts', '', 'Mode `public`: 0 public declarations checked in changed JavaScript, TypeScript, C# and Python files.', '', 'No findings.'].join('\n');
 
 /** A diff that adds `lines` as the new file `path`. */
 const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
@@ -81,7 +81,7 @@ test('contracts: contractsConfigProblems names a bad value on one line (AC2)', (
   assert.deepEqual(contractsConfigProblems({ contracts: `a${LS}b` }), ['contracts must be one of: off, public, all (it is "a b").']);
 });
 
-test('contracts: contractSourcePaths keeps changed JS and TS sources only (AC3)', () => {
+test('contracts: contractSourcePaths keeps changed JS, TS, C# and Python sources only (AC3)', () => {
   const one = (path) => contractSourcePaths(newFile(path, ['x']), DEFAULT_CONFIG);
   assert.deepEqual(one('src/a.mjs'), ['src/a.mjs']);
   assert.deepEqual(one('src/types.d.ts'), []);
@@ -89,7 +89,8 @@ test('contracts: contractSourcePaths keeps changed JS and TS sources only (AC3)'
   assert.deepEqual(one('test/a.test.mjs'), []);
   assert.deepEqual(one('pkg/dist/a.js'), []);
   assert.deepEqual(contractSourcePaths(['diff --git a/src/b.ts b/src/b.ts', '--- a/src/b.ts', '+++ b/src/b.ts', '@@ -1,1 +0,0 @@', '-x'].join('\n'), DEFAULT_CONFIG), []);
-  for (const path of ['app/a.py', 'src/Refund.cs', 'README.md']) assert.deepEqual(one(path), [], path);
+  for (const path of ['app/a.py', 'src/Refund.cs']) assert.deepEqual(one(path), [path], path);
+  for (const path of ['README.md', 'pkg/split.go', 'src/A.java', 'tests/RefundTests.cs', 'app/split_test.py', 'tests/test_split.py']) assert.deepEqual(one(path), [], path);
   assert.deepEqual(contractSourcePaths(newFile('src/a.mjs', ['x']), mergeConfig(DEFAULT_CONFIG, { slop: { ignorePaths: ['src/**'] } })), []);
   assert.deepEqual(one('test/types.d.ts'), []);
   assert.deepEqual(contractSourcePaths(`${newFile('src/b.ts', ['x'])}\n${newFile('src/a.mjs', ['y'])}`, DEFAULT_CONFIG), ['src/b.ts', 'src/a.mjs']);
@@ -231,11 +232,12 @@ test('contracts: contractFindings returns mode, findings, checked and skipped (A
     findings: [{ kind: 'contract', rule: 'contract-missing', file: 'src/sum.mjs', line: 1, detail: 'function sum has no /** */ doc block', severity: 'block', blocking: true }],
     checked: 1,
     skipped: ['src/big.mjs'],
+    unchecked: {},
   };
   assert.deepEqual(contractFindings(input), expected);
   assert.deepEqual(contractFindings({ ...input, cfg: mergeConfig(DEFAULT_CONFIG, { contracts: 'all' }) }), { ...expected, mode: 'all' });
-  assert.deepEqual(contractFindings({ ...input, cfg: mergeConfig(DEFAULT_CONFIG, { contracts: 'off' }) }), { mode: 'off', findings: [], checked: 0, skipped: [] });
-  assert.deepEqual(contractFindings({ ...input, diff: '' }), { mode: 'public', findings: [], checked: 0, skipped: [] });
+  assert.deepEqual(contractFindings({ ...input, cfg: mergeConfig(DEFAULT_CONFIG, { contracts: 'off' }) }), { mode: 'off', findings: [], checked: 0, skipped: [], unchecked: {} });
+  assert.deepEqual(contractFindings({ ...input, diff: '' }), { mode: 'public', findings: [], checked: 0, skipped: [], unchecked: {} });
   // An inherited entry is not a source.
   const inherited = Object.create({ 'src/sum.mjs': SUM_BARE.join('\n') });
   assert.deepEqual(contractFindings({ ...input, diff: newFile('src/sum.mjs', SUM_BARE), sources: inherited }).skipped, ['src/sum.mjs']);
@@ -245,7 +247,7 @@ test('contracts: contractFindings returns mode, findings, checked and skipped (A
 });
 
 test('contracts: the five functions never throw for any JSON value (AC10)', () => {
-  const empty = { mode: 'public', findings: [], checked: 0, skipped: [] };
+  const empty = { mode: 'public', findings: [], checked: 0, skipped: [], unchecked: {} };
   assert.deepEqual(contractFindings(null), empty);
   assert.deepEqual(contractFindings([null]), empty);
   assert.deepEqual(contractSourcePaths(null, null), []);
@@ -272,9 +274,9 @@ test('contracts: renderContracts writes the gate section (AC11)', () => {
   assert.ok(renderContracts({ ...RENDER_INPUT, skipped: ['src/big.mjs'] }).endsWith('\n\nNot read, so not checked: src/big.mjs'));
   assert.equal(renderContracts({ mode: 'off', findings: [], checked: 0, skipped: [] }), '');
   const one = renderContracts({ mode: 'all', checked: 1, findings: [null, { ...RENDER_INPUT.findings[0], detail: `a\nb`, blocking: false }], skipped: [5, 'x\ny'] });
-  assert.equal(one, ['## Function contracts', '', 'Mode `all`: 1 exported declaration checked in changed JavaScript and TypeScript files.', '',
+  assert.equal(one, ['## Function contracts', '', 'Mode `all`: 1 public declaration checked in changed JavaScript, TypeScript, C# and Python files.', '',
     '- warning `contract-missing` in src/a.mjs:3: a b', '', 'Not read, so not checked: x y'].join('\n'));
-  assert.ok(renderContracts({ mode: 'public', checked: -2 }).includes(': 0 exported declarations'));
+  assert.ok(renderContracts({ mode: 'public', checked: -2 }).includes(': 0 public declarations'));
 });
 
 test('contracts: the check stays linear on hostile source lines (AC12)', () => {
@@ -354,7 +356,7 @@ test('contracts: beyond the spec, hostile shapes stay unread rather than invente
 // AC16: the brief section.
 const job = { title: 'Add export', type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'], plan: { stages: ['build', 'gate'], approach: 'Build it small.', skills: { builder: ['tdd'] } } };
 const BRIEF_PUBLIC = ['## Function contracts', '',
-  "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", ''].join('\n');
+  "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C# or Python function or class without a doc comment holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", ''].join('\n');
 const BRIEF_ALL = 'Under `all`, also write and check contract blocks on functions that are not exported but have real logic (money, dates, limits, state changes, parsing); the gate checks exported ones only.';
 
 test('contracts: the full, spec, builder and reviewers briefs carry the section while contracts is on (AC16)', () => {
@@ -387,7 +389,7 @@ test('contracts: the function-contracts skill has its front matter, headings and
   for (const s of ['Requires:', 'Ensures:', 'Throws:', 'Ensures (AC3):', 'Ensures: returns the result']) assert.ok(skill.includes(s), s);
 });
 
-const BUILDER_CONTRACTS = "When your brief has a `## Function contracts` section, load `function-contracts` and follow it; these rules hold even if you cannot load it. Every exported function, method and class you add or change carries a contract in its own doc comment (`/** */` JSDoc in JavaScript and TypeScript, `///` XML doc in C#, a docstring in Python): at least one `Requires:` line (what the caller must guarantee) or `Ensures:` line (what it guarantees when it returns), plus a `Throws:` line for each exception it raises on purpose. When the section says the setting is all, so does every other function with real logic: money, dates, limits, state changes, parsing. Getters, one-line helpers and private glue are exempt. Tag a line with the acceptance criterion it enforces, as `Ensures (AC3): ...`, only when this function itself enforces that rule, and use the spec's own ids. Turn each `Requires` that is cheap to check into a guard clause or an assert. A function that takes parameters needs a `Requires:` line, and `Requires` lines state technical limits too: each number's range, each collection's size, what may be null, the units. Test every contract at its edges (each boundary, just inside and just outside, and 0, -1, the maximum, NaN, null and empty) and with at least 1000 seeded random inputs, as the skill shows. The gate fails an exported JavaScript or TypeScript function or class you add or change without a `/** */` block holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function you add that no test file you change names, and a tag that names no criterion of the spec. Without that section, contracts are off: do not write them.";
+const BUILDER_CONTRACTS = "When your brief has a `## Function contracts` section, load `function-contracts` and follow it; these rules hold even if you cannot load it. Every exported function, method and class you add or change carries a contract in its own doc comment (`/** */` JSDoc in JavaScript and TypeScript, `///` XML doc in C#, a docstring in Python): at least one `Requires:` line (what the caller must guarantee) or `Ensures:` line (what it guarantees when it returns), plus a `Throws:` line for each exception it raises on purpose. When the section says the setting is all, so does every other function with real logic: money, dates, limits, state changes, parsing. Getters, one-line helpers and private glue are exempt. Tag a line with the acceptance criterion it enforces, as `Ensures (AC3): ...`, only when this function itself enforces that rule, and use the spec's own ids. Turn each `Requires` that is cheap to check into a guard clause or an assert. A function that takes parameters needs a `Requires:` line, and `Requires` lines state technical limits too: each number's range, each collection's size, what may be null, the units. Test every contract at its edges (each boundary, just inside and just outside, and 0, -1, the maximum, NaN, null and empty) and with at least 1000 seeded random inputs, as the skill shows. The gate fails a public JavaScript, TypeScript, C# or Python function or class you add or change without a doc comment holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function you add that no test file you change names, and a tag that names no criterion of the spec. Without that section, contracts are off: do not write them.";
 const BUILDER_STRICT = "Whatever that section says, keep the compiler's safety checks on: the gate fails TypeScript, C# or Python you add or change when its strict settings are off (`\"strict\": true` with none of its checks turned back off, `noUncheckedIndexedAccess`, `noImplicitReturns` and `noFallthroughCasesInSwitch` in TypeScript; `Nullable`, `CheckForOverflowUnderflow` and `TreatWarningsAsErrors` in C#; mypy or pyright strict in Python) or no check runs the checker. Fix what the checker reports; never weaken a setting to get to green.";
 const SPEC_CONTRACTS = 'When your brief has a `## Function contracts` section, also load `function-contracts`, and keep each acceptance criterion\'s id from one spec round to the next: contract tags in the code cite them, and the gate fails a tag that names no criterion.';
 const QA_ANGLE = '5. **Contracts.** When your brief has a `## Function contracts` section, each `Ensures` line on a function, method or class this diff adds or changes needs a test that exercises it. An `Ensures` line with no such test is a major finding, and so is a `Requires` range with no test at its boundaries.';
@@ -422,12 +424,12 @@ test('contracts: the agent files carry their rules where the spec puts them (AC1
   }
 });
 
-const DOC_CONFIG_ROW = "| `contracts` | `public` | Function contracts. `public`: the gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, with parameters and no `Requires:` line, added with a contract but named in no test file the diff changes, or with a contract tag such as `(AC3)` that names no criterion of the job's spec, and the spec, builder and reviewer briefs tell those agents to write and check contracts (the `function-contracts` skill). `all`: the same gate check, and the agents also cover functions that are not exported but have real logic. `off`: no gate check, no brief section, and the agents neither write nor ask for contracts. A finding blocks whatever `slop.mode` says. An upgrade turns it on in a project that never set it. Any other value stops every `job.mjs` command with `contracts must be one of: off, public, all`. Main's value decides; a job's branch config cannot change it. |";
-const DOC_HOW_BULLET = "- With `contracts` on (the default), an exported JavaScript or TypeScript function or class the diff adds or changes needs a `/** */` doc block with a `Requires:` or `Ensures:` line, one that takes parameters needs a `Requires:` line, one it adds must be named in a test file it changes, and a contract tag such as `(AC3)` must name a criterion of the job's spec. The gate file lists each miss under `## Function contracts` ([configuration](configuration.md)).";
-const DOC_DESIGN_BULLET = "- **Function contracts (#446, `contracts`):** the gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, an exported function with parameters and no `Requires:` line, a contracted function the diff adds that no test file the diff changes names, or a contract tag that names no criterion of the job's spec (`contractFindings` in `core.mjs`, read from column-0 export lines with no parser). The gate runs it after the build note check and outside `scanDiff`, so the bench replay of accepted commits does not see it, and lists each finding under `## Function contracts` in the gate file; a finding counts in the stall brake like a blocking scan finding. The `function-contracts` skill, which `install.mjs` copies with the factory skill, holds the rules; the spec, builder and reviewer briefs carry a `## Function contracts` section while `contracts` is not `off`, and the agents write and check contracts only then.";
-const DOC_LAYOUT_BULLET = '- `.claude/skills/function-contracts/SKILL.md`: the rules for function contracts (`Requires:`, `Ensures:` and `Throws:` lines in a function\'s doc comment), which `install.mjs` copies into projects; the gate checks them for JavaScript and TypeScript (`contractFindings`, `contracts` in the config).';
+const DOC_CONFIG_ROW = "| `contracts` | `public` | Function contracts. `public`: the gate fails a diff that adds or changes a public JavaScript, TypeScript, C# or Python function or class without a doc comment (`/** */`, `///` or a docstring) holding a `Requires:` or `Ensures:` line, with parameters and no `Requires:` line, added with a contract but named in no test file the diff changes, or with a contract tag such as `(AC3)` that names no criterion of the job's spec, and the spec, builder and reviewer briefs tell those agents to write and check contracts (the `function-contracts` skill). `all`: the same gate check, and the agents also cover functions that are not exported but have real logic. `off`: no gate check, no brief section, and the agents neither write nor ask for contracts. A finding blocks whatever `slop.mode` says. An upgrade turns it on in a project that never set it. Any other value stops every `job.mjs` command with `contracts must be one of: off, public, all`. Main's value decides; a job's branch config cannot change it. |";
+const DOC_HOW_BULLET = "- With `contracts` on (the default), a public JavaScript, TypeScript, C# or Python function or class the diff adds or changes needs a doc comment with a `Requires:` or `Ensures:` line, one that takes parameters needs a `Requires:` line, one it adds must be named in a test file it changes, and a contract tag such as `(AC3)` must name a criterion of the job's spec. The gate file lists each miss under `## Function contracts` ([configuration](configuration.md)).";
+const DOC_DESIGN_BULLET = "- **Function contracts (#446, `contracts`):** the gate fails a diff that adds or changes a public JavaScript, TypeScript, C# or Python function or class without a doc comment holding a `Requires:` or `Ensures:` line, a public function with parameters and no `Requires:` line, a contracted function the diff adds that no test file the diff changes names, or a contract tag that names no criterion of the job's spec (`contractFindings` in `core.mjs`, read from column-0 export lines with no parser). The gate runs it after the build note check and outside `scanDiff`, so the bench replay of accepted commits does not see it, and lists each finding under `## Function contracts` in the gate file; a finding counts in the stall brake like a blocking scan finding. The `function-contracts` skill, which `install.mjs` copies with the factory skill, holds the rules; the spec, builder and reviewer briefs carry a `## Function contracts` section while `contracts` is not `off`, and the agents write and check contracts only then.";
+const DOC_LAYOUT_BULLET = '- `.claude/skills/function-contracts/SKILL.md`: the rules for function contracts (`Requires:`, `Ensures:` and `Throws:` lines in a function\'s doc comment), which `install.mjs` copies into projects; the gate checks them for JavaScript, TypeScript, C# and Python (`contractFindings`, `contracts` in the config), and `factory/lib/core/languages.mjs` lists the languages it knows.';
 const KNOWN_GAPS = [
-  '- **Function contracts are checked only for JavaScript and TypeScript, by line shape.** The gate reads column-0 export lines of changed JS and TS files with no parser: C# and Python get the skill and the reviewers\' checks but no gate check, and CommonJS exports, default-exported arrows, generic arrows, re-exports, methods one by one and changes made only of removed lines are not checked.',
+  '- **Function contracts are checked for four languages, by line shape.** The gate reads column-0 export lines of changed JS and TS files, `public` and `protected` C# declarations and top-level Python definitions, with no parser. Other languages (Go, Java, Rust and the rest of `LANGUAGES`) are listed as not checked in the gate file, and CommonJS exports, default-exported arrows, generic arrows, re-exports, methods one by one and changes made only of removed lines are not checked.',
   '- **Function contracts prove presence, not truth.** The gate checks that a changed exported function or class carries a Requires or Ensures line and that its criterion tags exist; a one-line exported function needs no block, under contracts all the gate still checks exported code only, and whether a contract is true is left to the QA and code reviewers and to the doubt reviewer, which runs only on high-risk jobs.',
   '- **Function contracts skip files the gate cannot read.** A changed file git cannot show or over 1 MiB, a path git quotes, and every path under slop.ignorePaths, slop.testPaths or slop.generated is not checked; the gate file lists the unread ones. In this repository slop.ignorePaths holds factory/lib/core/** and bench/**, so their exported functions are not checked.',
 ];
@@ -445,7 +447,7 @@ test('contracts: the documentation names the check (AC21, AC22)', () => {
   assert.ok(followsLine(config, frontPage, DOC_CONFIG_ROW));
   const how = read('docs/how-it-works.md');
   assert.ok(followsLine(how, '- Credentials always block.', DOC_HOW_BULLET));
-  assert.ok(how.includes('runaway diffs, and flags a diff over its target size for the reviewers. With contracts on (the default), it also fails an exported JavaScript or TypeScript function or class the diff adds or changes without a contract block.'));
+  assert.ok(how.includes('runaway diffs, and flags a diff over its target size for the reviewers. With contracts on (the default), it also fails a public JavaScript, TypeScript, C# or Python function or class the diff adds or changes without a contract.'));
   const design = read('factory/DESIGN.md');
   assert.ok(followsLine(design, '- **Regression check (bug jobs):**', DOC_DESIGN_BULLET));
   assert.ok(design.includes('copies the factory and function-contracts skills, the agents and the program into the project'));

@@ -167,7 +167,7 @@ export const DEFAULT_CONFIG = {
     keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
       'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
   },
-  // Function contracts (#446): 'public' gates changed exported JS/TS functions and classes on a Requires/Ensures block, 'all' also
+  // Function contracts (#446): 'public' gates changed public JS, TS, C# and Python functions and classes on a Requires/Ensures block, 'all' also
   // widens what the agents write and check, 'off' turns the gate check, the brief section and the agents' rules off (contractsMode).
   contracts: 'public',
   // Strict compiler settings: 'block' fails a TypeScript, C# or Python change whose compiler or type checker runs with

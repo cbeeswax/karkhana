@@ -1,15 +1,14 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-// Function contracts (#446): the gate check that a changed exported JavaScript or TypeScript function or class carries a
-// doc block with a Requires: or Ensures: line, and that every contract tag names a criterion of the job's spec. It reads
-// column-0 lines with no parser, so a shape it does not know is never a declaration: misreading only drops a check.
+// Function contracts (#446): the gate check that a changed public function or class carries a doc block with a Requires:
+// or Ensures: line, and that every contract tag names a criterion of the job's spec. It reads JavaScript and TypeScript
+// export lines at column 0, C# public declarations and Python top-level definitions, each by line shape with no parser,
+// so a shape it does not know is never a declaration: misreading only drops a check. Other languages are reported as not checked.
 import { LINE_BREAKERS } from './base.mjs';
 import { DEFAULT_CONFIG, contractsMode } from './config.mjs';
 import { parseDiff } from './gate.mjs';
 import { isPlain, matchesAny } from './paths.mjs';
-import { SOURCE_EXTENSIONS, stringList } from './spec-checks.mjs';
-
-// Type declarations hold no code, so they never need a contract.
-const DECLARATION_FILES = ['.d.ts', '.d.mts', '.d.cts'];
+import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mjs';
+import { stringList } from './spec-checks.mjs';
 // The same extensions as gate.mjs's PROSE_PATH: a tag in prose is an example, not a claim.
 const PROSE = /\.(?:md|markdown|rst|adoc)$/i;
 const LABELS = ['Requires', 'Ensures', 'Throws'];
@@ -29,7 +28,7 @@ const TAG_ID = /^AC-?\d+[A-Za-z]?$/i;
 /** The globs that take a path out of both checks: test files, generated files and ignored paths. */
 function excludedGlobs(cfg) {
   const slop = isPlain(cfg.slop) ? cfg.slop : {};
-  return [...stringList(slop.testPaths), ...stringList(slop.generated), ...stringList(slop.ignorePaths)];
+  return [...stringList(slop.testPaths), ...languageTestGlobs(), ...stringList(slop.generated), ...stringList(slop.ignorePaths)];
 }
 
 /** A config the checks can read: anything but a plain object reads as DEFAULT_CONFIG. */
@@ -38,8 +37,9 @@ const configOf = (cfg) => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
 /**
  * The paths whose exported declarations the presence check reads, in diff order.
  * Requires: nothing; any JSON value is read (a non-string diff reads as empty, cfg as configOf reads it).
- * Ensures: each JS/TS file of the diff with an added line, once, that git did not quote, is not a type declaration file and
- *   matches no test, generated or ignored glob; [] when the mode is off.
+ * Ensures: each file of the diff with an added line, once, in a language the contract check reads (JavaScript, TypeScript
+ *   but not a type declaration file, C#, Python), that git did not quote and that matches no test, generated or ignored
+ *   glob; [] when the mode is off.
  */
 export function contractSourcePaths(diff, cfg) {
   const config = configOf(cfg);
@@ -49,7 +49,7 @@ export function contractSourcePaths(diff, cfg) {
   for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
     const p = file.path;
     if (paths.includes(p) || p.startsWith('"') || !file.added.length) continue;
-    if (!SOURCE_EXTENSIONS.some((ext) => p.endsWith(ext)) || DECLARATION_FILES.some((ext) => p.endsWith(ext))) continue;
+    if (!languageOf(p)?.contracts) continue;
     if (!matchesAny(p, excluded)) paths.push(p);
   }
   return paths;
@@ -58,13 +58,13 @@ export function contractSourcePaths(diff, cfg) {
 /**
  * The test files the untested check reads, in diff order.
  * Requires: nothing; any JSON value is read, as contractSourcePaths reads it.
- * Ensures: each file of the diff with an added line, once, that git did not quote and that matches a slop.testPaths glob;
- *   [] when the mode is off.
+ * Ensures: each file of the diff with an added line, once, that git did not quote and that matches a slop.testPaths glob or a
+ *   language's own test-file glob (languageTestGlobs); [] when the mode is off.
  */
 export function contractTestPaths(diff, cfg) {
   const config = configOf(cfg);
   if (contractsMode(config) === 'off') return [];
-  const globs = stringList(isPlain(config.slop) ? config.slop.testPaths : undefined);
+  const globs = [...stringList(isPlain(config.slop) ? config.slop.testPaths : undefined), ...languageTestGlobs()];
   const paths = [];
   for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
     if (paths.includes(file.path) || file.path.startsWith('"') || !file.added.length) continue;
@@ -89,7 +89,7 @@ function skipBlanks(line, i) {
  */
 function labelLine(line) {
   let i = skipBlanks(line, 0);
-  if (line.startsWith('/**', i) || line.startsWith('///', i)) i += 3;
+  if (line.startsWith('/**', i) || line.startsWith('///', i) || line.startsWith('"""', i) || line.startsWith("'''", i)) i += 3;
   else if (line.startsWith('//', i)) i += 2;
   else if (line[i] === '#') i += 1;
   else while (line[i] === '*') i += 1;
@@ -253,33 +253,177 @@ const linesOf = (text) => text.split('\n').map((l) => (l.endsWith('\r') ? l.slic
 const finding = (rule, file, line, detail) => ({ kind: 'contract', rule, file, line, detail, severity: 'block', blocking: true });
 
 /**
- * The presence findings, the count of checked declarations and the names of contracted functions the diff declares anew
- * (their declaration line is an added line), for one file's text and its added line numbers.
+ * The declarations a contract is required on, for each reader: `{ kind, name, first, last, doc, params, ownLineOnly }`,
+ * 0-based lines. `doc` is the doc text's `{ start, end }` or null, `params` whether a function takes parameters, and
+ * `ownLineOnly` that only an added declaration or doc line makes it checked (not a change inside its body).
  */
-function presenceFindings(file, text, added) {
+function jsDeclarations(lines) {
+  // A one-line function is a helper; a class always needs its block.
+  return exportedDeclarations(lines).filter((d) => !(d.kind === 'function' && d.first === d.last)).map((d) => ({
+    ...d,
+    doc: docBlockAbove(lines, d.first),
+    params: d.kind === 'function' && takesParameters(lines[d.first], d.name === 'default' ? null : d.name),
+    ownLineOnly: false,
+  }));
+}
+
+const CS_MODIFIERS = new Set(['public', 'protected', 'internal', 'private', 'static', 'abstract', 'sealed', 'virtual', 'override', 'async', 'partial', 'readonly', 'unsafe', 'extern', 'new', 'required', 'file']);
+const CS_TYPE = /\b(class|record|struct|interface|enum)\s+([A-Za-z_]\w*)/;
+const CS_NOT_METHOD = /\b(?:delegate|event|operator)\b|=[^>]/;
+
+/** A C# line with its string and character literals and any // comment removed, so braces and semicolons can be counted. */
+const csCode = (line) => line.replace(/@?"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/\/\/.*$/, '');
+
+/** The index of the last line of a C# declaration starting at `i`: its block's closing brace, or its `;` when it has none. */
+function csExtentEnd(lines, i) {
+  let depth = 0;
+  let opened = false;
+  for (let j = i; j < lines.length; j += 1) {
+    for (const ch of csCode(lines[j])) {
+      if (ch === '{') { depth += 1; opened = true; } else if (ch === '}') depth -= 1;
+      else if (ch === ';' && !opened && depth === 0) return j;
+      if (opened && depth === 0) return j;
+    }
+  }
+  return lines.length - 1;
+}
+
+/** True when the parameter list opened by the first `(` at or after line `i` holds something before its `)`. */
+function listHasItems(lines, i, from = 0) {
+  let k = lines[i].indexOf('(', from);
+  if (k === -1) return false;
+  for (let j = i; j < lines.length && j < i + 20; j += 1) {
+    const text = j === i ? lines[j].slice(k + 1) : lines[j];
+    const next = text.trim();
+    if (next) return next[0] !== ')';
+  }
+  return false;
+}
+
+/** C# public and protected types (class, record, struct) and methods, each with the /// lines above it. */
+function csharpDeclarations(lines) {
+  const found = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const code = csCode(lines[i]).trim();
+    const words = code.split(/\s+/);
+    if (words[0] !== 'public' && words[0] !== 'protected') continue;
+    if (words[0] === 'protected' && words[1] === 'private') continue;
+    const type = code.match(CS_TYPE);
+    const paren = code.indexOf('(');
+    let kind = null;
+    let name = null;
+    if (type && (paren === -1 || type.index < paren)) {
+      if (type[1] === 'interface' || type[1] === 'enum') continue;
+      kind = 'class';
+      name = type[2];
+    } else if (paren > 0 && !CS_NOT_METHOD.test(code.slice(0, paren))) {
+      const head = code.slice(0, paren).replace(/<[^<>]*>\s*$/, '').trim();
+      name = head.split(/\s+/).at(-1);
+      if (!/^[A-Za-z_]\w*$/.test(name) || CS_MODIFIERS.has(name)) continue;
+      kind = 'function';
+    } else continue;
+    const last = csExtentEnd(lines, i);
+    // A one-line declaration (an expression-bodied member, a positional record) is a helper.
+    if (last === i) continue;
+    let k = i - 1;
+    while (k >= 0 && (isBlank(lines[k]) || lines[k].trim().startsWith('['))) k -= 1;
+    let start = k;
+    while (start >= 0 && lines[start].trim().startsWith('///')) start -= 1;
+    const doc = start < k ? { start: start + 1, end: k } : null;
+    const at = lines[i].indexOf(name) + name.length;
+    found.push({ kind, name, first: i, last, doc, params: kind === 'function' && listHasItems(lines, i, at), ownLineOnly: kind === 'class' });
+  }
+  return found;
+}
+
+const PY_DEF = /^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/;
+const PY_CLASS = /^class\s+([A-Za-z_]\w*)/;
+const PY_DOC_OPEN = /^[rRuUbBfF]{0,2}("""|''')/;
+
+/** Python top-level public functions and classes (names without a leading underscore), each with its docstring. */
+function pythonDeclarations(lines) {
+  const found = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const def = lines[i].match(PY_DEF);
+    const cls = def ? null : lines[i].match(PY_CLASS);
+    const name = def?.[1] ?? cls?.[1];
+    if (!name || name.startsWith('_')) continue;
+    // The signature ends at the first line, outside brackets, whose code ends with ':'.
+    let depth = 0;
+    let sigEnd = -1;
+    let tail = '';
+    for (let j = i; j < lines.length && sigEnd === -1; j += 1) {
+      const code = lines[j].replace(/(["'])(?:(?!\1)[^\\]|\\.)*\1/g, '""').replace(/#.*$/, '');
+      for (let c = 0; c < code.length; c += 1) {
+        const ch = code[c];
+        if ('([{'.includes(ch)) depth += 1;
+        else if (')]}'.includes(ch)) depth -= 1;
+        else if (ch === ':' && depth === 0) {
+          sigEnd = j;
+          tail = code.slice(c + 1).trim();
+          break;
+        }
+      }
+    }
+    if (sigEnd === -1) continue;
+    let last = sigEnd;
+    for (let j = sigEnd + 1; j < lines.length; j += 1) {
+      const l = lines[j];
+      if (atColumn0(l) && !l.startsWith('#') && !')]}'.includes(l[0])) break;
+      if (!isBlank(l)) last = j;
+    }
+    // A one-line function (`def f(x): return x`) is a helper; a class always needs its docstring.
+    if (def && tail && last === sigEnd) continue;
+    let b = sigEnd + 1;
+    while (b <= last && isBlank(lines[b])) b += 1;
+    let doc = null;
+    const open = b <= last ? lines[b].trim().match(PY_DOC_OPEN) : null;
+    if (open) {
+      const quote = open[1];
+      const after = lines[b].trim().slice(open[0].length);
+      let end = after.includes(quote) ? b : -1;
+      for (let j = b + 1; end === -1 && j <= last; j += 1) if (lines[j].includes(quote)) end = j;
+      doc = { start: b, end: end === -1 ? last : end };
+    }
+    let first = i;
+    while (first > 0 && lines[first - 1].startsWith('@')) first -= 1;
+    found.push({ kind: def ? 'function' : 'class', name, first: i, top: first, last, doc, params: Boolean(def) && listHasItems(lines, i), ownLineOnly: false });
+  }
+  return found;
+}
+
+const READERS = { js: jsDeclarations, csharp: csharpDeclarations, python: pythonDeclarations };
+const MISSING = { js: 'has no /** */ doc block', csharp: 'has no /// doc comment', python: 'has no docstring' };
+const BLOCK = { js: 'doc block', csharp: 'doc comment', python: 'docstring' };
+
+/**
+ * The presence findings, the count of checked declarations and the names of contracted functions the diff declares anew
+ * (their declaration line is an added line), for one file's text, its added line numbers and its language's reader.
+ */
+function presenceFindings(file, text, added, reader) {
   const lines = linesOf(text);
   // upTo[k]: how many added lines are numbered k or less, so a range test is two lookups however many lines were added.
   const upTo = new Array(lines.length + 2).fill(0);
   for (const n of added) if (n >= 1 && n <= lines.length) upTo[n] += 1;
   for (let k = 1; k < upTo.length; k += 1) upTo[k] += upTo[k - 1];
+  const touched = (from, to) => upTo[to + 1] - upTo[from] > 0;
   const findings = [];
   const fresh = [];
   let checked = 0;
-  for (const d of exportedDeclarations(lines)) {
-    // A one-line function is a helper; a class always needs its block.
-    if (d.kind === 'function' && d.first === d.last) continue;
-    const block = docBlockAbove(lines, d.first);
-    const from = (block ? block.start : d.first) + 1;
-    if (upTo[d.last + 1] - upTo[from - 1] === 0) continue;
+  for (const d of READERS[reader](lines)) {
+    const block = d.doc;
+    const from = Math.min(block && block.start < d.first ? block.start : d.first, d.top ?? d.first);
+    const to = d.ownLineOnly ? Math.max(d.first, block && block.end < d.first ? block.end : d.first) : d.last;
+    if (!touched(from, to)) continue;
     checked += 1;
     const text = block ? lines.slice(block.start, block.end + 1) : [];
-    if (!block) findings.push(finding('contract-missing', file, d.first + 1, `${d.kind} ${d.name} has no /** */ doc block`));
+    if (!block) findings.push(finding('contract-missing', file, d.first + 1, `${d.kind} ${d.name} ${MISSING[reader]}`));
     else if (!text.some(completes)) {
-      findings.push(finding('contract-incomplete', file, d.first + 1, `${d.kind} ${d.name} has a doc block with no Requires: or Ensures: line`));
-    } else if (d.kind === 'function' && takesParameters(lines[d.first], d.name === 'default' ? null : d.name) && !text.some(statesRequires)) {
+      findings.push(finding('contract-incomplete', file, d.first + 1, `${d.kind} ${d.name} has a ${BLOCK[reader]} with no Requires: or Ensures: line`));
+    } else if (d.kind === 'function' && d.params && !text.some(statesRequires)) {
       // A parameter is an input the function must say it accepts: its range, size, whether it may be null.
-      findings.push(finding('contract-no-requires', file, d.first + 1, `function ${d.name} takes parameters but its doc block has no Requires: line`));
-    } else if (d.name !== 'default' && upTo[d.first + 1] - upTo[d.first] === 1) fresh.push({ kind: d.kind, name: d.name, line: d.first + 1 });
+      findings.push(finding('contract-no-requires', file, d.first + 1, `function ${d.name} takes parameters but its ${BLOCK[reader]} has no Requires: line`));
+    } else if (d.name !== 'default' && touched(d.first, d.first)) fresh.push({ kind: d.kind, name: d.name, line: d.first + 1 });
   }
   return { findings, checked, fresh };
 }
@@ -304,7 +448,9 @@ function tagFindings(file, added, criteria) {
  *   text at the gated commit (own string properties only), input.criteria is a Set of spec criterion ids (else tags are
  *   not judged), input.cfg is read as contractSourcePaths reads it.
  *   input.tests maps each test file the diff changes (contractTestPaths) to its text; without it, tests are not judged.
- * Ensures: returns { mode, findings, checked, skipped }; with mode off, no finding and nothing read. Findings come in diff
+ * Ensures: returns { mode, findings, checked, skipped, unchecked }; with mode off, no finding and nothing read. unchecked maps
+ *   each changed language with no contract reader (Go, Java and the rest) to its paths, which are never findings.
+ * Ensures: findings come in diff
  *   order, then by line, a presence finding before a tag finding on one line; a path with no text is skipped, never a finding.
  * Ensures: with input.tests, a contracted function the diff declares anew whose name no given test text holds as a word
  *   is a contract-untested finding.
@@ -313,7 +459,7 @@ export function contractFindings(input) {
   const fields = isPlain(input) ? input : {};
   const cfg = configOf(fields.cfg);
   const mode = contractsMode(cfg);
-  if (mode === 'off') return { mode, findings: [], checked: 0, skipped: [] };
+  if (mode === 'off') return { mode, findings: [], checked: 0, skipped: [], unchecked: {} };
   const diff = typeof fields.diff === 'string' ? fields.diff : '';
   const sources = isPlain(fields.sources) ? fields.sources : {};
   const criteria = fields.criteria instanceof Set ? fields.criteria : null;
@@ -323,13 +469,16 @@ export function contractFindings(input) {
   const excluded = excludedGlobs(cfg);
   const findings = [];
   let checked = 0;
+  const unchecked = {};
   const seen = new Set();
   for (const file of parseDiff(diff)) {
     if (seen.has(file.path)) continue;
     seen.add(file.path);
     const own = [];
+    const row = languageOf(file.path);
+    if (row && !row.contracts && file.added.length && !file.path.startsWith('"') && !matchesAny(file.path, excluded)) (unchecked[row.id] ??= []).push(file.path);
     if (presencePaths.includes(file.path) && hasText(file.path)) {
-      const presence = presenceFindings(file.path, sources[file.path], file.added.map((a) => a.n));
+      const presence = presenceFindings(file.path, sources[file.path], file.added.map((a) => a.n), row.contracts);
       own.push(...presence.findings);
       checked += presence.checked;
       // A new contract with no test naming it is a promise nobody checks.
@@ -342,7 +491,7 @@ export function contractFindings(input) {
     // Stable sort: presence findings were pushed first, so they stay ahead of a tag finding on the same line.
     findings.push(...own.sort((a, b) => a.line - b.line));
   }
-  return { mode, findings, checked, skipped: presencePaths.filter((p) => !hasText(p)) };
+  return { mode, findings, checked, skipped: presencePaths.filter((p) => !hasText(p)), unchecked };
 }
 
 /**
@@ -357,8 +506,10 @@ export function renderContracts(result) {
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}:${f.line}: ${f.detail}`));
   const skipped = stringList(result.skipped);
-  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} exported declaration${checked === 1 ? '' : 's'} checked in changed JavaScript and TypeScript files.`, ''];
+  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} public declaration${checked === 1 ? '' : 's'} checked in changed JavaScript, TypeScript, C# and Python files.`, ''];
   lines.push(rows.length ? rows.join('\n') : 'No findings.');
   if (skipped.length) lines.push('', oneLine(`Not read, so not checked: ${skipped.join(', ')}`));
+  const unchecked = uncheckedLines(result.unchecked, 'no contract rule for this language yet');
+  if (unchecked.length) lines.push('', ...unchecked.map(oneLine));
   return lines.join('\n');
 }
