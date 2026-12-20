@@ -38,7 +38,7 @@ const configOf = (cfg) => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
  * The paths whose exported declarations the presence check reads, in diff order.
  * Requires: nothing; any JSON value is read (a non-string diff reads as empty, cfg as configOf reads it).
  * Ensures: each file of the diff with an added line, once, in a language the contract check reads (JavaScript, TypeScript
- *   but not a type declaration file, C#, Python, Java, Go, Ruby), that git did not quote and that matches no test, generated or ignored
+ *   but not a type declaration file, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++, Swift), that git did not quote and that matches no test, generated or ignored
  *   glob; [] when the mode is off.
  */
 export function contractSourcePaths(diff, cfg) {
@@ -495,9 +495,201 @@ function pythonDeclarations(lines) {
   return found;
 }
 
-const READERS = { js: jsDeclarations, csharp: (l) => braceDeclarations(l, 'csharp'), java: (l) => braceDeclarations(l, 'java'), python: pythonDeclarations, go: goDeclarations, ruby: rubyDeclarations };
-const MISSING = { js: 'has no /** */ doc block', csharp: 'has no /// doc comment', java: 'has no /** */ Javadoc', python: 'has no docstring', go: 'has no // doc comment', ruby: 'has no # comment above it' };
-const BLOCK = { js: 'doc block', csharp: 'doc comment', java: 'Javadoc', python: 'docstring', go: 'doc comment', ruby: 'comment' };
+/** The leading modifier words of a declaration's code, and the code after them. */
+function splitModifiers(code, modifiers) {
+  const mods = new Set();
+  let rest = code;
+  for (;;) {
+    const word = rest.match(/^[A-Za-z_]\w*(?:\([^)]*\)|\[[^\]]*\])?/)?.[0];
+    const bare = word?.replace(/[([].*$/, '');
+    if (!word || !modifiers.has(bare) || !/^\s/.test(rest.slice(word.length))) break;
+    mods.add(word);
+    rest = rest.slice(word.length).trimStart();
+  }
+  return { mods, rest };
+}
+
+/** The identifier just before the first '(' of a code line, or null. */
+function nameBeforeParen(code) {
+  const paren = code.indexOf('(');
+  if (paren <= 0) return null;
+  return code.slice(0, paren).trimEnd().match(/[A-Za-z_]\w*$/)?.[0] ?? null;
+}
+
+const indentOf = (line) => line.length - line.trimStart().length;
+
+/** The last line of a body that continues on lines indented deeper than `indent` after line `j`. */
+function indentEnd(lines, j, indent) {
+  let last = j;
+  for (let m = j + 1; m < lines.length; m += 1) {
+    if (isBlank(lines[m])) continue;
+    if (indentOf(lines[m]) <= indent) break;
+    last = m;
+  }
+  return last;
+}
+
+/**
+ * The last line of a declaration in a language with optional semicolons (Kotlin, Scala, Swift): its brace block, or an
+ * expression body after '=' or a Scala 3 ':' that runs on deeper-indented lines. A declaration with neither is one line.
+ */
+function bodyExtent(lines, i) {
+  const indent = indentOf(lines[i]);
+  let depth = 0;
+  for (let j = i; j < lines.length && j < i + 30; j += 1) {
+    const code = csCode(lines[j]);
+    for (let c = 0; c < code.length; c += 1) {
+      const ch = code[c];
+      if (ch === '(' || ch === '[') depth += 1;
+      else if (ch === ')' || ch === ']') depth -= 1;
+      else if (depth === 0 && ch === '{') return csExtentEnd(lines, j);
+      else if (depth === 0 && ch === '=' && !'=>'.includes(code[c + 1] ?? ' ') && !'=!<>'.includes(code[c - 1] ?? ' ')) return indentEnd(lines, j, indent);
+    }
+    if (depth <= 0 && /:\s*$/.test(code) && j > i - 1 && /^\s*(?:class|object|trait|enum)\b|\bdef\b/.test(lines[i])) return indentEnd(lines, j, indent);
+    if (depth <= 0) return j;
+  }
+  return i;
+}
+
+/** The last line of a brace declaration, or -1 when a ';' ends it before any '{' (a prototype or a call). */
+function definitionEnd(lines, i) {
+  for (let j = i; j < lines.length && j < i + 30; j += 1) {
+    const code = csCode(lines[j]);
+    const brace = code.indexOf('{');
+    const semi = code.indexOf(';');
+    if (semi !== -1 && (brace === -1 || semi < brace)) return -1;
+    if (brace !== -1) return csExtentEnd(lines, j);
+  }
+  return -1;
+}
+
+/** A doc comment directly above line `i` in either form, past blank lines and lines `skip` matches: /** *\/ first, then ///. */
+function eitherDocAbove(lines, i, skip) {
+  let k = i - 1;
+  while (k >= 0 && (isBlank(lines[k]) || skip.test(lines[k].trim()))) k -= 1;
+  if (k < 0) return null;
+  const text = lines[k].trim();
+  if (text.endsWith('*/')) {
+    for (let open = k; open >= 0; open -= 1) {
+      const head = lines[open].trim();
+      if (head.startsWith('/*')) return head.startsWith('/**') ? { start: open, end: k } : null;
+    }
+    return null;
+  }
+  let start = k;
+  while (start >= 0 && lines[start].trim().startsWith('///')) start -= 1;
+  return start < k ? { start: start + 1, end: k } : null;
+}
+
+const KT_MODIFIERS = new Set(['public', 'private', 'protected', 'internal', 'open', 'abstract', 'override', 'final', 'data', 'sealed', 'inline', 'suspend', 'operator', 'infix', 'tailrec', 'external', 'const', 'lateinit', 'enum', 'annotation', 'inner', 'value', 'expect', 'actual', 'companion']);
+const SCALA_MODIFIERS = new Set(['private', 'protected', 'override', 'final', 'sealed', 'abstract', 'implicit', 'lazy', 'case', 'inline', 'transparent', 'open', 'infix', 'opaque']);
+const SWIFT_MODIFIERS = new Set(['public', 'open', 'private', 'fileprivate', 'internal', 'final', 'static', 'override', 'mutating', 'nonmutating', 'convenience', 'required', 'dynamic', 'nonisolated', 'indirect', 'lazy', 'weak', 'unowned']);
+const RUST_MODIFIERS = new Set(['async', 'const', 'unsafe', 'extern', 'default']);
+const PHP_MODIFIERS = new Set(['public', 'protected', 'private', 'static', 'abstract', 'final', 'readonly']);
+const C_SKIP = new Set(['static', 'typedef', 'if', 'else', 'for', 'while', 'do', 'switch', 'return', 'using', 'namespace', 'template', 'class', 'union', 'enum', 'extern', 'goto', 'case', 'default', 'sizeof', 'define']);
+const hidden = (mods, words) => [...mods].some((m) => words.includes(m.replace(/[([].*$/, '')));
+
+/** Each language's declaration test on a line's code (annotations removed): `{ kind, name }` or null. */
+const KEYWORD_LANGS = {
+  kotlin: {
+    annotation: /^@[\w.:]+(?:\([^)]*\))?\s+/, skip: /^@/, doc: javadocAbove, extent: bodyExtent,
+    decl(code) {
+      const { mods, rest } = splitModifiers(code, KT_MODIFIERS);
+      if (hidden(mods, ['private', 'internal']) || mods.has('enum') || mods.has('annotation')) return null;
+      if (/^fun\b/.test(rest)) return { kind: 'function', name: nameBeforeParen(rest.slice(3)) };
+      const type = rest.match(/^(class|object)\s+([A-Za-z_]\w*)/);
+      return type ? { kind: 'class', name: type[2] } : null;
+    },
+  },
+  scala: {
+    annotation: /^@[\w.]+(?:\([^)]*\))?\s+/, skip: /^@/, doc: javadocAbove, extent: bodyExtent,
+    decl(code) {
+      const { mods, rest } = splitModifiers(code, SCALA_MODIFIERS);
+      if (hidden(mods, ['private'])) return null;
+      const def = rest.match(/^def\s+([A-Za-z_]\w*)/);
+      if (def) return { kind: 'function', name: def[1] };
+      const type = rest.match(/^(class|object)\s+([A-Za-z_]\w*)/);
+      return type ? { kind: 'class', name: type[2] } : null;
+    },
+  },
+  swift: {
+    annotation: /^@\w+(?:\([^)]*\))?\s+/, skip: /^@/, doc: (lines, i) => eitherDocAbove(lines, i, /^@/), extent: bodyExtent,
+    decl(code) {
+      let { mods, rest } = splitModifiers(code, SWIFT_MODIFIERS);
+      // `class func` and `class var` use class as a modifier.
+      if (/^class\s+(?:func|var)\b/.test(rest)) rest = rest.slice(5).trimStart();
+      if (!mods.has('public') && !mods.has('open')) return null;
+      if (/^func\b/.test(rest)) return { kind: 'function', name: nameBeforeParen(rest.slice(4).replace(/<[^<>]*>(?=\s*\()/, '')) };
+      if (/^init[?!]?\s*[(<]/.test(rest)) return { kind: 'function', name: 'init' };
+      const type = rest.match(/^(class|struct|actor)\s+([A-Za-z_]\w*)/);
+      return type ? { kind: 'class', name: type[2] } : null;
+    },
+  },
+  rust: {
+    annotation: /^#\[[^\]]*\]\s*/, skip: /^#!?\[/, doc: (lines, i) => eitherDocAbove(lines, i, /^#!?\[/), extent: (lines, i) => { const end = definitionEnd(lines, i); return end === -1 ? i : end; },
+    decl(code) {
+      if (!/^pub\s/.test(code)) return null;
+      const { rest } = splitModifiers(code.slice(3).trimStart().replace(/^""\s*/, ''), RUST_MODIFIERS);
+      const after = rest.replace(/^""\s*/, '');
+      const fn = after.match(/^fn\s+([A-Za-z_]\w*)/);
+      if (fn) return { kind: 'function', name: fn[1] };
+      const type = after.match(/^struct\s+([A-Za-z_]\w*)/);
+      return type ? { kind: 'class', name: type[1] } : null;
+    },
+  },
+  php: {
+    annotation: /^#\[[^\]]*\]\s*/, skip: /^#\[/, doc: (lines, i) => eitherDocAbove(lines, i, /^#\[/), extent: (lines, i) => { const end = definitionEnd(lines, i); return end === -1 ? i : end; },
+    decl(code) {
+      const { mods, rest } = splitModifiers(code, PHP_MODIFIERS);
+      if (mods.has('private')) return null;
+      const fn = rest.match(/^function\s+&?([A-Za-z_]\w*)\s*\(/);
+      if (fn) return { kind: 'function', name: fn[1] };
+      const type = rest.match(/^class\s+([A-Za-z_]\w*)/);
+      return type ? { kind: 'class', name: type[1] } : null;
+    },
+  },
+  c: {
+    annotation: /^\[\[[^\]]*\]\]\s*/, skip: /^\[\[/, doc: (lines, i) => eitherDocAbove(lines, i, /^\[\[/), extent: (lines, i) => { const end = definitionEnd(lines, i); return end === -1 ? i : end; },
+    columnZero: true,
+    decl(code) {
+      const first = code.match(/^[A-Za-z_]\w*/)?.[0];
+      if (!first || C_SKIP.has(first) || code.startsWith('#')) return null;
+      const paren = code.indexOf('(');
+      if (paren <= 0 || code.slice(0, paren).includes('=')) return null;
+      const name = nameBeforeParen(code);
+      // main is the program's entry, and a name with no return type before it is a macro call.
+      if (!name || name === 'main' || C_SKIP.has(name) || code.slice(0, paren).trim() === name) return null;
+      return { kind: 'function', name };
+    },
+  },
+};
+KEYWORD_LANGS.cpp = KEYWORD_LANGS.c;
+
+/** Public declarations of Kotlin, Scala, Swift, Rust, PHP, C and C++, each with the doc comment above it. */
+function keywordDeclarations(lines, lang) {
+  const L = KEYWORD_LANGS[lang];
+  const found = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (L.columnZero && !atColumn0(lines[i])) continue;
+    let code = csCode(lines[i]).trim();
+    for (let next = code.replace(L.annotation, ''); next !== code; next = code.replace(L.annotation, '')) code = next;
+    const d = L.decl(code);
+    if (!d || !d.name) continue;
+    const last = L.extent(lines, i);
+    // A one-line declaration (an expression body, a prototype, a unit struct) is a helper.
+    if (last === i) continue;
+    const at = lines[i].indexOf(d.name) + d.name.length;
+    // A Rust receiver (self, &self, &mut self) alone is not an input the caller passes.
+    const receiver = lines[i].slice(lines[i].indexOf('(', at) + 1).trimStart().replace(/^&\s*/, '').replace(/^'\w+\s+/, '').replace(/^mut\s+/, '');
+    const receiverOnly = lang === 'rust' && /^self\s*\)/.test(receiver);
+    found.push({ kind: d.kind, name: d.name, first: i, last, doc: L.doc(lines, i), params: d.kind === 'function' && !receiverOnly && listHasItems(lines, i, at), ownLineOnly: d.kind === 'class' });
+  }
+  return found;
+}
+
+const READERS = { js: jsDeclarations, csharp: (l) => braceDeclarations(l, 'csharp'), java: (l) => braceDeclarations(l, 'java'), python: pythonDeclarations, go: goDeclarations, ruby: rubyDeclarations, ...Object.fromEntries(['kotlin', 'scala', 'swift', 'rust', 'php', 'c', 'cpp'].map((l) => [l, (lines) => keywordDeclarations(lines, l)])) };
+const MISSING = { js: 'has no /** */ doc block', csharp: 'has no /// doc comment', java: 'has no /** */ Javadoc', python: 'has no docstring', go: 'has no // doc comment', ruby: 'has no # comment above it', kotlin: 'has no /** */ KDoc', scala: 'has no /** */ Scaladoc', swift: 'has no /// doc comment', rust: 'has no /// doc comment', php: 'has no /** */ docblock', c: 'has no /** */ or /// doc comment', cpp: 'has no /** */ or /// doc comment' };
+const BLOCK = { js: 'doc block', csharp: 'doc comment', java: 'Javadoc', python: 'docstring', go: 'doc comment', ruby: 'comment', kotlin: 'KDoc', scala: 'Scaladoc', swift: 'doc comment', rust: 'doc comment', php: 'docblock', c: 'doc comment', cpp: 'doc comment' };
 
 /**
  * The presence findings, the count of checked declarations and the names of contracted functions the diff declares anew
@@ -609,7 +801,7 @@ export function renderContracts(result) {
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}:${f.line}: ${f.detail}`));
   const skipped = stringList(result.skipped);
-  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} public declaration${checked === 1 ? '' : 's'} checked in changed JavaScript, TypeScript, C#, Python, Java, Go and Ruby files.`, ''];
+  const lines = ['## Function contracts', '', `Mode \`${result.mode}\`: ${checked} public declaration${checked === 1 ? '' : 's'} checked in changed JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ and Swift files.`, ''];
   lines.push(rows.length ? rows.join('\n') : 'No findings.');
   if (skipped.length) lines.push('', oneLine(`Not read, so not checked: ${skipped.join(', ')}`));
   const unchecked = uncheckedLines(result.unchecked, 'no contract rule for this language yet');

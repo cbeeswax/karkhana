@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-// Strict compiler settings: the gate check that a TypeScript, C#, Python, Java, Go or Ruby change (or JavaScript, once
-// a project turns on checkJs) is compiled or type-checked with the safety checks on (null tracking, overflow, unchecked
+// Strict compiler settings: the gate check that a change in a language of LANGUAGES (JavaScript once a project turns on
+// checkJs) is compiled or type-checked with the safety checks on (null tracking, overflow, unchecked
 // indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mjs';
@@ -29,13 +29,31 @@ const CHECKERS = {
   java: /(?<![\w-])(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\b.*?(?<![\w-])(?:compile|test-compile|compileJava|verify|test|build|check|package|install|assemble)(?![\w-])/,
   go: /(?<![\w-])(?:go\s+vet|staticcheck|golangci-lint)(?![\w-])/,
   ruby: /(?<![\w-])(?:srb\s+(?:tc|typecheck)|steep\s+check)(?![\w-])/,
+  kotlin: /(?<![\w-])(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\b.*?(?<![\w-])(?:compile|compileKotlin|verify|test|build|check|package|install|assemble)(?![\w-])/,
+  scala: /(?<![\w-])(?:sbt|mill|mvnw?|gradlew?)\b.*?(?<![\w-])(?:compile|test|verify|build|check|package|assemble)(?![\w-])/,
+  rust: /(?<![\w-])cargo\s+clippy\b[^&|;]*?(?:-D\s?warnings|--deny[= ]warnings)/,
+  php: /(?<![\w-])(?:phpstan|psalm)(?![\w-])/,
+  c: /(?<![\w-])(?:cmake\s+--build|make|ninja|meson\s+(?:compile|test)|gcc|clang|msbuild)(?![\w-])/,
+  cpp: /(?<![\w-])(?:cmake\s+--build|make|ninja|meson\s+(?:compile|test)|g\+\+|clang\+\+|msbuild)(?![\w-])/,
+  swift: /(?<![\w-])(?:swift\s+(?:build|test)|xcodebuild)(?![\w-])/,
 };
 // The order findings and the section name languages in.
-const ORDER = ['typescript', 'javascript', 'csharp', 'python', 'java', 'go', 'ruby'];
+const ORDER = ['typescript', 'javascript', 'csharp', 'python', 'java', 'go', 'ruby', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift'];
+const KOTLIN_BUILDS = ['build.gradle', 'build.gradle.kts', 'pom.xml'];
+const SCALA_BUILDS = ['build.sbt', 'build.sc', 'pom.xml', 'build.gradle', 'build.gradle.kts'];
+const PHP_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon', 'psalm.xml', 'psalm.xml.dist'];
+const C_BUILDS = ['CMakeLists.txt', 'Makefile', 'makefile', 'GNUmakefile', 'meson.build'];
+// Each language's settings files at or above a changed file; Swift's Xcode settings are found wherever they are tracked.
+const BUILDS = { java: ['pom.xml', 'build.gradle', 'build.gradle.kts'], kotlin: KOTLIN_BUILDS, scala: SCALA_BUILDS, rust: ['Cargo.toml'], php: PHP_CONFIGS, c: C_BUILDS, cpp: C_BUILDS, swift: ['Package.swift'] };
 const JAVA_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+// C and C++: every warning on and warnings as errors, in GCC/Clang, MSVC, CMake or Meson spelling.
+const C_RULES = [
+  [(x) => (/-Wall(?![\w-])/.test(x) && /-Wextra(?![\w-])/.test(x)) || /\/W4(?![\w-])/.test(x) || /warning_level\s*=\s*['"]?(?:3|everything)/.test(x), 'turn on -Wall and -Wextra (or /W4, or warning_level=3 in Meson)'],
+  [(x) => /-Werror(?![\w=-])/.test(x) || /\/WX(?![\w-])/.test(x) || /COMPILE_WARNING_AS_ERROR\s+ON\b/.test(x) || /werror\s*=\s*true\b/.test(x), 'treat warnings as errors (-Werror, /WX, COMPILE_WARNING_AS_ERROR ON, or werror=true)'],
+];
 const RUBY_CONFIGS = ['sorbet/config', 'Steepfile'];
-const NAMES = { typescript: 'TypeScript', javascript: 'JavaScript', csharp: 'C#', python: 'Python', java: 'Java', go: 'Go', ruby: 'Ruby' };
-const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', javascript: 'tsc or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright', java: 'mvn or gradle compiling the code', go: 'go vet, staticcheck or golangci-lint', ruby: 'srb tc or steep check' };
+const NAMES = { typescript: 'TypeScript', javascript: 'JavaScript', csharp: 'C#', python: 'Python', java: 'Java', go: 'Go', ruby: 'Ruby', kotlin: 'Kotlin', scala: 'Scala', rust: 'Rust', php: 'PHP', c: 'C', cpp: 'C++', swift: 'Swift' };
+const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', javascript: 'tsc or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright', java: 'mvn or gradle compiling the code', go: 'go vet, staticcheck or golangci-lint', ruby: 'srb tc or steep check', kotlin: 'mvn or gradle compiling the code', scala: 'sbt, mill, mvn or gradle compiling the code', rust: 'cargo clippy with -D warnings', php: 'phpstan or psalm', c: 'cmake --build, make, ninja, meson or the compiler', cpp: 'cmake --build, make, ninja, meson or the compiler', swift: 'swift build, swift test or xcodebuild' };
 
 /**
  * The project's strict-compiler mode.
@@ -82,6 +100,13 @@ function languageOf(path) {
   if (path.endsWith('.java')) return 'java';
   if (path.endsWith('.go')) return 'go';
   if (path.endsWith('.rb')) return 'ruby';
+  if (/\.kts?$/.test(path) && !path.endsWith('.gradle.kts')) return 'kotlin';
+  if (path.endsWith('.scala')) return 'scala';
+  if (path.endsWith('.rs')) return 'rust';
+  if (path.endsWith('.php')) return 'php';
+  if (/\.[ch]$/.test(path)) return 'c';
+  if (/\.(?:cpp|cc|cxx|hpp|hh|hxx)$/.test(path)) return 'cpp';
+  if (path.endsWith('.swift')) return 'swift';
   return null;
 }
 
@@ -108,7 +133,9 @@ function changedSources(diff, cfg, unchecked = {}) {
  * Ensures: every tracked tsconfig*.json when a TypeScript or JavaScript source changed, and every jsconfig*.json for a
  *   JavaScript one; every tracked .csproj and Directory.Build.props in a changed C# file's directory or above; every
  *   tracked Python checker config there for a changed Python file; every pom.xml and build.gradle(.kts) there for a
- *   changed Java file; every sorbet/config and Steepfile there for a changed Ruby file, and the changed Ruby file itself.
+ *   changed Java file; every sorbet/config and Steepfile there for a changed Ruby file, and the changed Ruby file itself;
+ *   the build files (BUILDS) there for Kotlin, Scala, Rust, PHP, C, C++ and Swift, each changed PHP file, and every
+ *   tracked .xcconfig and project.pbxproj when Swift changed.
  *   [] when the mode is off.
  */
 export function strictSettingsPaths(diff, tracked, cfg) {
@@ -124,7 +151,10 @@ export function strictSettingsPaths(diff, tracked, cfg) {
   };
   above(changed.csharp, (b) => b.endsWith('.csproj') || b === 'Directory.Build.props');
   above(changed.python, (b) => PY_CONFIGS.includes(b));
-  above(changed.java, (b) => JAVA_BUILDS.includes(b));
+  for (const lang of ['java', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift']) above(changed[lang], (b) => BUILDS[lang].includes(b));
+  // PHP's strict_types is declared in each file.
+  for (const src of changed.php) if (files.includes(src)) want.add(src);
+  if (changed.swift.length) for (const p of files) if (p.endsWith('.xcconfig') || p.endsWith('.xcodeproj/project.pbxproj')) want.add(p);
   for (const src of changed.ruby) {
     if (files.includes(src)) want.add(src);
     for (const dir of ancestors(dirOf(src))) for (const name of RUBY_CONFIGS) if (files.includes(join(dir, name))) want.add(join(dir, name));
@@ -354,6 +384,36 @@ export function strictnessFindings(input) {
       }
     } else add('strict-settings-missing', src, 'no sorbet/config or Steepfile at or above this Ruby file');
   }
+
+  /** The texts of a language's build files at or above a source, nearest first, with XML and line comments removed. */
+  const buildsAbove = (src, names) => ancestors(dirOf(src)).flatMap((d) => names.map((n) => join(d, n))).filter(has);
+  const uncommented = (p) => files[p].replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*(?:\/\/|#).*$/gm, '');
+  const judgeBuilds = (lang, missing, rules, settingsOf = (src) => buildsAbove(src, BUILDS[lang])) => {
+    for (const src of changed[lang]) {
+      const paths = settingsOf(src);
+      if (!paths.length) {
+        add('strict-settings-missing', src, missing);
+        continue;
+      }
+      const text = paths.map(uncommented).join('\n');
+      const off = rules.filter(([test]) => !test(text)).map(([, need]) => need);
+      if (off.length) add('strict-settings-off', paths[0], off.join('; '));
+    }
+  };
+  judgeBuilds('kotlin', 'no build.gradle or pom.xml at or above this Kotlin file', [[(x) => /allWarningsAsErrors\b[^\n]*\btrue\b|-Werror(?![\w-])/.test(x), 'set allWarningsAsErrors = true in the Kotlin compilerOptions (or pass -Werror)']]);
+  judgeBuilds('scala', 'no build.sbt or other build file at or above this Scala file', [[(x) => /-Werror(?![\w-])|-Xfatal-warnings(?![\w-])/.test(x), 'add -Werror (or -Xfatal-warnings) to scalacOptions']]);
+  judgeBuilds('rust', 'no Cargo.toml at or above this Rust file', [[(x) => /^\s*overflow-checks\s*=\s*true\b/m.test(x.split(/^\s*\[profile\.release\]\s*$/m)[1]?.split(/^\s*\[/m)[0] ?? ''), 'set overflow-checks = true under [profile.release], so release builds trap integer overflow as debug builds do']]);
+  judgeBuilds('c', 'no CMakeLists.txt, Makefile or meson.build at or above this C file', C_RULES);
+  judgeBuilds('cpp', 'no CMakeLists.txt, Makefile or meson.build at or above this C++ file', C_RULES);
+  judgeBuilds('swift', 'no Package.swift at or above this Swift file, and no tracked .xcconfig or project.pbxproj', [
+    [(x) => /-warnings-as-errors\b|treatAllWarnings\s*\(\s*as:\s*\.error|SWIFT_TREAT_WARNINGS_AS_ERRORS\s*=\s*YES/.test(x), 'treat warnings as errors (-warnings-as-errors in unsafeFlags, treatAllWarnings(as: .error), or SWIFT_TREAT_WARNINGS_AS_ERRORS = YES)'],
+    [(x) => !/-Ounchecked\b/.test(x), 'remove -Ounchecked, which turns integer overflow checks off'],
+  ], (src) => [...buildsAbove(src, BUILDS.swift), ...Object.keys(files).filter((p) => p.endsWith('.xcconfig') || p.endsWith('.xcodeproj/project.pbxproj')).sort()]);
+  for (const src of changed.php) {
+    if (!has(src)) add('strict-settings-unverified', src, 'the gate could not read this file, so whether it declares strict_types is unknown', false);
+    else if (!/^\s*(?:<\?php\s+)?declare\s*\(\s*strict_types\s*=\s*1\s*\)/m.test(files[src])) add('strict-settings-off', src, 'declare(strict_types=1); after <?php, so scalar types are not silently converted');
+  }
+  judgeBuilds('php', 'no phpstan.neon or psalm.xml at or above this PHP file', [[(x) => /^\s*level:\s*(?:max|9|10)\b/m.test(x) || /errorLevel\s*=\s*["']1["']/.test(x), 'run PHPStan at level: max (or 9) or Psalm at errorLevel="1"']]);
 
   const languages = ORDER.filter((l) => (l === 'javascript' ? judgedJs : changed[l]).length);
   for (const lang of languages) {

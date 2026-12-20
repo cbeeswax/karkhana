@@ -9793,7 +9793,7 @@ test('charter: the brief does not change when there is no charter', () => {
     '## How to approach this kind of job', '', 'Build it small.', '',
     '## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', '- **builder:** `tdd`', '',
     '## Function contracts', '',
-    "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Go or Ruby function or class without a doc comment holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", '',
+    "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class without a doc comment holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", '',
     '## Lessons from earlier jobs', '',
     'Each of these is a mistake this factory already made on this codebase. Do not repeat it. Read the ones for your stage and the ones for everyone.', '',
     '**Builder**', '- Read the base first. (this has gone wrong 2 times) [L1]', '',

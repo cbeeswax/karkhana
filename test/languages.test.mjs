@@ -26,10 +26,12 @@ test('languages: every row has a unique id and no extension belongs to two rows'
   const exts = LANGUAGES.flatMap((l) => l.extensions);
   assert.equal(new Set(exts).size, exts.length);
   for (const l of LANGUAGES) {
-    assert.ok([null, 'js', 'csharp', 'python', 'java', 'go', 'ruby'].includes(l.contracts), l.id);
+    assert.ok(l.contracts === null || l.contracts === 'js' || l.contracts === l.id, l.id);
+    // A language either has both checks or neither, so the gate file names it once as not checked.
+    assert.equal(l.contracts === null, l.strict === false, l.id);
     assert.ok([true, false, null].includes(l.strict), l.id);
   }
-  assert.deepEqual(LANGUAGES.filter((l) => l.strict === true).map((l) => l.id), ['javascript', 'typescript', 'csharp', 'python', 'java', 'go', 'ruby']);
+  assert.deepEqual(LANGUAGES.filter((l) => l.strict === true).map((l) => l.id), ['javascript', 'typescript', 'csharp', 'python', 'java', 'kotlin', 'go', 'rust', 'ruby', 'php', 'swift', 'c', 'cpp', 'scala']);
 });
 
 test('languages: languageOf reads the extension, leaves out type declarations, and never throws', () => {
@@ -165,18 +167,18 @@ test('languages: Python and C# test files are not sources, and they count as tes
 });
 
 test('languages: a language with no contract reader is reported as not checked, never as a finding', () => {
-  const diff = `${newFile('src/lib.rs', ['fn a() {}'])}\n${newFile('src/lib_test.rs', ['x'])}\n${newFile('web/a.php', ['<?php'])}`;
+  const diff = `${newFile('lib/split.ex', ['defmodule Split do'])}\n${newFile('test/split_test.exs', ['x'])}\n${newFile('lib/a.dart', ['x'])}\n${newFile('notes.txt', ['x'])}`;
   const r = contractFindings({ diff, sources: {}, cfg: DEFAULT_CONFIG });
   assert.deepEqual(r.findings, []);
-  assert.deepEqual(r.unchecked, { rust: ['src/lib.rs', 'src/lib_test.rs'], php: ['web/a.php'] });
-  assert.ok(renderContracts(r).endsWith('\n\nNot checked, no contract rule for this language yet: Rust (src/lib.rs, src/lib_test.rs).\nNot checked, no contract rule for this language yet: PHP (web/a.php).'));
+  assert.deepEqual(r.unchecked, { elixir: ['lib/split.ex'], dart: ['lib/a.dart'] });
+  assert.ok(renderContracts(r).endsWith('\n\nNot checked, no contract rule for this language yet: Dart (lib/a.dart).\nNot checked, no contract rule for this language yet: Elixir (lib/split.ex).'));
 });
 
 test('languages: the strictness section names a language it has no rule for, and JavaScript that is not type-checked', () => {
-  const s = strictnessFindings({ diff: `${newFile('src/lib.rs', ['fn a() {}'])}\n${newFile('web/a.js', ['x'])}`, files: {}, checks: [] });
+  const s = strictnessFindings({ diff: `${newFile('lib/a.dart', ['x'])}\n${newFile('web/a.js', ['x'])}`, files: {}, checks: [] });
   assert.deepEqual(s.findings, []);
-  assert.deepEqual(s.unchecked, { javascript: ['web/a.js'], rust: ['src/lib.rs'] });
-  assert.equal(renderStrictness(s), '## Compiler strictness\n\nNot checked, JavaScript is not type-checked: web/a.js. Set "checkJs": true and "strict": true in a jsconfig.json or tsconfig.json, and run tsc in a check.\nNot checked, no strict-compiler rule for this language yet: Rust (src/lib.rs).');
+  assert.deepEqual(s.unchecked, { javascript: ['web/a.js'], dart: ['lib/a.dart'] });
+  assert.equal(renderStrictness(s), '## Compiler strictness\n\nNot checked, JavaScript is not type-checked: web/a.js. Set "checkJs": true and "strict": true in a jsconfig.json or tsconfig.json, and run tsc in a check.\nNot checked, no strict-compiler rule for this language yet: Dart (lib/a.dart).');
 });
 
 const JAVA = [
@@ -329,4 +331,89 @@ test('languages: JavaScript is judged like TypeScript once a jsconfig.json or ts
   assert.match(section(js, { 'tsconfig.json': JSON.stringify({ compilerOptions: on }) }), /^## Compiler strictness\n\nNot checked, JavaScript is not type-checked: src\/a\.mjs\./);
   assert.deepEqual(rows(section(js, { 'jsconfig.json': '{ "compilerOptions": { "checkJs": true } }' }, ['npm test'])), ['- BLOCKING `strict-settings-off`', '- BLOCKING `strict-checker-not-run`']);
   assert.match(section(js, { 'jsconfig.json': JSON.stringify({ compilerOptions: { ...on, checkJs: true } }) }, ['tsc --noEmit']), /Mode `block`, for the JavaScript files this diff changes\.\n\nStrict settings are on/);
+});
+
+test("languages: Kotlin: public by default; private, internal, enum, one-line and data classes need none; an expression body on the next line counts", () => {
+  assert.deepEqual(rules("src/main/kotlin/Bill.kt", ["package bills","","class Bill(val total: Int) {","    fun share(people: Int): Int {","        return total / people","    }","","    /** Ensures: never negative. */","    fun half(): Int = total / 2","","    /**","     * Ensures: returns the count.","     */","    @JvmStatic","    fun count(a: Int): Int {","        return a","    }","","    private fun hidden(a: Int) {","    }","    internal fun alsoHidden(a: Int) {","    }","    fun <T> List<T>.firstOr(d: T): T =","        firstOrNull() ?: d","}","data class Point(val x: Int, val y: Int)","enum class Color { RED }"]), ["contract-missing@3","contract-missing@4","contract-no-requires@15","contract-missing@23"]);
+});
+
+test("languages: Scala: public by default, braces or Scala 3 indentation; private and one-line defs need none", () => {
+  assert.deepEqual(rules("src/main/scala/Bill.scala", ["package bills","","class Bill(total: Int):","  def share(people: Int): Int =","    total / people","","  /** Requires: nothing. */","  def total2: Int = total","  private def hidden(a: Int): Int = a","","object Bill {","  /**","   * Ensures: returns a.","   */","  def apply(a: Int): Bill = {","    new Bill(a)","  }","}"]), ["contract-missing@3","contract-missing@4","contract-missing@11","contract-no-requires@15"]);
+});
+
+test("languages: Swift: only public and open declarations, with /// above, past attributes", () => {
+  assert.deepEqual(rules("Sources/Bills/Bill.swift", ["import Foundation","","public struct Bill {","    public let total: Int","","    public func share(people: Int) -> Int {","        return total / people","    }","","    /// Requires: total is at least 0.","    public init(total: Int) {","        self.total = total","    }","","    func internalOnly(a: Int) -> Int {","        return a","    }","","    /// Ensures: twice the total.","    @inlinable public func twice() -> Int {","        return total * 2","    }","}"]), ["contract-missing@3","contract-missing@6"]);
+});
+
+test("languages: Rust: pub fn and pub struct with /// above, past #[attributes]; pub(crate), unit structs and a lone self receiver are not inputs", () => {
+  assert.deepEqual(rules("src/lib.rs", ["//! Bills.","","pub fn split(cents: u64, people: u64) -> Vec<u64> {","    vec![cents / people; people as usize]","}","","/// Requires: people is at least 1.","#[must_use]","pub fn share<'a>(x: &'a str) -> &'a str {","    x","}","","pub(crate) fn inner(a: u8) -> u8 {","    a","}","","fn private(a: u8) -> u8 {","    a","}","","/// Ensures: never empty.","pub struct Bill {","    pub total: u64,","}","","pub struct Unit;","","impl Bill {","    /// Ensures: returns total.","    pub const fn total(&self) -> u64 {","        self.total","    }","}"]), ["contract-missing@3"]);
+});
+
+test("languages: PHP: methods are public unless marked; private, abstract and closures need none", () => {
+  assert.deepEqual(rules("src/Bill.php", ["<?php","declare(strict_types=1);","","final class Bill","{","    public function share(int $people): int","    {","        return intdiv($this->total, $people);","    }","","    /**","     * Requires: $n is at least 0.","     */","    #[Pure]","    public static function make(int $n): self","    {","        return new self();","    }","","    function implicitPublic($a)","    {","        return $a;","    }","","    private function hidden($a)","    {","        return $a;","    }","","    abstract public function later(int $a): int;","}","","function helper_fn(int $a): int","{","    return $a;","}"]), ["contract-missing@4","contract-missing@6","contract-missing@20","contract-missing@33"]);
+});
+
+test("languages: C: column-0 definitions with external linkage; static, prototypes, macros and main need none", () => {
+  assert.deepEqual(rules("src/split.c", ["#include <stdio.h>","","static int twice(int a) {","    return 2 * a;","}","","int split(int cents, int people)","{","    return cents / people;","}","","/**"," * Requires: people is at least 1."," */","int share(int cents, int people) {","    return cents / people;","}","","/// Ensures: returns 0.","int zero(void) {","    return 0;","}","","int prototype(int a);","int x = compute(1);","FOO_MACRO(a, b);","","int main(int argc, char **argv) {","    return 0;","}"]), ["contract-missing@7","contract-no-requires@20"]);
+});
+
+test("languages: C++: out-of-line Class::method definitions count", () => {
+  assert.deepEqual(rules("src/bill.cpp", ["#include \"bill.h\"","","namespace bills {","}","","int Bill::share(int people) const {","    return total_ / people;","}","","/// Requires: a is at least 0.","std::vector<int> make_shares(int a) {","    return {};","}"]), ["contract-missing@6"]);
+});
+
+const STRICT_CASES = [
+  ['kotlin none', 'app/src/main/kotlin/A.kt', {}, './gradlew build'],
+  ['kotlin lax', 'app/src/main/kotlin/A.kt', { 'build.gradle.kts': 'kotlin { }' }, './gradlew build'],
+  ['kotlin ok', 'app/src/main/kotlin/A.kt', { 'build.gradle.kts': 'kotlin { compilerOptions { allWarningsAsErrors.set(true) } }' }, './gradlew build'],
+  ['scala ok', 'src/main/scala/A.scala', { 'build.sbt': 'scalacOptions ++= Seq("-Werror")' }, 'sbt test'],
+  ['rust lax', 'src/lib.rs', { 'Cargo.toml': '[package]\nname = "x"\n[profile.dev]\noverflow-checks = true\n' }, 'cargo clippy -- -D warnings'],
+  ['rust ok, clippy no deny', 'crates/a/src/lib.rs', { 'Cargo.toml': '[workspace]\n[profile.release]\noverflow-checks = true\n', 'crates/a/Cargo.toml': '[package]' }, 'cargo clippy'],
+  ['rust ok', 'crates/a/src/lib.rs', { 'Cargo.toml': '[workspace]\n[profile.release]\nopt-level = 3\noverflow-checks = true\n' }, 'cargo clippy --all-targets -- -D warnings'],
+  ['php lax', 'src/A.php', { 'src/A.php': '<?php\nclass A {}', 'phpstan.neon': 'parameters:\n  level: 5\n' }, 'vendor/bin/phpstan analyse'],
+  ['php ok', 'src/A.php', { 'src/A.php': '<?php\n\ndeclare(strict_types=1);\nclass A {}', 'phpstan.neon.dist': 'parameters:\n  level: max\n' }, 'vendor/bin/phpstan analyse'],
+  ['c lax', 'src/a.c', { 'CMakeLists.txt': 'add_compile_options(-Wall)' }, 'cmake --build build'],
+  ['c ok', 'src/a.c', { 'Makefile': 'CFLAGS = -Wall -Wextra -Werror' }, 'make test'],
+  ['cpp msvc', 'src/a.cpp', { 'CMakeLists.txt': 'if(MSVC)\n add_compile_options(/W4 /WX)\nendif()' }, 'cmake --build build'],
+  ['swift unchecked', 'Sources/A/A.swift', { 'Package.swift': 'swiftSettings: [.unsafeFlags(["-warnings-as-errors", "-Ounchecked"])]' }, 'swift test'],
+  ['swift xcode ok', 'App/A.swift', { 'App.xcodeproj/project.pbxproj': 'SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;' }, 'xcodebuild test'],
+];
+const STRICT_EXPECT = {
+  "kotlin none": [
+    "strict-settings-missing"
+  ],
+  "kotlin lax": [
+    "strict-settings-off"
+  ],
+  "kotlin ok": [],
+  "scala ok": [],
+  "rust lax": [
+    "strict-settings-off"
+  ],
+  "rust ok, clippy no deny": [
+    "strict-checker-not-run"
+  ],
+  "rust ok": [],
+  "php lax": [
+    "strict-settings-off",
+    "strict-settings-off"
+  ],
+  "php ok": [],
+  "c lax": [
+    "strict-settings-off"
+  ],
+  "c ok": [],
+  "cpp msvc": [],
+  "swift unchecked": [
+    "strict-settings-off"
+  ],
+  "swift xcode ok": []
+};
+
+test("languages: Kotlin, Scala, Rust, PHP, C, C++ and Swift each need their warnings-as-errors or overflow settings and a check that runs the checker", () => {
+  for (const [label, path, files, cmd] of STRICT_CASES) {
+    const r = strictnessFindings({ diff: newFile(path, ['x']), files, checks: [{ name: 'c', cmd }], cfg: DEFAULT_CONFIG });
+    assert.deepEqual(r.findings.map((f) => f.rule), STRICT_EXPECT[label], label);
+  }
+  // A Gradle Kotlin script is build configuration, not Kotlin source.
+  assert.deepEqual(strictnessFindings({ diff: newFile('build.gradle.kts', ['x']), files: {}, checks: [] }).languages, []);
 });

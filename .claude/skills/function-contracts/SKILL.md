@@ -117,6 +117,19 @@ def split(cents, people)
 
 The `#` lines sit directly above the `def`, `class` or `module`. A method after a bare `private` or `protected`, or a one-line method, needs none.
 
+### Kotlin, Scala, Swift, Rust, PHP, C and C++
+
+| Language | Doc comment | Public means |
+|---|---|---|
+| Kotlin | `/** */` KDoc | any declaration not `private` or `internal` |
+| Scala | `/** */` Scaladoc | any `def`, `class` or `object` not `private` |
+| Swift | `///` | `public` or `open` |
+| Rust | `///` (attributes may sit between) | `pub`, not `pub(crate)` |
+| PHP | `/** */` docblock | any method not `private`, and every function |
+| C, C++ | `/** */` or `///` above the definition | a column-0 definition that is not `static`; `main` needs none |
+
+The lines are the same `Requires:`, `Ensures:` and `Throws:` lines. A Rust method whose only input is `self` needs no `Requires:` line.
+
 ## Good and bad lines
 
 Good lines state a fact someone can check against the code or a test:
@@ -170,7 +183,7 @@ Name each test after the contract line it proves, so a reader can match them.
 
 ## Strict compiler settings
 
-The compiler is the cheapest checker there is, and its safety checks are off by default. When you add or change TypeScript, C#, Python, Java, Go or Ruby (or JavaScript under `checkJs`), the gate checks that they are on for that code and that one of the project's checks runs the checker:
+The compiler is the cheapest checker there is, and its safety checks are off by default. When you add or change TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift (or JavaScript under `checkJs`), the gate checks that they are on for that code and that one of the project's checks runs the checker:
 
 - TypeScript: `"strict": true` with none of the checks it turns on set back to false (such as `"strictNullChecks": false`), plus `"noUncheckedIndexedAccess"`, `"noImplicitReturns"` and `"noFallthroughCasesInSwitch"` set to `true`, in the governing `tsconfig.json` (relative `extends` are followed), and a check that runs `tsc`, `vue-tsc`, `tsgo` or a `typecheck` script.
 - C#: `<Nullable>enable</Nullable>`, `<CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>` and `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` in the project or a `Directory.Build.props` above it, and a check that runs `dotnet build`, `dotnet test` or `msbuild`.
@@ -178,14 +191,20 @@ The compiler is the cheapest checker there is, and its safety checks are off by 
 - Java: `-Xlint:all` and `-Werror` (or `<failOnWarning>true</failOnWarning>`) in the compiler arguments of a `pom.xml` or `build.gradle` at or above the file, and a check that runs `mvn` or `gradle` with a goal that compiles.
 - Go: the compiler has no switches to turn on, so a check must run `go vet`, `staticcheck` or `golangci-lint`.
 - Ruby: Sorbet (a `sorbet/config`) with each changed file starting `# typed: strict` or `# typed: strong`, or Steep (a `Steepfile`) with `configure_code_diagnostics(D::Ruby.strict)`, and a check that runs `srb tc` or `steep check`.
+- Kotlin: `allWarningsAsErrors = true` (or `-Werror`) in a `build.gradle`, `build.gradle.kts` or `pom.xml` at or above the file; Kotlin tracks nulls already.
+- Scala: `-Werror` (or `-Xfatal-warnings`) in `scalacOptions`.
+- Rust: `overflow-checks = true` under `[profile.release]` in a `Cargo.toml` at or above the file, since release builds otherwise wrap integers silently, and a check that runs `cargo clippy` with `-D warnings`.
+- PHP: `declare(strict_types=1);` in each changed file, and PHPStan at `level: max` (or 9) or Psalm at `errorLevel="1"`, run by a check.
+- C and C++: `-Wall`, `-Wextra` and `-Werror` (or MSVC `/W4` and `/WX`, CMake `COMPILE_WARNING_AS_ERROR ON`, Meson `warning_level=3` and `werror=true`) in a `CMakeLists.txt`, `Makefile` or `meson.build` at or above the file, and a check that builds.
+- Swift: warnings as errors (`-warnings-as-errors`, `treatAllWarnings(as: .error)` or `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES`) and never `-Ounchecked`, which turns overflow traps off.
 - JavaScript: only once a `jsconfig.json` or `tsconfig.json` sets `"checkJs": true`; then the TypeScript rules apply. Otherwise the gate file notes that the JavaScript is not type-checked.
 
 Never weaken one of these settings to get to green: fix what the checker reports. Only a human may turn the check down, with `strictCompiler` set to `flag` or `off` in `factory.config.json`.
 
 ## What checks it
 
-- The gate, for JavaScript, TypeScript, C#, Python, Java, Go and Ruby: a public function or class that the diff adds or changes (exported in JavaScript and TypeScript, `public` or `protected` in C# and Java, a capitalized name at column 0 in Go, a top-level name without a leading underscore in Python, a method not under `private` in Ruby) needs a doc comment holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block.
-- The gate, for TypeScript, C#, Python, Java, Go and Ruby, and JavaScript under `checkJs`: the strict compiler settings above. A file in a language with no rule is listed as not checked.
+- The gate, for JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ and Swift: a public function or class that the diff adds or changes (exported in JavaScript and TypeScript, `public` or `protected` in C# and Java, a capitalized name at column 0 in Go, a top-level name without a leading underscore in Python, a method not under `private` in Ruby, and the rules in the table above for the rest) needs a doc comment holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block.
+- The gate, for TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ and Swift, and JavaScript under `checkJs`: the strict compiler settings above. A file in a language with no rule is listed as not checked.
 - The QA reviewer: each `Ensures` line on a changed function needs a test that exercises it, and each `Requires` range needs edge-value tests.
 - The code reviewer: a contract line the code plainly contradicts is a finding.
 - The doubt reviewer, on high-risk jobs: every contract line is a claim, and one the code does not keep is a blocker.
