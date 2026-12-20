@@ -9368,6 +9368,11 @@ test('criterion tests: a quoted test that ran and passed proves its criterion, a
     assert.ok(gate.includes('| AC1 | ran-passed | "splits evenly (#1 AC1)" passed |'), gate);
     assert.ok(gate.includes('  Per-test results: 1 test read from the node --test TAP output: 1 passed, 0 failed, 0 skipped.'), gate);
     assert.deepEqual(r.state(id).lastGate.criterionTests, { mode: 'block', readable: true, statuses: { AC1: 'ran-passed' } });
+    const proof = JSON.parse(jobText(r, id, 'evidence-1.json'));
+    assert.deepEqual([proof.version, proof.round, proof.criteria[0].run, proof.checks[0].tests], [1, 1, 'ran-passed', { source: 'node-tap', pass: 1, fail: 0, skip: 0 }]);
+    const body = r.job('pr-preview', id).out;
+    assert.ok(body.includes('### Evidence\n\nBuilt from `evidence-1.json`'), body);
+    assert.ok(body.includes('| AC1 | tests | "splits evenly (#1 AC1)" passed |'), body);
   } finally { r.cleanup(); }
 });
 

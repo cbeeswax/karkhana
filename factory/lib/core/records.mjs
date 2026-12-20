@@ -8,7 +8,7 @@ export const RECORDS_DEFAULTS = Object.freeze({ enabled: false, branch: 'factory
 
 // The stage files a record publishes, by name. Anything else in a job folder (briefs, context and atlas packs, lesson
 // sets, probes, gate logs, files a later change adds) stays on the machine that ran the job.
-const RECORD_FILE = /^(?:issue|intake|decompose|design|spec|decision|pr)\.md$|^tickets\.json$|^(?:design|spec|grill|build|gate|base|feedback)-\d+\.md$|^review-\d+-[a-z][a-z0-9-]*\.md$/;
+const RECORD_FILE = /^(?:issue|intake|decompose|design|spec|decision|pr)\.md$|^tickets\.json$|^evidence-\d+\.json$|^(?:design|spec|grill|build|gate|base|feedback)-\d+\.md$|^review-\d+-[a-z][a-z0-9-]*\.md$/;
 export const isRecordFile = (name) => typeof name === 'string' && RECORD_FILE.test(name);
 
 // The job.json fields a record publishes. A field added later is left out until it is named here. updatedAt is not one:

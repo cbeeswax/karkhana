@@ -23,6 +23,7 @@
     "null-unsafe-claim": { "detected": 5 },
     "oversized-diff": { "detected": 3 },
     "pr-diagram": { "detected": 7 },
+    "pr-evidence": { "detected": 4 },
     "prescoped-ticket": { "detected": 5 },
     "prescoped-tracker-child": { "detected": 4 },
     "reasked-item": { "detected": 3 },

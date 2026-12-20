@@ -45,14 +45,17 @@ export {
   uncheckedLines,
 } from './core/languages.mjs';
 export {
+  EVIDENCE_RECORD_VERSION,
   criterionEvidence,
   criterionTests,
   evidenceConfigProblems,
   evidenceMode,
+  evidenceRecord,
   namedTests,
   quotedTestStatus,
   regressionByTest,
   renderCriterionEvidence,
+  renderEvidenceSummary,
 } from './core/evidence.mjs';
 export {
   MAX_REPORT_BYTES,

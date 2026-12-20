@@ -109,6 +109,7 @@ import {
   earlierGrillItems,
   editLesson,
   evidenceConfigProblems,
+  evidenceRecord,
   explainSpend,
   exportedNames,
   extendLessonSet,
@@ -225,6 +226,7 @@ import {
   renderContracts,
   renderCriterionEvidence,
   renderEvidence,
+  renderEvidenceSummary,
   renderFindings,
   renderLessons,
   renderNextStep,
@@ -2205,6 +2207,14 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   if (criteria?.rows.length) record.criterionTests = { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) };
+  // The round's evidence record: what proves each criterion, which tests ran, and the regression verdict, from the
+  // gate's own facts. The pull request's Evidence section is built from it, never from what the builder wrote.
+  const byTest = regression?.decision.byTest?.judged ? regression.decision.byTest : null;
+  const regressionFacts = regression?.record ? { rule: regression.decision.rule, reproduced: byTest?.reproduced ?? [], missing: byTest?.missing ?? [] } : null;
+  const evidenceFile = `evidence-${job.round}.json`;
+  const proof = evidenceRecord({ round: job.round, head: gated, base: baseSha, rows: evidence.rows, criteria, checks: [...checks.results, ...ownChecks.results], regression: regressionFacts });
+  try { writeJobFile(job, evidenceFile, `${JSON.stringify(proof, null, 2)}\n`); }
+  catch (e) { throw new Error(`Could not write ${evidenceFile} in the job folder (${e.code || 'error'}).`); }
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };
   const citations = ranChecks
@@ -2666,10 +2676,13 @@ function prBody(job) {
     ? gate.checks.map((c) => `| \`${c.cmd}\`${c.set === 'job' ? " (this job's config)" : ''} | ${c.pass ? 'passed' : 'FAILED'} | ${formatDuration(c.ms)} |`)
     : ['| (no checks configured) | - | - |'];
   ran.push(...skippedCheckRows(gate.skipped));
+  let proof = null;
+  try { proof = renderEvidenceSummary(JSON.parse(read(`evidence-${gate.round ?? job.round}.json`) || 'null')); } catch { /* an unreadable record leaves the section out */ }
   const fold = (title, body) => (body ? `<details><summary>${title}</summary>\n\n${body.length > 20000 ? `${body.slice(0, 20000)}\n\n(truncated)` : body}\n\n</details>` : '');
   return [
     finishPrDescription(read('pr.md')),
     `### Checks the factory ran\n\n${when}\n\n| Check | Result | Time |\n|---|---|---|\n${ran.join('\n')}`,
+    proof?.text ?? '',
     `### Reviews\n\n${rounds.join('\n') || 'Reviews have not run yet.'}`,
     RECORDS.enabled ? `### Job record\n\n${job.record?.link ? `Every stage file of this job: ${job.record.link}` : 'Published when the job reaches a decision.'}` : '',
     '---',

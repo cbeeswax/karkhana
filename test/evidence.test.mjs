@@ -8,17 +8,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   DEFAULT_CONFIG,
+  EVIDENCE_RECORD_VERSION,
   criterionEvidence,
   criterionTests,
   decideRegressionTest,
   evidenceConfigProblems,
   evidenceMode,
+  evidenceRecord,
   namedTests,
   quotedTestStatus,
   readTestResults,
   regressionByTest,
   regressionPlan,
   renderCriterionEvidence,
+  renderEvidenceSummary,
 } from '../factory/lib/core.mjs';
 
 const t = (name, status = 'pass', extra = {}) => ({ name, path: [], status, ...extra });
@@ -175,4 +178,53 @@ test('regressionPlan refuses a regression.results setting outside the checkout',
   const nameStatus = 'A\ttest/add.test.js';
   assert.equal(regressionPlan({ type: 'bug', nameStatus }, { regression: { cmd: 'pytest {files}', results: '../out.xml' }, slop: {} }).rule, 'config-invalid');
   assert.equal(regressionPlan({ type: 'bug', nameStatus }, { regression: { cmd: 'node --test {files}', results: '.factory/r.xml' }, slop: { testPaths: ['test/**'] } }).rule, 'run');
+});
+
+// The evidence record of a gate round, and the pull request's Evidence section built from it.
+const ROWS = [
+  { id: 'AC1', status: 'proven', files: ['test/split.test.js'], byHand: null },
+  { id: 'AC2', status: 'by-hand', files: [], byHand: 'opened the page and saw the split' },
+  { id: 'AC3', status: 'proven', files: ['docs/split.md'], byHand: null },
+  { id: 'AC4', status: 'proven', files: ['test/split.test.js'], byHand: null },
+];
+const CRITERIA = { mode: 'flag', readable: true, findings: [], rows: [
+  { id: 'AC1', status: 'ran-passed', tests: [{ path: 'test/split.test.js', test: 'splits evenly', status: 'passed' }] },
+  { id: 'AC4', status: 'cited-not-run', tests: [{ path: 'test/split.test.js', test: 'splits fairly', status: 'not-run' }] },
+] };
+const CHECKS = [{ name: 'test', cmd: 'npm test', set: 'main', code: 0, pass: true, out: 'x', perTest: { source: 'node-spec', tests: [], counts: { pass: 9, fail: 0, skip: 1 } } }, { name: 'lint', cmd: 'eslint .', set: 'main', code: 0, pass: true, perTest: { tests: null } }];
+
+test('evidenceRecord keeps what proves each criterion, the per-test counts of each check and the regression verdict', () => {
+  const record = evidenceRecord({ round: 2, head: 'a'.repeat(40), base: 'b'.repeat(40), rows: ROWS, criteria: CRITERIA, checks: CHECKS, regression: { rule: 'reproduced', reproduced: ['adds'], missing: [] } });
+  assert.deepEqual(JSON.parse(JSON.stringify(record)), record);
+  assert.equal(record.version, EVIDENCE_RECORD_VERSION);
+  assert.deepEqual(record.criteria.map((c) => [c.id, c.note, c.run]), [['AC1', 'proven', 'ran-passed'], ['AC2', 'by-hand', null], ['AC3', 'proven', null], ['AC4', 'proven', 'cited-not-run']]);
+  assert.deepEqual(record.checks.map((c) => c.tests), [{ source: 'node-spec', pass: 9, fail: 0, skip: 1 }, null]);
+  assert.equal(Object.hasOwn(record.checks[0], 'out'), false, 'check output stays out of the record');
+  assert.deepEqual(record.regression, { rule: 'reproduced', reproduced: ['adds'], missing: [] });
+  assert.deepEqual(evidenceRecord(null), { version: EVIDENCE_RECORD_VERSION, round: null, head: null, base: null, criteria: [], checks: [], regression: null });
+});
+
+test('renderEvidenceSummary shows each criterion and names every one not proven by a test that ran and passed', () => {
+  const record = evidenceRecord({ round: 2, head: 'a'.repeat(40), base: 'b'.repeat(40), rows: ROWS, criteria: CRITERIA, checks: CHECKS, regression: { rule: 'not-reproduced-by-test', reproduced: [], missing: ['sums'] } });
+  const { text, unproven } = renderEvidenceSummary(record);
+  assert.deepEqual(text.split('\n').slice(0, 10), [
+    '### Evidence',
+    '',
+    'Built from `evidence-2.json`, which the gate wrote on aaaaaaa; the builder does not write it.',
+    '',
+    '| Criterion | Proven by | Quoted tests |',
+    '|---|---|---|',
+    '| AC1 | tests | "splits evenly" passed |',
+    '| AC2 | by hand | - |',
+    '| AC3 | `docs/split.md` | - |',
+    '| AC4 | tests | "splits fairly" not-run |',
+  ]);
+  assert.ok(text.includes('\n- `npm test`: 10 tests read, 9 passed, 0 failed, 1 skipped.\n'), text);
+  assert.ok(text.includes('\nRegression test: not reproduced by a test; "sums" did not run on the base code.\n'), text);
+  assert.ok(text.endsWith('**Not proven by a test that ran and passed:** AC2 (verified by hand), AC4 (cited-not-run), regression (the regression test fails on the base only because it never ran there).'), text);
+  assert.deepEqual(unproven.map((u) => u.id), ['AC2', 'AC4', 'regression']);
+  const clean = renderEvidenceSummary(evidenceRecord({ round: 1, rows: [ROWS[0], ROWS[2]], criteria: CRITERIA, regression: { rule: 'reproduced', reproduced: ['adds'], missing: [] } }));
+  assert.ok(clean.text.endsWith('Regression test: reproduced by "adds".\n\nEvery criterion with a test is proven by a test that ran and passed.'), clean.text);
+  assert.deepEqual(clean.unproven, []);
+  for (const bad of [null, {}, { version: 99, criteria: [] }, 'x']) assert.equal(renderEvidenceSummary(bad), null);
 });

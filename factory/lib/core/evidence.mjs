@@ -255,3 +255,108 @@ export function namedTests(keys) {
   const shown = keys.slice(0, MAX_NAMED).map((k) => `"${String(k).replace(LINE_BREAKERS, ' ')}"`).join(', ');
   return keys.length > MAX_NAMED ? `${shown} and ${keys.length - MAX_NAMED} more` : shown;
 }
+
+// ---------------------------------------------------------------- the evidence record of one gate round
+
+/** The version of the evidence record's shape; a reader skips a record of another version. */
+export const EVIDENCE_RECORD_VERSION = 1;
+
+/**
+ * The evidence record of one gate round, which the gate writes to `evidence-<round>.json` in the job folder.
+ * Requires: input is `{ round, head, base, rows, criteria, checks, regression }`: rows checkBuildNote's rows, criteria
+ * what criterionEvidence returned (or null when the checks did not run), checks the check results with their
+ * `perTest`, regression `{ rule, reproduced, missing }` or null.
+ * Ensures: returns a plain object that JSON keeps whole: `{ version, round, head, base, criteria, checks, regression }`.
+ * Each criterion is `{ id, note, files, byHand, run, tests }`: note the build-note status ('proven', 'by-hand',
+ * 'unproven', 'missing' or 'not-met'), run the criterion-test status or null when it has none, tests its quoted tests
+ * with how each fared. Each check is `{ name, cmd, set, code, pass, tests }`, tests `{ source, pass, fail, skip }` or
+ * null when the run gave no per-test results. Never throws.
+ */
+export function evidenceRecord(input) {
+  const { round = null, head = null, base = null, rows = [], criteria = null, checks = [], regression = null } = isPlain(input) ? input : {};
+  const byId = new Map((Array.isArray(criteria?.rows) ? criteria.rows : []).map((r) => [r.id, r]));
+  const str = (v) => (typeof v === 'string' ? v : null);
+  return {
+    version: EVIDENCE_RECORD_VERSION,
+    round: Number.isSafeInteger(round) ? round : null,
+    head: str(head),
+    base: str(base),
+    criteria: (Array.isArray(rows) ? rows : []).filter(isPlain).map((r) => {
+      const run = byId.get(r.id);
+      return {
+        id: String(r.id),
+        note: str(r.status),
+        files: Array.isArray(r.files) ? r.files.filter((f) => typeof f === 'string') : [],
+        byHand: str(r.byHand),
+        run: run ? run.status : null,
+        tests: run ? run.tests.map((t) => ({ path: t.path, test: t.test, status: t.status })) : [],
+      };
+    }),
+    checks: (Array.isArray(checks) ? checks : []).filter(isPlain).map((c) => ({
+      name: str(c.name),
+      cmd: str(c.cmd),
+      set: str(c.set),
+      code: Number.isInteger(c.code) ? c.code : null,
+      pass: c.pass === true,
+      tests: Array.isArray(c.perTest?.tests) ? { source: c.perTest.source, ...c.perTest.counts } : null,
+    })),
+    regression: isPlain(regression) ? {
+      rule: str(regression.rule),
+      reproduced: Array.isArray(regression.reproduced) ? regression.reproduced : [],
+      missing: Array.isArray(regression.missing) ? regression.missing : [],
+    } : null,
+  };
+}
+
+const NOTE_WHY = Object.freeze({ 'by-hand': 'verified by hand', unproven: 'its evidence is missing', missing: 'no item in the build note', 'not-met': 'marked not met' });
+
+/**
+ * The pull request's `### Evidence` section, built from an evidence record and nothing the builder wrote.
+ * Requires: record is a parsed evidence-<round>.json, or anything else.
+ * Ensures: returns null for anything but a record of this version; otherwise `{ text, unproven }`: text the section,
+ * a table of each criterion with what proves it and how its quoted tests fared, a line per check with per-test
+ * results, the regression verdict, and a closing line naming every criterion not proven by a test that ran and
+ * passed; unproven those criteria as `{ id, why }`, plus `{ id: 'regression', why }` when a bug fix's regression
+ * test fails on the base only because it never ran there.
+ */
+export function renderEvidenceSummary(record) {
+  if (!isPlain(record) || record.version !== EVIDENCE_RECORD_VERSION || !Array.isArray(record.criteria)) return null;
+  const unproven = [];
+  const proof = (c) => {
+    if (c.run) return c.tests.length ? 'tests' : 'a test file';
+    if (c.note === 'by-hand') return 'by hand';
+    return c.files.length ? c.files.map((f) => `\`${cell(f)}\``).join(', ') : '-';
+  };
+  const rows = record.criteria.map((c) => {
+    if (c.run && c.run !== 'ran-passed') unproven.push({ id: c.id, why: c.run });
+    else if (!c.run && Object.hasOwn(NOTE_WHY, c.note)) unproven.push({ id: c.id, why: NOTE_WHY[c.note] });
+    const tests = c.tests.length ? c.tests.slice(0, MAX_ROWS_TESTS).map((t) => `"${cell(t.test)}" ${t.status}`).join('; ') + (c.tests.length > MAX_ROWS_TESTS ? `; and ${c.tests.length - MAX_ROWS_TESTS} more` : '') : '-';
+    return `| ${cell(c.id)} | ${proof(c)} | ${tests} |`;
+  });
+  const checks = (Array.isArray(record.checks) ? record.checks : []).filter((c) => c.tests).map((c) => `- \`${cell(c.cmd)}\`: ${c.tests.pass + c.tests.fail + c.tests.skip} tests read, ${c.tests.pass} passed, ${c.tests.fail} failed, ${c.tests.skip} skipped.`);
+  const r = record.regression;
+  let regression = '';
+  if (r?.rule === 'reproduced') regression = r.reproduced.length ? `Regression test: reproduced by ${namedTests(r.reproduced)}.` : 'Regression test: reproduced, judged by exit code.';
+  else if (r?.rule === 'not-reproduced-by-test') {
+    regression = `Regression test: not reproduced by a test; ${r.missing.length ? `${namedTests(r.missing)} did not run on the base code` : 'the base run failed outside the tests'}.`;
+    unproven.push({ id: 'regression', why: 'the regression test fails on the base only because it never ran there' });
+  } else if (r?.rule) regression = `Regression test: ${cell(r.rule)}.`;
+  const at = typeof record.head === 'string' ? ` on ${record.head.slice(0, 7)}` : '';
+  const closing = unproven.length
+    ? `**Not proven by a test that ran and passed:** ${unproven.map((u) => `${cell(u.id)} (${cell(u.why)})`).join(', ')}.`
+    : 'Every criterion with a test is proven by a test that ran and passed.';
+  const text = [
+    '### Evidence',
+    '',
+    `Built from \`evidence-${record.round ?? '?'}.json\`, which the gate wrote${at}; the builder does not write it.`,
+    '',
+    '| Criterion | Proven by | Quoted tests |',
+    '|---|---|---|',
+    ...rows,
+    ...(checks.length ? ['', ...checks] : []),
+    ...(regression ? ['', regression] : []),
+    '',
+    closing,
+  ].join('\n');
+  return { text, unproven };
+}

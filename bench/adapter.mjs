@@ -79,6 +79,7 @@ import {
   renderCheck,
   renderCheckOutput,
   renderCheckPace,
+  renderEvidenceSummary,
   renderTestResults,
   restatedSettledItems,
   reusableCheckRun,
@@ -219,6 +220,10 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     // Check timing (#390): each line the gate writes under `## Check timing` is a flag, never a block.
     for (const line of renderCheckPace(fixture.checkPace).split('\n').filter((l) => l.startsWith('- '))) {
       signals.push({ probe: 'gate', outcome: 'flag', rule: line.includes(': baseline ignored,') ? 'baseline-ignored' : 'slow-check' });
+    }
+    // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
+    if (fixture.evidenceRecord) {
+      for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });
     }
     // Criterion tests: each quoted test must have run and passed; a finding blocks under evidence: block, else flags.
     if (fixture.criterionTests) {
