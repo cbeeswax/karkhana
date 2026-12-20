@@ -117,7 +117,7 @@ test('docs: README.md is a front page: size, at most one flowchart, the scorecar
 /** The first non-blank line after the closing fence of the mermaid block that opens at `open` in `lines`. */
 const lineAfterFence = (lines, open) => lines.slice(lines.indexOf('```', open + 1) + 1).find((l) => l.trim());
 
-const FACTORY_LINE = /^!\[([^\]]+)\]\(docs\/images\/factory-line\.png\)$/;
+const FACTORY_LINE = /^!\[([^\]]+)\]\(docs\/images\/factory-line\.svg\)$/;
 
 test('docs: flowchartLabels reads each node and edge label form, skips styling and subgraph lines, and counts bare ids', () => {
   const body = [
@@ -155,8 +155,9 @@ test('docs: README.md shows the factory line picture, then a line that points to
   assert.ok(at > fileLines.indexOf('## How it works'), 'the picture sits under ## How it works');
   const alt = FACTORY_LINE.exec(fileLines[at])[1];
   const flow = [
-    'GitHub issues', 'Sentry errors', 'inbox notes', 'any command', 'intake', 'spec', 'build', 'GATE', 'reviews', 'approve', 'ship',
-    'spec check', 'gaps', 'fails', 'builder', 'reject', 'answers questions', 'approves the plan', 'risk', 'protected paths', 'spot-check',
+    'GitHub issues', 'Sentry errors', 'inbox notes', 'any command', 'intake', 'design', 'spec', 'build', 'GATE', 'reviews', 'approve', 'base check',
+    'merged', 'spec check', 'gaps', 'fails', 'builder', 'reject', 'answers questions', 'approves the plan', 'risk', 'protected paths', 'spot-check',
+    'which tests ran', 'lesson',
   ];
   assert.deepEqual(flow.filter((words) => !alt.includes(words)), [], 'the alt text describes the whole flow');
   const after = fileLines.slice(at + 1).find((l) => l.trim());
@@ -168,14 +169,14 @@ test('docs: README.md shows the factory line picture, then a line that points to
 test('docs: docs/how-it-works.md opens with the detailed flowchart, short labels, then the colour legend', () => {
   const text = read('docs/how-it-works.md');
   const bodies = mermaidBodies(text);
-  assert.equal(bodies.length, 1);
+  assert.ok(bodies.length >= 1, 'later sections may draw a part in detail; the first block is the whole line');
   const fileLines = text.split(/\r?\n/);
   const title = fileLines.indexOf('# How it works');
   const open = fileLines.indexOf('```mermaid');
   const firstSection = fileLines.findIndex((l) => l.startsWith('## '));
   assert.ok(title >= 0 && title < open && open < firstSection, 'the flowchart sits under the title and before the first ## heading');
   const { nodes } = flowchartLabels(bodies[0]);
-  assert.equal(nodes.size, 19);
+  assert.equal(nodes.size, 26);
   for (const [id, label] of nodes) {
     assert.notEqual(label, null, id);
     assert.ok(label.length <= 16, `${id}: "${label}" is over 16 characters`);

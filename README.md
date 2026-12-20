@@ -12,7 +12,7 @@ An agentic software factory: tickets go in, and reviewed pull requests come out.
 
 ## How it works
 
-![Work from GitHub issues, Sentry errors, inbox notes or any command goes through intake, spec, build, GATE, reviews, approve and ship. The spec check sends gaps back to spec; fails from GATE and reviews go back to the builder. A human can reject at intake, answers questions and approves the plan at the spec check, and approves at approve when risk, protected paths or a spot-check say so.](docs/images/factory-line.png)
+![GitHub issues, Sentry errors, inbox notes or any command go through intake, design, spec, build, GATE, reviews, approve and base check to merged. The spec check sends gaps back; fails go back to the builder. A human can reject, answers questions, approves the plan, and approves merges on risk, protected paths or a spot-check. The gate shows which tests ran; mistakes become lessons.](docs/images/factory-line.svg)
 
 Design and the spec check run only when a job's plan needs them; the full flowchart is in [How it works](docs/how-it-works.md).
 

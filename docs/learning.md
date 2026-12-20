@@ -1,5 +1,37 @@
 # How it learns
 
+```mermaid
+flowchart TD
+  subgraph record["Recorded as it happens, by job.mjs"]
+    gatefail["failed gate"]
+    reviewfail["failed review"]
+    gap["spec gap"]
+    human["human feedback or answer"]
+    sloppy["sloppy work caught by a check"]
+  end
+  record --> waits["finished job waits to be learned from"]
+  waits -->|retroBatch jobs waiting, or /factory learn| retro("retro agent reads the batch")
+  retro -->|one-off| drop(["no lesson"])
+  retro -->|new, or seen in two jobs| lessons["lessons.json, tagged by agents, kinds of job, areas of code"]
+  retro -->|known and repeated| seen["lesson seen again"]
+  seen --> lessons
+  lessons -->|filtered per role| briefs["brief-role.md of jobs planned later"]
+  lessons -->|seen 3 times| waiting{{"waits for a check: ticket with a drafted check"}}
+  waiting -->|lesson landed| check["slop rule, spec-done reader or gate check"]
+  lessons -->|not sighted in retireAfterJobs jobs| archived["archived, out of briefs"]
+  archived -->|seen again or unarchived| lessons
+  classDef code fill:#e5e7eb,stroke:#374151,color:#111827
+  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
+  classDef human fill:#fef3c7,stroke:#b45309,color:#451a03
+  classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
+  class gatefail,reviewfail,gap,human,sloppy,waits,seen code
+  class retro agent
+  class waiting human
+  class lessons,briefs,archived,check file
+```
+
+Grey: `job.mjs` records it, no agent. Blue: the retro agent. Amber: waits for a person to land a check. Dashed boxes: what the factory keeps in `factory/memory/lessons.json` and hands to later jobs.
+
 The factory keeps a record of its own mistakes and feeds them back into later jobs.
 
 Separately, `job.sloppyWork` counts each time a code check caught an agent handing on sloppy work (a repeated spec check, a build note citing a file that is not committed); `job.mjs stats` reports it per stage, pooled and per month of job creation. A finished job with any sloppy work goes to retro even when it made no mistakes, and the retro reads it by kind and stage. `job.mjs stats` also reports `gapsPerSpecRound`: for each spec round number, how many questions and gaps the spec checks of that round raised and how many of them were new, so the effect of asking the spec check for every gap in one pass can be measured.

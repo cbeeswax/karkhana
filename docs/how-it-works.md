@@ -7,6 +7,12 @@ flowchart TD
     triage -->|a person adds the factory label| issue["factory issue"]
     chat["task in chat"]
   end
+  subgraph reads["What agents read first"]
+    brief["brief per role"]
+    pack["context pack"]
+    atlas["repo atlas"]
+    notes["research notes"]
+  end
   subgraph line["The line"]
     intake("intake") --> design("design") --> spec("spec") --> grill("spec check") -->|passes| build("build") --> gate["gate"] --> reviews("reviews") --> approve("approve") --> base["base check"] --> merged(["merged"])
   end
@@ -15,7 +21,11 @@ flowchart TD
     plan{{"approve plan"}}
     merge{{"approve merge"}}
     rejected(["rejected"])
-    learn("learn")
+  end
+  subgraph keeps["What it keeps"]
+    proof["evidence record"]
+    records["job records"]
+    learn("learn") --> lessons["lessons"]
   end
   issue --> intake
   chat --> intake
@@ -25,28 +35,32 @@ flowchart TD
   grill -->|a question only a person can answer| answers -->|answers| spec
   grill -->|hard to reverse or a design trigger| plan -->|approved| build
   gate -->|fails| build
+  gate -->|which tests ran and prove each criterion| proof
   reviews -->|findings| build
   approve -->|a person must look| merge -->|approved| base
   base -->|conflict or failed check| build
   answers & plan & merge -->|reject| rejected
   merged --> learn
   rejected --> learn
-  learn -.->|lessons go into the briefs of later jobs| intake
+  merged & rejected -.-> records
+  lessons -.->|per role and kind of job| brief
   classDef source fill:#ede9fe,stroke:#6d28d9,color:#2e1065
   classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   classDef code fill:#e5e7eb,stroke:#374151,color:#111827
   classDef human fill:#fef3c7,stroke:#b45309,color:#451a03
   classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
   classDef dropped fill:#fee2e2,stroke:#b91c1c,color:#450a0a
+  classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
   class intake,design,spec,grill,build,reviews,approve,learn agent
   class gate,base code
   class answers,plan,merge human
   class sources,triage,issue,chat source
   class merged done
   class rejected dropped
+  class brief,pack,atlas,notes,proof,records,lessons file
 ```
 
-Purple: where work comes from. Blue: an agent does the work. Grey: code decides, no agent. Amber hexagons: the job stops until a person replies. Green and red: the job ends merged or rejected. Design and the spec check run only when the job's plan needs them. A dotted arrow carries lessons, not a job.
+Purple: where work comes from. Blue: an agent does the work. Grey: code decides, no agent. Amber hexagons: the job stops until a person replies. Green and red: the job ends merged or rejected. Dashed boxes: files the factory writes, never an agent: each agent reads its brief (the plan, its skills and the lessons for it), the context pack of what the spec names, the repo atlas and the research notes before it opens the code; the gate writes the evidence record each round; every decision publishes a job record. Design and the spec check run only when the job's plan needs them. A dotted arrow carries files or lessons, not a job.
 
 ## What it does
 
@@ -75,10 +89,41 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
 
    A check whose `checks` entry carries `baselineMs` and that took more than twice it is named under `## Check timing` in the gate file; that section never fails the gate ([Configuration](configuration.md#checks)).
    Under each check the gate shows how many tests it read from the run and how each ended, from `node --test` output or from the JUnit XML files the check's `results` setting names ([Configuration](configuration.md#checks)).
-   For each criterion the build note proves with tests, the gate looks up every quoted test name among those tests, and lists any that did not run, failed or were skipped under `## Acceptance criteria tests`; with `evidence: block` they fail the build ([Configuration](configuration.md)).
+   For each criterion the build note proves with tests, the gate looks up every quoted test name among those tests, and lists any that did not run, failed or were skipped under `## Acceptance criteria tests`; they fail the build unless `evidence` is set to `flag` or `off` ([Configuration](configuration.md)).
    Each gate round also writes `evidence-<round>.json` to the job folder: what proves each criterion, which quoted tests ran and how they ended, each check's per-test counts, and the regression verdict. The pull request's `### Evidence` section is built from it, not from anything the builder wrote, and ends by naming every criterion not proven by a test that ran and passed, so the human who ships it sees that first.
 
    For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). A test that also passes on the old code fails the gate. When the gate can read each run's tests (`node --test` output, or the JUnit XML `regression.results` names), it names the tests that reproduce the bug, and warns when the old code failed only because a test never ran there, such as a test file that imports what the fix adds. Until a project sets the command, the gate file says the check did not run.
+The gate, step by step. Grey steps decide pass or fail; green steps read which tests ran. When a step before the checks finds a problem, the checks are skipped so the builder hears about it at once.
+
+```mermaid
+flowchart TD
+  start(["gate round N"]) --> tree["worktree clean, commits on the branch, merges with the base"]
+  tree --> scan["slop and secrets scan of the diff"]
+  scan --> prmd["pr.md has the required sections"]
+  prmd --> note["build note: each criterion cites committed evidence"]
+  note --> contracts["function contracts on changed public functions"]
+  contracts --> strict["strict compiler settings for changed languages"]
+  strict --> early{"any problem so far?"}
+  early -->|no| checks["run the checks: main's, then the job's own"]
+  checks --> pertest["read per-test results of each check"]
+  pertest --> regression["bug job: regression test fails on the base, passes on the branch, judged by test"]
+  regression --> criteria["criterion tests: each quoted test ran and passed"]
+  early -->|yes: checks are skipped| attribution
+  criteria --> attribution["commit attribution trailers"]
+  attribution --> write["write gate-N.md and evidence-N.json"]
+  write --> verdict{"problems?"}
+  verdict -->|none| reviews(["reviews"])
+  verdict -->|some| builder(["back to the builder"])
+  classDef code fill:#e5e7eb,stroke:#374151,color:#111827
+  classDef evidence fill:#dcfce7,stroke:#15803d,color:#052e16
+  classDef stop fill:#fee2e2,stroke:#b91c1c,color:#450a0a
+  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
+  class tree,scan,prmd,note,contracts,strict,checks,attribution,write code
+  class pertest,regression,criteria evidence
+  class builder stop
+  class reviews agent
+```
+
 7. **Reviews.** Reviewers are chosen per job and run in parallel:
 
    | Reviewer | Runs when | Looks for |
