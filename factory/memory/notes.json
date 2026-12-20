@@ -140,6 +140,106 @@
       "verifiedAt": "2026-12-13T07:02:50.446Z",
       "freshDays": null,
       "job": "370-stack-preset-for-net-with-project-file-d"
+    },
+    {
+      "id": "N15",
+      "topic": "claude-code/headless-json-output",
+      "fact": "Claude Code 2.1.345: claude -p --output-format json prints one JSON object whose result field is the final assistant message only, with session_id, is_error, subtype (success, or error_max_budget_usd when --max-budget-usd is exceeded, then exit 1 and no result), total_cost_usd and modelUsage keyed by full model id with inputTokens, outputTokens, cacheReadInputTokens and cacheCreationInputTokens. The session transcript is written as projects/<cwd slug>/<session_id>.jsonl under the Claude config folder.",
+      "source": "claude -p --agent probe-agent --model haiku --output-format json --permission-mode dontAsk --max-budget-usd 0.05 hi",
+      "recordedAt": "2026-12-13T17:06:05.758Z",
+      "verifiedAt": "2026-12-13T17:06:05.758Z",
+      "freshDays": null,
+      "job": "120-e4-1-headless-runner-drive-the-pipeline"
+    },
+    {
+      "id": "N16",
+      "topic": "claude-code/headless-agent-flags",
+      "fact": "Claude Code 2.1.345 under -p: --agent <name> runs a project agent from .claude/agents as the main session, limited to the tools its frontmatter lists; --model overrides the agent file's model and takes the aliases fable, opus, sonnet; an unknown agent exits 1 with a message on stderr; --permission-mode auto runs without prompts and project PreToolUse hooks still run with CLAUDE_PROJECT_DIR set; with no stdin it waits 3 s and warns unless stdin is closed.",
+      "source": "claude -p --agent probe-writer --model haiku --output-format json --permission-mode auto go",
+      "recordedAt": "2026-12-13T17:06:06.523Z",
+      "verifiedAt": "2026-12-13T17:06:06.523Z",
+      "freshDays": null,
+      "job": "120-e4-1-headless-runner-drive-the-pipeline"
+    },
+    {
+      "id": "N17",
+      "topic": "claude-code/permission-prompts-flag",
+      "fact": "Claude Code 2.1.345 claude --help lists --permission-prompts <target> with choices host (default) and none: with --print, none denies automatically anything that would prompt while the permission mode still decides everything else; --permission-mode choices are acceptEdits, auto, bypassPermissions, manual, dontAsk and plan. The native Windows install is claude.exe under the user's .local/bin, not a .cmd shim.",
+      "source": "claude --help",
+      "recordedAt": "2026-12-13T17:14:58.019Z",
+      "verifiedAt": "2026-12-13T17:14:58.019Z",
+      "freshDays": null,
+      "job": "120-e4-1-headless-runner-drive-the-pipeline"
+    },
+    {
+      "id": "N18",
+      "topic": "node/worker-threads",
+      "fact": "In a node:worker_threads Worker (checked on Node 26 on Windows): child processes it starts inherit the Worker env option, process.chdir throws ERR_WORKER_UNSUPPORTED_OPERATION while process.cwd follows the parent's chdir, and the worker's process 'exit' event fires with the code for a natural end, a set process.exitCode and process.exit(n). A parent can wait synchronously with Atomics.wait on a SharedArrayBuffer and read the result with receiveMessageOnPort.",
+      "source": "node -e with new Worker(code, { eval: true, env }) probes; https://nodejs.org/api/worker_threads.html",
+      "recordedAt": "2026-12-14T01:42:38.932Z",
+      "verifiedAt": "2026-12-14T01:42:38.932Z",
+      "freshDays": null,
+      "job": "390-test-suite-slowed-from-2-5-to-18-25-minu-r2"
+    },
+    {
+      "id": "N19",
+      "topic": "java/flyway-default-location",
+      "fact": "Flyway's default migration location is classpath:db/migration (singular folder), i.e. src/main/resources/db/migration in a Maven or Gradle project; Spring Boot keeps that default (spring.flyway.locations). Flyway artifacts and plugins use the group org.flywaydb (org.flywaydb:flyway-core, plugin id org.flywaydb.flyway).",
+      "source": "https://documentation.red-gate.com/fd/locations-224919957.html",
+      "recordedAt": "2026-12-14T10:18:42.968Z",
+      "verifiedAt": "2026-12-14T10:18:42.968Z",
+      "freshDays": null,
+      "job": null
+    },
+    {
+      "id": "N20",
+      "topic": "java/liquibase-changelog",
+      "fact": "Spring Boot's default Liquibase master changelog is classpath:/db/changelog/db.changelog-master.yaml (spring.liquibase.change-log), so changelogs conventionally live in src/main/resources/db/changelog. Liquibase artifacts and the Gradle plugin use the group org.liquibase (org.liquibase:liquibase-core, plugin id org.liquibase.gradle).",
+      "source": "https://docs.spring.io/spring-boot/how-to/data-initialization.html",
+      "recordedAt": "2026-12-14T10:18:43.294Z",
+      "verifiedAt": "2026-12-14T10:18:43.294Z",
+      "freshDays": null,
+      "job": null
+    },
+    {
+      "id": "N21",
+      "topic": "java/build-wrappers",
+      "fact": "The Gradle wrapper is gradlew (Unix) and gradlew.bat (Windows) at the build root; the Maven wrapper is mvnw and mvnw.cmd. ./gradlew test runs the test task without the check task's other verifications; mvn -B test runs batch mode through the test phase, before package and verify. Neither selects tests by source file: Gradle filters with --tests <class pattern>, Surefire with -Dtest=<class>.",
+      "source": "https://docs.gradle.org/current/userguide/gradle_wrapper.html",
+      "recordedAt": "2026-12-14T10:18:43.630Z",
+      "verifiedAt": "2026-12-14T10:18:43.630Z",
+      "freshDays": null,
+      "job": null
+    },
+    {
+      "id": "N22",
+      "topic": "go/migration-tools",
+      "fact": "golang-migrate names migrations {version}_{title}.up.{ext} and .down.{ext} in any source folder (module github.com/golang-migrate/migrate/v4); goose reads SQL or Go migrations from the -dir folder, default the current folder, with -- +goose Up/Down annotations (module github.com/pressly/goose/v3); atlas keeps the desired schema in HCL or SQL files and migrations in a migrations folder by default, configured in atlas.hcl (module ariga.io/atlas); sqlc reads schema files named in sqlc.yaml/sqlc.yml/sqlc.json (module github.com/sqlc-dev/sqlc).",
+      "source": "https://github.com/golang-migrate/migrate/blob/master/MIGRATIONS.md",
+      "recordedAt": "2026-12-14T10:30:03.960Z",
+      "verifiedAt": "2026-12-14T10:30:03.960Z",
+      "freshDays": null,
+      "job": null
+    },
+    {
+      "id": "N23",
+      "topic": "go/test-and-tools",
+      "fact": "go test ./... tests every package of the module; given .go files instead of packages, go test treats them as one synthesized package, so it cannot run a test file without its package's other files. Since Go 1.24 go.mod may list tools in tool directives (tool github.com/x/y/cmd/z). golangci-lint reads .golangci.yml, .golangci.yaml, .golangci.toml or .golangci.json from the working folder up.",
+      "source": "https://pkg.go.dev/cmd/go#hdr-Test_packages",
+      "recordedAt": "2026-12-14T10:30:04.295Z",
+      "verifiedAt": "2026-12-14T10:30:04.295Z",
+      "freshDays": null,
+      "job": null
+    },
+    {
+      "id": "N24",
+      "topic": "jira/cloud-rest-v3",
+      "fact": "Jira Cloud REST v3: POST /rest/api/3/search/jql with { jql, fields, maxResults, nextPageToken } returns { issues: [{ id, key, fields }], nextPageToken, isLast } (the older /rest/api/3/search with startAt is deprecated); GET /rest/api/3/issue/{key}?fields=... reads one issue; descriptions are Atlassian Document Format JSON; status.statusCategory.key is new, indeterminate or done; API tokens authenticate with HTTP basic auth as email:token. JQL: statusCategory != Done, labels = \"x\", text ~ \"\\\"phrase\\\"\".",
+      "source": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/",
+      "recordedAt": "2026-12-14T10:53:08.916Z",
+      "verifiedAt": "2026-12-14T10:53:08.916Z",
+      "freshDays": null,
+      "job": null
     }
   ]
 }
