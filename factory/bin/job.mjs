@@ -314,7 +314,7 @@ import {
   writeJobFile,
 } from '../lib/env.mjs';
 import { detectSetup, readCheckRun, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
-import { HostError, attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
+import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';
@@ -653,13 +653,6 @@ function hostText(job, text) {
 }
 
 function hasOrigin() { return gitTry(['remote', 'get-url', 'origin']).ok; }
-
-function baseBranch() {
-  if (cfg.baseBranch) return cfg.baseBranch;
-  const head = gitTry(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  if (head.ok) return head.out.replace(/^origin\//, '');
-  return git(['branch', '--show-current']) || 'main';
-}
 
 function changedFiles(job) {
   const r = gitTry(['diff', '--name-only', `${job.baseRef}...HEAD`], job.worktree);
@@ -1554,9 +1547,11 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   if (claimError && claim) releaseClaim(issue, claim);
   if (claimError === 'EEXIST') fail(`Job ${id} is being created by another command. Run queue again.`);
   if (claimError) fail(`Could not claim the job directory for ${id}: ${claimError}`);
-  const base = baseBranch();
   // baseRef is the ref the job will merge into: origin/<base> for a job that gets a pull request, the local base otherwise.
   const remote = issue && codeHost.enabled && hasOrigin();
+  // Only a job from a ticket asks the host for its default branch; a local job keeps origin/HEAD.
+  const pick = baseBranchOf(cfg, codeHost, Boolean(remote));
+  const base = pick.branch;
   if (remote) gitTry(['fetch', 'origin', base]);
   const baseRef = remote && gitTry(['rev-parse', '--verify', '--quiet', `origin/${base}`]).ok ? `origin/${base}` : base;
   const branch = `factory/${id}`;
@@ -1595,7 +1590,7 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   label(job, wait ? [LABEL_RUNNING, LABEL_HUMAN] : [LABEL_RUNNING]);
   comment(job, `picked up. ${wait ? 'Waiting for a person before intake.' : `Starting ${job.stage}.`} To answer the factory while it waits on you, comment here starting with \`${cfg.tracker.commandPrefix}\`: \`${cfg.tracker.commandPrefix} approve\`, \`${cfg.tracker.commandPrefix} reject <why>\`, or \`${cfg.tracker.commandPrefix} <your answer or feedback>\`.`);
   const atlasNote = refreshAtlasFile();
-  report(job, `Created job ${id} on branch ${branch}.` + atlasNote);
+  report(job, `Created job ${id} on branch ${branch}.` + atlasNote + (pick.note ? `\n${pick.note}` : ''));
   return job;
 }
 

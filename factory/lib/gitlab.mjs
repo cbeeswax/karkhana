@@ -113,7 +113,11 @@ export function gitlabTracker(cfg) {
 /** Waits `ms` without a busy loop, so watchChecks can poll synchronously. */
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** GitLab merge requests as the factory's code host. `merge` merges only the head it is given (sha). */
+/**
+ * GitLab merge requests as the factory's code host. `merge` merges only the head it is given (sha).
+ * Ensures (AC4): `defaultBranch()` returns the project's `default_branch` (unchecked), or null when the answer has none,
+ * and throws a HostError when glab fails.
+ */
 export function gitlabCodeHost() {
   const host = {
     name: 'gitlab',
@@ -145,6 +149,7 @@ export function gitlabCodeHost() {
       const made = api('POST', 'projects/:id/releases', { body: { tag_name: tag, name: title, description: notes } });
       return { url: made?._links?.self ?? null };
     },
+    defaultBranch: () => api('GET', 'projects/:id')?.default_branch ?? null,
   };
   return host;
 }

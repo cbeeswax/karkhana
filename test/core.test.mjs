@@ -92,6 +92,7 @@ import {
   benchFailure,
   blankHomes,
   blankRoots,
+  branchName,
   briefFileFor,
   budgetAmount,
   budgetGrant,
@@ -284,6 +285,7 @@ import {
   pathsIn,
   permissionsFromEnv,
   personalData,
+  pickBaseBranch,
   planCallers,
   planJob,
   planReviewAhead,
@@ -2943,7 +2945,7 @@ test('regexLintProblems reports flagged literals, and allowlist entries that are
 test('regex literals in core.mjs and job.mjs avoid two backtracking shapes (lesson L30)', () => {
   const coverage = {
     'factory/lib/core.mjs': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
-    'factory/bin/job.mjs': { floor: 15, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
+    'factory/bin/job.mjs': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
   const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mjs' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
   for (const { path, text } of files) {
@@ -23037,4 +23039,32 @@ test('budget in weighted tokens and agent runs: plan-neutral limits that every C
   assert.match(instanceStop(inst), /^This checkout ran 3 agent runs today, its limit of 2 \(resets 2026-12-15T00:00:00\.000Z\)\./);
   assert.deepEqual(budgetSettings({ budget: { unit: 'euros', runs: { job: 1.5 } } }).problems, [
     'budget.unit is "euros", not tokens or usd; using "tokens".', 'budget.runs.job is 1.5, not a whole number above 0 or null; using null.']);
+});
+
+// ---------------------------------------------------------------- the base branch (#445)
+
+test('branchName: a plain branch name passes unchanged, anything git or a shell could misread is null (#445 AC1)', () => {
+  for (const name of ['main', 'trunk', 'feature/m0-extraction-validation', 'release-1.2_x', 'a'.repeat(255)]) assert.equal(branchName(name), name, name);
+  const tab = String.fromCharCode(9);
+  for (const odd of ['', 'a'.repeat(256), '-x', '.x', '/x', 'x/', 'x.', 'a..b', 'a//b', 'a/.b', 'a.lock', 'a.lock/b', 'HEAD', 'a b', `a${tab}b`, 'dév', 'a:b', null, [null], undefined, 7, {}]) {
+    assert.equal(branchName(odd), null, JSON.stringify(odd));
+  }
+});
+
+test('pickBaseBranch: config, then a plain host answer, then origin/HEAD, the current branch and main, with the set-head note on a mismatch (#445 AC2, AC3)', () => {
+  const note = 'The base branch is trunk, the code host\'s default branch, but origin/HEAD in this checkout points at old. To bring it in step, run: git remote set-head origin trunk';
+  const rows = [
+    [{ configured: 'dev', host: 'trunk', originHead: 'origin/old', current: 'x' }, ['dev', 'config', null]],
+    [{ configured: '', host: 'trunk', originHead: 'origin/old' }, ['trunk', 'host', note]],
+    [{ host: 'trunk', originHead: 'origin/old' }, ['trunk', 'host', note]],
+    [{ host: 'trunk', originHead: 'origin/trunk' }, ['trunk', 'host', null]],
+    [{ host: 'trunk' }, ['trunk', 'host', null]],
+    [{ host: '-x', originHead: 'origin/old', current: 'x' }, ['old', 'origin-head', null]],
+    [{ host: null, originHead: ' origin/old ', current: 'x' }, ['old', 'origin-head', null]],
+    [{ originHead: 'origin/', current: ' feat ' }, ['feat', 'current', null]],
+    [{ originHead: 7, current: '' }, ['main', 'default', null]],
+    [{}, ['main', 'default', null]],
+  ];
+  for (const [facts, [branch, source, n]] of rows) assert.deepEqual(pickBaseBranch(facts), { branch, source, note: n }, JSON.stringify(facts));
+  for (const odd of [null, [null], 'x']) assert.deepEqual(pickBaseBranch(odd), { branch: 'main', source: 'default', note: null }, JSON.stringify(odd));
 });

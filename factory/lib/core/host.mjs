@@ -234,3 +234,47 @@ export function decideGateBase({ baseInHead, dirty, ahead, merge, conflicted, be
   return { next: 'merge' };
 }
 
+
+// ---------------------------------------------------------------- the base branch a job is cut from
+
+const BRANCH_CHARS = /^[A-Za-z0-9._/-]{1,255}$/;
+
+/**
+ * A branch name the code host gave, when it is plain enough to pass to git and print.
+ * Ensures (AC1): returns `value` unchanged when it is a string of 1 to 255 ASCII letters, digits, `.`, `_`, `-` or `/`
+ * that git would accept as a branch (no leading `-`, `.` or `/`, no trailing `/` or `.`, no `..`, `//`, `/.` or `.lock/`,
+ * no trailing `.lock`, not `HEAD`); `null` for anything else. Never throws.
+ */
+export function branchName(value) {
+  if (typeof value !== 'string' || !BRANCH_CHARS.test(value)) return null;
+  if (/^[-./]/.test(value) || /[/.]$/.test(value) || value.endsWith('.lock') || value === 'HEAD') return null;
+  return ['..', '//', '/.', '.lock/'].some((part) => value.includes(part)) ? null : value;
+}
+
+/** A trimmed non-empty string, or null. */
+const filled = (x) => (typeof x === 'string' && x.trim() ? x.trim() : null);
+
+/**
+ * The branch a job is cut from or a release is tagged on, and where it came from.
+ * facts: `{ configured, host, originHead, current }`: the `baseBranch` setting, the code host's default branch, the
+ * output of `git symbolic-ref --short refs/remotes/origin/HEAD` and of `git branch --show-current`, each null when unknown.
+ * Ensures (AC2): returns `{ branch, source, note }` from the first of config, host (only a name `branchName` accepts),
+ * origin-head, current and `main` that applies; a non-plain `facts` gives `main`. Never throws.
+ * Ensures (AC3): `note` names the `git remote set-head` fix when the host's branch is taken and origin/HEAD points elsewhere.
+ */
+export function pickBaseBranch(facts) {
+  const f = isPlain(facts) ? facts : {};
+  if (typeof f.configured === 'string' && f.configured) return { branch: f.configured, source: 'config', note: null };
+  const head = filled(f.originHead)?.replace(/^origin\//, '') || null;
+  const host = branchName(f.host);
+  if (host) {
+    const note = head && head !== host
+      ? `The base branch is ${host}, the code host's default branch, but origin/HEAD in this checkout points at ${head}. To bring it in step, run: git remote set-head origin ${host}`
+      : null;
+    return { branch: host, source: 'host', note };
+  }
+  if (head) return { branch: head, source: 'origin-head', note: null };
+  const current = filled(f.current);
+  if (current) return { branch: current, source: 'current', note: null };
+  return { branch: 'main', source: 'default', note: null };
+}

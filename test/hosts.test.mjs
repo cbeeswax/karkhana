@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
-import { HostError, attempt, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
+import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
 import { azureCodeHost, azureTracker } from '../factory/lib/azure.mjs';
 import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mjs';
 import { jiraTracker } from '../factory/lib/jira.mjs';
@@ -30,7 +30,7 @@ import {
 
 const href = (path) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource', 'assignedToMe'];
-const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease'];
+const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease', 'defaultBranch'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
 
@@ -1034,4 +1034,56 @@ test('publishRelease: GitLab files a release on the tag, and Azure DevOps keeps 
   assert.deepEqual([g.log[0].args.slice(0, 4).join(' '), g.log[0].body], ['api -X POST projects/:id/releases', { tag_name: 'v1.0.0', name: 'v1.0.0', description: 'N' }]);
   const a = withAzure([], (_, host) => host.publishRelease({ tag: 'v1.0.0', title: 'v1.0.0', notes: 'N' }));
   assert.deepEqual([a.value, a.log], [{ url: null }, []]);
+});
+
+// ---------------------------------------------------------------- the base branch (#445)
+
+test('defaultBranch: GitHub, GitLab and Azure DevOps name their default branch, null when they name none, and fail as a HostError (#445 AC4)', () => {
+  const gh = (answer) => inChild('return attempt(() => host.defaultBranch());', { answers: { 'repo view': [answer] } });
+  const named = gh({ out: '{"defaultBranchRef":{"name":"main"}}' });
+  assert.deepEqual(named.value, { ok: true, value: 'main' });
+  assert.deepEqual(named.log.map((c) => c.args), [['repo', 'view', '--json', 'defaultBranchRef']]);
+  assert.deepEqual(gh({ out: '{"defaultBranchRef":null}' }).value, { ok: true, value: null });
+  assert.equal(inChild('return host.defaultBranch();', { answers: { 'repo view': [{ out: 'oops' }] } }).value.threw.name, 'HostError');
+  assert.equal(inChild('return host.defaultBranch();', { answers: { 'repo view': [{ out: '' }] } }).value.threw.name, 'HostError', 'an empty answer is no JSON');
+  assert.deepEqual(gh({ code: 1, stderr: 'HTTP 404' }).value, { ok: false, err: 'HTTP 404' });
+
+  const lab = withGlab([{ out: { default_branch: 'trunk' } }], (_, h) => h.defaultBranch());
+  assert.equal(lab.value, 'trunk');
+  assert.deepEqual(lab.log[0].args.slice(0, 4), ['api', '-X', 'GET', 'projects/:id']);
+  assert.equal(withGlab([{ out: { default_branch: null } }], (_, h) => h.defaultBranch()).value, null);
+  assert.ok(withGlab([{ code: 1 }], (_, h) => h.defaultBranch()).threw instanceof HostError);
+
+  const az = withAzure([{ status: 200, body: { defaultBranch: 'refs/heads/main' } }], (_, h) => h.defaultBranch());
+  assert.equal(az.value, 'main');
+  assert.ok(az.log[0].url.endsWith('/Shop%20App/_apis/git/repositories/shop?api-version=7.1'), az.log[0].url);
+  assert.equal(withAzure([{ status: 200, body: {} }], (_, h) => h.defaultBranch()).value, null);
+  assert.equal(withAzure([{ status: 200, body: { defaultBranch: 'main' } }], (_, h) => h.defaultBranch()).value, null);
+  assert.ok(withAzure([{ status: 404, body: { message: 'TF401019: no such repository' } }], (_, h) => h.defaultBranch()).threw instanceof HostError);
+});
+
+test('baseBranchOf: the setting wins without asking, a failing host is no answer, and the host is asked only when it may be (#445 AC5)', () => {
+  const host = (defaultBranch) => {
+    const calls = [];
+    return { calls, h: { enabled: true, defaultBranch: () => { calls.push('called'); return defaultBranch(); } } };
+  };
+  const set = host(() => 'trunk');
+  assert.deepEqual(baseBranchOf({ baseBranch: 'dev' }, set.h, true), { branch: 'dev', source: 'config', note: null });
+  assert.deepEqual(set.calls, []);
+  // Reads this checkout's own refs, read-only; only the source is pinned, since the branch depends on the checkout.
+  const broken = host(() => { throw new TypeError('adapter bug'); });
+  assert.notEqual(baseBranchOf({}, broken.h, true).source, 'host');
+  assert.deepEqual(broken.calls, ['called']);
+  const quiet = host(() => 'trunk');
+  baseBranchOf({}, quiet.h, false);
+  baseBranchOf({}, { ...quiet.h, enabled: false }, true);
+  assert.deepEqual(quiet.calls, []);
+});
+
+test('the two copies of baseBranch are gone: job.mjs and release.mjs both take baseBranchOf (#445 AC10)', () => {
+  for (const file of ['../factory/bin/job.mjs', '../factory/bin/release.mjs']) {
+    const lines = readFileSync(new URL(file, import.meta.url), 'utf8').split(/\r?\n/);
+    assert.ok(!lines.some((l) => l.startsWith('function baseBranch(')), `${file} declares baseBranch`);
+    assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mjs';$/.test(l)), `${file} imports baseBranchOf`);
+  }
 });

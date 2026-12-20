@@ -87,6 +87,7 @@ export {
   HOST_WATCH_SLICE_MS,
   MERGE_LOCK_MAX_MS,
   SHA,
+  branchName,
   decideBaseCheck,
   decideGateBase,
   decideHeadPin,
@@ -95,6 +96,7 @@ export {
   hostWaitSlice,
   mergeLockHeld,
   notesLockHeld,
+  pickBaseBranch,
   waitingOnChecks,
 } from './core/host.mjs';
 export {

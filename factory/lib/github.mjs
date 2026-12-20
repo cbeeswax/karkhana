@@ -68,7 +68,19 @@ export function githubTracker(cfg) {
   };
 }
 
-/** GitHub pull requests as the factory's code host. `merge` merges only the head it is given (--match-head-commit). */
+/** The default branch `gh repo view` names, or null when it names none; a gh that fails or prints no JSON throws a HostError. */
+function defaultBranch() {
+  const out = run(['repo', 'view', '--json', 'defaultBranchRef'], { timeout: 30_000 });
+  let view;
+  try { view = JSON.parse(out); } catch { throw new HostError('gh repo view printed no JSON'); }
+  return view?.defaultBranchRef?.name ?? null;
+}
+
+/**
+ * GitHub pull requests as the factory's code host. `merge` merges only the head it is given (--match-head-commit).
+ * Ensures (AC4): `defaultBranch()` returns the repository's default branch as gh names it (unchecked), or null, and
+ * throws a HostError when gh fails, times out after 30 seconds or prints no JSON.
+ */
 export function githubCodeHost() {
   return {
     name: 'github',
@@ -92,5 +104,6 @@ export function githubCodeHost() {
     closePull: (number) => { ghTry(['pr', 'close', String(number)]); },
     // A GitHub release on an existing tag; returns its url.
     publishRelease: ({ tag, title, notes }) => ({ url: lastLine(run(['release', 'create', tag, '--verify-tag', '--title', title, '--notes-file', '-'], { input: notes })) }),
+    defaultBranch,
   };
 }

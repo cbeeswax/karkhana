@@ -5,6 +5,7 @@ Everything is in `factory/factory.config.json`.
 | Setting | Default | Meaning |
 |---|---|---|
 | `label` | `factory` | Issues with this label are picked up. |
+| `baseBranch` | `null` | The branch jobs are cut from and releases are tagged on. `null` asks the code host for its default branch, for a job from a ticket and for a release cut, then falls back to `origin/HEAD`, the current branch and `main`. When the host and `origin/HEAD` disagree, `create` and `release.mjs cut` print the `git remote set-head origin <branch>` command that brings the checkout in step. A local job is cut from `origin/HEAD` or the current branch, as before. |
 | `concurrency` | `3` | Jobs running at once. Jobs waiting on a human do not count. |
 | `maxRounds` | `3` | Review rounds before a job is handed to a human, or sooner, when a round repeats the round before it (a review finding marked `Repeats: yes`, or an unchanged reviewed commit). Rounds opened by a base conflict at merge do not count; `maxBaseRounds` caps those. |
 | `maxBaseRounds` | `3` | Rounds opened because the base branch moved and conflicts at merge, before the next such conflict goes to a human. `0` sends every one to a human. |

@@ -158,7 +158,11 @@ export function azureTracker(cfg, env = process.env) {
 /** Waits `ms` without a busy loop, so the adapter can poll synchronously. */
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Azure Repos pull requests as the factory's code host. `merge` completes only at the head it is given. */
+/**
+ * Azure Repos pull requests as the factory's code host. `merge` completes only at the head it is given.
+ * Ensures (AC4): `defaultBranch()` returns the repository's `defaultBranch` without its `refs/heads/` (unchecked), or
+ * null when the field is missing or is not under `refs/heads/`, and throws a HostError when the request fails.
+ */
 export function azureCodeHost(cfg, env = process.env) {
   const { azure, org, project, enabled, call, quiet } = connect(cfg, env);
   const repo = encodeURIComponent(azure.repository);
@@ -205,6 +209,10 @@ export function azureCodeHost(cfg, env = process.env) {
     closePull: (number) => { quiet(() => call('PATCH', pullPath(number), { status: 'abandoned' })); },
     // Azure Repos has no releases: the annotated tag, which carries the notes, is the release.
     publishRelease: () => ({ url: null }),
+    defaultBranch: () => {
+      const ref = call('GET', `/${project}/_apis/git/repositories/${repo}?${V}`)?.defaultBranch;
+      return typeof ref === 'string' && ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
+    },
   };
   return host;
 }

@@ -52,7 +52,7 @@ import {
   loadConfig,
   sh,
 } from '../lib/env.mjs';
-import { attempt, openCodeHost, openTracker } from '../lib/hosts.mjs';
+import { attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const say = (msg) => console.log(msg);
 const fail = (msg) => { console.error(`ERROR: ${msg}`); process.exit(1); };
@@ -62,14 +62,6 @@ const problems = [...hostChoice(cfg).problems, ...releaseConfigProblems(cfg), ..
 if (problems.length) fail(problems.join(' '));
 const prefix = cfg.release?.tagPrefix ?? 'v';
 const hasOrigin = gitTry(['remote', 'get-url', 'origin']).ok;
-
-/** The base branch, as job.mjs finds it: baseBranch, else origin's HEAD, else the current branch. */
-function baseBranch() {
-  if (cfg.baseBranch) return cfg.baseBranch;
-  const head = gitTry(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  if (head.ok) return head.out.replace(/^origin\//, '');
-  return git(['branch', '--show-current']) || 'main';
-}
 
 /** Every release tag with its message, origin's fetched first when there is one: `[{ tag, message }]`. */
 function releaseTags() {
@@ -91,7 +83,9 @@ async function cut(flags) {
   const notes = releaseNotes({ tag, date: new Date().toISOString().slice(0, 10), jobs });
   if (flags['dry-run']) return say(`Would release ${tag} with ${jobs.length} job(s):\n\n${notes}`);
 
-  const base = baseBranch();
+  const pick = baseBranchOf(cfg, openCodeHost(cfg), hasOrigin);
+  if (pick.note) say(pick.note);
+  const base = pick.branch;
   if (hasOrigin && !gitTry(['fetch', '--quiet', 'origin', base]).ok) fail(`Could not fetch ${base} from origin, so the release would not include what the host merged.`);
   const target = hasOrigin ? `origin/${base}` : base;
   const dir = join(ROOT, '.factory', 'releases');

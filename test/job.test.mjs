@@ -1087,6 +1087,7 @@ test('gate: a dirty worktree, or a branch with nothing built, is never merged in
 // The host, played by a Node script job.mjs runs in place of gh (FACTORY_GH): it logs every call and stdin body,
 // answers `pr view` from a state file over the bare origin's branch tip, and merges, queues or refuses as the state says.
 // `issue view` answers issue 7 unless `issue` overrides its fields; `issue create` files issues numbered from 101, and refuses once `create.failAfter` of them were filed; `issue edit` fails with `edit.code`.
+// `repo view` names `defaultBranch` as the default branch when the state has that key, and prints nothing otherwise.
 function hostStub() {
   const fs = require('fs');
   const { FACTORY_GH_STATE: file, FACTORY_GH_ORIGIN: origin } = process.env;
@@ -1098,6 +1099,7 @@ function hostStub() {
   const call = args.slice(0, 2).join(' ');
   if (call === 'issue view') console.log(JSON.stringify({ number: 7, title: 'Add a', body: '', url: 'https://example.invalid/o/r/issues/7', ...st.issue }));
   if (call === 'issue list') console.log(JSON.stringify(st.issues ?? []));
+  if (call === 'repo view' && Object.hasOwn(st, 'defaultBranch')) console.log(JSON.stringify({ defaultBranchRef: { name: st.defaultBranch } }));
   if (call === 'issue create') {
     const created = st.created ?? 100;
     if (st.create?.failAfter !== undefined && created - 100 >= st.create.failAfter) { process.stderr.write('refused'); process.exit(1); }
@@ -1182,7 +1184,7 @@ const assertNoRoots = (text, roots) => {
 const loggedBody = (log, call) => {
   const from = log.indexOf(`\n${call}`) + 1;
   assert.ok(from > 0, `${call} was not logged`);
-  const next = log.slice(from).search(/\n(?:pr|issue|label) [a-z]+ /);
+  const next = log.slice(from).search(/\n(?:pr|issue|label|repo) [a-z]+ /);
   return next < 0 ? log.slice(from) : log.slice(from, from + next);
 };
 
@@ -10030,8 +10032,86 @@ test('release: with a host the tag is pushed and the release published on it, li
     assert.match(out.out, /The tag is pushed\./);
     assert.equal(r.g('ls-remote', '--tags', h.origin, 'v1.0.0').split('\t')[1]?.trim(), 'refs/tags/v1.0.0');
     const sent = h.log().slice(before);
-    assert.ok(sent.startsWith('release create v1.0.0 --verify-tag --title v1.0.0 --notes-file -\n'), sent);
+    assert.ok(sent.startsWith('repo view --json defaultBranchRef\nrelease create v1.0.0 --verify-tag --title v1.0.0 --notes-file -\n'), sent);
     assert.ok(sent.includes(`- Add a (#7): [pull request](https://example.invalid/o/r/pull/7), job \`${id}\``), sent);
+  } finally { r.cleanup(); }
+});
+
+// The base branch after the remote's default moved (#445): origin holds `trunk` and `old` beside `main`, and the
+// checkout's origin/HEAD still points at `old`, as a clone made before the move would.
+function staleOriginHead(r, h, state) {
+  r.g('push', '-q', 'origin', 'main:trunk');
+  r.g('push', '-q', 'origin', 'main:old');
+  r.g('fetch', '-q', 'origin');
+  r.g('remote', 'set-head', 'origin', 'old');
+  h.host(state);
+}
+const MISMATCH_NOTE = (host, head) => `The base branch is ${host}, the code host's default branch, but origin/HEAD in this checkout points at ${head}. To bring it in step, run: git remote set-head origin ${host}`;
+
+test('base branch: a job from a ticket is cut from the host\'s default branch when origin/HEAD is stale, and says how to fix it (#445 AC6)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    staleOriginHead(r, h, { defaultBranch: 'trunk' });
+    const { id, out } = createJob(r, '7', '--no-setup');
+    assert.deepEqual([r.state(id).base, r.state(id).baseRef], ['trunk', 'origin/trunk']);
+    const lines = out.split(/\r?\n/);
+    assert.match(lines[0], /^Created job \S+ on branch factory\/\S+\.$/);
+    assert.equal(lines[1], MISMATCH_NOTE('trunk', 'old'));
+    assert.ok(h.log().split('\n').includes('repo view --json defaultBranchRef'), h.log());
+  } finally { r.cleanup(); }
+});
+
+test('base branch: a host with no answer, a refused name or a branch origin lacks falls back to origin/HEAD without a word (#445 AC7)', () => {
+  for (const state of [{}, { defaultBranch: '-x' }, { defaultBranch: 'gone' }, { defaultBranch: 'old' }]) {
+    const r = makeRepo();
+    const h = makeHost(r);
+    try {
+      staleOriginHead(r, h, state);
+      const { id, out } = createJob(r, '7', '--no-setup');
+      assert.deepEqual([r.state(id).base, r.state(id).baseRef], ['old', 'origin/old'], JSON.stringify(state));
+      assert.ok(!out.split(/\r?\n/).some((l) => l.startsWith('The base branch is')), out);
+    } finally { r.cleanup(); }
+  }
+});
+
+test('base branch: the setting and a local job never ask the host (#445 AC8)', () => {
+  const configured = makeRepo({ baseBranch: 'main' });
+  const h1 = makeHost(configured);
+  try {
+    staleOriginHead(configured, h1, { defaultBranch: 'trunk' });
+    const { id } = createJob(configured, '7', '--no-setup');
+    assert.equal(configured.state(id).base, 'main');
+    assert.ok(!h1.log().includes('repo view'), h1.log());
+  } finally { configured.cleanup(); }
+  const local = makeRepo();
+  const h2 = makeHost(local);
+  try {
+    h2.host({ defaultBranch: 'trunk' });
+    const { id } = createJob(local, '--title', 'Local', '--no-setup');
+    assert.equal(local.state(id).base, 'main');
+    assert.ok(!h2.log().includes('repo view'), h2.log());
+  } finally { local.cleanup(); }
+});
+
+test('base branch: a release cut tags the host\'s default branch and says so when origin/HEAD is stale (#445 AC9)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    const { id } = createJob(r, '7', '--no-setup');
+    mergeJob(r, id, 'a.txt');
+    r.g('push', '-q', 'origin', 'main');
+    r.g('push', '-q', 'origin', 'main:old');
+    r.g('fetch', '-q', 'origin');
+    r.g('remote', 'set-head', 'origin', 'old');
+    h.host({ defaultBranch: 'main' });
+    const out = release(r, 'cut', '--bump', 'major');
+    assert.equal(out.code, 0, out.out);
+    const lines = out.out.split(/\r?\n/);
+    const at = lines.findIndex((l) => /^Released v1\.0\.0 at \w+ \(main\) with 1 job\(s\)/.test(l));
+    assert.ok(at > 0, out.out);
+    assert.equal(lines[at - 1], MISMATCH_NOTE('main', 'old'));
+    assert.equal(r.g('rev-parse', 'v1.0.0^{commit}').trim(), r.g('rev-parse', 'origin/main').trim());
   } finally { r.cleanup(); }
 });
 
