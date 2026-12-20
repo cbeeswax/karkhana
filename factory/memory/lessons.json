@@ -34,11 +34,12 @@
       "220-e9-10-let-agents-run-the-real-mermaid-pa",
       "150-e8-3-explain-overspending-say-why-a-job",
       "113-e2-6-gardener-job-propose-deleting-dead",
-      "158-e8-11-agent-eval-set-replay-past-jobs-to"
+      "158-e8-11-agent-eval-set-replay-past-jobs-to",
+      "120-e4-1-headless-runner-drive-the-pipeline"
     ],
-    "seen": 7,
+    "seen": 8,
     "createdAt": "2026-12-03T05:22:29.125Z",
-    "updatedAt": "2026-12-13T09:56:34.783Z",
+    "updatedAt": "2026-12-20T04:45:20.767Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -49,7 +50,7 @@
       "landedAt": "2026-12-14T15:04:04.422Z",
       "since": "2026-12-10T09:57:13.434Z"
     },
-    "seenAt": "2026-12-13T09:56:34.783Z"
+    "seenAt": "2026-12-20T04:45:20.767Z"
   },
   {
     "id": "L4",
@@ -695,11 +696,13 @@
       "293-tracker-split-never-files-a-ticket-keyed",
       "218-e9-8-promote-l26-blank-local-roots-at-ev",
       "217-e9-7-promote-l43-give-the-builder-the-ga",
-      "110-e2-3-track-code-growth-per-job-and-over"
+      "110-e2-3-track-code-growth-per-job-and-over",
+      "390-test-suite-slowed-from-2-5-to-18-25-minu",
+      "446-function-contracts-builder-writes-requir"
     ],
-    "seen": 33,
+    "seen": 35,
     "createdAt": "2026-12-06T23:40:09.792Z",
-    "updatedAt": "2026-12-12T17:37:12.588Z",
+    "updatedAt": "2026-12-20T04:45:18.657Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -710,7 +713,7 @@
       "landedAt": "2026-12-09T21:54:22.651Z",
       "since": "2026-12-08T18:35:40.155Z"
     },
-    "seenAt": "2026-12-12T17:37:12.588Z"
+    "seenAt": "2026-12-20T04:45:18.657Z"
   },
   {
     "id": "L40",
@@ -1037,11 +1040,16 @@
       "129-e5-1-tracker-and-code-host-interfaces-wi",
       "117-e3-3-stack-presets-with-detection-rails",
       "370-stack-preset-for-net-with-project-file-d",
-      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2",
+      "390-test-suite-slowed-from-2-5-to-18-25-minu",
+      "120-e4-1-headless-runner-drive-the-pipeline",
+      "390-test-suite-slowed-from-2-5-to-18-25-minu-r2",
+      "385-backlog-planner-rank-open-epics-and-feat",
+      "446-function-contracts-builder-writes-requir"
     ],
-    "seen": 38,
+    "seen": 43,
     "createdAt": "2026-12-07T13:10:26.668Z",
-    "updatedAt": "2026-12-13T09:56:55.254Z",
+    "updatedAt": "2026-12-20T04:45:20.345Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -1052,7 +1060,7 @@
       "landedAt": "2026-12-11T02:30:09.785Z",
       "since": "2026-12-08T18:35:39.908Z"
     },
-    "seenAt": "2026-12-13T09:56:55.254Z"
+    "seenAt": "2026-12-20T04:45:20.345Z"
   },
   {
     "id": "L52",
@@ -1434,12 +1442,25 @@
     ],
     "jobs": [
       "184-check-mermaid-diagrams-and-relative-link",
-      "103-e1-1-publish-each-job-s-record-where-the"
+      "103-e1-1-publish-each-job-s-record-where-the",
+      "390-test-suite-slowed-from-2-5-to-18-25-minu",
+      "390-test-suite-slowed-from-2-5-to-18-25-minu-r2",
+      "446-function-contracts-builder-writes-requir"
     ],
-    "seen": 2,
+    "seen": 5,
     "createdAt": "2026-12-07T21:44:19.359Z",
-    "updatedAt": "2026-12-11T19:53:26.210Z",
-    "seenAt": "2026-12-11T19:53:26.210Z"
+    "updatedAt": "2026-12-20T04:45:33.952Z",
+    "seenAt": "2026-12-20T04:45:33.952Z",
+    "promotion": {
+      "state": "waiting",
+      "kind": "spec-done",
+      "draft": "spec-done refuses a spec that states how an outside tool behaves (node and its test reporters, Worker env, eslint directives, git, mermaid, a CLI) in an Assumption, criterion or Decisions row without a matching row in a '## Tool probes' table giving the exact command run and its quoted output. Add the rule tool-claim-unrun to missingSpecPins in factory/lib/core/spec-checks.mjs, keyed on the tool names in probes.tools, with factory-spec.md documenting the table.",
+      "issue": 449,
+      "filedAt": "2026-12-20T04:45:55.282Z",
+      "check": null,
+      "landedAt": null,
+      "since": "2026-12-20T04:45:31.589Z"
+    }
   },
   {
     "id": "L69",
@@ -1851,13 +1872,15 @@
       "319-build-a-hash-stamped-repo-atlas-with-a-j",
       "320-store-research-notes-with-source-date-an",
       "103-e1-1-publish-each-job-s-record-where-the",
-      "109-e2-2-gate-check-a-bug-fix-s-regression-t"
+      "109-e2-2-gate-check-a-bug-fix-s-regression-t",
+      "120-e4-1-headless-runner-drive-the-pipeline",
+      "385-backlog-planner-rank-open-epics-and-feat"
     ],
-    "seen": 5,
+    "seen": 7,
     "createdAt": "2026-12-08T16:01:44.236Z",
-    "updatedAt": "2026-12-12T17:37:03.164Z",
+    "updatedAt": "2026-12-20T04:45:19.224Z",
     "restoredAt": "2026-12-11T19:53:48.472Z",
-    "seenAt": "2026-12-12T17:37:03.164Z",
+    "seenAt": "2026-12-20T04:45:19.224Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -1894,13 +1917,15 @@
       "158-e8-11-agent-eval-set-replay-past-jobs-to",
       "369-stack-preset-for-django",
       "370-stack-preset-for-net-with-project-file-d",
-      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2",
+      "120-e4-1-headless-runner-drive-the-pipeline",
+      "385-backlog-planner-rank-open-epics-and-feat"
     ],
-    "seen": 13,
+    "seen": 15,
     "createdAt": "2026-12-08T16:01:44.371Z",
-    "updatedAt": "2026-12-13T09:56:51.967Z",
+    "updatedAt": "2026-12-20T04:45:18.923Z",
     "restoredAt": "2026-12-11T19:53:57.797Z",
-    "seenAt": "2026-12-13T09:56:51.967Z",
+    "seenAt": "2026-12-20T04:45:18.923Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -2406,12 +2431,13 @@
       "319-build-a-hash-stamped-repo-atlas-with-a-j",
       "324-give-agents-fresh-research-notes-and-hav",
       "110-e2-3-track-code-growth-per-job-and-over",
-      "117-e3-3-stack-presets-with-detection-rails"
+      "117-e3-3-stack-presets-with-detection-rails",
+      "446-function-contracts-builder-writes-requir"
     ],
-    "seen": 7,
+    "seen": 8,
     "createdAt": "2026-12-09T08:08:39.370Z",
-    "updatedAt": "2026-12-14T15:25:56.939Z",
-    "seenAt": "2026-12-13T09:56:38.046Z",
+    "updatedAt": "2026-12-20T04:45:20.623Z",
+    "seenAt": "2026-12-20T04:45:20.623Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -2612,11 +2638,12 @@
       "129-e5-1-tracker-and-code-host-interfaces-wi",
       "117-e3-3-stack-presets-with-detection-rails",
       "370-stack-preset-for-net-with-project-file-d",
-      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2",
+      "120-e4-1-headless-runner-drive-the-pipeline"
     ],
-    "seen": 21,
+    "seen": 22,
     "createdAt": "2026-12-10T09:56:35.061Z",
-    "updatedAt": "2026-12-13T09:56:54.438Z",
+    "updatedAt": "2026-12-20T04:45:31.446Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
@@ -2627,7 +2654,7 @@
       "landedAt": "2026-12-14T15:45:44.226Z",
       "since": "2026-12-10T19:58:54.626Z"
     },
-    "seenAt": "2026-12-13T09:56:54.438Z"
+    "seenAt": "2026-12-20T04:45:31.446Z"
   },
   {
     "id": "L117",
@@ -2652,11 +2679,12 @@
       "104-e1-2-record-the-identity-of-every-agent",
       "112-e2-5-recurring-bugs-link-a-new-bug-to-ea",
       "361-eval-set-add-a-clean-spec-check-case",
-      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2",
+      "446-function-contracts-builder-writes-requir"
     ],
-    "seen": 15,
+    "seen": 16,
     "createdAt": "2026-12-10T19:58:14.037Z",
-    "updatedAt": "2026-12-13T09:56:56.901Z",
+    "updatedAt": "2026-12-20T04:45:20.479Z",
     "promotion": {
       "state": "landed",
       "kind": "gate-check",
@@ -2667,7 +2695,7 @@
       "landedAt": "2026-12-14T15:04:04.301Z",
       "since": "2026-12-10T19:58:24.014Z"
     },
-    "seenAt": "2026-12-13T09:56:56.901Z"
+    "seenAt": "2026-12-20T04:45:20.479Z"
   },
   {
     "id": "L118",
@@ -2731,12 +2759,14 @@
       "368-bench-seam-for-stack-presets-with-rails",
       "369-stack-preset-for-django",
       "370-stack-preset-for-net-with-project-file-d",
-      "159-e8-12-choose-the-cheapest-model-that-kee-r2"
+      "159-e8-12-choose-the-cheapest-model-that-kee-r2",
+      "120-e4-1-headless-runner-drive-the-pipeline",
+      "385-backlog-planner-rank-open-epics-and-feat"
     ],
-    "seen": 19,
+    "seen": 21,
     "createdAt": "2026-12-11T01:46:28.489Z",
-    "updatedAt": "2026-12-13T09:56:53.606Z",
-    "seenAt": "2026-12-13T09:56:53.606Z",
+    "updatedAt": "2026-12-20T04:45:19.528Z",
+    "seenAt": "2026-12-20T04:45:19.528Z",
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
