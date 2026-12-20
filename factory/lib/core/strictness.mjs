@@ -1,0 +1,304 @@
+// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Strict compiler settings: the gate check that a TypeScript, C# or Python change is compiled or type-checked with the
+// safety checks on (null tracking, overflow, unchecked indexes, warnings as errors), and that a configured check runs
+// that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
+// know is unverified, never assumed strict.
+import { LINE_BREAKERS } from './base.mjs';
+import { DEFAULT_CONFIG } from './config.mjs';
+import { parseDiff } from './gate.mjs';
+import { isPlain, matchesAny } from './paths.mjs';
+import { stringList } from './spec-checks.mjs';
+
+const MODES = ['off', 'flag', 'block'];
+const TS_FILE = /\.(?:ts|tsx|mts|cts)$/;
+const DECLARATION_FILE = /\.d\.[mc]?ts$/;
+const PY_CONFIGS = ['pyproject.toml', 'mypy.ini', '.mypy.ini', 'setup.cfg', 'pyrightconfig.json'];
+// The options each language needs on, in the order a finding names them.
+const TS_OPTIONS = ['strict', 'noUncheckedIndexedAccess', 'noImplicitReturns', 'noFallthroughCasesInSwitch'];
+// The checks `strict` turns on; setting one of them to false after it turns the most important part back off.
+const TS_STRICT_FAMILY = ['strictNullChecks', 'noImplicitAny', 'strictFunctionTypes', 'strictBindCallApply', 'strictPropertyInitialization', 'noImplicitThis', 'useUnknownInCatchVariables', 'alwaysStrict', 'strictBuiltinIteratorReturn'];
+const CS_PROPERTIES = [['Nullable', 'enable'], ['CheckForOverflowUnderflow', 'true'], ['TreatWarningsAsErrors', 'true']];
+// A check command that runs each language's checker. A `build` script is not enough for TypeScript: many bundlers skip types.
+const CHECKERS = {
+  typescript: /(?<![\w-])(?:tsc|vue-tsc|tsgo|typecheck|type-check|check-types)(?![\w-])/,
+  csharp: /(?<![\w-])(?:dotnet\s+(?:build|test|msbuild)|msbuild)(?![\w-])/i,
+  python: /(?<![\w-])(?:mypy|pyright|basedpyright)(?![\w-])/,
+};
+const NAMES = { typescript: 'TypeScript', csharp: 'C#', python: 'Python' };
+const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright' };
+
+/**
+ * The project's strict-compiler mode.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns cfg.strictCompiler when it is exactly 'off', 'flag' or 'block', and 'block' otherwise, so a typo never
+ *   turns the check off.
+ */
+export function strictCompilerMode(cfg) {
+  const value = isPlain(cfg) ? cfg.strictCompiler : undefined;
+  return MODES.includes(value) ? value : 'block';
+}
+
+/**
+ * What is wrong with the `strictCompiler` key, for job.mjs's start-up check.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns [] for a missing key or one of the three modes, else one problem naming the value as JSON on one line.
+ */
+export function strictCompilerConfigProblems(cfg) {
+  const value = isPlain(cfg) ? cfg.strictCompiler : undefined;
+  if (value === undefined || MODES.includes(value)) return [];
+  return [`strictCompiler must be one of: ${MODES.join(', ')} (it is ${JSON.stringify(value).replace(LINE_BREAKERS, ' ')}).`];
+}
+
+const configOf = (cfg) => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
+const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+/** The directories from `dir` up to the root, nearest first; the root is ''. */
+function ancestors(dir) {
+  const out = [dir];
+  while (dir) {
+    dir = dirOf(dir);
+    out.push(dir);
+  }
+  return out;
+}
+const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+
+/** The language of a source path, or null. */
+function languageOf(path) {
+  if (TS_FILE.test(path) && !DECLARATION_FILE.test(path)) return 'typescript';
+  if (path.endsWith('.cs')) return 'csharp';
+  if (path.endsWith('.py') || path.endsWith('.pyi')) return 'python';
+  return null;
+}
+
+/** The changed source paths the check judges, by language: files with an added line that no generated or ignored glob takes. */
+function changedSources(diff, cfg) {
+  const slop = isPlain(cfg.slop) ? cfg.slop : {};
+  const excluded = [...stringList(slop.generated), ...stringList(slop.ignorePaths)];
+  const byLanguage = { typescript: [], csharp: [], python: [] };
+  for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
+    const lang = languageOf(file.path);
+    if (!lang || file.path.startsWith('"') || !file.added.length || matchesAny(file.path, excluded)) continue;
+    if (!byLanguage[lang].includes(file.path)) byLanguage[lang].push(file.path);
+  }
+  return byLanguage;
+}
+
+/**
+ * The settings files the check reads for a diff, sorted.
+ * Requires: nothing; any JSON value is read (tracked as a list of repository paths, others ignored).
+ * Ensures: every tracked tsconfig*.json when a TypeScript source changed; every tracked .csproj and Directory.Build.props
+ *   in a changed C# file's directory or above; every tracked Python checker config there for a changed Python file.
+ *   [] when the mode is off.
+ */
+export function strictSettingsPaths(diff, tracked, cfg) {
+  const config = configOf(cfg);
+  if (strictCompilerMode(config) === 'off') return [];
+  const files = stringList(tracked);
+  const changed = changedSources(diff, config);
+  const want = new Set();
+  if (changed.typescript.length) for (const p of files) if (/^tsconfig.*\.json$/.test(baseOf(p))) want.add(p);
+  const above = (paths, pick) => {
+    for (const src of paths) for (const dir of ancestors(dirOf(src))) for (const p of files) if (dirOf(p) === dir && pick(baseOf(p))) want.add(p);
+  };
+  above(changed.csharp, (b) => b.endsWith('.csproj') || b === 'Directory.Build.props');
+  above(changed.python, (b) => PY_CONFIGS.includes(b));
+  return [...want].sort();
+}
+
+/** JSON with comments and trailing commas (tsconfig's dialect) as a value, or undefined when it still does not parse. */
+function parseJsonc(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      out += '\n';
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else out += c;
+  }
+  try {
+    return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolves a tsconfig's extends to a tracked path, or null when it names a package or a file the repository does not hold. */
+function extendsPath(from, target, has) {
+  if (typeof target !== 'string' || !target.startsWith('.')) return null;
+  const parts = [];
+  for (const piece of `${dirOf(from)}/${target}`.split('/')) {
+    if (piece === '..') parts.pop();
+    else if (piece && piece !== '.') parts.push(piece);
+  }
+  const path = parts.join('/');
+  if (has(path)) return path;
+  return has(`${path}.json`) ? `${path}.json` : null;
+}
+
+/**
+ * A tsconfig's options after its relative extends chain: `{ options, unread }`, unread naming an extends target the
+ * check could not read (a package, a missing file or one that does not parse), whose options it then does not know.
+ */
+function tsOptions(path, files, seen = new Set()) {
+  const has = (p) => typeof files[p] === 'string';
+  if (seen.has(path) || seen.size > 8) return { options: {}, unread: path };
+  seen.add(path);
+  const json = parseJsonc(files[path]);
+  if (!isPlain(json)) return { options: {}, unread: path };
+  const own = isPlain(json.compilerOptions) ? json.compilerOptions : {};
+  const targets = Array.isArray(json.extends) ? json.extends : json.extends === undefined ? [] : [json.extends];
+  let options = {};
+  let unread = null;
+  for (const t of targets) {
+    const p = extendsPath(path, t, has);
+    if (!p) {
+      unread ??= String(t);
+      continue;
+    }
+    const parent = tsOptions(p, files, seen);
+    options = { ...options, ...parent.options };
+    unread ??= parent.unread;
+  }
+  return { options: { ...options, ...own }, unread };
+}
+
+/** The nearest tsconfig.json at or above a source's directory, or null. */
+const nearest = (src, has, name) => ancestors(dirOf(src)).map((d) => join(d, name)).find(has) ?? null;
+
+/** The value an MSBuild property last takes across texts read outer to inner, or null when none sets it. */
+function msbuildValue(texts, name) {
+  let value = null;
+  const tag = new RegExp(`<${name}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*</${name}>`, 'gi');
+  for (const t of texts) for (const m of t.matchAll(tag)) value = m[1].toLowerCase();
+  return value;
+}
+
+/** The sections of an INI or TOML text: section name to its `key = value` pairs, keys and values trimmed, quotes dropped. */
+function sections(text) {
+  const out = {};
+  let current = '';
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\s[#;].*$/, '').trim();
+    const head = line.match(/^\[([^\]]+)\]$/);
+    if (head) {
+      current = head[1].trim();
+      out[current] ??= {};
+      continue;
+    }
+    const eq = line.indexOf('=');
+    if (eq > 0 && current) out[current][line.slice(0, eq).trim()] = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+  }
+  return out;
+}
+
+/** 'strict', 'lax' or 'none' for one Python checker config file. */
+function pythonStrictness(path, text) {
+  const truthy = (v) => /^(?:true|1|yes|on)$/i.test(v ?? '');
+  if (baseOf(path) === 'pyrightconfig.json') {
+    const json = parseJsonc(text);
+    return isPlain(json) ? (json.typeCheckingMode === 'strict' ? 'strict' : 'lax') : 'none';
+  }
+  const s = sections(text);
+  const mypy = s['tool.mypy'] ?? s.mypy;
+  const pyright = s['tool.pyright'] ?? s['tool.basedpyright'];
+  if (truthy(mypy?.strict) || pyright?.typeCheckingMode === 'strict') return 'strict';
+  return mypy || pyright ? 'lax' : 'none';
+}
+
+const finding = (rule, file, detail, blocking) => ({ kind: 'strict', rule, file, line: 1, detail, severity: blocking ? 'block' : 'warn', blocking });
+
+/**
+ * The strict-compiler gate check. Pure.
+ * Requires: nothing; any JSON value is read. input.diff is the branch's unified diff, input.files maps a settings path
+ *   (strictSettingsPaths) to its text at the gated commit, input.checks lists the gate's checks as { name, cmd },
+ *   input.cfg is read as strictSettingsPaths reads it.
+ * Ensures: returns { mode, findings, languages }; with mode off, no finding. For each language a changed source uses:
+ *   strict-settings-missing when no settings file governs a changed file, strict-settings-off naming each safety option
+ *   that is not on, strict-checker-not-run when no check command runs that language's checker. A setting the check
+ *   cannot read (a package it extends, a file that does not parse) is strict-settings-unverified, a warning only.
+ *   Findings block under block and are warnings under flag; they come by language (TypeScript, C#, Python), then by path.
+ */
+export function strictnessFindings(input) {
+  const fields = isPlain(input) ? input : {};
+  const cfg = configOf(fields.cfg);
+  const mode = strictCompilerMode(cfg);
+  if (mode === 'off') return { mode, findings: [], languages: [] };
+  const blocking = mode === 'block';
+  const files = {};
+  if (isPlain(fields.files)) for (const [p, t] of Object.entries(fields.files)) if (typeof t === 'string') files[p] = t;
+  const has = (p) => Object.hasOwn(files, p);
+  const commands = (Array.isArray(fields.checks) ? fields.checks : []).filter(isPlain).map((c) => [c.cmd, c.command].find((x) => typeof x === 'string') ?? '');
+  const changed = changedSources(fields.diff, cfg);
+  const findings = [];
+  const languages = Object.keys(changed).filter((l) => changed[l].length);
+  const add = (rule, file, detail, block = blocking) => {
+    if (!findings.some((f) => f.rule === rule && f.file === file)) findings.push(finding(rule, file, detail, block));
+  };
+
+  for (const src of changed.typescript) {
+    const config = nearest(src, has, 'tsconfig.json');
+    if (!config) {
+      add('strict-settings-missing', src, 'no tsconfig.json at or above this TypeScript file, so it compiles with strict checks off');
+      continue;
+    }
+    const { options, unread } = tsOptions(config, files);
+    const off = [...TS_OPTIONS.filter((o) => options[o] !== true), ...TS_STRICT_FAMILY.filter((o) => options[o] === false)];
+    if (off.length && unread) add('strict-settings-unverified', config, `extends ${unread}, which the gate cannot read; it does not set ${off.join(', ')} itself`, false);
+    else if (off.length) add('strict-settings-off', config, `compilerOptions must set ${off.map((o) => `"${o}": true`).join(', ')}`);
+  }
+
+  for (const src of changed.csharp) {
+    const dirs = ancestors(dirOf(src));
+    const projectDir = dirs.find((d) => Object.keys(files).some((p) => dirOf(p) === d && p.endsWith('.csproj')));
+    if (projectDir === undefined) {
+      add('strict-settings-missing', src, 'no .csproj at or above this C# file');
+      continue;
+    }
+    const projects = Object.keys(files).filter((p) => dirOf(p) === projectDir && p.endsWith('.csproj')).sort();
+    // Directory.Build.props applies outer to inner, then the project file itself.
+    const props = ancestors(projectDir).reverse().map((d) => join(d, 'Directory.Build.props')).filter(has);
+    for (const project of projects) {
+      const texts = [...props, project].map((p) => files[p]);
+      const off = CS_PROPERTIES.filter(([name, on]) => msbuildValue(texts, name) !== on);
+      if (off.length) add('strict-settings-off', project, `set ${off.map(([n, v]) => `<${n}>${v}</${n}>`).join(', ')} in the project or a Directory.Build.props`);
+    }
+  }
+
+  for (const src of changed.python) {
+    const configs = ancestors(dirOf(src)).flatMap((d) => PY_CONFIGS.map((n) => join(d, n))).filter(has);
+    const states = configs.map((p) => pythonStrictness(p, files[p]));
+    if (states.includes('strict')) continue;
+    const lax = configs.find((_, i) => states[i] === 'lax');
+    if (lax) add('strict-settings-off', lax, 'turn on strict = true under [mypy] or [tool.mypy], or typeCheckingMode = "strict" for pyright');
+    else add('strict-settings-missing', src, 'no mypy or pyright configuration at or above this Python file');
+  }
+
+  for (const lang of languages) {
+    if (!commands.some((c) => CHECKERS[lang].test(c))) add('strict-checker-not-run', `checks (${NAMES[lang]})`, `no configured check runs the ${NAMES[lang]} checker (${CHECKER_NAMES[lang]})`);
+  }
+  return { mode, findings, languages };
+}
+
+/**
+ * The gate file's "## Compiler strictness" section.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns '' unless result.mode is flag or block and result.languages names a language; every line is one line.
+ */
+export function renderStrictness(result) {
+  if (!isPlain(result) || (result.mode !== 'flag' && result.mode !== 'block')) return '';
+  const languages = stringList(result.languages).filter((l) => Object.hasOwn(NAMES, l));
+  if (!languages.length) return '';
+  const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
+  const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
+    .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}: ${f.detail}`));
+  return ['## Compiler strictness', '', `Mode \`${result.mode}\`, for the ${languages.map((l) => NAMES[l]).join(', ')} files this diff changes.`, '', rows.length ? rows.join('\n') : 'Strict settings are on, and a check runs the checker.'].join('\n');
+}

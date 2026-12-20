@@ -166,7 +166,7 @@ function contractLines(mode) {
   if (mode === 'off') return [];
   const all = mode === 'all' ? ' Under `all`, also write and check contract blocks on functions that are not exported but have real logic (money, dates, limits, state changes, parsing); the gate checks exported ones only.' : '';
   return ['## Function contracts', '',
-    `This project's \`contracts\` setting is \`${mode}\`. Load the \`function-contracts\` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a \`/** */\` doc block holding a \`Requires:\` or \`Ensures:\` line, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
+    `This project's \`contracts\` setting is \`${mode}\`. Load the \`function-contracts\` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a \`/** */\` doc block holding a \`Requires:\` or \`Ensures:\` line, a function with parameters and no \`Requires:\` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
 }
 
 /**

@@ -8065,7 +8065,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick', 'contracts', 'contractFindings'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick', 'contracts', 'contractFindings', 'strictCompiler', 'strictnessFindings'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -8368,7 +8368,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-15, -5), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-17, -7), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -9793,7 +9793,7 @@ test('charter: the brief does not change when there is no charter', () => {
     '## How to approach this kind of job', '', 'Build it small.', '',
     '## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', '- **builder:** `tdd`', '',
     '## Function contracts', '',
-    "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", '',
+    "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a JavaScript or TypeScript diff that adds or changes an exported function or class without a `/** */` doc block holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", '',
     '## Lessons from earlier jobs', '',
     'Each of these is a mistake this factory already made on this codebase. Do not repeat it. Read the ones for your stage and the ones for everyone.', '',
     '**Builder**', '- Read the base first. (this has gone wrong 2 times) [L1]', '',
@@ -11788,8 +11788,8 @@ test('planReviewReason: the return text after a return to design, the first-pass
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
-  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the four of team mode (#135, #136, #138, #139), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385) and the three of function contracts (#446) and the one of the base branch (#445).
-  assert.deepEqual(gaps.slice(-77, -68).map((l) => l.split('**')[1]), [
+  // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the four of team mode (#135, #136, #138, #139), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385) and the three of function contracts (#446) and the one of the base branch (#445) and the one of strict compiler settings.
+  assert.deepEqual(gaps.slice(-78, -69).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
     'A gate file says a job was sent back to design only until the next gate.',
     'A return to design does not check that the design changed.',

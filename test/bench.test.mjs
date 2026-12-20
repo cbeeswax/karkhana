@@ -69,9 +69,9 @@ test('each gate-base case the gate cannot resolve itself goes back to the builde
 
 test('each uncontracted-function case fires exactly its one contract rule, and each clean one nothing (#446)', () => {
   const fired = (id) => evaluate(cases.find((c) => c.id === `uncontracted-function/${id}`).fixture).signals.map((s) => `${s.probe}:${s.outcome}:${s.rule}`);
-  for (const [id, rule] of [['missing-block', 'contract-missing'], ['throws-only', 'contract-incomplete'], ['unknown-criterion', 'contract-unknown-criterion']]) assert.deepEqual(fired(id), [`gate:block:${rule}`], id);
-  for (const id of ['clean-contracted', 'clean-one-line-helper', 'clean-accessor-in-contracted-class', 'clean-untouched-neighbour']) assert.deepEqual(fired(id), [], id);
-  assert.equal(cases.filter((c) => c.class === 'uncontracted-function').length, 7);
+  for (const [id, rule] of [['missing-block', 'contract-missing'], ['throws-only', 'contract-incomplete'], ['unknown-criterion', 'contract-unknown-criterion'], ['no-requires', 'contract-no-requires'], ['untested', 'contract-untested']]) assert.deepEqual(fired(id), [`gate:block:${rule}`], id);
+  for (const id of ['clean-contracted', 'clean-one-line-helper', 'clean-accessor-in-contracted-class', 'clean-untouched-neighbour', 'clean-tested']) assert.deepEqual(fired(id), [], id);
+  assert.equal(cases.filter((c) => c.class === 'uncontracted-function').length, 10);
 });
 
 test('each unforeseen-surface case sends a job back only for a new listed surface (#116)', () => {

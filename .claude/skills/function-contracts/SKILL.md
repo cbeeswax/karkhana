@@ -22,7 +22,18 @@ Follow this skill only when your brief has a `## Function contracts` section. Wi
 - `Ensures:` what is true when the function returns normally: the result, the state it leaves, what it never does.
 - `Throws:` each exception or error raised on purpose, and when.
 
-A complete contract has at least one `Requires:` or `Ensures:` line with text after the colon. `Throws:` alone is not a contract. Write one fact per line; repeat a label for a second fact.
+A complete contract has at least one `Requires:` or `Ensures:` line with text after the colon. `Throws:` alone is not a contract. A function that takes parameters also needs a `Requires:` line, even when it accepts anything (`Requires: nothing; any value is read.`). Write one fact per line; repeat a label for a second fact.
+
+### Technical facts, not only business rules
+
+The business rule says what the function is for; the technical facts say where it breaks. For each parameter, `Requires:` states the one that applies:
+
+- A number: its range, whether it must be whole, and whether NaN, Infinity or negatives are allowed (`cents is a whole number from 0 to 100000000`).
+- A string or collection: its size, whether it may be empty, its order or format (`items is sorted by date, at most 500`).
+- An object or reference: whether it may be null or undefined, and the state it must be in.
+- A unit or scale when one is easy to confuse (cents or dollars, seconds or milliseconds, percent or fraction).
+
+`Ensures:` states the range of a numeric result and what the function never does when it matters: overflow, lose precision, return a partly built value, change its input. Pick a limit that keeps the arithmetic exact (for money in JavaScript, whole cents far below 2^53) and state it.
 
 Tag a line with the acceptance criterion it enforces, between the label and the colon: `Ensures (AC3): total refunded never exceeds the charge.` Add a tag only when this function itself enforces that criterion, not when it is merely on the path. Use the spec's own ids (`AC3`, `AC16a`); `AC-3` and `ac3` read as `AC3`. Several ids go in one tag, separated by commas: `Requires (AC2, AC4):`.
 
@@ -98,10 +109,40 @@ export function split(cents, people) {
 
 Keep a `Requires` as prose only when checking it costs more than the function (a sorted list, a valid tree), and say so in the line if it matters.
 
+## Testing a contract at its edges
+
+A contract is a claim; tests are the evidence. For every function you contract, write two kinds of test, with no new dependency:
+
+- **Edge values.** For each `Requires` range, call the function at each boundary, just inside it and just outside it. Inside, assert the `Ensures` lines; outside, assert the `Throws` line. Always also try the values that break code most often: 0, -1, the maximum, NaN, Infinity, null or undefined, an empty string or list, and a value one past the end of a list.
+- **Random inputs.** When a parameter is a number, string or collection, generate at least 1000 valid inputs from a fixed seed and assert every `Ensures` line on each. A few lines are enough, and a fixed seed keeps a failure repeatable:
+
+```js
+let seed = 1;
+const next = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+for (let i = 0; i < 1000; i += 1) {
+  const cents = next(100000000), people = 1 + next(50);
+  const shares = split(cents, people);
+  assert.equal(shares.reduce((a, b) => a + b, 0), cents); // Ensures: the shares add up to cents
+}
+```
+
+Name each test after the contract line it proves, so a reader can match them.
+
+## Strict compiler settings
+
+The compiler is the cheapest checker there is, and its safety checks are off by default. When you add or change TypeScript, C# or Python, the gate checks that they are on for that code and that one of the project's checks runs the checker:
+
+- TypeScript: `"strict": true` with none of the checks it turns on set back to false (such as `"strictNullChecks": false`), plus `"noUncheckedIndexedAccess"`, `"noImplicitReturns"` and `"noFallthroughCasesInSwitch"` set to `true`, in the governing `tsconfig.json` (relative `extends` are followed), and a check that runs `tsc`, `vue-tsc`, `tsgo` or a `typecheck` script.
+- C#: `<Nullable>enable</Nullable>`, `<CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>` and `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` in the project or a `Directory.Build.props` above it, and a check that runs `dotnet build`, `dotnet test` or `msbuild`.
+- Python: `strict = true` for mypy or `typeCheckingMode = "strict"` for pyright, in a config at or above the file, and a check that runs `mypy` or `pyright`.
+
+Never weaken one of these settings to get to green: fix what the checker reports. Only a human may turn the check down, with `strictCompiler` set to `flag` or `off` in `factory.config.json`.
+
 ## What checks it
 
-- The gate, for JavaScript and TypeScript only: an exported function or class that the diff adds or changes needs a `/** */` block holding a `Requires:` or `Ensures:` line, and each criterion tag on an added line must name a criterion of the job's spec. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block. C# and Python get no gate check yet.
-- The QA reviewer: each `Ensures` line on a changed function needs a test that exercises it.
+- The gate, for JavaScript and TypeScript only: an exported function or class that the diff adds or changes needs a `/** */` block holding a `Requires:` or `Ensures:` line, and a function that takes parameters needs a `Requires:` line. Each criterion tag on an added line must name a criterion of the job's spec, and a contracted function the diff adds must be named in a test file the diff changes. It reads column-0 export lines, so one-line exported functions are exempt and methods are covered by their class's block. C# and Python get no contract check yet.
+- The gate, for TypeScript, C# and Python: the strict compiler settings above.
+- The QA reviewer: each `Ensures` line on a changed function needs a test that exercises it, and each `Requires` range needs edge-value tests.
 - The code reviewer: a contract line the code plainly contradicts is a finding.
 - The doubt reviewer, on high-risk jobs: every contract line is a claim, and one the code does not keep is a blocker.
 - The spec writer keeps criterion ids stable across spec rounds, so tags keep resolving.

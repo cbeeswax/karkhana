@@ -18,7 +18,7 @@ Design and the spec check run only when a job's plan needs them; the full flowch
 
 - **Intake** reads the issue against the codebase, decides whether it is worth building, rates the risk and picks the job's plan; a request that is too big is split into tickets. [More](docs/how-it-works.md#what-it-does)
 - **Design, spec and spec check** work out how the change fits, write testable acceptance criteria, and grill the spec for gaps before any code is written. [More](docs/how-it-works.md#what-it-does)
-- **Build and gate**: an agent builds test-first in its own worktree, then a script with no agent runs your checks, scans the diff for lowered bars and credentials, and checks that changed exported JavaScript and TypeScript functions carry a contract. [More](docs/how-it-works.md#what-makes-this-more-than-a-prompt)
+- **Build and gate**: an agent builds test-first in its own worktree, then a script with no agent runs your checks, scans the diff for lowered bars and credentials, and checks function contracts and strict compiler settings. [More](docs/how-it-works.md#what-makes-this-more-than-a-prompt)
 - **Reviews and approve**: reviewers matched to the job's risk read the diff in parallel, and an approver recommends merge or a person, unless a rule already needs a person. [More](docs/how-it-works.md#what-it-does)
 - **Base check and merge**: before any merge, the job's branch is checked again against the latest base branch. [More](docs/how-it-works.md#what-it-does)
 - **The human stops and learn**: a person answers open questions, approves plans that are hard to reverse or hit a design trigger and approves merges; whatever went wrong becomes a lesson in the briefs of later jobs. [More](docs/how-it-works.md#what-it-does)
@@ -94,7 +94,7 @@ The full table of commands, how to keep the factory running unattended, and how 
 
 ## Benchmark
 
-Planted problems detected: 244 of 246; false positives: 0 of 196; replay findings: 1
+Planted problems detected: 255 of 257; false positives: 0 of 201; replay findings: 1
 
 It scores how well the gate, the approval rules and the base check catch planted problems and leave clean work alone, not the quality of the software the factory builds. The full results are in [bench/SCORECARD.md](bench/SCORECARD.md), and what it measures in [docs/production.md](docs/production.md#the-benchmark).
 

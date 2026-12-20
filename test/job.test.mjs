@@ -11759,6 +11759,11 @@ test('contracts: the gate fails an uncontracted export, then an unknown tag, the
     assert.ok(!gate.includes('contract-missing'), gate);
 
     commitSum(r, id, sumWith('AC-1'));
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    assert.ok(jobText(r, id, 'gate-1.md').includes('- BLOCKING `contract-untested` in src/sum.mjs:6: function sum is new and contracted, but no test file this diff changes names it'));
+
+    mkdirSync(join(r.state(id).worktree, 'test'), { recursive: true });
+    r.commit(id, 'test/sum.test.mjs', "import { sum } from '../src/sum.mjs';\nif (sum(1, 2) !== 3) throw new Error('sum');\n");
     assert.match(r.job('gate', id).out, /Gate PASSED/);
     assert.ok(jobText(r, id, 'gate-1.md').includes('## Function contracts\n\nMode `public`: 1 exported declaration checked in changed JavaScript and TypeScript files.\n\nNo findings.'));
   } finally { r.cleanup(); }

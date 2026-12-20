@@ -27,8 +27,16 @@ export {
 export {
   contractFindings,
   contractSourcePaths,
+  contractTestPaths,
   renderContracts,
 } from './core/contracts.mjs';
+export {
+  renderStrictness,
+  strictCompilerConfigProblems,
+  strictCompilerMode,
+  strictSettingsPaths,
+  strictnessFindings,
+} from './core/strictness.mjs';
 export {
   STACK_FOLLOW_MAX,
   STACK_PRESETS,

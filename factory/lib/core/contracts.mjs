@@ -55,6 +55,24 @@ export function contractSourcePaths(diff, cfg) {
   return paths;
 }
 
+/**
+ * The test files the untested check reads, in diff order.
+ * Requires: nothing; any JSON value is read, as contractSourcePaths reads it.
+ * Ensures: each file of the diff with an added line, once, that git did not quote and that matches a slop.testPaths glob;
+ *   [] when the mode is off.
+ */
+export function contractTestPaths(diff, cfg) {
+  const config = configOf(cfg);
+  if (contractsMode(config) === 'off') return [];
+  const globs = stringList(isPlain(config.slop) ? config.slop.testPaths : undefined);
+  const paths = [];
+  for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
+    if (paths.includes(file.path) || file.path.startsWith('"') || !file.added.length) continue;
+    if (matchesAny(file.path, globs)) paths.push(file.path);
+  }
+  return paths;
+}
+
 /** True for a line of only spaces and tabs. */
 const isBlank = (line) => line.replace(/[ \t]/g, '') === '';
 /** True for a line that starts at column 0 with something other than a space or a tab. */
@@ -96,13 +114,32 @@ function tagIds(group) {
   return pieces.every((p) => TAG_ID.test(p)) ? pieces.map((p) => p.toUpperCase().replace('-', '')) : [];
 }
 
-/** True when a Requires or Ensures label line has text after its colon (one trailing comment close aside). */
-function completes(line) {
+/** True when a label line, of one of `labels`, has text after its colon (one trailing comment close aside). */
+function hasText(line, labels) {
   const parts = labelLine(line);
-  if (!parts || parts.label === 'Throws') return false;
+  if (!parts || !labels.includes(parts.label)) return false;
   let rest = parts.rest.trimEnd();
   if (rest.endsWith('*/')) rest = rest.slice(0, -2);
   return rest.trim() !== '';
+}
+
+/** True when a Requires or Ensures label line has text after its colon. */
+const completes = (line) => hasText(line, ['Requires', 'Ensures']);
+/** True when a Requires label line has text after its colon. */
+const statesRequires = (line) => hasText(line, ['Requires']);
+
+/**
+ * True when a function's declaration line takes at least one parameter: the first `(` after its name opens a list that
+ * is not empty, or the arrow's single parameter has no parentheses. A list that runs onto the next line counts as one.
+ */
+function takesParameters(line, name) {
+  const from = name && line.indexOf(name) !== -1 ? line.indexOf(name) + name.length : 0;
+  const rhs = line.startsWith('export const') || line.startsWith('export let') || line.startsWith('const') || line.startsWith('let') ? rightHandSide(line) : null;
+  if (rhs !== null && ARROW_AFTER_NAME.test(rhs.replace(/^async /, ''))) return true;
+  const open = line.indexOf('(', from);
+  if (open === -1) return false;
+  const next = skipBlanks(line, open + 1);
+  return next >= line.length || line[next] !== ')';
 }
 
 /** The right-hand side of an `export const|let` line: the text after its first `=` that is not part of `=>`, `==` or a type arrow. */
@@ -215,7 +252,10 @@ const linesOf = (text) => text.split('\n').map((l) => (l.endsWith('\r') ? l.slic
 /** A contract finding at a 1-based line. */
 const finding = (rule, file, line, detail) => ({ kind: 'contract', rule, file, line, detail, severity: 'block', blocking: true });
 
-/** The presence findings and the count of checked declarations for one file's text and its added line numbers. */
+/**
+ * The presence findings, the count of checked declarations and the names of contracted functions the diff declares anew
+ * (their declaration line is an added line), for one file's text and its added line numbers.
+ */
 function presenceFindings(file, text, added) {
   const lines = linesOf(text);
   // upTo[k]: how many added lines are numbered k or less, so a range test is two lookups however many lines were added.
@@ -223,6 +263,7 @@ function presenceFindings(file, text, added) {
   for (const n of added) if (n >= 1 && n <= lines.length) upTo[n] += 1;
   for (let k = 1; k < upTo.length; k += 1) upTo[k] += upTo[k - 1];
   const findings = [];
+  const fresh = [];
   let checked = 0;
   for (const d of exportedDeclarations(lines)) {
     // A one-line function is a helper; a class always needs its block.
@@ -231,13 +272,20 @@ function presenceFindings(file, text, added) {
     const from = (block ? block.start : d.first) + 1;
     if (upTo[d.last + 1] - upTo[from - 1] === 0) continue;
     checked += 1;
+    const text = block ? lines.slice(block.start, block.end + 1) : [];
     if (!block) findings.push(finding('contract-missing', file, d.first + 1, `${d.kind} ${d.name} has no /** */ doc block`));
-    else if (!lines.slice(block.start, block.end + 1).some(completes)) {
+    else if (!text.some(completes)) {
       findings.push(finding('contract-incomplete', file, d.first + 1, `${d.kind} ${d.name} has a doc block with no Requires: or Ensures: line`));
-    }
+    } else if (d.kind === 'function' && takesParameters(lines[d.first], d.name === 'default' ? null : d.name) && !text.some(statesRequires)) {
+      // A parameter is an input the function must say it accepts: its range, size, whether it may be null.
+      findings.push(finding('contract-no-requires', file, d.first + 1, `function ${d.name} takes parameters but its doc block has no Requires: line`));
+    } else if (d.name !== 'default' && upTo[d.first + 1] - upTo[d.first] === 1) fresh.push({ kind: d.kind, name: d.name, line: d.first + 1 });
   }
-  return { findings, checked };
+  return { findings, checked, fresh };
 }
+
+/** Escapes a name for a RegExp: identifiers hold only word characters and `$`. */
+const wordPattern = (name) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
 
 /** The unknown-criterion findings of one file's added lines: one per distinct id per line, in order of first appearance. */
 function tagFindings(file, added, criteria) {
@@ -255,8 +303,11 @@ function tagFindings(file, added, criteria) {
  * Requires: nothing; any JSON value is read. input.diff is the branch's unified diff, input.sources maps a path to its
  *   text at the gated commit (own string properties only), input.criteria is a Set of spec criterion ids (else tags are
  *   not judged), input.cfg is read as contractSourcePaths reads it.
+ *   input.tests maps each test file the diff changes (contractTestPaths) to its text; without it, tests are not judged.
  * Ensures: returns { mode, findings, checked, skipped }; with mode off, no finding and nothing read. Findings come in diff
  *   order, then by line, a presence finding before a tag finding on one line; a path with no text is skipped, never a finding.
+ * Ensures: with input.tests, a contracted function the diff declares anew whose name no given test text holds as a word
+ *   is a contract-untested finding.
  */
 export function contractFindings(input) {
   const fields = isPlain(input) ? input : {};
@@ -266,6 +317,7 @@ export function contractFindings(input) {
   const diff = typeof fields.diff === 'string' ? fields.diff : '';
   const sources = isPlain(fields.sources) ? fields.sources : {};
   const criteria = fields.criteria instanceof Set ? fields.criteria : null;
+  const tests = isPlain(fields.tests) ? Object.values(fields.tests).filter((t) => typeof t === 'string') : null;
   const presencePaths = contractSourcePaths(diff, cfg);
   const hasText = (p) => Object.hasOwn(sources, p) && typeof sources[p] === 'string';
   const excluded = excludedGlobs(cfg);
@@ -280,6 +332,10 @@ export function contractFindings(input) {
       const presence = presenceFindings(file.path, sources[file.path], file.added.map((a) => a.n));
       own.push(...presence.findings);
       checked += presence.checked;
+      // A new contract with no test naming it is a promise nobody checks.
+      for (const f of tests ? presence.fresh : []) {
+        if (!tests.some((t) => wordPattern(f.name).test(t))) own.push(finding('contract-untested', file.path, f.line, `${f.kind} ${f.name} is new and contracted, but no test file this diff changes names it`));
+      }
     }
     const tagged = criteria && !file.path.startsWith('"') && !PROSE.test(file.path) && !matchesAny(file.path, excluded);
     if (tagged) own.push(...tagFindings(file.path, file.added, criteria));

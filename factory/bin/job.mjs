@@ -75,6 +75,7 @@ import {
   contextPackNote,
   contractFindings,
   contractSourcePaths,
+  contractTestPaths,
   contractsConfigProblems,
   contradictedCitations,
   coordinatorConfigProblems,
@@ -233,6 +234,7 @@ import {
   renderResolvedConflicts,
   renderRetroHandoff,
   renderStall,
+  renderStrictness,
   repoSizeFrom,
   resolveRunIdentity,
   restatedSettledItems,
@@ -259,6 +261,9 @@ import {
   splitTime,
   stageDurations,
   stalledJobs,
+  strictCompilerConfigProblems,
+  strictSettingsPaths,
+  strictnessFindings,
   summarizeTestOutput,
   summarizeUsage,
   teamConfigProblems,
@@ -320,6 +325,8 @@ const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';
 // The gate's problem line when a function-contract finding blocks (#446).
 const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
+// The gate's problem line when a strict-compiler finding blocks.
+const STRICT_PROBLEM = 'The changed TypeScript, C# or Python code is compiled or type-checked with safety checks off, or no check runs the checker (listed under "Compiler strictness"). Turn the settings on and fix what the checker then reports, or add a check that runs it. Do not weaken a setting; a human who must keep them off sets strictCompiler to flag or off in factory.config.json.';
 
 /** `{ _, flags, repeated }`: the words, each flag's last value (true when bare), and every flag occurrence as a `[flag, value]` pair in command-line order. */
 function parseArgs(argv) {
@@ -343,7 +350,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg)];
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -2065,12 +2072,25 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const contracts = contractFindings({
     diff,
     sources: citedBlobs(gated, contractSourcePaths(diff, cfg), wt),
+    tests: citedBlobs(gated, contractTestPaths(diff, cfg), wt),
     criteria: specProblem ? null : new Set(specCriteria(spec).keys()),
     cfg,
   });
   const contractSection = renderContracts(contracts);
   if (contractSection) sections.push(contractSection);
   if (contracts.findings.some(isBlocking)) problems.push(CONTRACT_PROBLEM);
+
+  // Strict compiler settings, under main's config: the settings files at the gated commit, and the checks that will run.
+  const branchChecks = Array.isArray(branch.cfg?.checks) ? branch.cfg.checks : [];
+  const strictness = strictnessFindings({
+    diff,
+    files: citedBlobs(gated, strictSettingsPaths(diff, tracked, cfg), wt),
+    checks: [...mainChecks, ...branchChecks],
+    cfg,
+  });
+  const strictSection = renderStrictness(strictness);
+  if (strictSection) sections.push(strictSection);
+  if (strictness.findings.some(isBlocking)) problems.push(STRICT_PROBLEM);
 
   let checks = { results: [], pass: true, none: false };
   let ownChecks = { results: [], pass: true };
@@ -2171,7 +2191,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const failure = {
     roots: [wt, ROOT, tmpdir()], dirty: dirty ? dirty.split(/\r?\n/) : [], noCommits: !ahead, conflict: mt.code === 1 ? { base: baseSha, files: [] } : null,
     prProblems: pr === null ? ['pr.md is missing'] : prProblems, evidence: evidence.problems,
-    findings: [...scan.findings.map((f) => ({ ...f, set: 'main' })), ...contracts.findings.map((f) => ({ ...f, set: 'main' })), ...ownFindings.map((f) => ({ ...f, set: 'job' }))],
+    findings: [...scan.findings.map((f) => ({ ...f, set: 'main' })), ...contracts.findings.map((f) => ({ ...f, set: 'main' })), ...strictness.findings.map((f) => ({ ...f, set: 'main' })), ...ownFindings.map((f) => ({ ...f, set: 'job' }))],
     jobConfigError: ownError || null, checks: [...checks.results, ...ownChecks.results], attribution: unattributed.map((c) => c.sha),
     regression: regression ? { rule: regression.decision.rule, files: regression.files } : null,
   };
