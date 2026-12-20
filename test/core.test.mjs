@@ -447,7 +447,7 @@ import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hos
 import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
 import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
 import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
-import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj } from './stack-fixtures.mjs';
+import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj, dotnetRegression } from './stack-fixtures.mjs';
 import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS, JAVA_LIQUIBASE_PATHS, JAVA_MAVEN, JAVA_NOTE, JAVA_PLAIN_GRADLE, JAVA_POM, MVNW } from './stack-fixtures.mjs';
 import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
@@ -19637,13 +19637,15 @@ test('the comments, the builder instructions and the docs describe the attributi
     assert.equal(ruleOf(input, { ...DEFAULT_CONFIG, regression: undefined }), 'not-configured');
     assert.equal(ruleOf(input, { ...DEFAULT_CONFIG, regression: null }), 'not-configured');
     assert.equal(ruleOf(input, withRegression({ cmd: undefined })), 'not-configured');
-    const invalid = ['node --test {files}', { cmd: 'node --test' }, { cmd: 'a {files} {files}' }, { cmd: 'node --test {files}', paths: [] },
+    const invalid = ['node --test {files}', { cmd: '  ' }, { cmd: 'a {files} {files}' }, { cmd: 'node --test {files}', paths: [] },
       { cmd: 'node --test {files}', paths: ['', 'x'] }, { cmd: 7 }, [{ cmd: 'node --test {files}' }], { cmd: 'node --test {files}', paths: 'test/*.js' },
       { cmd: 'node --test {files}', paths: [3] }];
     for (const regression of invalid) assert.deepEqual(regressionPlan(input, withRegression(regression)), none('config-invalid'), JSON.stringify(regression));
     assert.equal(ruleOf({ ...RG_BUG, nameStatus: row('M', 'src/add.js') }, RG_CFG), 'no-test');
     assert.equal(ruleOf({ ...RG_BUG, nameStatus: row('A', 'test/a b.test.js') }, RG_CFG), 'unsafe-path');
     assert.equal(ruleOf(input, RG_CFG), 'run');
+    // A command with no {files} runs the whole suite as it is (#467).
+    assert.deepEqual(regressionPlan(input, withRegression({ cmd: 'node --test' })), { rule: 'run', files: ['test/alpha.test.js', 'test/copy.test.js', 'test/renamed.test.js', 'test/zeta.test.js'], cmd: 'node --test', mode: 'suite' });
     // The slop globs come from cfg.slop: a value that is not a list counts as [], and entries that are not strings are skipped.
     const slopCfg = (slop) => ({ regression: { cmd: 'x {files}' }, slop });
     const one = { ...RG_BUG, nameStatus: row('A', 'test/a.test.js') };
@@ -19657,6 +19659,7 @@ test('the comments, the builder instructions and the docs describe the attributi
       rule: 'run',
       files: ['test/alpha.test.js', 'test/copy.test.js', 'test/renamed.test.js', 'test/zeta.test.js'],
       cmd: 'node --test test/alpha.test.js test/copy.test.js test/renamed.test.js test/zeta.test.js',
+      mode: 'files',
     });
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: RG_NS }, withRegression({ cmd: 'node --test {files}', paths: ['test/z*.js'] })).files, ['test/zeta.test.js']);
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: row('M', 'test/a.test.js') + CR + LF + row('A', 'test/b.test.js') }, RG_CFG).files, ['test/a.test.js', 'test/b.test.js']);
@@ -19664,9 +19667,9 @@ test('the comments, the builder instructions and the docs describe the attributi
     // 0, 1 and 2 rows: the empty case, the separator and the order.
     const template = withRegression({ cmd: 'run {files} --x' });
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: '' }, template), none('no-test'));
-    assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: row('A', 'test/b.test.js') }, template), { rule: 'run', files: ['test/b.test.js'], cmd: 'run test/b.test.js --x' });
+    assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: row('A', 'test/b.test.js') }, template), { rule: 'run', files: ['test/b.test.js'], cmd: 'run test/b.test.js --x', mode: 'files' });
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: [row('A', 'test/b.test.js'), row('A', 'test/a.test.js')].join(LF) }, template),
-      { rule: 'run', files: ['test/a.test.js', 'test/b.test.js'], cmd: 'run test/a.test.js test/b.test.js --x' });
+      { rule: 'run', files: ['test/a.test.js', 'test/b.test.js'], cmd: 'run test/a.test.js test/b.test.js --x', mode: 'files' });
     // A row without its path field, an empty status and an empty quoted path are skipped; a carriage return inside a row stays.
     assert.equal(ruleOf({ ...RG_BUG, nameStatus: ['A', row('', 'test/a.test.js'), row('R100', 'test/a.test.js'), row('A', '""')].join(LF) }, RG_CFG), 'no-test');
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: row('A', 'test/a.test.js' + CR + CR) }, RG_CFG), { rule: 'unsafe-path', files: ['test/a.test.js' + CR], cmd: null });
@@ -19765,8 +19768,8 @@ test('the comments, the builder instructions and the docs describe the attributi
     assert.deepEqual(lines({ base: { setupFailed: { cmd: 'npm ci', code: 2 } } }),
       ['WARNING: this is a bug job, but the regression check did not finish: a setup command failed on the base code, so the test files were not run there.', '', ...head, '- On main at abcdef1: setup `npm ci` exit code 2']);
     assert.ok(decide({ base: { setupFailed: { cmd: 7 } } }).section.endsWith('- On main at abcdef1: setup `?` exit code ?'));
-    assert.equal(planOnly('not-configured').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`.');
-    assert.equal(planOnly('config-invalid').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression` in factory/factory.config.json on the base branch is not valid. `regression.cmd` must be null or a string holding `{files}` exactly once, `regression.paths` null or a non-empty list of non-empty strings, and `regression.results` null or a relative path inside the checkout, or a list of 1 to 20 of them.');
+    assert.equal(planOnly('not-configured').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`, or to the project\'s whole test command (`dotnet test`, `mvn test`, `go test -json ./...`), which then runs on the base code with the branch\'s test files laid over it.');
+    assert.equal(planOnly('config-invalid').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression` in factory/factory.config.json on the base branch is not valid. `regression.cmd` must be null or a non-blank string holding `{files}` at most once, `regression.paths` null or a non-empty list of non-empty strings, and `regression.results` null or a relative path inside the checkout, or a list of 1 to 20 of them.');
     assert.deepEqual(planOnly('unsafe-path', ['test/a b.js']).section.split(LF).slice(-1), ['- Files: `test/a b.js`']);
   });
 
@@ -21513,7 +21516,7 @@ test('stack presets: every preset only adds plain config the factory can read (#
       assert.ok(Object.keys(config).every((k) => ['approval', 'setup', 'checks', 'regression', 'slop'].includes(k)));
       assert.deepEqual(compileSlopRules(config.slop?.rules).problems, []);
       if (config.regression) {
-        assert.equal(config.regression.cmd.split('{files}').length, 2);
+        assert.ok(config.regression.cmd.split('{files}').length <= 2, 'a regression command holds {files} at most once (#467)');
         assert.ok(config.regression.paths.length > 0 && config.regression.paths.every((p) => typeof p === 'string' && p));
       }
       if (config.regression?.results !== undefined) assert.deepEqual(resultsSetting(config.regression.results).error, undefined);
@@ -21713,7 +21716,8 @@ test('stack presets: Go checks vet and test, and golangci-lint only with its con
   for (const name of ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json']) assert.deepEqual(checks({ ...GO_PLAIN.files, [name]: 'x' }), ['go vet ./...', 'golangci-lint run', 'go test ./...'], name);
   for (const facts of PRESET_FIXTURES.go) {
     const config = stackPreset(facts).config;
-    assert.ok(!Object.hasOwn(config, 'regression') && !Object.hasOwn(config, 'setup'), 'go test runs packages, not files, and fetches modules itself');
+    assert.ok(!Object.hasOwn(config, 'setup'), 'go test fetches modules itself');
+    assert.deepEqual(config.regression, { cmd: 'go test -json ./...', paths: ['**/*_test.go'] }, 'go test runs packages, not files, so the regression check runs every package (#467)');
   }
 });
 
@@ -21761,7 +21765,9 @@ test('stack presets: the Java check follows the build tool and its wrapper (#371
   assert.equal(checks({ 'pom.xml': pom, 'build.gradle': gradle, mvnw: MVNW, gradlew: GRADLEW }), null);
   for (const facts of PRESET_FIXTURES.java) {
     const config = stackPreset(facts).config;
-    assert.ok(!Object.hasOwn(config, 'regression') && !Object.hasOwn(config, 'setup'), 'Maven and Gradle select tests by class, not by file, and need no separate setup');
+    assert.ok(!Object.hasOwn(config, 'setup'), 'Maven and Gradle need no separate setup');
+    if (config.checks) assert.deepEqual(config.regression, { cmd: config.checks[0].cmd, paths: ['**/src/test/**'], results: config.checks[0].cmd.includes('gradle') ? 'build/test-results/test' : 'target/surefire-reports' }, 'the whole suite, read from the JUnit XML the build writes by default (#467)');
+    else assert.ok(!Object.hasOwn(config, 'regression'));
   }
 });
 
@@ -22020,7 +22026,8 @@ test('stack presets: the .NET EF Core escalation holds every Boundary probes row
 test('stack presets: the .NET target and the form of its commands (#370 AC10)', () => {
   const TOOLS = { 'Tools.csproj': DOTNET_WEB_CSPROJ };
   const named = (name) => { const { 'Shop.sln': text, ...rest } = DOTNET_SOLUTION.files; return { files: { [name]: text, ...rest }, dirs: [] }; };
-  const solutionNamed = (cmd) => ({ approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore Shop.sln'], checks: [{ name: 'test', cmd }] });
+  // An MTP runner (--solution, --project) gets no regression check: its TRX report needs an extension (#467).
+  const solutionNamed = (cmd) => ({ approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore Shop.sln'], checks: [{ name: 'test', cmd }], ...(!cmd.includes(' --') && { regression: dotnetRegression(cmd) }) });
   const b = withFiles(DOTNET_SOLUTION, TOOLS);
   assert.deepEqual(configOf(DOTNET_SOLUTION), DOTNET_SOLUTION_CONFIG);
   assert.deepEqual(configOf(b), solutionNamed('dotnet test Shop.sln'));
@@ -22043,7 +22050,7 @@ test('stack presets: the .NET target and the form of its commands (#370 AC10)', 
 test('stack presets: the .NET config, its installer lines and its next step (#370 AC11)', () => {
   const r = stackPreset(DOTNET_SOLUTION);
   assert.deepEqual(r, { stack: { id: 'dotnet', name: '.NET', note: DOTNET_NOTE }, matched: ['dotnet'], config: DOTNET_SOLUTION_CONFIG });
-  assert.deepEqual(Object.keys(r.config), ['approval', 'setup', 'checks']);
+  assert.deepEqual(Object.keys(r.config), ['approval', 'setup', 'checks', 'regression']);
   assert.deepEqual(configOf(DOTNET_PROJECT), { setup: ['dotnet restore'], checks: [{ name: 'build', cmd: 'dotnet build' }] });
   assert.deepEqual(configOf(DOTNET_CENTRAL), DOTNET_CENTRAL_CONFIG);
   assert.deepEqual(describePreset(r), DOTNET_STACK_LINES);

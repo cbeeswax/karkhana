@@ -9224,7 +9224,7 @@ test('regression check: a job that is not a bug is not checked, and a bug job wi
     const id = regressionJob(plain, RG_REPRODUCED);
     const out = plain.job('gate', id).out;
     assert.match(out, /Gate PASSED/, out);
-    assert.ok(jobText(plain, id, 'gate-1.md').includes('## Regression test\n\nWARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`.'));
+    assert.ok(jobText(plain, id, 'gate-1.md').includes('## Regression test\n\nWARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`, or to the project\'s whole test command'));
     assert.deepEqual(plain.state(id).lastGate.regression, { rule: 'not-configured', files: [], base: null, branch: null, baseRun: null });
   } finally { plain.cleanup(); }
 });
@@ -9343,6 +9343,18 @@ test('regression check by test: a test file that does not load on the base code 
     assert.ok(gate.includes('WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: "sums" did not run on the base code at all'), gate);
     const { regression } = r.state(id).lastGate;
     assert.deepEqual([regression.rule, regression.byTest], ['not-reproduced-by-test', { reproduced: 0, missing: 1 }]);
+  } finally { r.cleanup(); }
+});
+
+test('regression check, whole suite: a command with no {files} runs every test on the base with the branch tests laid over it (#467)', () => {
+  const r = makeRepo({ regression: { cmd: 'node --test --test-reporter=tap' } });
+  try {
+    const id = regressionJob(r, RG_REPRODUCED);
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('- Runs the whole suite: on the base code, with the files above laid over it, the tests are compared one by one.\n'), gate);
+    assert.ok(gate.includes('- Reproduced by: "adds"\n'), gate);
+    assert.deepEqual(r.state(id).lastGate.regression.byTest, { reproduced: 1, missing: 0 });
   } finally { r.cleanup(); }
 });
 

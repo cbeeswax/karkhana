@@ -281,6 +281,9 @@ function dotnetEvidence(files) {
  * check acting on the target, the root's one solution or else its one project. A target that is the only root file is
  * left for the dotnet CLI to find; any other is named, only when its name is safe to put in a command.
  */
+const DOTNET_REGRESSION_REPORTS = '.factory/regression-trx';
+const DOTNET_TEST_PATHS = Object.freeze(['**/*Tests.cs', '**/*Test.cs', '**/*.Tests/**/*.cs', '**/*.Test/**/*.cs', '**/tests/**/*.cs', '**/test/**/*.cs']);
+
 function dotnetConfig({ files }) {
   const root = dotnetRoot(files);
   const solutions = root.filter((r) => r.kind === 'solution');
@@ -300,6 +303,9 @@ function dotnetConfig({ files }) {
   const mtp = typeof files['global.json'] === 'string' && MTP_RUNNER.test(files['global.json']);
   const testArg = mtp && !alone ? ` --${target.kind} ${target.name}` : arg;
   out.checks = [tests ? { name: 'test', cmd: `dotnet test${testArg}` } : { name: 'build', cmd: `dotnet build${arg}` }];
+  // dotnet test takes no list of files, so the regression check runs the whole suite (#467), with VSTest's TRX logger
+  // writing one report per test project. Microsoft.Testing.Platform needs an extension for TRX, so it gets none.
+  if (tests && !mtp) out.regression = { cmd: `dotnet test${testArg} --logger trx --results-directory ${DOTNET_REGRESSION_REPORTS}`, paths: DOTNET_TEST_PATHS, results: DOTNET_REGRESSION_REPORTS };
   return out;
 }
 
@@ -347,6 +353,9 @@ function javaConfig({ files }) {
   // without the packaging and integration-test phases `verify` adds; -B keeps Maven's log free of progress bars.
   if (tool === 'gradle') out.checks = [{ name: 'test', cmd: typeof files.gradlew === 'string' ? './gradlew test' : 'gradle test' }];
   if (tool === 'maven') out.checks = [{ name: 'test', cmd: typeof files.mvnw === 'string' ? './mvnw -B test' : 'mvn -B test' }];
+  // Neither build takes a list of files, so the regression check runs the whole suite (#467), read from the JUnit XML
+  // the build writes by default: Surefire's target/surefire-reports, Gradle's build/test-results/test.
+  if (tool) out.regression = { cmd: out.checks[0].cmd, paths: ['**/src/test/**'], results: tool === 'maven' ? 'target/surefire-reports' : 'build/test-results/test' };
   return out;
 }
 
@@ -404,6 +413,8 @@ function goConfig({ files }) {
   const out = {};
   if (escalate.length) out.approval = { escalatePaths: escalate };
   out.checks = checks;
+  // go test takes packages, not files, so the regression check runs every package (#467), read from go test -json.
+  out.regression = { cmd: 'go test -json ./...', paths: ['**/*_test.go'] };
   return out;
 }
 

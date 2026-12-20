@@ -43,6 +43,7 @@ const NODE_TEST_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/i;
 function speaksFor(run, path) {
   const source = run.perTest.source;
   if (source === 'node-tap' || source === 'node-spec') return NODE_TEST_FILE.test(path);
+  if (source === 'go-json') return /_test\.go$/.test(path);
   const file = String(path).replace(/\\/g, '/');
   const stem = file.split('/').pop().replace(/\.[^.]*$/, '').toLowerCase();
   if (!stem) return false;
@@ -116,8 +117,14 @@ const squash = (s) => String(s).replaceAll('\\', '').replace(/\s+/g, ' ').trim()
 function namesOf(t) {
   const names = new Set([t.name, [...t.path, t.name].join(' > '), [...t.path, t.name].join(' ')]);
   if (t.classname) for (const sep of ['.', '::', ' ', '#']) names.add(`${t.classname}${sep}${t.name}`);
-  const bracket = t.name.indexOf('[');
-  if (bracket > 0) names.add(t.name.slice(0, bracket));
+  // A parametrised case answers to its bare name too: pytest's `test_even[2-3]`, an xUnit or NUnit `Rounds(x: 2.5)`.
+  for (const open of ['[', '(']) {
+    const at = t.name.indexOf(open);
+    if (at > 0) {
+      names.add(t.name.slice(0, at));
+      if (t.classname) names.add(`${t.classname}.${t.name.slice(0, at)}`);
+    }
+  }
   return [...names].map(squash);
 }
 

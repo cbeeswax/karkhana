@@ -19,6 +19,8 @@ const SOURCE_NAMES = Object.freeze({
   'node-tap': 'the node --test TAP output',
   'node-spec': 'the node --test spec output',
   junit: 'JUnit XML',
+  trx: 'TRX (dotnet test)',
+  'go-json': 'the go test -json output',
 });
 
 /**
@@ -227,11 +229,18 @@ function tagEnd(text, start) {
 
 const SKIPPED_SECTIONS = Object.freeze([['<!--', '-->'], ['<![CDATA[', ']]>'], ['<?', '?>'], ['<!', '>']]);
 
+// A TRX outcome (dotnet test's VSTest TRX logger) as a status: Passed passes; NotExecuted, Inconclusive and Pending
+// skip; anything else (Failed, Error, Timeout, Aborted) fails.
+const trxStatus = (outcome) => (outcome === 'Passed' ? 'pass' : ['NotExecuted', 'Inconclusive', 'Pending'].includes(outcome) ? 'skip' : 'fail');
+
 // Every testcase in one JUnit XML document: its name, the testsuite names around it, its classname and file when the
-// report gives them, and its status (a failure or error child fails it, a skipped child skips it). Null when the text
-// is not well-formed enough to read: a tag that never ends, a closing tag that does not match, or no root element.
+// report gives them, and its status (a failure or error child fails it, a skipped child skips it). A TRX document
+// (root TestRun) gives each UnitTestResult instead: its testName split at the last dot before any argument list, the
+// method as the name and the rest as the classname, and its outcome. Null when the text is not well-formed enough to read: a tag that never ends, a closing tag that does
+// not match, or no root element. The array carries `trx`: true when the root element was TestRun.
 function junitTests(text) {
   const tests = [];
+  let trx = null;
   const stack = []; // { tag, name, test }
   let root = false;
   let i = 0;
@@ -261,10 +270,18 @@ function junitTests(text) {
     const tag = space === -1 ? body : body.slice(0, space);
     const attrs = xmlAttributes(space === -1 ? '' : body.slice(space));
     if (!tag || attrs === null) return null;
+    if (trx === null) trx = tag === 'TestRun';
     root = true;
     const parentTest = stack.length ? stack.at(-1).test : null;
     let test = null;
-    if (tag === 'testcase') {
+    if (trx && tag === 'UnitTestResult') {
+      const name = attrs.testName ?? '';
+      const dot = name.lastIndexOf('.', name.includes('(') ? name.indexOf('(') : name.length);
+      test = { name: dot > 0 ? name.slice(dot + 1) : name, path: [], status: trxStatus(attrs.outcome) };
+      if (dot > 0) test.classname = name.slice(0, dot);
+      tests.push(test);
+      if (tests.length > MAX_TESTS) return null;
+    } else if (tag === 'testcase') {
       test = { name: attrs.name ?? '', path: stack.filter((s) => s.tag === 'testsuite' && s.name).map((s) => s.name), status: 'pass' };
       if (attrs.classname) test.classname = attrs.classname;
       if (attrs.file) test.file = attrs.file;
@@ -274,7 +291,45 @@ function junitTests(text) {
     else if (parentTest && tag === 'skipped' && parentTest.status !== 'fail') parentTest.status = 'skip';
     if (!selfClosing) stack.push({ tag, name: tag === 'testsuite' ? attrs.name ?? '' : '', test: tag === 'testcase' ? test : parentTest });
   }
-  return root && !stack.length ? tests : null;
+  if (!root || stack.length) return null;
+  tests.trx = trx === true;
+  return tests;
+}
+
+// ---------------------------------------------------------------- go test -json
+
+// The tests of `go test -json` output (test2json): one JSON object per line, each with an Action. A test's status is
+// its last pass, fail or skip; a test with subtests (`TestA` of `TestA/case`) is a container, left out, its name
+// going into its subtests' path. Each test's classname is its Package. Null when no line is a test2json event with a
+// Test, so other output is not taken for Go's.
+function goJsonTests(lines) {
+  const last = new Map(); // "package\ttest" -> { pkg, test, status }
+  let events = 0;
+  for (const line of lines) {
+    const s = line.trim();
+    if (!s.startsWith('{') || !s.endsWith('}')) continue;
+    let e;
+    try { e = JSON.parse(s); } catch { continue; }
+    if (!isPlain(e) || typeof e.Action !== 'string') continue;
+    events++;
+    if (typeof e.Test !== 'string' || !e.Test || !['pass', 'fail', 'skip'].includes(e.Action)) continue;
+    const pkg = typeof e.Package === 'string' ? e.Package : '';
+    last.set(`${pkg}\t${e.Test}`, { pkg, test: e.Test, status: e.Action });
+    if (last.size > MAX_TESTS) return null;
+  }
+  if (!events || !last.size) return null;
+  const parents = new Set();
+  for (const { pkg, test } of last.values()) {
+    const parts = test.split('/');
+    for (let i = 1; i < parts.length; i++) parents.add(`${pkg}\t${parts.slice(0, i).join('/')}`);
+  }
+  const tests = [];
+  for (const [key, { pkg, test, status }] of last) {
+    if (parents.has(key)) continue;
+    const parts = test.split('/');
+    tests.push({ name: parts.at(-1), path: parts.slice(0, -1), status, ...(pkg && { classname: pkg }) });
+  }
+  return tests;
 }
 
 // ---------------------------------------------------------------- the whole run
@@ -308,19 +363,23 @@ export function readTestResults(input) {
       const files = Array.isArray(reports) ? reports.filter((r) => isPlain(r) && typeof r.text === 'string') : [];
       if (!files.length) return none(stale > 0 ? 'stale-report' : 'no-report');
       const tests = [];
+      let allTrx = true;
       for (const r of files) {
         const read = junitTests(normalise(r.text));
         if (read === null) return none('report-unreadable');
+        allTrx &&= read.trx;
         tests.push(...read);
         if (tests.length > MAX_TESTS) return none('report-unreadable');
       }
-      return { source: 'junit', tests, counts: countTests(tests), reason: null };
+      return { source: allTrx ? 'trx' : 'junit', tests, counts: countTests(tests), reason: null };
     }
     const lines = normalise(out).replace(/\x1b\[[0-9;]*m/g, '').split('\n');
     const tap = tapTests(lines);
     if (tap !== null) return { source: 'node-tap', tests: tap, counts: countTests(tap), reason: null };
     const spec = specTests(lines);
     if (spec !== null) return { source: 'node-spec', tests: spec, counts: countTests(spec), reason: null };
+    const go = goJsonTests(lines);
+    if (go !== null) return { source: 'go-json', tests: go, counts: countTests(go), reason: null };
     return none('output-unreadable');
   } catch {
     return none('output-unreadable');

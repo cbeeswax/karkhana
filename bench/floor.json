@@ -29,7 +29,7 @@
     "reasked-item": { "detected": 3 },
     "recurring-bug": { "detected": 4 },
     "recurring-lesson": { "detected": 4 },
-    "regression-test": { "detected": 4 },
+    "regression-test": { "detected": 6 },
     "rework-scope": { "detected": 3 },
     "rootless-bug": { "detected": 5 },
     "run-claim": { "detected": 3 },

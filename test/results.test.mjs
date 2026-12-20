@@ -243,3 +243,54 @@ test('a check with a results setting is never reused from the builder\'s run, an
   assert.deepEqual(own.checks, [{ name: 'py', cmd: 'pytest --junitxml=reports/py.xml', results: 'reports/py.xml' }]);
   assert.match(jobRules({ slop: {} }, { checks: [{ name: 'py', cmd: 'pytest', results: '../x.xml' }] }, []).error, /checks\[0\]\.results/);
 });
+
+test('readTestResults reads go test -json output: last status per test, subtests under their parent, the package as classname (#467)', () => {
+  const ev = (Action, Test, Package = 'example.com/shop/split') => JSON.stringify({ Time: '2026-12-20T00:00:00Z', Action, Package, ...(Test && { Test }) });
+  const out = [
+    ev('start'), ev('run', 'TestSplit'), ev('run', 'TestSplit/even'), ev('output', 'TestSplit/even'), ev('pass', 'TestSplit/even'),
+    ev('run', 'TestSplit/odd'), ev('fail', 'TestSplit/odd'), ev('fail', 'TestSplit'), ev('skip', 'TestRound', 'example.com/shop/round'),
+    ev('fail'), 'FAIL\texample.com/shop/split\t0.01s',
+  ].join('\n');
+  const r = readTestResults({ out });
+  assert.equal(r.source, 'go-json');
+  assert.deepEqual(r.tests, [
+    { name: 'even', path: ['TestSplit'], status: 'pass', classname: 'example.com/shop/split' },
+    { name: 'odd', path: ['TestSplit'], status: 'fail', classname: 'example.com/shop/split' },
+    { name: 'TestRound', path: [], status: 'skip', classname: 'example.com/shop/round' },
+  ]);
+  assert.deepEqual(r.counts, { pass: 1, fail: 1, skip: 1 });
+  assert.match(renderTestResults(r, false), /^ {2}Per-test results: 3 tests read from the go test -json output: 1 passed, 1 failed, 1 skipped\.$/);
+  for (const other of [ev('start') + '\n' + ev('fail'), '{"a":1}', 'ok  \texample.com/shop/split\t0.01s']) assert.equal(readTestResults({ out: other }).source, null, other);
+});
+
+test('readTestResults reads a TRX report: method name, class before the last dot, outcome as status (#467)', () => {
+  const trx = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<TestRun id="1" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">',
+    '  <Results>',
+    '    <UnitTestResult testName="Shop.Tests.SplitTests.SplitsEvenly" outcome="Passed" />',
+    '    <UnitTestResult testName="Shop.Tests.SplitTests.Rounds(x: 2.5)" outcome="Failed"><Output><ErrorInfo><Message>a.b</Message></ErrorInfo></Output></UnitTestResult>',
+    '    <UnitTestResult testName="Later" outcome="NotExecuted" />',
+    '  </Results>',
+    '</TestRun>',
+  ].join('\n');
+  const r = readTestResults({ configured: true, reports: [{ path: '.factory/regression-trx/a.trx', text: trx }] });
+  assert.equal(r.source, 'trx');
+  assert.deepEqual(r.tests, [
+    { name: 'SplitsEvenly', path: [], status: 'pass', classname: 'Shop.Tests.SplitTests' },
+    { name: 'Rounds(x: 2.5)', path: [], status: 'fail', classname: 'Shop.Tests.SplitTests' },
+    { name: 'Later', path: [], status: 'skip' },
+  ]);
+  const junit = '<testsuite name="s"><testcase name="t" classname="C"/></testsuite>';
+  assert.equal(readTestResults({ configured: true, reports: [{ path: 'a.trx', text: trx }, { path: 'b.xml', text: junit }] }).source, 'junit', 'a mix of TRX and JUnit is named JUnit');
+});
+
+test('runChecks reads the .trx files a check writes under its results folder, as it reads .xml (#467)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-trx-'));
+  try {
+    const write = 'const fs=require("fs");fs.mkdirSync("out",{recursive:true});fs.writeFileSync("out/run.trx",\'<TestRun><Results><UnitTestResult testName="A.B.C" outcome="Passed"/></Results></TestRun>\')';
+    const [r] = runChecks(dir, { checks: [] }, { checks: [{ name: 'test', cmd: `node -e ${JSON.stringify(write)}`, results: 'out' }] }).results;
+    assert.equal(r.perTest.source, 'trx');
+    assert.deepEqual(r.perTest.tests.map((t) => `${t.classname} ${t.name} ${t.status}`), ['A.B C pass']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

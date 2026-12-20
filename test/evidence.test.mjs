@@ -247,3 +247,36 @@ test('criterionEvidence judges a quoted test only by runs that speak for its fil
   assert.equal(criterionEvidence({ note, runs: [byFile] }).rows[1].status, 'cited-not-run', 'a JUnit run that names the file speaks for it');
   assert.equal(criterionEvidence({ note, runs: [node, { perTest: { source: 'junit', tests: [t('test_even', 'pass', { classname: 'tests.test_split' }), t('splits evenly', 'skip', { classname: 'x' })], counts: {} } }] }).rows[0].status, 'ran-passed', 'a JUnit run that does not name a JS file does not judge it');
 });
+
+test('regression check, whole-suite mode: judged test by test, and a base run with no per-test results is a build that broke (#467)', () => {
+  const cfg = { ...DEFAULT_CONFIG, regression: { cmd: 'go test -json ./...', paths: ['**/*_test.go'] } };
+  const plan = regressionPlan({ type: 'bug', nameStatus: 'A\tsplit/split_test.go\nM\tsplit/split.go' }, cfg);
+  assert.deepEqual(plan, { rule: 'run', files: ['split/split_test.go'], cmd: 'go test -json ./...', mode: 'suite' });
+  const go = (...tests) => tests.map(([Test, Action]) => JSON.stringify({ Action, Package: 'example.com/shop/split', Test })).join('\n');
+  const branch = { code: 0, out: go(['TestRoundsUp', 'pass'], ['TestEven', 'pass']) };
+  const decide = (base) => decideRegressionTest({ plan, branch, base, baseRef: 'main', baseSha: 'abcdef1234' });
+  const reproduced = decide({ code: 1, out: go(['TestRoundsUp', 'fail'], ['TestEven', 'pass']) });
+  assert.equal(reproduced.rule, 'reproduced');
+  assert.ok(reproduced.section.includes('\n- Runs the whole suite: on the base code, with the files above laid over it, the tests are compared one by one.\n'), reproduced.section);
+  assert.ok(reproduced.section.includes('- Reproduced by: "TestRoundsUp"'), reproduced.section);
+  const broke = decide({ code: 2, out: 'split/split_test.go:6:12: undefined: Parts\nFAIL\texample.com/shop/split [build failed]' });
+  assert.deepEqual([broke.rule, broke.pass], ['not-reproduced-by-test', true]);
+  assert.match(broke.section, /the base run gave no per-test results while the branch run did, so the build most likely broke there/);
+  assert.equal(decide({ code: 0, out: go(['TestRoundsUp', 'pass']) }).rule, 'passes-on-base');
+  // With neither run readable the suite falls back to the exit code, and says so, as the files mode does.
+  const blind = decideRegressionTest({ plan, branch: { code: 0, out: 'ok' }, base: { code: 1, out: 'FAIL' }, baseRef: 'main', baseSha: 'abcdef1234' });
+  assert.equal(blind.rule, 'reproduced');
+  assert.match(blind.section, /Judged by exit code/);
+  // The files mode keeps its exit-code fallback when only the base is unreadable.
+  const files = regressionPlan({ type: 'bug', nameStatus: 'A\ttest/a.test.js' }, { ...DEFAULT_CONFIG, regression: { cmd: 'node --test {files}' } });
+  assert.equal(decideRegressionTest({ plan: files, branch: { code: 0, out: 'TAP version 13\n# Subtest: a\nok 1 - a\n1..1' }, base: { code: 1, out: 'SyntaxError' } }).rule, 'reproduced');
+});
+
+test('criterion tests: go test -json speaks for Go test files, and a parametrised .NET case answers to its bare name (#467)', () => {
+  const note = ['## Acceptance criteria', '', '- AC1: met. Proven by `split/split_test.go` ("TestRoundsUp").', '- AC2: met. Proven by `Shop.Tests/SplitTests.cs` ("Rounds").'].join('\n');
+  const goRun = { perTest: { source: 'go-json', tests: [t('TestRoundsUp', 'pass', { classname: 'example.com/shop/split' })], counts: {} } };
+  const trxRun = { perTest: { source: 'trx', tests: [t('Rounds(x: 2.5)', 'fail', { classname: 'Shop.Tests.SplitTests' })], counts: {} } };
+  const r = criterionEvidence({ note, runs: [goRun, trxRun] });
+  assert.deepEqual(r.rows.map((row) => `${row.id} ${row.status}`), ['AC1 ran-passed', 'AC2 cited-failed']);
+  assert.equal(quotedTestStatus('Shop.Tests.SplitTests.Rounds', trxRun.perTest.tests), 'failed');
+});

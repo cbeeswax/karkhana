@@ -296,7 +296,8 @@ test('a new install of a .NET solution reads the projects it lists and sends EF 
     const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual([cfg.checks, cfg.setup], [DOTNET_SOLUTION_CONFIG.checks, DOTNET_SOLUTION_CONFIG.setup]);
     assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/Migrations/**']);
-    const rest = (c) => ({ ...c, checks: null, setup: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(cfg.regression, DOTNET_SOLUTION_CONFIG.regression);
+    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), DOTNET_STACK_LINES);
     const ls = outputLines(out);
@@ -369,7 +370,8 @@ test('a new install of a Maven project gets the Java preset and sends Flyway mig
     const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, [{ name: 'test', cmd: './mvnw -B test' }]);
     assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, ...JAVA_FLYWAY_PATHS]);
-    const rest = (c) => ({ ...c, checks: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(cfg.regression, { cmd: './mvnw -B test', paths: ['**/src/test/**'], results: 'target/surefire-reports' });
+    const rest = (c) => ({ ...c, checks: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), JAVA_STACK_LINES);
     const ls = outputLines(out);
@@ -389,7 +391,8 @@ test('a new install of a Go module gets the Go preset, and a Rails app with a go
     const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, [{ name: 'vet', cmd: 'go vet ./...' }, { name: 'golangci-lint', cmd: 'golangci-lint run' }, { name: 'test', cmd: 'go test ./...' }]);
     assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/migration/**']);
-    const rest = (c) => ({ ...c, checks: null, approval: { ...c.approval, escalatePaths: null } });
+    assert.deepEqual(cfg.regression, { cmd: 'go test -json ./...', paths: ['**/*_test.go'] });
+    const rest = (c) => ({ ...c, checks: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), GO_STACK_LINES);
     const ls = outputLines(out);

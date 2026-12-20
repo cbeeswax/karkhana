@@ -121,7 +121,10 @@ export const DOTNET_WEB_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk.Web', '    <Pro
 export const DOTNET_TESTS_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk', '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />', '    <PackageReference Include="xunit" Version="2.9.2" />');
 export const DOTNET_SOLUTION = { files: { 'Shop.sln': lines(...DOTNET_SLN_LINES), [DOTNET_WEB]: DOTNET_WEB_CSPROJ, [DOTNET_DATA]: lines(...DOTNET_DATA_LINES), [DOTNET_TESTS]: DOTNET_TESTS_CSPROJ }, dirs: [] };
 export const DOTNET_ESCALATE = ['**/Migrations/**'];
-export const DOTNET_SOLUTION_CONFIG = { approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore'], checks: [{ name: 'test', cmd: 'dotnet test' }] };
+// The .NET regression check (#467): the whole suite, VSTest's TRX logger, the C# test file names.
+export const DOTNET_REGRESSION_PATHS = ['**/*Tests.cs', '**/*Test.cs', '**/*.Tests/**/*.cs', '**/*.Test/**/*.cs', '**/tests/**/*.cs', '**/test/**/*.cs'];
+export const dotnetRegression = (test) => ({ cmd: `${test} --logger trx --results-directory .factory/regression-trx`, paths: DOTNET_REGRESSION_PATHS, results: '.factory/regression-trx' });
+export const DOTNET_SOLUTION_CONFIG = { approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore'], checks: [{ name: 'test', cmd: 'dotnet test' }], regression: dotnetRegression('dotnet test') };
 export const DOTNET_PROJECT = { files: { 'Api.csproj': dotnetCsproj('Microsoft.NET.Sdk.Web') }, dirs: [] };
 export const DOTNET_SLNX = lines('<Solution>', '  <Folder Name="/src/">', `    <Project Path="${DOTNET_WEB}" />`, `    <Project Path="${DOTNET_DATA}" />`, '  </Folder>', '  <Folder Name="/tests/">', `    <Project Path="${DOTNET_TESTS}" />`, '  </Folder>', '</Solution>');
 export const DOTNET_PROPS_LINES = ['<Project>', '  <PropertyGroup>', '    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>', '  </PropertyGroup>', '  <ItemGroup>', '    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0" />', '    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.2" />', '    <PackageVersion Include="xunit.v3" Version="1.0.0" />', '  </ItemGroup>', '</Project>'];
@@ -148,7 +151,7 @@ export const DOTNET_UNITY = {
   dirs: [],
 };
 export const DOTNET_NOTE = "Its commands run through the dotnet CLI, so each job's worktree needs the .NET SDK (the version global.json pins, when the project has one) and access to the NuGet feeds the project restores from, and integration tests need the databases or other services they use to be reachable from it.";
-export const DOTNET_STACK_LINES = ['Stack: .NET (preset applied)', '  escalate to a human: **/Migrations/**', '  setup: dotnet restore', '  check test: dotnet test'];
+export const DOTNET_STACK_LINES = ['Stack: .NET (preset applied)', '  escalate to a human: **/Migrations/**', '  setup: dotnet restore', '  check test: dotnet test', `  regression: dotnet test --logger trx --results-directory .factory/regression-trx on ${DOTNET_REGRESSION_PATHS.join(', ')}`];
 export const DOTNET_STEP = [
   '  1. Review what the .NET preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + DOTNET_NOTE,
@@ -164,7 +167,7 @@ export const JAVA_GRADLE = { files: { 'build.gradle.kts': JAVA_GRADLE_KTS, 'sett
 export const JAVA_PLAIN_GRADLE = { files: { 'build.gradle': lines('plugins { id "java" }'), 'gradle/libs.versions.toml': JAVA_CATALOG }, dirs: [] };
 export const JAVA_FLYWAY_PATHS = ['src/main/resources/db/migration/**', '**/db/migration/**'];
 export const JAVA_LIQUIBASE_PATHS = ['src/main/resources/db/changelog/**', '**/db/changelog/**'];
-export const JAVA_NOTE = "Its check runs the project's own Maven or Gradle build, so each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.";export const JAVA_STACK_LINES = ['Stack: Java (preset applied)', '  escalate to a human: src/main/resources/db/migration/**, **/db/migration/**', '  check test: ./mvnw -B test'];
+export const JAVA_NOTE = "Its check runs the project's own Maven or Gradle build, so each job's worktree needs a JDK, network access the first time it downloads the dependencies, and any database the tests use reachable from it.";export const JAVA_STACK_LINES = ['Stack: Java (preset applied)', '  escalate to a human: src/main/resources/db/migration/**, **/db/migration/**', '  check test: ./mvnw -B test', '  regression: ./mvnw -B test on **/src/test/**'];
 export const JAVA_STEP = [
   '  1. Review what the Java preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + JAVA_NOTE,
@@ -177,7 +180,7 @@ export const GO_GOOSE = { files: { 'go.mod': GO_MOD, '.golangci.yml': lines('ver
 export const GO_MIGRATE = { files: { 'go.mod': GO_MIGRATE_MOD }, dirs: [] };
 export const GO_PLAIN = { files: { 'go.mod': GO_PLAIN_MOD }, dirs: [] };
 export const GO_NOTE = "Its checks run the Go toolchain, so each job's worktree needs the Go version go.mod names (or a toolchain allowed to download it), network access the first time it downloads the modules, golangci-lint when the lint check is set, and any database the tests use reachable from it.";
-export const GO_STACK_LINES = ['Stack: Go (preset applied)', '  escalate to a human: **/migration/**', '  check vet: go vet ./...', '  check golangci-lint: golangci-lint run', '  check test: go test ./...'];
+export const GO_STACK_LINES = ['Stack: Go (preset applied)', '  escalate to a human: **/migration/**', '  check vet: go vet ./...', '  check golangci-lint: golangci-lint run', '  check test: go test ./...', '  regression: go test -json ./... on **/*_test.go'];
 export const GO_STEP = [
   '  1. Review what the Go preset added to factory/factory.config.json, listed under Stack above, and change anything that does not fit.',
   '     ' + GO_NOTE,

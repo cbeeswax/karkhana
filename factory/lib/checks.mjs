@@ -113,7 +113,7 @@ export function readReports(dir, value, started) {
     if (st.isFile()) files.push({ path: p, full, st });
     else if (st.isDirectory()) {
       let names = [];
-      try { names = readdirSync(full).filter((n) => n.toLowerCase().endsWith('.xml')).sort(); } catch { continue; }
+      try { names = readdirSync(full).filter((n) => /\.(?:xml|trx)$/i.test(n)).sort(); } catch { continue; }
       for (const n of names) {
         try {
           const s = lstatSync(join(full, n));
