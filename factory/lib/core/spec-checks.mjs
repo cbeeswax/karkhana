@@ -1648,9 +1648,6 @@ const ROOT_CAUSE_PLACEHOLDERS = new Set(['tbd', 'todo', 'n/a', 'none', 'unknown'
 const ROOT_CAUSE_WHY = 'A bug spec names the cause of the bug and why the planned change removes it, not only the symptom.';
 const ROOT_CAUSE_SHAPE = 'The section holds three column-0 list items, each once and each saying something: "- Reproduction: <how the bug was reproduced>", "- Cause: <why it happens, in the code>" and "- Why the fix removes it: <why the planned change removes that cause>".';
 const ROOT_CAUSE_FORMAT = 'See "Root cause" in .claude/agents/factory-spec.md.';
-// A label line: a column-0 `-` or `*`, spaces or tabs, then the label (group 1) between optional bold marks, and a colon.
-const ROOT_CAUSE_LABEL = new RegExp(`^[-*][ \\t]+(?:\\*\\*)?(${ROOT_CAUSE_LABELS.join('|')})(?:\\*\\*)?:(?:\\*\\*)?`, 'i');
-const ROOT_CAUSE_BY_KEY = new Map(ROOT_CAUSE_LABELS.map((label) => [label.toLowerCase(), label]));
 
 /** Does an item, the text pieces of its lines, say nothing: no letter or digit, a bare placeholder, or filler? */
 function rootCauseEmpty(pieces) {
@@ -1658,36 +1655,124 @@ function rootCauseEmpty(pieces) {
   return !NEW_PROBE.test(key) || ROOT_CAUSE_PLACEHOLDERS.has(key.replace(/\.$/, ''));
 }
 
+/**
+ * The labelled items of a spec's first "## <heading>" section (#108, #482): null when the spec has no such section,
+ * else a Map from each of labels to its items, each item the text pieces of its lines. A label line is a column-0 `-`
+ * or `*`, spaces or tabs, then the label (any letter case) between optional bold marks, and a colon. Read as
+ * sectionTable reads a spec: a commented line counts as fenced, so it is neither a heading nor a label line; a fence's
+ * opening line and a commented line are skipped.
+ */
+function labelledItems(spec, heading, labels) {
+  const pattern = new RegExp(`^[-*][ \\t]+(?:\\*\\*)?(${labels.join('|')})(?:\\*\\*)?:(?:\\*\\*)?`, 'i');
+  const byKey = new Map(labels.map((label) => [label.toLowerCase(), label]));
+  const lines = commentedLines(fenced(spec.normalize('NFKC').replace(INVISIBLE, ''), true)).map((l) => (l.commented ? { ...l, inFence: true } : l));
+  const body = sectionLines(lines, heading);
+  if (!body) return null;
+  const items = new Map(labels.map((label) => [label, []]));
+  let open = null;
+  for (const l of body) {
+    if (l.opens || l.commented) continue;
+    const label = l.inFence ? null : l.line.match(pattern);
+    if (label) {
+      open = [l.line.slice(label[0].length)];
+      items.get(byKey.get(label[1].toLowerCase())).push(open);
+    } else if (!l.inFence && LIST_ITEM.test(l.line)) open = null;
+    else open?.push(l.line);
+  }
+  return items;
+}
+
+/** The problems of one labelled section's items: a label missing, given twice or saying nothing, each under its rule prefix. */
+function labelProblems(items, heading, rule, format, shape) {
+  return [...items].flatMap(([label, found]) => {
+    if (!found.length) return [probe(`${rule}-part-missing`, `The "## ${heading}" section has no "- ${label}:" item. ${shape} ${format}`)];
+    if (found.length > 1) return [probe(`${rule}-part-twice`, `The "## ${heading}" section has ${found.length} "- ${label}:" items; give it exactly one. ${format}`)];
+    if (rootCauseEmpty(found[0])) return [probe(`${rule}-part-empty`, `The "- ${label}:" item of the "## ${heading}" section says nothing: write what it asks for, not an empty text, a bare <placeholder> or one of TBD, TODO, n/a, none, unknown, same or see above. ${format}`)];
+    return [];
+  });
+}
+
 /** What stops a bug spec at spec-done (#108): a readable "## Root cause" section with its Reproduction, Cause and Why the fix removes it items, once each and not empty. Nothing for any type but 'bug'. Pure; takes its arguments whole. */
 export function missingRootCause(spec, type) {
   if (type !== 'bug') return { problems: [] };
   const missing = { problems: [probe('root-cause-missing', `${ROOT_CAUSE_WHY} Add a "## Root cause" section. ${ROOT_CAUSE_SHAPE} ${ROOT_CAUSE_FORMAT}`)] };
   if (typeof spec !== 'string') return missing;
-  // Read as sectionTable reads a spec: a commented line counts as fenced, so it is neither a heading nor a label line.
-  const lines = commentedLines(fenced(spec.normalize('NFKC').replace(INVISIBLE, ''), true)).map((l) => (l.commented ? { ...l, inFence: true } : l));
-  const body = sectionLines(lines, 'Root cause');
-  if (!body) return missing;
-  // Each label's items, each item the text pieces of its lines. A fence's opening line and a commented line are skipped.
-  const items = new Map(ROOT_CAUSE_LABELS.map((label) => [label, []]));
-  let open = null;
-  for (const l of body) {
-    if (l.opens || l.commented) continue;
-    const label = l.inFence ? null : l.line.match(ROOT_CAUSE_LABEL);
-    if (label) {
-      open = [l.line.slice(label[0].length)];
-      items.get(ROOT_CAUSE_BY_KEY.get(label[1].toLowerCase())).push(open);
-    } else if (!l.inFence && LIST_ITEM.test(l.line)) open = null;
-    else open?.push(l.line);
-  }
-  const problems = ROOT_CAUSE_LABELS.flatMap((label) => {
-    const found = items.get(label);
-    if (!found.length) return [probe('root-cause-part-missing', `The "## Root cause" section has no "- ${label}:" item. ${ROOT_CAUSE_SHAPE} ${ROOT_CAUSE_FORMAT}`)];
-    if (found.length > 1) return [probe('root-cause-part-twice', `The "## Root cause" section has ${found.length} "- ${label}:" items; give it exactly one. ${ROOT_CAUSE_FORMAT}`)];
-    if (rootCauseEmpty(found[0])) return [probe('root-cause-part-empty', `The "- ${label}:" item of the "## Root cause" section says nothing: write what it asks for, not an empty text, a bare <placeholder> or one of TBD, TODO, n/a, none, unknown, same or see above. ${ROOT_CAUSE_FORMAT}`)];
-    return [];
-  });
+  const items = labelledItems(spec, 'Root cause', ROOT_CAUSE_LABELS);
+  if (!items) return missing;
+  const problems = labelProblems(items, 'Root cause', 'root-cause', ROOT_CAUSE_FORMAT, ROOT_CAUSE_SHAPE);
   if (problems.length) problems[0] = { ...problems[0], message: `${ROOT_CAUSE_WHY} ${problems[0].message}` };
   return { problems };
+}
+
+// ---------------------------------------------------------------- Lens questions (#482)
+
+/**
+ * The questions a spec answers for each reviewer lens that looks at a job, before it is built (#482): the section's
+ * heading, its labels, and why the lens asks. A job routed to one of these reviewers (job.reviewers) has its spec
+ * answer them, so a gap the reviewer would find after the build is found at the spec. Fixed text, in this order.
+ */
+export const LENS_QUESTIONS = Object.freeze({
+  security: Object.freeze({
+    heading: 'Security lens',
+    labels: Object.freeze(['Who may call it', 'Untrusted input', 'Secrets']),
+    asks: Object.freeze([
+      'who may call or trigger what this job adds or changes, and what stops anyone else',
+      'which input comes from outside the program (a user, a request, a file, another service) and how the plan checks it',
+      'which credentials, tokens or keys it reads, stores or logs, and how they stay out of logs, errors and the repository',
+    ]),
+  }),
+  privacy: Object.freeze({
+    heading: 'Privacy lens',
+    labels: Object.freeze(['Personal data', 'Where it goes', 'How long it is kept']),
+    asks: Object.freeze([
+      'which personal data it reads or stores (names, emails, addresses, identifiers, anything that points to a person)',
+      'where that data goes: logs, error messages, files, other services, analytics',
+      'how long it is kept and how it is deleted',
+    ]),
+  }),
+  architecture: Object.freeze({
+    heading: 'Architecture lens',
+    labels: Object.freeze(['Boundary crossed', 'Owner of new state', 'Dependency direction']),
+    asks: Object.freeze([
+      'which module or service boundary the change crosses, and through which interface',
+      'which module owns each piece of new state, and who else may write it',
+      'which new dependencies it adds between modules, and that they point the way the codebase already does',
+    ]),
+  }),
+});
+
+/** The lenses (keys of LENS_QUESTIONS) a job's reviewers include, in LENS_QUESTIONS order; [] for anything else. Each reviewer is a name or a { name } entry. */
+export function specLenses(reviewers) {
+  if (!Array.isArray(reviewers)) return [];
+  const names = new Set(reviewers.map((r) => (typeof r === 'string' ? r : isPlain(r) ? r.name : null)));
+  return Object.keys(LENS_QUESTIONS).filter((lens) => names.has(lens));
+}
+
+const LENS_WHY = 'This job goes to the {lens} reviewer, so its spec answers that lens\'s questions before the build, where a gap costs least.';
+const LENS_FORMAT = 'See "Lens questions" in .claude/agents/factory-spec.md.';
+const lensShape = ({ heading, labels }) => `The "## ${heading}" section holds ${labels.length} column-0 list items, each once and each saying something: ${labels.map((l) => `"- ${l}: ..."`).join(', ')}. Where one does not apply, say why in a sentence; a bare "none" or "n/a" says nothing.`;
+
+/**
+ * What stops a spec at spec-done when its job goes to the security, privacy or architecture reviewer (#482): for each
+ * such lens (specLenses), a readable "## <Lens> lens" section with every label of LENS_QUESTIONS once and not empty, read
+ * as missingRootCause reads its section. Nothing when no such reviewer looks at the job. Code checks the shape only;
+ * the spec check judges the answers. Pure; never throws.
+ */
+export function missingLensAnswers(spec, reviewers) {
+  try {
+    const problems = specLenses(reviewers).flatMap((lens) => {
+      const q = LENS_QUESTIONS[lens];
+      const why = LENS_WHY.replace('{lens}', lens);
+      const items = typeof spec === 'string' ? labelledItems(spec, q.heading, q.labels) : null;
+      if (!items) return [probe(`${lens}-lens-missing`, `${why} Add a "## ${q.heading}" section. ${lensShape(q)} ${LENS_FORMAT}`)];
+      const found = labelProblems(items, q.heading, `${lens}-lens`, LENS_FORMAT, lensShape(q));
+      if (found.length) found[0] = { ...found[0], message: `${why} ${found[0].message}` };
+      return found;
+    });
+    return { problems };
+  } catch {
+    return { problems: [] };
+  }
 }
 
 // ---------------------------------------------------------------- budget basis (lesson L3) and closed spans (lesson L37)

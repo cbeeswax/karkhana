@@ -311,6 +311,7 @@ export {
 } from './core/text.mjs';
 export {
   CITATION_LIMITS,
+  LENS_QUESTIONS,
   RUNNER_WORDS,
   RUN_EVIDENCE,
   callerSourcePaths,
@@ -331,6 +332,7 @@ export {
   missingHostileValues,
   missingIoTrace,
   missingKnownGaps,
+  missingLensAnswers,
   missingNullSafety,
   missingRiskCriteria,
   missingRootCause,
@@ -341,6 +343,7 @@ export {
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,
+  specLenses,
   specSectionDiff,
   specSize,
   specSizeConfigProblems,

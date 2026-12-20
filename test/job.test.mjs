@@ -355,12 +355,21 @@ function createJob(r, ...args) {
   return { id, out: created.out };
 }
 
+// The lens sections (#482) a spec needs for the security, privacy and architecture reviewers a job has, each answered.
+const LENS_ANSWERS = {
+  security: '\n## Security lens\n\n- Who may call it: only the person running the CLI.\n- Untrusted input: none; the change reads no outside input.\n- Secrets: none; it reads no credentials.\n',
+  privacy: '\n## Privacy lens\n\n- Personal data: none; it reads no data about a person.\n- Where it goes: nowhere outside the repository.\n- How long it is kept: as long as the file it changes.\n',
+  architecture: '\n## Architecture lens\n\n- Boundary crossed: none; the change stays in one module.\n- Owner of new state: the module it changes.\n- Dependency direction: it adds no dependency.\n',
+};
+// The ones a spec does not have yet, so a job a re-route gives a new lens reviewer answers it in its next spec round.
+const lensSections = (r, id, spec = '') => (r.state(id).reviewers ?? []).map((rv) => LENS_ANSWERS[rv.name] ?? '').filter((s) => s && !spec.includes(s.split('\n')[1])).join('');
+
 function toBuild(r, title, intake = ['--risk', 'low', '--surfaces', 'logic'], type = 'chore') {
   const { id } = createJob(r, ...(typeof title === 'number' ? [String(title)] : ['--title', title]), '--no-setup');
   r.jobFile(id, 'intake.md', '# Intake\n');
   assert.equal(r.job('intake', id, '--decision', 'accept', '--type', type, ...intake, '--reason', 'fine').code, 0);
   if (r.state(id).stage === 'design') { r.jobFile(id, 'design.md', '# Design\n'); assert.equal(r.job('design-done', id).code, 0); }
-  r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}`);
+  r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}${lensSections(r, id)}`);
   return id;
 }
 
@@ -377,10 +386,13 @@ const UNREADABLE_GRILL = READABLE_GRILL.replace('The claim about `src/app.js` ho
 // Readable, with one gap only a person can settle.
 const HUMAN_GRILL = READABLE_GRILL.replace('**Needs a human:** no', '**Needs a human:** yes, scope');
 
-// A spec writer's revision: a new line after spec.md's first, so a later spec check does not see an unchanged spec.
+// A spec writer's revision: a new line after spec.md's first, so a later spec check does not see an unchanged spec, and
+// a section for each lens reviewer the job gained since (#482).
 function reviseSpec(r, id) {
   const { specRound } = r.state(id);
-  if (specRound > 1) r.jobFile(id, 'spec.md', jobText(r, id, 'spec.md').replace(/^(.*\n)/, `$1Revision ${specRound}.\n`));
+  const spec = jobText(r, id, 'spec.md');
+  const revised = (specRound > 1 ? spec.replace(/^(.*\n)/, `$1Revision ${specRound}.\n`) : spec) + lensSections(r, id, spec);
+  if (revised !== spec) r.jobFile(id, 'spec.md', revised);
 }
 
 // `text` with an "## Earlier gaps" table answering every earlier item brief-grill.md lists, each `closed` ('yes' or 'no'),

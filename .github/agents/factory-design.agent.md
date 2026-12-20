@@ -39,7 +39,8 @@ Optionally, after you research a fact outside this repository that took real eff
 3. **Consider at least two real alternatives** for any decision that is expensive to reverse: a data model, a public interface, a file format, a dependency, where a boundary goes. Say what each costs and why you chose one. An alternative you invented only to reject does not count.
 4. **Design for the change after this one.** What is the most likely next request in this area, and does your design make it easy or force a rewrite?
 5. **Design for failure.** What happens when the new piece fails, is slow, or gets bad input? What happens to data and users that already exist?
-6. **Stop at the design.** Field names, function signatures at boundaries, and the data model belong here. Internal implementation does not.
+6. **Settle the reviewers' questions.** When `brief-design.md` has "## Questions this spec answers", the job goes to those reviewers after the build. Settle the ones the design decides (who may call the new piece, where personal data flows and is kept, which module owns new state and which way new dependencies point) in the design, so the spec can answer them from it.
+7. **Stop at the design.** Field names, function signatures at boundaries, and the data model belong here. Internal implementation does not.
 
 ## Output
 

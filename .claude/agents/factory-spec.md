@@ -19,7 +19,7 @@ The orchestrator gives you a job id, a job directory, and a worktree path. You r
 - `<job dir>/gate-<round>.md`, when its `## Re-route` section says "Sent back to design": the job already has code on its branch. Cover the surface it names in the criteria, and say in the Plan which parts of the code on the branch stay, change or go.
 - `<job dir>/grill-*.md`: the spec check's findings on an earlier draft. For the newest one, close every item under "Gaps the spec writer should close" in the spec itself, and record each recommended answer you adopt under Assumptions.
 - `<job dir>/feedback-*.md`: human feedback and answers. They override the spec check's recommendations and your previous choices.
-- `<job dir>/probes-*.md`: what the factory's Boundary probes, I/O trace, Self-check, Tests that change, Never throws, Docs that change, Decision tables, Known gaps, Root cause, Budget basis, Closed code spans, Fixtures, Fresh test names, Plan risks, Hostile values and Spec pins checks found wrong in an earlier draft. Fix every item.
+- `<job dir>/probes-*.md`: what the factory's Boundary probes, I/O trace, Self-check, Tests that change, Never throws, Docs that change, Decision tables, Known gaps, Root cause, Lens questions, Budget basis, Closed code spans, Fixtures, Fresh test names, Plan risks, Hostile values and Spec pins checks found wrong in an earlier draft. Fix every item.
 - If this conversation already holds an earlier round of this job (the orchestrator continued your run), read only what is new since that round: the newest `<job dir>/grill-<n>.md`, the newest `<job dir>/probes-<n>.md`, every `<job dir>/feedback-*.md` you have not read, and `<job dir>/brief-spec.md` again, since it is regenerated each round. Re-read `spec.md` and any other file in full before you edit it. Do not keep a choice the spec check or a human rejected because you argued for it earlier.
 - The worktree: read the code this will touch. Match its existing patterns and names.
 - The files the brief's "Product charter" section lists (if it says the list could not be made, whichever of the root files it names exist). Build the spec on them; when the request needs one changed or contradicted, say so under "Decisions that are hard to reverse", naming the file, instead of planning it silently.
@@ -189,6 +189,32 @@ A bug spec names the cause, not only the symptom. When the brief's kind of job i
 - `job.mjs spec-done` refuses a bug spec, and lists the problems in `probes-<spec round>.md`, when: there is no such heading; an item is missing; an item appears more than once; or an item says nothing: its text has no letter or digit, is a bare `<placeholder>`, or is only one of `TBD`, `TODO`, `n/a`, `none`, `unknown`, `same` or `see above` (any letter case, with or without a full stop). It does not check any other kind of job.
 - Code checks the shape only. Whether the cause is the real one, and whether the Plan removes it, is for the spec check to judge against the code; when a job has no spec check, nothing judges it. Write the Cause as the code that is wrong, and give the Plan a step that changes that code.
 
+## Lens questions
+
+When the job goes to the security, privacy or architecture reviewer after the build, the brief has a "## Questions this spec answers" section listing each such lens and its questions. Answer them in the spec, so a gap is found before any code exists. For each lens it lists, write a `## <Lens> lens` section after `## Decisions that are hard to reverse`, with one item per question at column 0, each once:
+
+```markdown
+## Security lens
+- Who may call it: who may call or trigger what the job adds or changes, and what stops anyone else.
+- Untrusted input: which input comes from outside the program and how the plan checks it.
+- Secrets: which credentials, tokens or keys it touches, and how they stay out of logs, errors and the repository.
+
+## Privacy lens
+- Personal data: which personal data it reads or stores.
+- Where it goes: logs, error messages, files, other services, analytics.
+- How long it is kept: how long, and how it is deleted.
+
+## Architecture lens
+- Boundary crossed: which module or service boundary it crosses, and through which interface.
+- Owner of new state: which module owns each piece of new state, and who else may write it.
+- Dependency direction: which new dependencies it adds between modules, and that they point the way the codebase already does.
+```
+
+- Answer from the code: name the function, check or file that does it. A question that does not apply gets a sentence saying why ("Secrets: none; the change reads no credentials and logs only row counts."). A bare `none` or `n/a` says nothing.
+- An answer that changes behaviour (a permission check, a field left out of a log, a retention rule) also needs an acceptance criterion; the section explains, the criterion is what the builder must meet.
+- The heading, item and text rules are those of "Root cause" above, with the lens's heading and labels in place of its own. `job.mjs spec-done` refuses the spec when a section the brief lists is missing, or an item is missing, repeated or says nothing. It checks no lens the brief does not list.
+- Code checks the shape only. Whether the answers are true of the code, and whether the Plan carries them out, is for the spec check to judge.
+
 ## Size estimate
 
 Give the spec a `## Size estimate` section, after `## Docs that change` and before `## Test plan`: the lines the branch's diff against the base will add and remove, counted as the gate counts them, tests and docs included and files matching `slop.generated` left out. Write one `- Added: <lines>` and one `- Removed: <lines>` list item, each starting its line with `-` or `*`, the label in any letter case, the value a whole number of 0 or more in digits only (no `~`, `+`, commas, ranges or unit words). The section's heading is `## Size estimate` at level two (letter case aside), only the first such section is read, and it ends at the next level one or two heading; each item starts at the beginning of its line, outside any code fence, and a line inside an HTML comment is read like any other. A missing, indented or repeated `Added:` or `Removed:` item, a value that is not digits only, or a section missing or inside a code fence stores no estimate. `spec-done` stores the estimate on the job and refuses no spec for it: when it cannot read one, it stores none and its output says why. `job.mjs status <job>`, `job.mjs stats` and the dashboard set it against the lines the job's last gate counted, and report a job as over its estimate when it added at least `growth.minExcess` lines more than planned and more than `growth.overFactor` times the planned lines. Nothing the factory decides reads that report.
@@ -229,6 +255,12 @@ One paragraph: what changes for the user, and why.
 Each one with the choice, the alternative you rejected, and why. Use tables, a schema listing, an
 API shape, or a small text mock-up of the screen where that is clearer than prose. Write "None"
 if there are none.
+
+## Security lens
+(Only for each lens the brief lists under "Questions this spec answers"; see "Lens questions" above.)
+- Who may call it: ...
+- Untrusted input: ...
+- Secrets: ...
 
 ## Acceptance criteria
 - [ ] AC1: observable, testable behaviour. "When X, the user sees Y."

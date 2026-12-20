@@ -31,6 +31,7 @@ import {
   EVAL_OVERLAY,
   HOST_NEXT_STEP,
   HOST_WATCH_SLICE_MS,
+  LENS_QUESTIONS,
   LESSON_AGENTS,
   LINE_BREAKERS,
   MAX_SLOP_RULES,
@@ -248,6 +249,7 @@ import {
   missingHostileValues,
   missingIoTrace,
   missingKnownGaps,
+  missingLensAnswers,
   missingLessonRows,
   missingNullSafety,
   missingProbesBeyond,
@@ -386,6 +388,7 @@ import {
   spawnErrorDetail,
   specCheckRecord,
   specCodeNames,
+  specLenses,
   specSectionDiff,
   specSubstance,
   specTestPaths,
@@ -6633,6 +6636,7 @@ const REQUIRED_ANCHORS = [
   'missingKnownGaps',
   'knownGapsPath',
   'missingRootCause',
+  'missingLensAnswers',
   'decideRecurrence',
   'escalateAt',
 ];
@@ -8066,7 +8070,7 @@ test('ruleAnchors: the spec side, the config, and the default list', () => {
 test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', () => {
   const READERS = ['specCriteria', 'noteItems', 'itemEvidence', 'sectionLines', 'sectionBody', 'fenced', 'checkReview', 'validatePrDescription', 'missingIoTrace', 'missingSelfCheck', 'sectionTable', 'missingTestImpact', 'missingNullSafety', 'missingDocImpact', 'missingDecisionTables'];
   // Rule anchors added after the readers (#276) follow them.
-  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick', 'contracts', 'contractFindings', 'strictCompiler', 'strictnessFindings'];
+  const LATER = ['decideFastLane', 'fastLane', 'decideTrackerChildIntake', 'lessonSet', 'extendLessonSet', 'readLessonSet', 'planCallers', 'callerSourcePaths', 'ioTraceSteps', 'frontPage', 'frontPageGlobs', 'frontPageFiles', 'isArchived', 'archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'missingLensAnswers', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt', 'RUNNER_COMMANDS', 'allowedRunnerCommand', 'autoPick', 'contracts', 'contractFindings', 'strictCompiler', 'strictnessFindings'];
   const anchors = DEFAULT_CONFIG.probes.anchors;
   const OLD = anchors.filter((a) => !READERS.includes(a) && !LATER.includes(a));
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
@@ -8369,7 +8373,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
   for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
-  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-17, -7), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
+  assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-18, -7), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'missingLensAnswers', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
   const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(repo.probes).at(-1), 'knownGaps');
@@ -23078,4 +23082,100 @@ test('pickBaseBranch: config, then a plain host answer, then origin/HEAD, the cu
   ];
   for (const [facts, [branch, source, n]] of rows) assert.deepEqual(pickBaseBranch(facts), { branch, source, note: n }, JSON.stringify(facts));
   for (const odd of [null, [null], 'x']) assert.deepEqual(pickBaseBranch(odd), { branch: 'main', source: 'default', note: null }, JSON.stringify(odd));
+});
+
+// ---------------------------------------------------------------- Lens questions (#482)
+
+const LENS_SPEC = [
+  '# Spec: Invite a teammate', '',
+  '## Security lens', '',
+  '- Who may call it: only admins; `requireAdmin` guards the route.',
+  '- Untrusted input: the email in the body, checked by `isEmail`.',
+  '- Secrets: none; the change reads no credentials.', '',
+  '## Privacy lens', '',
+  '- Personal data: the invited email address.',
+  '- Where it goes: the `invites` table only; `invite` logs the id, not the email.',
+  '- How long it is kept: 14 days, then `expireInvites` deletes the row.', '',
+  '## Architecture lens', '',
+  '- Boundary crossed: the mailer, through `sendMail`.',
+  '- Owner of new state: `src/invite.js` owns the `invites` table.',
+  '- Dependency direction: `invite` depends on `auth`; nothing depends back.', '',
+].join('\n');
+const lensRules = (spec, reviewers) => missingLensAnswers(spec, reviewers).problems.map((p) => p.rule);
+const ALL_LENSES = ['code', 'security', 'privacy', 'architecture'];
+
+test('specLenses: the security, privacy and architecture reviewers a job has, in LENS_QUESTIONS order, from names or entries', () => {
+  assert.deepEqual(Object.keys(LENS_QUESTIONS), ['security', 'privacy', 'architecture']);
+  for (const q of Object.values(LENS_QUESTIONS)) assert.equal(q.labels.length, q.asks.length);
+  assert.deepEqual(specLenses([{ name: 'architecture' }, 'code', { name: 'security', model: 'opus' }]), ['security', 'architecture']);
+  assert.deepEqual(specLenses(['privacy', 'privacy']), ['privacy']);
+  for (const junk of [undefined, null, 'security', {}, 42, [null, 7, { name: 'Security' }, ['security']]]) assert.deepEqual(specLenses(junk), [], String(junk));
+});
+
+test('missingLensAnswers: nothing for a job no lens reviewer looks at, whatever the spec', () => {
+  for (const reviewers of [undefined, [], [{ name: 'code' }, { name: 'qa' }], 'security']) {
+    assert.deepEqual(missingLensAnswers('', reviewers), { problems: [] });
+    assert.deepEqual(missingLensAnswers(Symbol('x'), reviewers), { problems: [] });
+  }
+});
+
+test('missingLensAnswers: a section missing for each lens the job goes to, in lens order, and the first problem says why', () => {
+  assert.deepEqual(lensRules('# Spec\n', ALL_LENSES), ['security-lens-missing', 'privacy-lens-missing', 'architecture-lens-missing']);
+  assert.deepEqual(lensRules(null, ['privacy']), ['privacy-lens-missing']);
+  const [first] = missingLensAnswers('', ['security']).problems;
+  assert.match(first.message, /^This job goes to the security reviewer, so its spec answers that lens's questions before the build/);
+  assert.match(first.message, /Add a "## Security lens" section\. .*"- Who may call it: \.\.\.", "- Untrusted input: \.\.\.", "- Secrets: \.\.\."/);
+});
+
+test('missingLensAnswers: a spec answering every question passes; only the lenses the job goes to are read', () => {
+  assert.deepEqual(missingLensAnswers(LENS_SPEC, ALL_LENSES), { problems: [] });
+  const noArchitecture = LENS_SPEC.slice(0, LENS_SPEC.indexOf('## Architecture lens'));
+  assert.deepEqual(lensRules(noArchitecture, ['security', 'privacy']), []);
+  assert.deepEqual(lensRules(noArchitecture, ['architecture']), ['architecture-lens-missing']);
+});
+
+test('missingLensAnswers: an item missing, given twice or saying nothing is named by its lens', () => {
+  const edit = (from, to) => LENS_SPEC.replace(from, to);
+  assert.deepEqual(lensRules(edit('- Secrets: none; the change reads no credentials.\n', ''), ALL_LENSES), ['security-lens-part-missing']);
+  assert.deepEqual(lensRules(edit('- Secrets: none; the change reads no credentials.', '- Secrets: none'), ALL_LENSES), ['security-lens-part-empty']);
+  assert.deepEqual(lensRules(edit('- Where it goes:', '- Where it goes: TBD\n- Where it goes:'), ALL_LENSES), ['privacy-lens-part-twice']);
+  assert.deepEqual(lensRules(edit('- Owner of new state: `src/invite.js` owns the `invites` table.', '- **Owner of new state:** <owner>'), ALL_LENSES), ['architecture-lens-part-empty']);
+  const [first, second] = missingLensAnswers(edit('- Personal data: the invited email address.\n', '').replace('- Boundary crossed: the mailer, through `sendMail`.', '- Boundary crossed: n/a'), ALL_LENSES).problems;
+  assert.match(first.message, /^This job goes to the privacy reviewer/);
+  assert.match(second.message, /^This job goes to the architecture reviewer, .* The "- Boundary crossed:" item of the "## Architecture lens" section says nothing/);
+});
+
+test('missingLensAnswers: labels in bold or any case are read; a fenced or commented section is not the section', () => {
+  const bold = LENS_SPEC.replace('- Who may call it:', '- **WHO MAY CALL IT:**').replace('- Secrets:', '* **Secrets**:');
+  assert.deepEqual(lensRules(bold, ['security']), []);
+  const fencedOnly = ['```markdown', LENS_SPEC, '```'].join('\n');
+  assert.deepEqual(lensRules(fencedOnly, ['security']), ['security-lens-missing']);
+  const commented = `<!--\n${LENS_SPEC}\n-->`;
+  assert.deepEqual(lensRules(commented, ['privacy']), ['privacy-lens-missing']);
+});
+
+test('missingLensAnswers: hostile reviewers or a hostile spec give no problems and do not throw', () => {
+  const hostile = new Proxy([], { get() { throw new Error('get'); } });
+  assert.deepEqual(missingLensAnswers(LENS_SPEC, hostile), { problems: [] });
+  assert.deepEqual(missingLensAnswers({ toString() { throw new Error('s'); } }, ['security']).problems.map((p) => p.rule), ['security-lens-missing']);
+});
+
+test('renderBrief: the lens questions go to the full, design, spec and grill briefs of a job a lens reviewer looks at, and nowhere else', () => {
+  const job = { id: '482-x', title: 'Invite', type: 'feature', risk: 'medium', pain: 'low', surfaces: ['auth', 'pii'],
+    reviewers: [{ name: 'code', model: 'sonnet' }, { name: 'security', model: 'sonnet' }, { name: 'privacy', model: 'sonnet' }],
+    plan: { stages: ['intake', 'spec', 'grill', 'build', 'gate', 'review'], approach: 'Plan it.', skills: {} } };
+  const briefs = renderBriefs(job, [], DEFAULT_CONFIG, []);
+  for (const file of ['brief.md', 'brief-design.md', 'brief-spec.md', 'brief-grill.md']) {
+    const b = briefs[file];
+    assert.match(b, /## Questions this spec answers\n\nThis job goes to the security and privacy reviewers after the build\./, file);
+    assert.match(b, /### Security lens\n\n- \*\*Who may call it:\*\* who may call or trigger/, file);
+    assert.match(b, /### Privacy lens\n\n- \*\*Personal data:\*\*/, file);
+    assert.doesNotMatch(b, /### Architecture lens/, file);
+  }
+  for (const file of ['brief-intake.md', 'brief-builder.md', 'brief-reviewers.md']) assert.doesNotMatch(briefs[file], /Questions this spec answers/, file);
+  const plain = renderBriefs({ ...job, reviewers: [{ name: 'code', model: 'sonnet' }] }, [], DEFAULT_CONFIG, []);
+  for (const [file, b] of Object.entries(plain)) assert.doesNotMatch(b, /Questions this spec answers/, file);
+  const unplanned = renderBrief({ ...job, plan: undefined }, [], DEFAULT_CONFIG, [], 'spec');
+  assert.doesNotMatch(unplanned, /Questions this spec answers/);
+  assert.match(renderBrief({ ...job, reviewers: [{ name: 'architecture' }] }, [], DEFAULT_CONFIG, [], 'grill'), /goes to the architecture reviewer after the build/);
 });

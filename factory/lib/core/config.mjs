@@ -370,6 +370,7 @@ export const DEFAULT_CONFIG = {
       'missingKnownGaps',
       'knownGapsPath',
       'missingRootCause',
+      'missingLensAnswers',
       'designTriggers',
       'decideDesignTriggers',
       'decideRecurrence',

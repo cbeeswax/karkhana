@@ -38,7 +38,11 @@ import {
   waitingLessonsFor,
   waitingLines,
 } from './memory.mjs';
-import { codeSpans } from './spec-checks.mjs';
+import {
+  LENS_QUESTIONS,
+  codeSpans,
+  specLenses,
+} from './spec-checks.mjs';
 import { at } from './context.mjs';
 import { timeOf } from './grill.mjs';
 
@@ -159,6 +163,23 @@ export function planReviewReason(job) {
   }
 }
 
+// The briefs whose readers plan or check a spec before the build, and so answer or judge its lens questions (#482); null is the full brief.
+const LENS_ROLES = [null, 'design', 'spec', 'grill'];
+
+/** The brief's "## Questions this spec answers" section for the lenses a job's reviewers include (specLenses): nothing when there are none. Fixed text per lens. */
+function lensLines(reviewers) {
+  const lenses = specLenses(reviewers);
+  if (!lenses.length) return [];
+  const named = lenses.length > 1 ? `${lenses.slice(0, -1).join(', ')} and ${lenses.at(-1)} reviewers` : `${lenses[0]} reviewer`;
+  const lines = ['## Questions this spec answers', '',
+    `This job goes to the ${named} after the build. Answer their questions in the spec, where a gap costs least: one \`## <Lens> lens\` section per lens, one \`- <label>: <answer>\` item per question, each answered from the code. Where a question does not apply, say why in a sentence. \`spec-done\` refuses a spec missing a section or an item; the spec check judges the answers. See "Lens questions" in the spec agent's instructions.`, ''];
+  for (const lens of lenses) {
+    const q = LENS_QUESTIONS[lens];
+    lines.push(`### ${q.heading}`, '', ...q.labels.map((label, i) => `- **${label}:** ${q.asks[i]}.`), '');
+  }
+  return lines;
+}
+
 // The briefs whose readers write or check function contracts (#446); null is the full brief.
 const CONTRACT_ROLES = [null, 'spec', 'builder', 'reviewers'];
 
@@ -181,6 +202,7 @@ function contractLines(mode) {
  * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
  * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
  * A planned job's full, spec, builder and reviewers briefs carry the "## Function contracts" section after the charter while contractsMode(cfg) is not 'off'.
+ * A planned job whose reviewers include security, privacy or architecture (specLenses) has the "## Questions this spec answers" section in its full, design, spec and grill briefs, after the contracts section.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
  */
 export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], role = null, earlier = null, scope = null, atlas = false, notes = false, profile = false) {
@@ -201,6 +223,7 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
   } else lines.push('This job has not been through intake yet.', '');
   lines.push(...charterLines(charter, cfg));
   if (plan && CONTRACT_ROLES.includes(role)) lines.push(...contractLines(contractsMode(cfg)));
+  if (plan && LENS_ROLES.includes(role)) lines.push(...lensLines(job.reviewers));
   if (profile === true) lines.push(...PROFILE_POINTER);
   if (atlas === true) lines.push(...ATLAS_POINTER);
   if (notes === true && (!role || NOTE_ROLES.includes(role))) lines.push(...NOTES_POINTER);
