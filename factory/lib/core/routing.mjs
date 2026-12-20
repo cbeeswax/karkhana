@@ -4,6 +4,7 @@ import {
   DEFAULT_CONFIG,
   RISKS,
   SURFACES,
+  TYPES,
   mergeConfig,
 } from './config.mjs';
 import {
@@ -194,9 +195,77 @@ export function decideFastLane(input, cfg = DEFAULT_CONFIG) {
   }
 }
 
+// ---------------------------------------------------------------- custom reviewers (#483)
+
+/** The reviewers the factory ships, each with its own agent, factory-reviewer-<name>. */
+export const BUILTIN_REVIEWERS = Object.freeze(['code', 'qa', 'security', 'privacy', 'ux', 'ui', 'doubt', 'architecture', 'performance', 'simplification']);
+// The one agent every custom reviewer runs as; it reads the reviewer's rules from customReviewerPath(name).
+export const CUSTOM_REVIEWER_AGENT = 'factory-reviewer-custom';
+const CUSTOM_NAME_MAX = 40;
+const CUSTOM_KEYS = ['always', 'minRisk', 'surfaces', 'types'];
+
+/** The agent a reviewer runs as: its own for a built-in reviewer, CUSTOM_REVIEWER_AGENT for any other name. */
+export const reviewerAgent = (name) => (BUILTIN_REVIEWERS.includes(name) ? `factory-reviewer-${name}` : CUSTOM_REVIEWER_AGENT);
+
+/** Where a custom reviewer's rules live, relative to the repository root. The installer never writes factory/custom/. */
+export const customReviewerPath = (name) => `factory/custom/reviewers/${name}.md`;
+
+/** Is a name one a custom reviewer may have: lower-case words joined by single hyphens, at most CUSTOM_NAME_MAX characters, and no built-in reviewer's name? */
+export function customReviewerName(name) {
+  return typeof name === 'string' && name.length <= CUSTOM_NAME_MAX && /^[a-z]/.test(name) && name.split('-').every((part) => /^[a-z0-9]+$/.test(part)) && !BUILTIN_REVIEWERS.includes(name) && name !== 'custom';
+}
+
+/** What is wrong with one custom reviewer's trigger, as sentences; [] when it is well formed. */
+function customTriggerProblems(name, t) {
+  const at = `routing.custom.${name}`;
+  if (!isPlain(t)) return [`${at} must be an object with always, minRisk, surfaces or types.`];
+  const problems = Object.keys(t).filter((k) => !CUSTOM_KEYS.includes(k)).map((k) => `${at}.${k} is not a trigger: use always, minRisk, surfaces or types.`);
+  if (t.always !== undefined && typeof t.always !== 'boolean') problems.push(`${at}.always must be true or false.`);
+  if (t.minRisk !== undefined && !RISKS.includes(t.minRisk)) problems.push(`${at}.minRisk must be one of: ${RISKS.join(', ')}.`);
+  for (const [key, known] of [['surfaces', SURFACES], ['types', TYPES]]) {
+    if (t[key] === undefined) continue;
+    if (!Array.isArray(t[key]) || !t[key].every((v) => known.includes(v))) problems.push(`${at}.${key} must be a list of: ${known.join(', ')}.`);
+  }
+  if (!problems.length && t.always !== true && t.minRisk === undefined && !t.surfaces?.length && !t.types?.length) problems.push(`${at} has no trigger, so it would never run: set always, minRisk, surfaces or types.`);
+  return problems;
+}
+
+/**
+ * What is wrong with routing.custom (#483), as sentences; [] when it is absent or well formed. Each key is a custom
+ * reviewer's name (customReviewerName) and each value its trigger: always (true), minRisk (a risk), surfaces and types
+ * (lists). Pure; never throws.
+ */
+export function customReviewerProblems(cfg) {
+  try {
+    const custom = isPlain(cfg) && isPlain(cfg.routing) ? cfg.routing.custom : undefined;
+    if (custom === undefined) return [];
+    if (!isPlain(custom)) return ['routing.custom must be an object from reviewer name to trigger.'];
+    return Object.entries(custom).flatMap(([name, t]) => (customReviewerName(name)
+      ? customTriggerProblems(name, t)
+      : [`routing.custom: "${name}" is not a custom reviewer name: use lower-case words joined by hyphens, at most ${CUSTOM_NAME_MAX} characters, and none of ${[...BUILTIN_REVIEWERS, 'custom'].join(', ')}.`]));
+  } catch {
+    return ['routing.custom could not be read.'];
+  }
+}
+
+/** The custom reviewers routing.custom names, in its order, each with its trigger; those customReviewerProblems faults are left out. */
+export function customReviewers(cfg) {
+  const custom = isPlain(cfg) && isPlain(cfg.routing) && isPlain(cfg.routing.custom) ? cfg.routing.custom : {};
+  return Object.entries(custom).filter(([name, t]) => customReviewerName(name) && !customTriggerProblems(name, t).length);
+}
+
+/** Does a custom reviewer's trigger fire for a job: always, a risk at least minRisk, one of its surfaces, or its type? */
+function customTriggered(t, { risk, surfaces, type }) {
+  return t.always === true
+    || (t.minRisk !== undefined && RISKS.indexOf(risk) >= RISKS.indexOf(t.minRisk))
+    || (t.surfaces ?? []).some((s) => surfaces.includes(s))
+    || (t.types ?? []).includes(type);
+}
+
 /**
  * Which reviewers a job gets, and on which model. Decided once, at intake (or when a pre-scoped ticket's child is
- * created), from type, risk, pain and surfaces; a fast-lane job (decideFastLane) gets only code.
+ * created), from type, risk, pain and surfaces; a fast-lane job (decideFastLane) gets only code. The custom reviewers of
+ * routing.custom (customReviewers) whose trigger fires follow the built-in ones, in the config's order (#483).
  */
 export function route({ risk, surfaces = [], type = 'feature', pain = 'low' }, cfg = DEFAULT_CONFIG) {
   const model = cfg.models.reviewer[risk] || cfg.models.reviewer.medium;
@@ -212,6 +281,7 @@ export function route({ risk, surfaces = [], type = 'feature', pain = 'low' }, c
   const a = r.architecture;
   if (RISKS.indexOf(risk) >= RISKS.indexOf(a.minRisk) || pain === a.pain || a.types.includes(type)) names.push('architecture');
   if (surfaces.some((s) => r.performance.surfaces.includes(s))) names.push('performance');
+  for (const [name, t] of customReviewers(cfg)) if (customTriggered(t, { risk, surfaces, type })) names.push(name);
   return [...new Set(names)].map((name) => ({ name, model }));
 }
 

@@ -10575,7 +10575,8 @@ test('team: a fresh clone with the same instance restores the jobs it shared, wi
 });
 
 test('coordinator: a worker that dies loses its lease, and the next worker resumes its job from the shared refs (#139)', async () => {
-  const cfg = { tracker: { type: 'fake' }, team: { share: true }, coordinator: { leaseSeconds: 5, refreshSeconds: 10 } };
+  // The worker beats every max(5 s, a third of the lease): an 8 s lease leaves 3 s of slack on a loaded machine, where 5 s left none.
+  const cfg = { tracker: { type: 'fake' }, team: { share: true }, coordinator: { leaseSeconds: 8, refreshSeconds: 10 } };
   const hub = makeRepo(cfg);
   const a = makeRepo(cfg);
   const b = makeRepo(cfg);
@@ -10612,14 +10613,17 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
     const wa = start(a, bin('worker.mjs'), [], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-a', FACTORY_WORKER_RUN: join(a.root, 'hang.mjs') });
     await until(wa, /Leased ticket 7 \(L1\)\./);
     for (let i = 0; i < 300 && !existsSync(join(a.root, 'hang.pid')); i++) await new Promise((d) => setTimeout(d, 100));
-    const leased = (await status())[0];
+    // The worker starts the run before its first heartbeat, so the run can write its pid before the coordinator hears the job.
+    let leased = (await status())[0];
+    for (let i = 0; i < 300 && !leased.jobId; i++) { await new Promise((d) => setTimeout(d, 100)); leased = (await status())[0]; }
     assert.deepEqual([leased.state, leased.worker], ['leased', 'worker-a']);
     assert.ok(leased.jobId, 'the first heartbeat names the job');
     // worker-a dies with its run: no release, no more heartbeats.
     wa.kill('SIGKILL');
     process.kill(Number(readFileSync(join(a.root, 'hang.pid'), 'utf8')), 'SIGKILL');
     await exited(wa);
-    await new Promise((d) => setTimeout(d, 6000));
+    // Past the 8 s lease, so the coordinator has let worker-a's lease lapse.
+    await new Promise((d) => setTimeout(d, 9000));
 
     const wb = start(b, bin('worker.mjs'), ['--once'], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-b', FACTORY_WORKER_RUN: join(b.root, 'finish.mjs') });
     await exited(wb);
@@ -12039,5 +12043,29 @@ test('contracts: an invalid contracts value stops every job.mjs command (#446 AC
       const out = r.job(...command);
       assert.deepEqual([out.code, out.out.trim()], [1, 'ERROR: contracts must be one of: off, public, all (it is "strict").'], command.join(' '));
     }
+  } finally { r.cleanup(); }
+});
+
+test('custom reviewers: a missing rules file stops every command; with it, the reviewer is routed, named in NEXT: and gives its verdict (#483)', () => {
+  const r = makeRepo({ routing: { custom: { 'house-rules': { always: true } } } });
+  try {
+    const refused = r.job('queue');
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /routing\.custom names the reviewer "house-rules", but factory\/custom\/reviewers\/house-rules\.md is missing/);
+    mkdirSync(join(r.root, 'factory', 'custom', 'reviewers'), { recursive: true });
+    mkdirSync(join(r.root, 'factory', 'custom', 'guidelines'), { recursive: true });
+    writeFileSync(join(r.root, 'factory', 'custom', 'reviewers', 'house-rules.md'), '# House rules\n\n- Every exported function has a doc comment.\n');
+    onMain(r, 'factory/custom/guidelines/spec.md', '# Spec guidelines\n\n- Name the feature flag.\n');
+    const id = toBuild(r, 'Add a report', ['--risk', 'low', '--surfaces', 'logic'], 'feature');
+    assert.deepEqual(r.state(id).reviewers.map((x) => x.name), ['code', 'qa', 'house-rules']);
+    assert.match(jobText(r, id, 'brief-spec.md'), /`factory\/custom\/guidelines\/spec\.md`/);
+    assert.doesNotMatch(jobText(r, id, 'brief-builder.md'), /Team guidelines/);
+    specDone(r, id);
+    r.commit(id, 'a.txt', 'a\n');
+    const gate = r.job('gate', id);
+    assert.match(gate.out, /Gate PASSED/);
+    assert.match(gate.out, /"factory-reviewer-custom" as house-rules \(model sonnet, whole diff\)/);
+    passReviews(r, id);
+    assert.equal(r.state(id).verdicts[1]['house-rules'].verdict, 'pass');
   } finally { r.cleanup(); }
 });

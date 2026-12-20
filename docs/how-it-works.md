@@ -288,6 +288,8 @@ The gate runs again at merge time when the base branch moved after it ran (the b
 
 The routing is one function in `factory/lib/core.mjs`, and the gate corrects it from the files the build actually changed: a build that touches a dependency manifest, an auth module or a stylesheet gains the reviewers for it, and a build of at least `routing.simplification.minLines` changed lines (600 by default) gains the simplification reviewer. A build that adds a migration or schema file its plan did not cover goes back to design and spec, and a human approves the plan before it builds again.
 
+**Your own reviewers and rules.** A team adds a reviewer for its own rules (an API style guide, a compliance rule set) with a rules file in `factory/custom/reviewers/<name>.md` and a trigger in `routing.custom`: always, from a risk level, for some areas of code, or for some kinds of job. It is routed, re-routed by the gate and counted like a built-in reviewer. Rules for one stage go in `factory/custom/guidelines/<stage>.md`, and that stage's brief points its agent at them. Upgrades never touch `factory/custom/`.
+
 **Humans where judgement matters.** A human is asked at three points, each for a reason:
 
 - before building, when the spec has a question only a person can answer, the plan includes a decision that is expensive to reverse, the job hits a design trigger (`designTriggers`), or a bug came back after earlier fixes that did not hold;

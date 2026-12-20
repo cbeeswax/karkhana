@@ -79,6 +79,9 @@ export const DEFAULT_CONFIG = {
     redesign: { surfaces: ['data'] },
     // Who reviews a round that only resolved a conflict with a moved base (see decidePanel).
     conflictOnly: ['code'],
+    // The project's own reviewers (#483): name -> trigger { always, minRisk, surfaces, types }; each one's rules are in
+    // factory/custom/reviewers/<name>.md, and it runs as the factory-reviewer-custom agent. {} has none.
+    custom: {},
   },
   // Which paths touch which surface. When a job is planned, its expected files' surfaces feed the designTriggers surfaces trigger. The gate adds a surface (and the reviewers it routes) that the job's classification (intake's or a pre-scoped ticket's) missed.
   // Matching ignores case. Only keys in SURFACES count; a project's list replaces the default for that surface.

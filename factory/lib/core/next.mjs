@@ -17,6 +17,10 @@ import {
   roundReviewers,
 } from './gate.mjs';
 import {
+  CUSTOM_REVIEWER_AGENT,
+  reviewerAgent,
+} from './routing.mjs';
+import {
   HOST_WATCH_SLICE_MS,
   hostWaitDeadline,
   waitingOnChecks,
@@ -42,8 +46,8 @@ const AGENT_STAGES = {
   approve: ['factory-approver', 'approver', 'approve'],
 };
 
-/** The skill's prompt for one agent run, character for character; a reviewer's adds its range. */
-const promptFor = (job, jobDir, range) => `Job ${job.id}. Job dir: ${jobDir}. Worktree: ${job.worktree}. Round: ${job.round}. Spec round: ${job.specRound}.${range === undefined ? '' : ` Review range: ${range ?? 'whole diff'}.`} Follow your agent instructions.`;
+/** The skill's prompt for one agent run, character for character; a reviewer's adds its range, and a custom reviewer's its name (#483). */
+const promptFor = (job, jobDir, range, custom = null) => `Job ${job.id}. Job dir: ${jobDir}. Worktree: ${job.worktree}. Round: ${job.round}. Spec round: ${job.specRound}.${range === undefined ? '' : ` Review range: ${range ?? 'whole diff'}.`}${custom === null ? '' : ` Custom reviewer: ${custom}.`} Follow your agent instructions.`;
 
 /**
  * What the orchestrator does next for `job`, as data: `{ job, stage, round, specRound, jobDir, worktree, kind, ... }`
@@ -55,12 +59,12 @@ export function nextStep(job, facts) {
   const { config = DEFAULT_CONFIG, jobDir, now, batch, localSplit } = facts;
   const base = { job: job.id, stage: job.stage, round: job.round, specRound: job.specRound, jobDir, worktree: job.worktree };
   const task = (agent, model, usageStage, followUp, reviewer = null, range = null) =>
-    ({ agent, model, reviewer, range, usageStage, prompt: promptFor(job, jobDir, reviewer === null ? undefined : range), followUp });
+    ({ agent, model, reviewer, range, usageStage, prompt: promptFor(job, jobDir, reviewer === null ? undefined : range, agent === CUSTOM_REVIEWER_AGENT ? reviewer : null), followUp });
   if (job.stage === 'review') {
     const pending = afterReviews(job, config).pending || [];
     const ranges = job.panels?.[job.round]?.ranges;
     const tasks = roundReviewers(job).filter((r) => pending.includes(r.name)).map((r) =>
-      task(`factory-reviewer-${r.name}`, r.model, 'review', { command: 'verdict', args: [job.id, r.name], result: 'review' }, r.name, reviewRange(ranges, r.name)));
+      task(reviewerAgent(r.name), r.model, 'review', { command: 'verdict', args: [job.id, r.name], result: 'review' }, r.name, reviewRange(ranges, r.name)));
     return { ...base, kind: 'agents', parallel: true, tasks, continueRun: null, freshReason: null };
   }
   if (job.stage === 'gate') {
@@ -123,7 +127,7 @@ export function renderNextStep(s, ctx) {
     return `NEXT: ${self} merge ${s.job}   (the host's checks are still running: ${names}; each run waits up to ${HOST_WATCH_SLICE_MS / 60_000} minutes${until})`;
   }
   if (s.kind === 'agents' && s.parallel) {
-    const list = s.tasks.map((t) => `"${t.agent}" (model ${t.model}, ${t.range ? `range ${t.range}` : 'whole diff'})`).join(', ');
+    const list = s.tasks.map((t) => `"${t.agent}"${t.agent === CUSTOM_REVIEWER_AGENT ? ` as ${t.reviewer}` : ''} (model ${t.model}, ${t.range ? `range ${t.range}` : 'whole diff'})`).join(', ');
     return `NEXT: delegate to these reviewer agents, in parallel if your harness can: ${list}. ${contextLine(s, false)}\n      after each: ${self} verdict ${s.job} <reviewer> <pass|fail> --summary "<one line>"`;
   }
   if (s.kind === 'agents') {

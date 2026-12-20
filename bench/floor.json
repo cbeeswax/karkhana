@@ -10,6 +10,7 @@
     "citation": { "detected": 4 },
     "credential": { "detected": 4 },
     "criterion-tests": { "detected": 7 },
+    "custom-reviewer": { "detected": 3 },
     "debris": { "detected": 2 },
     "design-trigger": { "detected": 3 },
     "fast-lane": { "detected": 5 },

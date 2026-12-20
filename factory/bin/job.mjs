@@ -86,6 +86,10 @@ import {
   countsAsRunning,
   criterionEvidence,
   currentPick,
+  customGuidelinePath,
+  customReviewerPath,
+  customReviewerProblems,
+  customReviewers,
   decideApproval,
   decideApprover,
   decideAttribution,
@@ -369,7 +373,9 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg)];
+const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+// A custom reviewer with no rules file would run with nothing to judge by (#483).
+for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
@@ -981,6 +987,12 @@ function writeAtlasFile(job) {
   return [written, removed, proseNote].filter(Boolean).join(' ');
 }
 
+/** The BRIEF_ROLES with a project guidelines file (#483), read from the job's worktree, or the main checkout before it has one. */
+function guidelineRoles(job) {
+  const base = job.worktree && existsSync(job.worktree) ? job.worktree : ROOT;
+  return BRIEF_ROLES.filter((role) => { try { return lstatSync(join(base, customGuidelinePath(role))).isFile(); } catch { return false; } });
+}
+
 const PROFILE_MD = 'profile.md';
 
 /** Whether the job folder holds profile.md as a regular file (lstat: a link or a directory is not). */
@@ -1082,7 +1094,7 @@ function writeBrief(job) {
   const profile = writeProfileFile(job);
   const atlas = [profile, writeAtlasFile(job)].filter(Boolean).join(' ');
   const notes = writeNotesFile(job);
-  const briefs = renderBriefs(job, read.lessons, cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job));
+  const briefs = renderBriefs(job, read.lessons, cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job));
   for (const [name, text] of Object.entries(briefs)) writeJobFile(job, name, text);
   return { problem: null, atlas, notes };
 }
@@ -3646,7 +3658,7 @@ commands.brief = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const read = lessonsForJob(job);
   if (!read.ok) fail(read.problem);
-  say(renderBrief(job, read.lessons, cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job)));
+  say(renderBrief(job, read.lessons, cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job)));
 };
 
 /** `atlas [--full]`: refresh the repo atlas of the main checkout's tracked files in .factory/atlas.json, or rebuild it whole with --full. Touches no job. */

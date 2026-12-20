@@ -87,10 +87,16 @@ export {
   slugify,
 } from './core/paths.mjs';
 export {
+  BUILTIN_REVIEWERS,
+  CUSTOM_REVIEWER_AGENT,
   afterGrill,
   builderClosable,
   changedPaths,
   combineRuleSets,
+  customReviewerName,
+  customReviewerPath,
+  customReviewerProblems,
+  customReviewers,
   decideFastLane,
   decideReplacement,
   decideReroute,
@@ -101,6 +107,7 @@ export {
   needsPlanReview,
   planReviewAhead,
   renderReroute,
+  reviewerAgent,
   route,
   skippedCheckRows,
   specSubstance,
@@ -298,6 +305,7 @@ export {
 export {
   PR_SECTIONS,
   archivedDay,
+  customGuidelinePath,
   finishPrDescription,
   lintMermaid,
   planReviewReason,

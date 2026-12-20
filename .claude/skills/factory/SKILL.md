@@ -46,7 +46,7 @@ The prompt you give an agent is always this and nothing more:
 
 `Job <id>. Job dir: <absolute path>. Worktree: <absolute path>. Round: <n>. Spec round: <n>. Follow your agent instructions.`
 
-For a reviewer only, add its own range from its entry in `NEXT:` before `Follow your agent instructions.`: `Review range: <from>..<to>.` when the entry says `range <from>..<to>`, else `Review range: whole diff.`
+For a reviewer only, add its own range from its entry in `NEXT:` before `Follow your agent instructions.`: `Review range: <from>..<to>.` when the entry says `range <from>..<to>`, else `Review range: whole diff.` An entry `"factory-reviewer-custom" as <name>` is one of the project's own reviewers: after its range, add `Custom reviewer: <name>.`, and use that name in its `verdict` command.
 
 ## Is the factory installed here?
 
