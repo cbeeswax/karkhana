@@ -828,6 +828,13 @@ test('gitlabPullFeedback never throws: junk gives empty lists, a system diff not
   assert.deepStrictEqual(gitlabPullFeedback(note('x')).lines, [{ id: 9, body: 'b', created_at: 't', path: null, line: null, user: { login: 'ann', type: 'User' } }]);
   assert.deepStrictEqual(gitlabPullFeedback(note({ new_path: 5, old_path: 'c.js', new_line: '12', old_line: 4 })).lines.map((l) => [l.path, l.line]), [['c.js', 4]]);
   assert.deepStrictEqual(gitlabPullFeedback(note({ new_line: Number.MAX_SAFE_INTEGER + 1, old_line: 0 })).lines.map((l) => l.line), [0], 'only a safe integer is a line');
+  // A path goes into pr-comments.md inside backticks and into a recorded mistake, so one that could break either is not a path.
+  const pathOf = (position) => gitlabPullFeedback(note(position)).lines[0].path;
+  assert.equal(pathOf({ new_path: 'a'.repeat(300) }), 'a'.repeat(300), 'a path of 300 characters is kept');
+  for (const bad of ['a'.repeat(301), 'a\nb.js', 'a\rb.js', 'a\tb.js', 'a\u0000b.js', 'a\u007fb.js', 'a`b.js', '']) {
+    assert.equal(pathOf({ new_path: bad }), null, JSON.stringify(bad));
+    assert.equal(pathOf({ new_path: bad, old_path: 'c.js' }), 'c.js', `the old side stands in for ${JSON.stringify(bad)}`);
+  }
   // 1000 seeded random notes built from the fields GitLab sends and odd values in their place.
   let seed = 506;
   const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };

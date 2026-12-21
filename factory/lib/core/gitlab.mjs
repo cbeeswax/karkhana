@@ -72,10 +72,14 @@ function noteAuthor(author) {
   return { login: author.username, type: TOKEN_BOT.test(author.username) ? 'Bot' : 'User' };
 }
 
+// A path from GitLab's reply is shown inside backticks in pr-comments.md and kept in a recorded mistake, so only a
+// bounded one without control characters or backticks counts; anything else could break the heading it sits in.
+const USABLE_PATH = /^[^\u0000-\u001f\u007f`]{1,300}$/;
+
 /** The file and line a diff note sits on: the new side when usable, else the old (a removed line), else null. */
 function notePlace(position) {
   const p = isPlain(position) ? position : {};
-  const path = [p.new_path, p.old_path].find((v) => typeof v === 'string') ?? null;
+  const path = [p.new_path, p.old_path].find((v) => typeof v === 'string' && USABLE_PATH.test(v)) ?? null;
   const line = [p.new_line, p.old_line].find((v) => Number.isSafeInteger(v)) ?? null;
   return { path, line };
 }
@@ -87,6 +91,8 @@ function notePlace(position) {
  * Ensures (AC1): a system note is left out; a DiffNote becomes a line comment `{ id, body, created_at, path, line,
  * user }` and any other note a comment `{ id, body, createdAt, author }`, each list in input order; `reviews` is [].
  * Ensures (AC3): never throws; anything not an array gives `{ comments: [], reviews: [], lines: [] }`.
+ * Ensures: a line comment's path is 1 to 300 characters with no control character or backtick, else the other side's,
+ * else null.
  */
 export function gitlabPullFeedback(notes) {
   const comments = [];
