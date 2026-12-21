@@ -203,7 +203,7 @@ export {
   scanDiff,
   slopFinding,
   withTrailers,
-} from './core/gate.mjs';
+} from './core/gate.mts';
 export { parseDiff } from './core/diff.mts';
 export { blankRoots, scanSecrets } from './core/secrets.mts';
 export {

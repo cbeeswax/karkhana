@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
 import {
   attempt,
-} from './gate.mjs';
+} from './gate.mts';
 import { scanSecrets } from './secrets.mts';
 import {
   personalData,
