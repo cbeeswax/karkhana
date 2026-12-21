@@ -10,7 +10,7 @@ import {
   TYPES,
 } from './config.mts';
 import { isPlain } from './paths.mts';
-import { afterReviews } from './review.mjs';
+import { afterReviews } from './review.mts';
 import { blankRoots } from './secrets.mts';
 import {
   CUSTOM_REVIEWER_AGENT,

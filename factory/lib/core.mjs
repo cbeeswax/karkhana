@@ -134,7 +134,7 @@ export {
   isCodeDecision,
   renderCodeDecision,
   roundsUsed,
-} from './core/review.mjs';
+} from './core/review.mts';
 export {
   HOST_NEXT_STEP,
   HOST_POLL_MS,

@@ -5,7 +5,7 @@ import { isPlain } from './paths.mts';
 import {
   newSkipReason,
   roundsUsed,
-} from './review.mjs';
+} from './review.mts';
 import {
   MECHANICAL_KINDS,
   classifyBaseConflict,
