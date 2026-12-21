@@ -49,7 +49,10 @@ import {
 } from '../factory/lib/core.mjs';
 import { readCommitted, staleProblems } from '../bench/bench.mjs';
 import { openAdapter } from '../factory/lib/adapters.mjs';
-import { alive } from '../factory/lib/env.mjs';
+import {
+  alive,
+  shWithin,
+} from '../factory/lib/env.mjs';
 import { runFactory } from '../factory/lib/runner.mjs';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
 import { runInProcess } from './run-in-process.mjs';
@@ -12068,4 +12071,71 @@ test('custom reviewers: a missing rules file stops every command; with it, the r
     passReviews(r, id);
     assert.equal(r.state(id).verdicts[1]['house-rules'].verdict, 'pass');
   } finally { r.cleanup(); }
+});
+
+// ---------------------------------------------------------------- the mutation check (#487)
+
+const MU_HEAD = "const assert = require('node:assert');\nconst test = require('node:test');\nconst ok = require('../lib/ok.js');\n";
+const MU_CODE = ['lib/ok.js', 'module.exports = (a, b) => a > 0 && b > 0;\n'];
+// Passes on the mutant `a >= 0 && b > 0` too: nothing tries a = 0.
+const MU_WEAK = ['test/ok.test.js', `${MU_HEAD}test('both positive', () => assert.equal(ok(1, 1), true));\n`];
+const MU_STRONG = ['test/ok.test.js', `${MU_HEAD}test('both positive', () => assert.equal(ok(1, 1), true));\ntest('zero is not positive', () => assert.equal(ok(0, 1), false));\n`];
+const muConfig = (mode, minRisk = 'low') => ({ regression: { cmd: 'node --test {files}' }, mutation: { mode, minRisk, max: 5 } });
+
+test('mutation check: a mutant the tests miss is listed for the reviewers, the code is put back, and the record counts it (#487)', () => {
+  const r = makeRepo(muConfig('flag'));
+  try {
+    const id = regressionJob(r, [MU_CODE, MU_WEAK], { type: 'chore', main: [] });
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes([
+      '## Mutants',
+      '',
+      '1 of 1 mutant survived: the test files (`test/ok.test.js`) still pass with this change to the code. Add or tighten a test that fails on each, or say in the build note why the change cannot alter behaviour. Reviewers: judge each survivor as a missing test.',
+      '',
+      '| Where | Change | Result |',
+      '|---|---|---|',
+      '| `lib/ok.js:1` | `>` to `>=` | survived: no test failed |',
+    ].join('\n')), gate);
+    assert.deepEqual(r.state(id).lastGate.mutation, { rule: 'run', mode: 'flag', killed: 0, survived: 1, stale: 0 });
+    const wt = r.state(id).worktree;
+    assert.equal(readFileSync(join(wt, 'lib', 'ok.js'), 'utf8'), MU_CODE[1]);
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: wt, encoding: 'utf8' }), '');
+  } finally { r.cleanup(); }
+});
+
+test('mutation check: in block mode a surviving mutant fails the gate; a test that catches it passes; below minRisk nothing runs (#487)', () => {
+  const r = makeRepo(muConfig('block'));
+  try {
+    const weak = regressionJob(r, [MU_CODE, MU_WEAK], { type: 'chore', main: [] });
+    assert.match(r.job('gate', weak).out, /Gate FAILED/);
+    assert.ok(jobText(r, weak, 'gate-1.md').includes('- Mutation check: 1 mutant of the added code survived the test files (listed under "Mutants").'));
+    assert.equal(r.state(weak).stage, 'build');
+    const strong = regressionJob(r, [MU_CODE, MU_STRONG], { type: 'chore', main: [] });
+    assert.match(r.job('gate', strong).out, /Gate PASSED/);
+    assert.ok(jobText(r, strong, 'gate-1.md').includes('## Mutants\n\nThe mutant was caught by the test files.'));
+    assert.deepEqual(r.state(strong).lastGate.mutation, { rule: 'run', mode: 'block', killed: 1, survived: 0, stale: 0 });
+  } finally { r.cleanup(); }
+  const high = makeRepo(muConfig('block', 'high'));
+  try {
+    const id = regressionJob(high, [MU_CODE, MU_WEAK], { type: 'chore', main: [] });
+    assert.match(high.job('gate', id).out, /Gate PASSED/);
+    assert.ok(jobText(high, id, 'gate-1.md').includes('## Mutants\n\nMutation check not run: the job is below `mutation.minRisk`.'));
+    assert.deepEqual(high.state(id).lastGate.mutation, { rule: 'below-risk' });
+  } finally { high.cleanup(); }
+});
+
+test('shWithin: passes the exit code on, and past its time limit ends the command and every process it started (#487)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'within-'));
+  try {
+    const node = (code) => `"${process.execPath}" -e "${code}"`;
+    assert.deepEqual([shWithin(node('process.exit(0)'), dir, 10000).code, shWithin(node('process.exit(3)'), dir, 10000).code], [0, 3]);
+    // A loop that writes its own pid: after the limit the call returns 124 and that process is gone.
+    const r = shWithin(node("require('fs').writeFileSync('pid.txt', String(process.pid)); setInterval(() => {}, 1000)"), dir, 1500);
+    assert.deepEqual([r.code, r.timedOut], [124, true]);
+    const pid = Number(readFileSync(join(dir, 'pid.txt'), 'utf8'));
+    assert.ok(pid > 0);
+    assert.equal(alive(pid), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -31,6 +31,10 @@ export const DEFAULT_CONFIG = {
   // For bug jobs (the regression check): a shell command that runs only the test files put in place of `{files}`, and the
   // globs that pick those files from the paths the branch adds or changes (null: slop.testPaths). null cmd: the check does not run.
   regression: { cmd: null, paths: null },
+  // The mutation check (#487): for a job at or above minRisk, up to max mutants of the added lines, each run against the
+  // branch's test files through regression.cmd (which must take {files}). A mutant no test catches is listed in the gate
+  // file: for the reviewers under 'flag', a gate failure under 'block'. 'off' runs nothing.
+  mutation: { mode: 'off', minRisk: 'medium', max: 5 },
   planReview: 'high-pain',
   specReview: true,
   maxSpecRounds: 2,

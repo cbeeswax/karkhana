@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import {
   AUTO_ANSWER_NOTE,
   BENCH_COMMAND,
@@ -98,6 +98,7 @@ import {
   decideGateFailure,
   decideHeadPin,
   decideHostMerge,
+  decideMutants,
   decidePanel,
   decidePick,
   decidePlanner,
@@ -189,6 +190,9 @@ import {
   missingSpecPins,
   missingTestImpact,
   missingTestPlan,
+  mutatedLine,
+  mutationConfigProblems,
+  mutationPlan,
   needsRegeneration,
   nextLocalId,
   nextStep,
@@ -338,6 +342,7 @@ import {
   saveNotes,
   savedJobIds,
   sh,
+  shWithin,
   trackedFileBytes,
   withFileLock,
   withNotesLock,
@@ -377,7 +382,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+const hostProblems = [...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
 // A custom reviewer with no rules file would run with nothing to judge by (#483).
 for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
@@ -800,6 +805,42 @@ function regressionCheck(job, { gated, baseSha, nameStatus, stem }) {
     ...(decision.byTest?.judged && { byTest: { reproduced: decision.byTest.reproduced.length, missing: decision.byTest.missing.length } }),
   };
   return { decision, sections, record, files: plan.files };
+}
+
+/**
+ * The mutation check of a gate whose checks passed (#487): mutationPlan, one unmutated run of the test files, then each
+ * mutant written into its file, run, and the file put back byte for byte (in a finally, so a crash cannot leave a mutant
+ * behind). A mutant whose file is not a regular file inside the worktree, or no longer holds the line, is stale. A run
+ * over its time limit (ten times the unmutated run, at least 30 seconds) counts as caught. Returns decideMutants' result.
+ */
+function mutationCheck(job, { diff, nameStatus }) {
+  const plan = mutationPlan({ risk: job.risk, diff, nameStatus }, cfg);
+  if (plan.rule !== 'run') return decideMutants({ plan });
+  const wt = resolve(job.worktree);
+  const first = sh(plan.cmd, wt);
+  if (first.code !== 0) return decideMutants({ plan, baseline: first.code });
+  const limit = Math.max(30000, first.ms * 10);
+  const results = plan.mutants.map((m) => {
+    const path = resolve(wt, m.file);
+    if (!path.startsWith(wt + sep)) return { outcome: 'stale' };
+    let original;
+    try {
+      if (!lstatSync(path).isFile()) return { outcome: 'stale' };
+      original = readFileSync(path);
+    } catch { return { outcome: 'stale' }; }
+    const text = original.toString('utf8');
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(eol);
+    if (lines[m.line - 1] !== m.text) return { outcome: 'stale' };
+    lines[m.line - 1] = mutatedLine(m);
+    try {
+      writeFileSync(path, lines.join(eol));
+      return { outcome: shWithin(plan.cmd, wt, limit).code === 0 ? 'survived' : 'killed' };
+    } finally {
+      writeFileSync(path, original);
+    }
+  });
+  return decideMutants({ plan, baseline: 0, results });
 }
 
 function blockJob(job, reason, waitingFor = null) {
@@ -2265,6 +2306,11 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     problems.push(`The job's own rules (factory/factory.config.json on the branch) fail${sets.failed.includes('main') ? ' too' : " where main's pass"}: ${why.filter(Boolean).join('; ')}.`);
   }
 
+  // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
+  const mutation = ranChecks && !problems.length ? mutationCheck(job, { diff, nameStatus }) : null;
+  if (mutation?.section) sections.push(mutation.section);
+  if (mutation && !mutation.pass) problems.push(mutation.reason);
+
   const attribution = readAttribution(job, gated);
   const unattributed = attributionFailed(attribution);
   sections.push(renderAttribution(attribution));
@@ -2289,6 +2335,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const perTestFields = (r) => (r.perTest?.tests ? { perTest: { source: r.perTest.source, ...r.perTest.counts } } : {});
   const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
+  if (mutation?.record) record.mutation = mutation.record;
   if (criteria?.rows.length) record.criterionTests = { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) };
   // The round's evidence record: what proves each criterion, which tests ran, and the regression verdict, from the
   // gate's own facts. The pull request's Evidence section is built from it, never from what the builder wrote.

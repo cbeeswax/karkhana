@@ -93,6 +93,8 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
    Each gate round also writes `evidence-<round>.json` to the job folder: what proves each criterion, which quoted tests ran and how they ended, each check's per-test counts, and the regression verdict. The pull request's `### Evidence` section is built from it, not from anything the builder wrote, and ends by naming every criterion not proven by a test that ran and passed, so the human who ships it sees that first.
 
    For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). For runners that take no list of files (`dotnet test`, Maven, Gradle, `go test`), the command runs the whole suite on both sides and the gate compares the tests one by one. A test that also passes on the old code fails the gate. When the gate can read each run's tests (`node --test` output, or the JUnit XML `regression.results` names), it names the tests that reproduce the bug, and warns when the old code failed only because a test never ran there, such as a test file that imports what the fix adds. Until a project sets the command, the gate file says the check did not run.
+
+   When everything so far passed and `mutation.mode` is on for the job's risk, the gate checks that the tests would fail on wrong code (#487). It makes up to five mutants of the lines the build added: a comparison flipped (`===` to `!==`, `>=` to `>`), `&&` swapped with `||`, `true` with `false`. Comments, strings and test files are left alone. It runs the branch's test files on each mutant through `regression.cmd` and puts the file back byte for byte. A mutant no test catches is listed under `## Mutants`: for the reviewers under `flag`, a gate failure under `block`. The check costs test runs, not tokens, and is off by default.
 The gate, step by step. Grey steps decide pass or fail; green steps read which tests ran. When a step before the checks finds a problem, the checks are skipped so the builder hears about it at once.
 
 ```mermaid
@@ -108,8 +110,9 @@ flowchart TD
   checks --> pertest["read per-test results of each check"]
   pertest --> regression["bug job: regression test fails on the base, passes on the branch, judged by test"]
   regression --> criteria["criterion tests: each quoted test ran and passed"]
+  criteria --> mutants["mutation check, when on and all passed: each mutant must fail a test"]
   early -->|yes: checks are skipped| attribution
-  criteria --> attribution["commit attribution trailers"]
+  mutants --> attribution["commit attribution trailers"]
   attribution --> write["write gate-N.md and evidence-N.json"]
   write --> verdict{"problems?"}
   verdict -->|none| reviews(["reviews"])
@@ -119,7 +122,7 @@ flowchart TD
   classDef stop fill:#fee2e2,stroke:#b91c1c,color:#450a0a
   classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   class tree,scan,prmd,note,contracts,strict,checks,attribution,write code
-  class pertest,regression,criteria evidence
+  class pertest,regression,criteria,mutants evidence
   class builder stop
   class reviews agent
 ```

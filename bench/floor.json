@@ -46,6 +46,7 @@
     "stale-base": { "detected": 7 },
     "stall": { "detected": 12 },
     "stub": { "detected": 3 },
+    "surviving-mutant": { "detected": 3 },
     "test-results": { "detected": 5 },
     "unforeseen-surface": { "detected": 6 },
     "unanswered-lens": { "detected": 4 },

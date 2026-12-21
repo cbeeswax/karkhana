@@ -30,6 +30,7 @@ import {
   decideGateFailure,
   decideHeadPin,
   decideHostMerge,
+  decideMutants,
   decidePanel,
   decideRegressionTest,
   decideReplacement,
@@ -75,6 +76,7 @@ import {
   missingSpecPins,
   missingTestImpact,
   missingTestPlan,
+  mutationPlan,
   parseGrill,
   planJob,
   projectProfile,
@@ -218,6 +220,15 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       const decision = decideRegressionTest({ plan, branch: fixture.regression.branch ?? null, base: fixture.regression.base ?? null, baseRef: 'main', baseSha: null });
       if (!decision.pass) signals.push({ probe: 'regression', outcome: 'block', rule: decision.rule });
       if (decision.rule === 'not-reproduced-by-test') signals.push({ probe: 'gate', outcome: 'flag', rule: decision.rule });
+    }
+    // The mutation check (#487), as the gate decides it: the fixture carries each mutant's test run as data ('killed' or
+    // 'survived', in mutantsOf's order), and the unmutated run's exit code. A survivor flags, or blocks in block mode.
+    if (fixture.mutation) {
+      const { mode = 'flag', minRisk = 'low', outcomes = [], baseline = 0 } = fixture.mutation;
+      const mcfg = mergeConfig(cfg, { regression: { cmd: 'node --test {files}' }, mutation: { mode, minRisk, max: 5 } });
+      const plan = mutationPlan({ risk: fixture.job.risk, diff: fixture.diff, nameStatus: fixture.nameStatus }, mcfg);
+      const decision = decideMutants({ plan, baseline, results: outcomes.map((outcome) => ({ outcome })) });
+      if (decision.survived.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'mutant-survived' });
     }
     // One full run per job (#399): the gate takes a check's result from the builder's recorded run when reusableCheckRun
     // allows it, and otherwise from its own run (`run`). A failing result blocks.

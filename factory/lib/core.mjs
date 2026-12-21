@@ -209,6 +209,15 @@ export {
   withTrailers,
 } from './core/gate.mjs';
 export {
+  MUTATION_MAX,
+  MUTATION_MODES,
+  decideMutants,
+  mutantsOf,
+  mutatedLine,
+  mutationConfigProblems,
+  mutationPlan,
+} from './core/mutation.mjs';
+export {
   BUILD_NOTE_SLOPPY_KINDS,
   CONTEXT_TOP,
   OVERSPEND,

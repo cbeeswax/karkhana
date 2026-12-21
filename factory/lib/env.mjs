@@ -197,6 +197,34 @@ export function sh(cmd, cwd) {
   return { code: r.status === null ? 1 : r.status, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - started };
 }
 
+// The child that runs shWithin's command: it starts the command through the shell (its own process group outside
+// Windows) and, when the time is up, ends the whole tree, as the headless runner's killTree does, then exits 124.
+// Killing only the shell would leave a looping test process running.
+const WITHIN = [
+  "const { spawn, execFileSync } = require('node:child_process');",
+  'const [ms, cmd] = process.argv.slice(1);',
+  "const win = process.platform === 'win32';",
+  "const child = spawn(cmd, { shell: true, stdio: 'ignore', detached: !win });",
+  'const timer = setTimeout(() => {',
+  "  try { if (win) execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch {}",
+  '  process.exit(124);',
+  '}, Number(ms));',
+  "child.on('exit', (code) => { clearTimeout(timer); process.exit(code === null ? 1 : code); });",
+  "child.on('error', () => { clearTimeout(timer); process.exit(1); });",
+].join('\n');
+
+/**
+ * sh with a time limit (#487): when `timeoutMs` passes, the command and every process it started are ended, and
+ * `timedOut` says so (its code is then 124). For runs that a change to the code can send into a loop, such as a
+ * mutant's test run. The output is not kept.
+ */
+export function shWithin(cmd, cwd, timeoutMs) {
+  const started = Date.now();
+  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd], { cwd, stdio: 'ignore', timeout: timeoutMs + 60000, env: { ...process.env, CI: '1' } });
+  const code = r.status === null ? 1 : r.status;
+  return { code, ms: Date.now() - started, timedOut: code === 124 };
+}
+
 /**
  * The worktree's tracked files and the sources spec-done reads from them: `{ files, sources }`, files every path
  * `git ls-files -z` lists, in git's order, sources `[{ path, text }]` for each path `pick(files)` returns that is a
