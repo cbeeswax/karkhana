@@ -495,7 +495,7 @@ export const DEFAULT_CONFIG = {
   // Duplicated code (#504): a run of minLines or more meaningful added lines that already exists in another tracked
   // source file. 'flag' reports it in the gate file as a warning, 'block' fails the gate, 'off' skips it.
   duplication: { mode: 'flag', minLines: 6 },
-  // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
+  // Code growth against the spec's size estimate (growthOf). overFactor and minExcess report, not gate; budget gates at approval (#510).
   // growth.budget (#510): the most lines the repository may hold; over it, a job that adds lines needs a human at approval. null: off.
   growth: { overFactor: 2, minExcess: 150, budget: null },
   // The headless orchestrator (node factory/bin/run.mjs, runnerChoice): the CLI adapter, the CLI to run (null: the
