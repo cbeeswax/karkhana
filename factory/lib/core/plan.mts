@@ -23,7 +23,7 @@ import {
   classificationProblems,
   pathsIn,
 } from './tickets.mts';
-import { isOneOf, isPlain } from './values.mts';
+import { isOneOf, isPlain, lookup } from './values.mts';
 import { needsPlanReview } from './plan-review.mts';
 import type { Config, JobType, Playbook, Risk, Surface } from './config-types.mts';
 import type { Recurrence } from './recurrence.mts';
@@ -172,9 +172,9 @@ export interface JobPlan {
  * `acceptance` (acceptanceWanted, #488) adds the acceptance tests stage between the accepted spec and the build.
  */
 export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null, skip = [] }: PlanInput, cfg: Config = DEFAULT_CONFIG): JobPlan {
-  // Read as a property lookup, as it always was: a type that names no playbook gets the feature one.
+  // An own entry only (#557): a type that names no playbook, `constructor` included, gets the feature one.
   const playbooks: Readonly<Record<string, Playbook | undefined>> = cfg.playbooks;
-  const pb = (typeof type === 'string' ? playbooks[type] : undefined) || cfg.playbooks.feature;
+  const pb = lookup(playbooks, type) || cfg.playbooks.feature;
   const lane = decideFastLane({ type, risk, pain, surfaces }, cfg).lane;
   const escalated = isPlain(recurrence) && recurrence.escalated === true;
   const { fired, triggers: designTriggers } = decideDesignTriggers({ surfaces, files, text }, cfg);

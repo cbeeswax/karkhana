@@ -14,7 +14,7 @@ import {
 } from './paths.mts';
 import { autoAnswerHeld } from './grill.mts';
 import { optionalCounts, resultsSetting } from './results.mts';
-import { filled, isObject, isOneOf, isPlain, own } from './values.mts';
+import { filled, isObject, isOneOf, isPlain, lookup, own } from './values.mts';
 import { CRITERION_ITEM, INDENTED, RUN_HEADING, SPEC_HEADING, cleanText, fenced, headingText, spanRanges, specSections } from './markdown.mts';
 import { fullPassingRun, summarizeTestOutput } from './test-output.mts';
 import { decideLoopStall, renderLoopStall } from './review-loop.mts';
@@ -453,11 +453,12 @@ export interface RouteInput {
 export function route({ risk, surfaces = [], type = 'feature', pain = 'low' }: RouteInput, cfg: Config = DEFAULT_CONFIG): Reviewer[] {
   // Read as a property lookup, as it always was: a risk or type that names no entry finds the medium model or no playbook.
   const byRisk: Readonly<Record<string, string | undefined>> = cfg.models.reviewer;
-  const model = (typeof risk === 'string' ? byRisk[risk] : undefined) || cfg.models.reviewer.medium;
+  // An own entry only: a risk named `constructor` is an unknown risk, not the Object function (#557).
+  const model = lookup(byRisk, risk) || cfg.models.reviewer.medium;
   if (decideFastLane({ type, risk, pain, surfaces }, cfg).lane) return [{ name: 'code', model }];
   const r = cfg.routing;
   const playbooks: Readonly<Record<string, Playbook | undefined>> = cfg.playbooks;
-  const playbook: Partial<Playbook> = (playbooks && typeof type === 'string' ? playbooks[type] : undefined) || {};
+  const playbook: Partial<Playbook> = (playbooks ? lookup(playbooks, type) : undefined) || {};
   const names = [...(playbook.always || r.always)];
   const among = (list: readonly string[] | undefined): boolean => {
     const listed: readonly string[] = list ?? [];

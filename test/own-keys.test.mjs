@@ -8,12 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  DEFAULT_CONFIG,
   budgetSettings,
   chargeUsage,
   computeStats,
   contextReport,
+  planJob,
   readRunnerState,
   reviewerYield,
+  route,
   stageDurations,
 } from '../factory/lib/core.mjs';
 
@@ -119,5 +122,17 @@ test('chargeUsage counts a stage and a model named __proto__, constructor or toS
   for (const part of [charge.byStage, charge.byModel]) {
     assert.deepEqual(names(part), [...KEYS].sort());
     assert.equal(Object.getPrototypeOf(part), Object.prototype);
+  }
+});
+
+test('a risk or type named __proto__, constructor or toString is an unknown name: the medium model and the feature playbook (#557)', () => {
+  const unknownRoute = route({ risk: 'no-such-risk', type: 'no-such-type', surfaces: ['ui'] }, DEFAULT_CONFIG);
+  const unknownPlan = planJob({ type: 'no-such-type', risk: 'low', surfaces: [], title: 't' }, DEFAULT_CONFIG);
+  assert.ok(unknownRoute.length > 0);
+  assert.ok(unknownRoute.every((r) => r.model === DEFAULT_CONFIG.models.reviewer.medium));
+  assert.equal(unknownPlan.approach, DEFAULT_CONFIG.playbooks.feature.approach);
+  for (const key of KEYS) {
+    assert.deepEqual(route({ risk: key, type: key, surfaces: ['ui'] }, DEFAULT_CONFIG), unknownRoute, key);
+    assert.deepEqual(planJob({ type: key, risk: 'low', surfaces: [], title: 't' }, DEFAULT_CONFIG), unknownPlan, key);
   }
 });
