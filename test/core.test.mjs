@@ -22840,6 +22840,35 @@ test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse 
   ]);
 });
 
+test('coordinator: prototype-named and native function ids queue, lease and release like any other id, and misfiled entries are dropped (#534)', () => {
+  const protoKeys = Object.getOwnPropertyNames(Object.prototype).sort();
+  const ids = ['__proto__', 'constructor', 'toString'];
+  let state = refreshQueue(coordinatorState(null), ids, 0);
+  assert.deepEqual(Object.keys(state.tickets).sort(), [...ids].sort());
+  assert.equal(Object.hasOwn(Object.prototype, 'labels'), false, 'queueing those ids leaves Object.prototype unchanged');
+  assert.deepEqual(Object.getOwnPropertyNames(Object.prototype).sort(), protoKeys);
+  const leased = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    const r = leaseNext(state, 'worker-a', i, 60);
+    assert.ok(r.lease);
+    leased.push(r.lease.ticket);
+    const beat = heartbeat(r.state, r.lease.lease, 'worker-a', i * 1000 + 1, 60, `job-${i}`);
+    assert.ok(beat.state);
+    const released = releaseLease(beat.state, r.lease.lease, 'worker-a', i * 1000 + 2, { stage: 'merged', jobId: `job-${i}` });
+    assert.equal(released.to, 'done');
+    state = released.state;
+  }
+  assert.deepEqual(leased.sort(), [...ids].sort());
+  assert.deepEqual(Object.getOwnPropertyNames(Object.prototype).sort(), protoKeys);
+  const misfiled = coordinatorState({ tickets: { 5: { id: 7, state: 'queued' }, 7: { id: 7, state: 'queued' } }, nextLease: 1 });
+  assert.deepEqual(Object.keys(misfiled.tickets), ['7']);
+  assert.equal(leaseNext(misfiled, 'worker-a', 0, 60).lease.ticket, 7);
+  assert.equal(leaseNext(coordinatorState({ tickets: { 5: { id: 7, state: 'queued' } } }), 'worker-a', 0, 60).lease, null, 'a state containing only a misfiled entry leaves nothing to lease');
+  const stored = coordinatorState(JSON.parse('{"tickets":{"__proto__":{"id":"__proto__","state":"queued"}},"nextLease":1}'));
+  assert.equal(Object.hasOwn(stored.tickets, '__proto__'), true);
+  assert.equal(leaseNext(stored, 'worker-a', 0, 60).lease.ticket, '__proto__');
+});
+
 test('coordinator: worker tokens, permissions by stage, model and label, and the workers block (#140)', () => {
   const sha = (s) => createHash('sha256').update(s).digest('hex');
   const workers = { a: { tokenSha256: sha('token-of-a'), stages: ['review'], models: ['sonnet'] }, b: { tokenSha256: sha('token-of-b') } };

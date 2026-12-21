@@ -104,8 +104,10 @@ export function permissionsFromEnv(env) {
 
 /** A coordinator state read from disk, or a fresh one: `{ tickets: { <id>: entry }, nextLease }`. */
 export function coordinatorState(value) {
-  const tickets = isPlain(value?.tickets) ? Object.fromEntries(Object.entries(value.tickets).filter(([, t]) => isPlain(t))) : {};
-  return { tickets, nextLease: Number.isInteger(value?.nextLease) && value.nextLease > 0 ? value.nextLease : 1 };
+  const entries = isPlain(value?.tickets)
+    ? Object.entries(value.tickets).filter(([key, t]) => isPlain(t) && Object.hasOwn(t, 'id') && t.id !== undefined && t.id !== null && String(t.id) === key)
+    : [];
+  return { tickets: Object.fromEntries(entries), nextLease: Number.isInteger(value?.nextLease) && value.nextLease > 0 ? value.nextLease : 1 };
 }
 
 const copy = (state) => ({ tickets: Object.fromEntries(Object.entries(state.tickets).map(([k, t]) => [k, { ...t }])), nextLease: state.nextLease });
@@ -122,9 +124,15 @@ export function refreshQueue(state, readyTickets, now) {
   const given = readyTickets.map((t) => (isPlain(t) ? { id: t.id, labels: Array.isArray(t.labels) ? [...t.labels] : [] } : { id: t, labels: [] }));
   const ready = new Set(given.map((t) => String(t.id)));
   for (const { id, labels } of given) {
-    const known = next.tickets[String(id)];
-    if (!known) next.tickets[String(id)] = { id, state: 'queued', since: now, jobId: null, worker: null, lease: null, until: null, labels };
-    else known.labels = labels;
+    const key = String(id);
+    if (!Object.hasOwn(next.tickets, key)) {
+      Object.defineProperty(next.tickets, key, {
+        value: { id, state: 'queued', since: now, jobId: null, worker: null, lease: null, until: null, labels },
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else next.tickets[key].labels = labels;
   }
   for (const [id, t] of Object.entries(next.tickets)) if (t.state === 'queued' && !ready.has(id)) delete next.tickets[id];
   return next;
