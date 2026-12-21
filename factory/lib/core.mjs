@@ -100,6 +100,7 @@ export {
   decideFastLane,
   decideReplacement,
   decideReroute,
+  decideYieldSkips,
   installCommand,
   jobOnlyFindings,
   jobRules,
@@ -108,11 +109,13 @@ export {
   planReviewAhead,
   renderReroute,
   reviewerAgent,
+  reviewerYield,
   route,
   skippedCheckRows,
   specSubstance,
   surfacesFromPaths,
   waivedNote,
+  yieldConfigProblems,
 } from './core/routing.mjs';
 export {
   CODE_DECISION_TITLE,

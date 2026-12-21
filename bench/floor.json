@@ -22,6 +22,7 @@
     "human-correction": { "detected": 3 },
     "large-change": { "detected": 3 },
     "lax-compiler": { "detected": 20 },
+    "low-yield-reviewer": { "detected": 3 },
     "lowered-bar": { "detected": 8 },
     "null-unsafe-claim": { "detected": 5 },
     "oversized-diff": { "detected": 3 },

@@ -164,6 +164,7 @@ import {
   decideSpecScope,
   decideTicketIntake,
   decideTrackerChildIntake,
+  decideYieldSkips,
   defersLessonTickets,
   deployConfigProblems,
   deployFailureTicket,
@@ -361,6 +362,7 @@ import {
   reviewFindings,
   reviewRange,
   reviewerAgent,
+  reviewerYield,
   roundReviewers,
   roundsUsed,
   route,
@@ -437,6 +439,7 @@ import {
   withFailure,
   withTrailers,
   workerAuth,
+  yieldConfigProblems,
 } from '../factory/lib/core.mjs';
 import { openAdapter } from '../factory/lib/adapters.mjs';
 import {
@@ -23297,4 +23300,71 @@ test('unlisted-test-edit: added tests, new files, comment lines, non-test files 
   assert.deepEqual(tiRules(tiDiff('src/b.js', ["  assert.equal(x, 1);"], ["  assert.equal(x, 2);"]), []), []);
   // Two assertions removed and none added: assertions-removed already flags it, so no second flag.
   assert.deepEqual(tiRules(tiDiff('test/b.test.js', ['  assert.ok(a);', '  assert.ok(b);'], []), []), [['assertions-removed', 'test/b.test.js', 'flag', false]]);
+});
+
+// ---------------------------------------------------------------- reviewer yield (#485)
+
+const yHistory = (name, runs, fails) => Array.from({ length: runs }, (_, i) => ({ verdicts: { 1: { [name]: { verdict: i < fails ? 'fail' : 'pass' } } } }));
+const yReviewers = (...names) => names.map((name) => ({ name, model: 'sonnet' }));
+const yNames = (d) => d.skipped.map((s) => s.name);
+
+test('reviewerYield: runs and fails per reviewer over every round of every job; junk skipped', () => {
+  const jobs = [
+    { verdicts: { 1: { qa: { verdict: 'fail' }, code: { verdict: 'pass' } }, 2: { qa: { verdict: 'pass' } } } },
+    { verdicts: { 1: { qa: { verdict: 'pass' }, code: 'pass', x: { verdict: 3 } }, 2: null } },
+    null, 7, { verdicts: [] }, {},
+  ];
+  assert.deepEqual(reviewerYield(jobs), { qa: { runs: 3, fails: 1 }, code: { runs: 1, fails: 0 } });
+  for (const junk of [null, undefined, 'x', {}]) assert.deepEqual(reviewerYield(junk), {});
+});
+
+test('yieldConfigProblems: null and the default are fine; each bad field is named', () => {
+  assert.deepEqual(yieldConfigProblems(DEFAULT_CONFIG), []);
+  assert.deepEqual(yieldConfigProblems({ routing: { yield: null } }), []);
+  assert.deepEqual(yieldConfigProblems({ routing: {} }), []);
+  const bad = yieldConfigProblems({ routing: { yield: { minRuns: 0, maxFailRate: 2, maxRisk: 'huge', auditRate: -1, keep: 'qa', extra: 1 } } });
+  assert.equal(bad.length, 6, bad.join('\n'));
+  for (const key of ['extra', 'minRuns', 'maxFailRate', 'auditRate', 'maxRisk', 'keep']) assert.ok(bad.some((p) => p.includes(key)), key);
+  assert.equal(yieldConfigProblems({ routing: { yield: 'on' } }).length, 1);
+});
+
+test('decideYieldSkips: leaves out a low-yield built-in reviewer, with its record, and only that one', () => {
+  const jobs = [...yHistory('qa', 50, 0), ...yHistory('architecture', 50, 2), ...yHistory('code', 50, 0)];
+  const d = decideYieldSkips({ id: 'Y3-job', risk: 'medium', reviewers: yReviewers('code', 'qa', 'architecture') }, jobs, DEFAULT_CONFIG);
+  // code is in keep; architecture failed 4% of the time.
+  assert.deepEqual(d, { skipped: [{ name: 'qa', runs: 50, fails: 0 }], audited: [] });
+});
+
+test('decideYieldSkips: every brake keeps the reviewer', () => {
+  const jobs = yHistory('qa', 50, 0);
+  const at = (over = {}) => yNames(decideYieldSkips({ id: 'Y3-job', risk: 'medium', reviewers: yReviewers('code', 'qa'), ...over }, over.jobs ?? jobs, over.cfg ?? DEFAULT_CONFIG));
+  assert.deepEqual(at(), ['qa']);
+  assert.deepEqual(at({ risk: 'high' }), [], 'above maxRisk');
+  assert.deepEqual(at({ risk: 'bogus' }), [], 'unknown risk');
+  assert.deepEqual(at({ jobs: yHistory('qa', 39, 0) }), [], 'too few runs');
+  assert.deepEqual(at({ jobs: yHistory('qa', 100, 2) }), [], 'fail rate over 1%');
+  assert.deepEqual(at({ cfg: { ...DEFAULT_CONFIG, routing: { ...DEFAULT_CONFIG.routing, yield: null } } }), [], 'off');
+  assert.deepEqual(at({ cfg: { ...DEFAULT_CONFIG, routing: { ...DEFAULT_CONFIG.routing, yield: { ...DEFAULT_CONFIG.routing.yield, keep: ['qa'] } } } }), [], 'kept');
+  assert.deepEqual(at({ cfg: { ...DEFAULT_CONFIG, routing: { ...DEFAULT_CONFIG.routing, yield: { ...DEFAULT_CONFIG.routing.yield, minRuns: 'x' } } } }), [], 'faulty config');
+  // The audit sample: Y1-job:qa is sampled at 0.25.
+  assert.deepEqual(decideYieldSkips({ id: 'Y1-job', risk: 'low', reviewers: yReviewers('code', 'qa') }, jobs, DEFAULT_CONFIG), { skipped: [], audited: ['qa'] });
+  // A custom reviewer with the same record stays.
+  const custom = { ...DEFAULT_CONFIG, routing: { ...DEFAULT_CONFIG.routing, custom: { 'api-style': { always: true } } } };
+  assert.deepEqual(yNames(decideYieldSkips({ id: 'Y3-job', risk: 'low', reviewers: yReviewers('api-style') }, yHistory('api-style', 50, 0), custom)), []);
+  // Never every reviewer: the first one stays.
+  assert.deepEqual(yNames(decideYieldSkips({ id: 'Y3-job', risk: 'low', reviewers: yReviewers('qa', 'architecture') }, [...jobs, ...yHistory('architecture', 50, 0)], DEFAULT_CONFIG)), ['architecture']);
+  for (const junk of [null, 'x', { reviewers: 'qa' }]) assert.deepEqual(decideYieldSkips(junk ?? {}, jobs, DEFAULT_CONFIG), { skipped: [], audited: [] });
+});
+
+test('acceptedPlan: a low-yield reviewer leaves the plan, its review stage and is stored as reviewerYield', () => {
+  const rating = { type: 'refactor', risk: 'medium', pain: 'low', surfaces: ['logic'] };
+  const full = acceptedPlan(rating, DEFAULT_CONFIG, [], '', null).fields;
+  assert.ok(full.reviewers.some((r) => r.name === 'qa'));
+  assert.equal(Object.hasOwn(full, 'reviewerYield'), false);
+  const history = { self: { id: 'Y3-job' }, jobs: yHistory('qa', 50, 0), at: '2026-12-20T00:00:00Z' };
+  const { fields } = acceptedPlan(rating, DEFAULT_CONFIG, [], '', history);
+  assert.deepEqual(fields.reviewers.map((r) => r.name), full.reviewers.map((r) => r.name).filter((n) => n !== 'qa'));
+  assert.ok(!fields.plan.stages.some((s) => s.startsWith('review (') && s.includes('qa')));
+  assert.deepEqual(fields.reviewerYield, { skipped: [{ name: 'qa', runs: 50, fails: 0 }], audited: [] });
+  assert.equal(Object.keys(fields).at(-1), 'reviewerYield');
 });

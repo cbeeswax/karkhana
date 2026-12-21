@@ -261,6 +261,7 @@ import {
   reusableCheckRun,
   reviewFindings,
   reviewRange,
+  reviewerYield,
   roundReviewers,
   runnerLockState,
   runsByStage,
@@ -305,6 +306,7 @@ import {
   waitingOnChecks,
   waivedNote,
   withTrailers,
+  yieldConfigProblems,
 } from '../lib/core.mjs';
 import {
   JOBS_DIR,
@@ -374,7 +376,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+const hostProblems = [...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
 // A custom reviewer with no rules file would run with nothing to judge by (#483).
 for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
@@ -1728,12 +1730,15 @@ commands.intake = ({ _, flags }) => {
   Object.assign(job, fields);
   // A re-plan as another type drops the recurrence an earlier accept stored.
   if (!Object.hasOwn(fields, 'recurrence')) delete job.recurrence;
+  // Likewise the reviewers an earlier accept left out for low yield (#485).
+  if (!Object.hasOwn(fields, 'reviewerYield')) delete job.reviewerYield;
   // Re-planned by intake now, so no longer the decompose agent's rating.
   delete job.classifiedBy;
   transition(job, stage, reason);
   const forcedBy = designTriggerText(fields.plan.designTriggers);
   comment(job, `accepted as a **${type}**. Risk **${risk}**, touches: ${surfaces.join(', ') || 'nothing flagged'}. Pipeline: ${fields.plan.stages.join(' → ')}.${forcedBy ? ` Design forced by rule: ${forcedBy}.` : ''}${recurrenceComment(fields.recurrence ?? null)}`);
-  report(job, 'Accepted.');
+  const left = fields.reviewerYield?.skipped ?? [];
+  report(job, `Accepted.${left.length ? ` Left out for low yield on this project (routing.yield): ${left.map((s) => `${s.name} (${s.fails} fail${s.fails === 1 ? '' : 's'} in ${s.runs} runs)`).join(', ')}.` : ''}`);
 };
 
 commands.split = ({ _ }) => {
@@ -3624,7 +3629,7 @@ commands.stats = ({ flags }) => {
   const jobs = listJobs();
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = spendReport(jobs);
-  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs) }, null, 2));
+  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs) }, null, 2));
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.

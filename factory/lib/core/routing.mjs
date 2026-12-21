@@ -13,7 +13,10 @@ import {
   matchesAny,
   slopValue,
 } from './paths.mjs';
-import { readable } from './review.mjs';
+import {
+  readable,
+  sampled,
+} from './review.mjs';
 import {
   OPTIONAL_COUNTS,
   decideLoopStall,
@@ -260,6 +263,82 @@ function customTriggered(t, { risk, surfaces, type }) {
     || (t.minRisk !== undefined && RISKS.indexOf(risk) >= RISKS.indexOf(t.minRisk))
     || (t.surfaces ?? []).some((s) => surfaces.includes(s))
     || (t.types ?? []).includes(type);
+}
+
+// ---------------------------------------------------------------- reviewer yield (#485)
+
+const YIELD_KEYS = ['minRuns', 'maxFailRate', 'maxRisk', 'auditRate', 'keep'];
+
+/**
+ * Each reviewer's record on this project (#485): how many verdicts it gave (runs) and how many were fail, over every
+ * round of every job, from job.verdicts. Under the review contract a fail means a blocker or major finding, so fails
+ * are what the reviewer caught. { name: { runs, fails } }, names in first-seen order. Never throws; junk is skipped.
+ */
+export function reviewerYield(jobs) {
+  const out = {};
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    const rounds = isPlain(job) && isPlain(job.verdicts) ? Object.values(job.verdicts) : [];
+    for (const round of rounds) {
+      if (!isPlain(round)) continue;
+      for (const [name, v] of Object.entries(round)) {
+        if (!isPlain(v) || typeof v.verdict !== 'string') continue;
+        out[name] ??= { runs: 0, fails: 0 };
+        out[name].runs++;
+        if (v.verdict === 'fail') out[name].fails++;
+      }
+    }
+  }
+  return out;
+}
+
+/** What is wrong with routing.yield, as sentences; [] when it is null (off) or well formed. Pure; never throws. */
+export function yieldConfigProblems(cfg) {
+  try {
+    const y = isPlain(cfg) && isPlain(cfg.routing) ? cfg.routing.yield : undefined;
+    if (y === undefined || y === null) return [];
+    if (!isPlain(y)) return ['routing.yield must be null (off) or an object with minRuns, maxFailRate, maxRisk, auditRate and keep.'];
+    const problems = Object.keys(y).filter((k) => !YIELD_KEYS.includes(k)).map((k) => `routing.yield.${k} is not a setting: use ${YIELD_KEYS.join(', ')}.`);
+    if (!Number.isInteger(y.minRuns) || y.minRuns < 1) problems.push('routing.yield.minRuns must be a whole number of at least 1.');
+    for (const key of ['maxFailRate', 'auditRate']) if (typeof y[key] !== 'number' || !(y[key] >= 0 && y[key] <= 1)) problems.push(`routing.yield.${key} must be a number from 0 to 1.`);
+    if (!RISKS.includes(y.maxRisk)) problems.push(`routing.yield.maxRisk must be one of: ${RISKS.join(', ')}.`);
+    if (!Array.isArray(y.keep) || !y.keep.every((n) => typeof n === 'string')) problems.push('routing.yield.keep must be a list of reviewer names.');
+    return problems;
+  } catch {
+    return ['routing.yield could not be read.'];
+  }
+}
+
+/**
+ * Which of a job's reviewers to skip because they have caught almost nothing on this project (#485): a built-in reviewer
+ * not in yield.keep, on a job at or below yield.maxRisk, with at least yield.minRuns runs here (reviewerYield of `jobs`)
+ * and a fail rate at or below yield.maxFailRate. A sampled share of jobs (yield.auditRate, by job id and reviewer) keeps
+ * it anyway, so its record stays current and it comes back once it fails more. Custom reviewers are never skipped, and
+ * at least one reviewer always stays. { skipped: [{ name, runs, fails }], audited: [names] }, in the reviewers' order;
+ * nothing skipped when routing.yield is null or faulty. Pure; never throws.
+ */
+export function decideYieldSkips({ id, risk, reviewers }, jobs, cfg = DEFAULT_CONFIG) {
+  const none = { skipped: [], audited: [] };
+  try {
+    const y = isPlain(cfg?.routing) ? cfg.routing.yield : null;
+    if (!isPlain(y) || yieldConfigProblems(cfg).length || !Array.isArray(reviewers)) return none;
+    if (RISKS.indexOf(risk) < 0 || RISKS.indexOf(risk) > RISKS.indexOf(y.maxRisk)) return none;
+    const record = reviewerYield(jobs);
+    const skipped = [];
+    const audited = [];
+    for (const r of reviewers) {
+      const name = r?.name;
+      const seen = typeof name === 'string' && Object.hasOwn(record, name) ? record[name] : null;
+      if (!seen || !BUILTIN_REVIEWERS.includes(name) || y.keep.includes(name)) continue;
+      if (seen.runs < y.minRuns || seen.fails / seen.runs > y.maxFailRate) continue;
+      if (sampled(`${id}:${name}`, y.auditRate)) { audited.push(name); continue; }
+      skipped.push({ name, runs: seen.runs, fails: seen.fails });
+    }
+    // Never every reviewer: the first one stays.
+    if (skipped.length && skipped.length === reviewers.length) skipped.shift();
+    return { skipped, audited };
+  } catch {
+    return none;
+  }
 }
 
 /**

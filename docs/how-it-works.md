@@ -291,6 +291,8 @@ The routing is one function in `factory/lib/core.mjs`, and the gate corrects it 
 
 **Your own reviewers and rules.** A team adds a reviewer for its own rules (an API style guide, a compliance rule set) with a rules file in `factory/custom/reviewers/<name>.md` and a trigger in `routing.custom`: always, from a risk level, for some areas of code, or for some kinds of job. It is routed, re-routed by the gate and counted like a built-in reviewer. Rules for one stage go in `factory/custom/guidelines/<stage>.md`, and that stage's brief points its agent at them. Upgrades never touch `factory/custom/`.
 
+**Reviewers that never catch anything.** Each reviewer costs a full read of the diff. The factory counts, per project, how often each reviewer failed a build (`job.mjs stats`, `reviewerYield`). On a low- or medium-risk job, intake leaves out a built-in reviewer that gave at least 40 verdicts here and failed at most 1% of them, unless it is code, security or privacy, or the job falls in the quarter sampled to keep its record current (`routing.yield`). On this repository's own history that leaves out about one reviewer run in ten without losing a fail any of them gave.
+
 **Humans where judgement matters.** A human is asked at three points, each for a reason:
 
 - before building, when the spec has a question only a person can answer, the plan includes a decision that is expensive to reverse, the job hits a design trigger (`designTriggers`), or a bug came back after earlier fixes that did not hold;

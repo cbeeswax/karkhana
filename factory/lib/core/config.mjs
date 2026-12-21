@@ -79,6 +79,10 @@ export const DEFAULT_CONFIG = {
     redesign: { surfaces: ['data'] },
     // Who reviews a round that only resolved a conflict with a moved base (see decidePanel).
     conflictOnly: ['code'],
+    // Skip a reviewer that has caught almost nothing on this project (#485): on a job at or below maxRisk, a built-in
+    // reviewer not in keep with at least minRuns verdicts here and a fail rate at or below maxFailRate is left out,
+    // except on a sampled auditRate share of jobs. null turns it off.
+    yield: { minRuns: 40, maxFailRate: 0.01, maxRisk: 'medium', auditRate: 0.25, keep: ['code', 'security', 'privacy'] },
     // The project's own reviewers (#483): name -> trigger { always, minRisk, surfaces, types }; each one's rules are in
     // factory/custom/reviewers/<name>.md, and it runs as the factory-reviewer-custom agent. {} has none.
     custom: {},

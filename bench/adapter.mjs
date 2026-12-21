@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BRIEF_ROLES,
+  BUILTIN_REVIEWERS,
   DEFAULT_CONFIG,
   LESSON_AGENTS,
   STACK_PRESETS,
@@ -38,6 +39,7 @@ import {
   decideSpecScope,
   decideTicketIntake,
   decideTrackerChildIntake,
+  decideYieldSkips,
   detectedSloppy,
   earlierGapAnswers,
   earlierGrillItems,
@@ -88,6 +90,7 @@ import {
   restatedSettledItems,
   reusableCheckRun,
   reviewFindings,
+  reviewerYield,
   route,
   scanDiff,
   scanSecrets,
@@ -309,6 +312,17 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     const { added } = decideReroute({ job: routed, files: changedPaths(fixture.nameStatus), lines }, routingCfg);
     for (const r of added.reviewers) {
       signals.push({ probe: 'routing', outcome: `reviewer:${r.name}`, rule: added.size && r.name === 'simplification' ? 'reroute-size' : 'reroute' });
+    }
+    // Reviewer yield at intake (#485): each reviewer the fixture's history judges (enough runs, not in keep, built in)
+    // that a brake keeps on this job: it caught problems here, the job is above maxRisk, or the job is audited.
+    if (Array.isArray(fixture.history) && routingCfg.routing.yield) {
+      const y = routingCfg.routing.yield;
+      const record = reviewerYield(fixture.history);
+      const { skipped } = decideYieldSkips({ id: job.id, risk: job.risk, reviewers: routed.reviewers }, fixture.history, routingCfg);
+      for (const r of routed.reviewers) {
+        const judged = Object.hasOwn(record, r.name) && record[r.name].runs >= y.minRuns && !y.keep.includes(r.name) && BUILTIN_REVIEWERS.includes(r.name);
+        if (judged && !skipped.some((s) => s.name === r.name)) signals.push({ probe: 'routing', outcome: `reviewer:${r.name}`, rule: 'yield-kept' });
+      }
     }
     // The gate's return to design (#116): the diff adds a surface in routing.redesign.surfaces the job did not have.
     if (added.redesign) signals.push({ probe: 'routing', outcome: 'redesign', rule: 'reroute-redesign' });
