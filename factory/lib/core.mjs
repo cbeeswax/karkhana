@@ -580,7 +580,7 @@ export {
   instanceStop,
   jobBudget,
   weightedTokens,
-} from './core/budget.mjs';
+} from './core/budget.mts';
 export {
   CONFIG_KEYS_BEYOND_DEFAULTS,
   DASHBOARD_SETTINGS,
