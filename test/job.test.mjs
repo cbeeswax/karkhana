@@ -12279,3 +12279,34 @@ test('pull request feedback (#502): people\'s comments on a merged job\'s pull r
     assert.deepEqual(JSON.parse(r.job('stats').out).reviewComments, { ended: 1, commented: 1, comments: 1 });
   } finally { r.cleanup(); }
 });
+
+// Duplicated code (#504): the gate's duplication check end to end.
+const MEAN_BODY = ['  const a = input.trim();', '  const b = a.split(",");', '  const c = b.map(Number);', '  const d = c.filter(Number.isFinite);', '  const e = d.reduce((x, y) => x + y, 0);', '  return e / d.length;'];
+const meanFn = (name) => [`function ${name}(input) {`, ...MEAN_BODY, '}', `module.exports = { ${name} };`, ''].join('\n');
+
+test('duplication: the gate lists a copied run as a warning and passes; under block it fails; a test file copy is not read (#504)', () => {
+  for (const [mode, result] of [['flag', /Gate PASSED/], ['block', /Gate FAILED/]]) {
+    const r = makeRepo({ duplication: { mode, minLines: 6 } });
+    try {
+      onMain(r, 'stats.js', meanFn('average'));
+      const id = toBuild(r, 'Add mean');
+      specDone(r, id);
+      r.commit(id, 'mean.js', meanFn('mean'));
+      assert.match(r.job('gate', id).out, result, mode);
+      const gate = jobText(r, id, 'gate-1.md');
+      const level = mode === 'block' ? 'BLOCKING' : 'warning';
+      assert.ok(gate.includes(`## Duplicated code\n\nMode \`${mode}\`, runs of 6 or more meaningful added lines, against 3 source file(s).\n\n- ${level} \`duplicated-block\` mean.js:2-7 (6 meaningful lines) repeats stats.js:2.`), gate);
+      assert.equal(gate.includes('The diff copies code that already exists in the repository'), mode === 'block', gate);
+    } finally { r.cleanup(); }
+  }
+  const r = makeRepo();
+  try {
+    onMain(r, 'stats.js', meanFn('average'));
+    const id = toBuild(r, 'Add a test');
+    specDone(r, id);
+    mkdirSync(join(r.state(id).worktree, 'test'), { recursive: true });
+    r.commit(id, 'test/mean.test.js', meanFn('mean'));
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    assert.ok(!jobText(r, id, 'gate-1.md').includes('## Duplicated code'), 'a diff that adds to no source file reads nothing');
+  } finally { r.cleanup(); }
+});

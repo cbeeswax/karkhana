@@ -16,6 +16,7 @@ import {
   CITATION_LIMITS,
   COMMIT_LOG_FORMAT,
   DEFAULT_CLAIM_HOURS,
+  DUPLICATION_LIMITS,
   HOST_NEXT_STEP,
   HOST_POLL_MS,
   LESSON_AGENTS,
@@ -118,6 +119,10 @@ import {
   defersLessonTickets,
   designTriggerText,
   detectedSloppy,
+  duplicateFindings,
+  duplicationApplies,
+  duplicationConfigProblems,
+  duplicationSourcePaths,
   earlierGapAnswers,
   earlierGrillItems,
   editLesson,
@@ -250,6 +255,7 @@ import {
   renderCodeDecision,
   renderContracts,
   renderCriterionEvidence,
+  renderDuplicates,
   renderEvidence,
   renderEvidenceSummary,
   renderFindings,
@@ -368,6 +374,24 @@ const SELF = 'node factory/bin/job.mjs';
 const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
 // The gate's problem line when a strict-compiler finding blocks.
 const EVIDENCE_PROBLEM = 'An acceptance criterion is proved by a test that did not run and pass in the gate\'s checks, or by a test file with no test name quoted (listed under "Acceptance criteria tests"). Make each quoted test run and pass, and quote each test\'s name exactly as its file writes it.';
+const DUPLICATION_PROBLEM = 'The diff copies code that already exists in the repository (listed under "Duplicated code"). Reuse the existing code, or move what both places need into one shared function, instead of copying it. A human who must keep a copy sets duplication.mode to flag or off in factory.config.json.';
+
+/**
+ * The duplication check's input: the text of each tracked source file duplicationSourcePaths picks, read from the
+ * worktree (the gate has found it clean and at the gated commit), each at most DUPLICATION_LIMITS.bytes; a file it
+ * cannot read is left out. Writes nothing.
+ */
+function duplicationTexts(wt, tracked) {
+  const out = Object.create(null);
+  for (const path of duplicationSourcePaths(tracked, cfg)) {
+    try {
+      const full = join(wt, path);
+      if (statSync(full).size <= DUPLICATION_LIMITS.bytes) out[path] = readFileSync(full, 'utf8');
+    } catch { /* unreadable: left out */ }
+  }
+  return out;
+}
+
 const STRICT_PROBLEM = 'The changed TypeScript, C# or Python code is compiled or type-checked with safety checks off, or no check runs the checker (listed under "Compiler strictness"). Turn the settings on and fix what the checker then reports, or add a check that runs it. Do not weaken a setting; a human who must keep them off sets strictCompiler to flag or off in factory.config.json.';
 
 /** `{ _, flags, repeated }`: the words, each flag's last value (true when bare), and every flag occurrence as a `[flag, value]` pair in command-line order. */
@@ -392,7 +416,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...duplicationConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
 // A custom reviewer with no rules file would run with nothing to judge by (#483).
 for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
@@ -2348,6 +2372,15 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const strictSection = renderStrictness(strictness);
   if (strictSection) sections.push(strictSection);
   if (strictness.findings.some(isBlocking)) problems.push(STRICT_PROBLEM);
+
+  // Duplicated code (#504), under main's config: added runs that repeat a tracked source file, read only when the diff
+  // adds to a source file and the worktree is clean (a dirty one is already a problem, and would not be the gated commit).
+  if (!dirty && duplicationApplies(diff, cfg)) {
+    const duplicates = duplicateFindings({ diff, files: duplicationTexts(wt, tracked), cfg });
+    const dupSection = renderDuplicates(duplicates);
+    if (dupSection) sections.push(dupSection);
+    if (duplicates.findings.some(isBlocking)) problems.push(DUPLICATION_PROBLEM);
+  }
 
   let checks = { results: [], pass: true, none: false };
   let ownChecks = { results: [], pass: true };

@@ -45,6 +45,7 @@ import {
   decideTrackerChildIntake,
   decideYieldSkips,
   detectedSloppy,
+  duplicateFindings,
   earlierGapAnswers,
   earlierGrillItems,
   failureSignature,
@@ -185,6 +186,11 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     // Strict compiler settings: a fixture with `settings` (path to text) is judged with its `checks`.
     if (fixture.settings !== null && typeof fixture.settings === 'object') {
       for (const f of strictnessFindings({ diff: fixture.diff, files: fixture.settings, checks: fixture.checks, cfg: scanCfg }).findings) signals.push({ probe: 'gate', outcome: f.blocking ? 'block' : 'flag', rule: f.rule });
+    }
+    // Duplicated code (#504): a fixture with `repo` (path to text) is judged against it; `duplication` overrides the mode.
+    if (fixture.repo !== null && typeof fixture.repo === 'object') {
+      const dupCfg = fixture.duplication ? mergeConfig(scanCfg, { duplication: fixture.duplication }) : scanCfg;
+      for (const f of duplicateFindings({ diff: fixture.diff, files: fixture.repo, cfg: dupCfg }).findings) signals.push({ probe: 'gate', outcome: f.blocking ? 'block' : 'flag', rule: f.rule });
     }
     // Spending caps (#149): a job over its cap waits for a human before its next agent stage.
     if (fixture.budget && budgetHold(fixture.budget.job, mergeConfig(cfg, { budget: fixture.budget.caps }))) signals.push({ probe: 'budget', outcome: 'human', rule: 'budget-cap' });

@@ -38,6 +38,16 @@ export {
   strictnessFindings,
 } from './core/strictness.mjs';
 export {
+  DUPLICATION_LIMITS,
+  DUPLICATION_MODES,
+  duplicateFindings,
+  duplicationApplies,
+  duplicationConfigProblems,
+  duplicationSettings,
+  duplicationSourcePaths,
+  renderDuplicates,
+} from './core/duplication.mjs';
+export {
   LANGUAGES,
   languageName,
   languageOf,

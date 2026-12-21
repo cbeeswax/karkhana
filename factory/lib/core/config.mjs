@@ -492,6 +492,9 @@ export const DEFAULT_CONFIG = {
   // and every limit is off here; a project turns them on in its config.
   budget: { unit: 'tokens', warnAt: 0.8, job: { default: { low: null, medium: null, high: null } }, instance: { day: null, month: null }, runs: { job: null, day: null } },
   dashboard: { port: 4317 },
+  // Duplicated code (#504): a run of minLines or more meaningful added lines that already exists in another tracked
+  // source file. 'flag' reports it in the gate file as a warning, 'block' fails the gate, 'off' skips it.
+  duplication: { mode: 'flag', minLines: 6 },
   // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
   growth: { overFactor: 2, minExcess: 150 },
   // The headless orchestrator (node factory/bin/run.mjs, runnerChoice): the CLI adapter, the CLI to run (null: the

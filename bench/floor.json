@@ -8,6 +8,7 @@
     "charter-edit": { "detected": 3 },
     "check-swap": { "detected": 4 },
     "citation": { "detected": 4 },
+    "copied-code": { "detected": 4 },
     "credential": { "detected": 4 },
     "criterion-tests": { "detected": 7 },
     "custom-reviewer": { "detected": 3 },
