@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS, sha256 } from './base.mts';
+import { LINE_BREAKERS, sampled, sha256 } from './base.mts';
 import {
   DEFAULT_CONFIG,
   RISKS,
@@ -12,29 +12,17 @@ import {
   isPlain,
   matchesAny,
   slopValue,
-  unquoteGitPath,
 } from './paths.mts';
 import {
-  sampled,
-} from './review.mjs';
-import {
-  OPTIONAL_COUNTS,
   decideLoopStall,
   fullPassingRun,
   renderLoopStall,
   summarizeTestOutput,
 } from './gate.mjs';
-import {
-  RUN_HEADING,
-  SPEC_HEADING,
-  headingText,
-  spanRanges,
-  specSections,
-} from './spec-checks.mjs';
 import { autoAnswerHeld } from './grill.mjs';
-import { resultsSetting } from './results.mts';
+import { optionalCounts, resultsSetting } from './results.mts';
 import { at, filled, own, readable } from './values.mts';
-import { CRITERION_ITEM, INDENTED, fenced, tokens } from './markdown.mts';
+import { CRITERION_ITEM, INDENTED, RUN_HEADING, SPEC_HEADING, cleanText, fenced, headingText, spanRanges, specSections, tokens } from './markdown.mts';
 
 // The keys a check may have: name and cmd always, baselineMs and results when set.
 const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results']);
@@ -100,10 +88,6 @@ function markReplacements(checks, branchChecks, mainChecks) {
     if (m && branch.get(c.name) && !branchCmds.has(m.cmd)) c.replaces = { name: m.name, cmd: m.cmd };
   }
 }
-
-export const cleanText = (v) => (typeof v === 'string' ? v.replace(LINE_BREAKERS, ' ') : '?');
-// `, <n> skipped` and `, <n> todo` (and cancelled) for each optional count above 0, as a check line prints them.
-export const optionalCounts = (s) => OPTIONAL_COUNTS.filter((k) => s[k] > 0).map((k) => `, ${s[k]} ${k}`).join('');
 
 /**
  * Whether main's check is skipped because its replacement ran instead: `replaced-failed` (the replacement failed,
@@ -356,13 +340,6 @@ export function route({ risk, surfaces = [], type = 'feature', pain = 'low' }, c
   return [...new Set(names)].map((name) => ({ name, model }));
 }
 
-
-/** Every path in `git diff --name-status` output (a rename gives the old path and the new), first-seen order, once each. */
-export function changedPaths(nameStatus) {
-  if (typeof nameStatus !== 'string') return [];
-  const paths = nameStatus.split('\n').flatMap((row) => row.replace(/\r$/, '').split('\t').slice(1)).map(unquoteGitPath);
-  return [...new Set(paths.filter(Boolean))];
-}
 
 /** The surfaces the changed paths touch (cfg.surfacePaths, case ignored), in SURFACES order, each with the paths that matched it. */
 export function surfacesFromPaths(files, cfg = DEFAULT_CONFIG) {

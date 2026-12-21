@@ -14,15 +14,13 @@ import {
   isPlain,
 } from './paths.mts';
 import {
-  finishedAtOf,
-} from './spend.mjs';
-import {
   SCOPE_ERROR,
   SCOPE_RULES,
   grillItemId,
 } from './grill.mjs';
-import { at, countable, filled, isCount, own, timeOf, under } from './values.mts';
+import { ascendingUnique, at, countable, filled, isCount, own, timeOf, under } from './values.mts';
 import { fenced, inlineCode } from './markdown.mts';
+import { finishedAtOf } from './history.mts';
 
 // ---------------------------------------------------------------- memory
 
@@ -619,8 +617,6 @@ export function waitingLines(waiting, specCheck, cfg) {
   };
   return ['## Lessons waiting for a check', '', `These mistakes have happened ${promoteAt(cfg)} or more times, and the check that would catch them has not landed yet. ${sentence}`, '', ...waiting.map(line), ''];
 }
-
-export const ascendingUnique = (list) => [...new Set(list)].sort((a, b) => a - b);
 
 /**
  * What the brief lists from earlierGrillItems' result, and so what the spec check must answer (earlierGapAnswers):

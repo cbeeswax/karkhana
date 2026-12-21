@@ -7,16 +7,11 @@ import {
   globMatcher,
   isPlain,
 } from './paths.mts';
-import { sampled } from './review.mjs';
-import {
-  norm,
-  within,
-} from './memory.mjs';
-import {
-  autoAnswerCount,
-} from './grill.mjs';
-import { at, byCodeUnit, countable, isCount, own, timeOf } from './values.mts';
-import { fenced, sectionLines, tokens } from './markdown.mts';
+import { at, byCodeUnit, countable, isCount, own, ownField, timeOf } from './values.mts';
+import { fenced, sectionLines, tokens, trimSpaceTab } from './markdown.mts';
+import { priceRecord, tokenCount, validRates } from './pricing.mts';
+import { autoAnswerCount, finishedAtOf } from './history.mts';
+import { sampled } from './base.mts';
 
 // ---------------------------------------------------------------- sloppy work
 
@@ -271,8 +266,6 @@ export function stalledJobs(jobs, now = Date.now()) {
 
 // ---------------------------------------------------------------- usage and cost
 
-// A token count from a transcript or a record: anything that is not a finite number >= 0 reads as 0.
-const tokenCount = (n) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // The shapes a value read from a transcript or its file name must have before it is stored. Anything
@@ -287,7 +280,6 @@ const CLI_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 const CLI_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/;
 const BRIEF_HASH = /^[0-9a-f]{64}$/;
 const fits = (shape, v) => typeof v === 'string' && shape.test(v);
-export const ownField = (holder, key) => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);
 
 /**
  * Reads token usage out of a harness transcript (one JSON object per line). Only assistant lines
@@ -377,21 +369,6 @@ export function usageRecords(messages, { stage, session, agent = null, ms = null
     ms: i === 0 ? ms : null, recordedAt: now,
     ...(i === 0 && isPlainObject(context) && { context: { toolChars: context.toolChars, calls: context.calls, top: context.top.map((t) => ({ key: t.key, chars: t.chars, calls: t.calls })) } }),
   }));
-}
-
-const RATE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h'];
-const validRates = (e) => isPlainObject(e) && RATE_KINDS.every((k) => typeof e[k] === 'number' && Number.isFinite(e[k]) && e[k] >= 0);
-
-/** The cost in USD of one transcript record at its model's per-kind rates (USD per million tokens). A missing rate is unknown, never 0. */
-export function priceRecord(record, pricing = {}) {
-  if (record?.source !== 'transcript') return { cost: null, reason: 'legacy' };
-  const models = pricing?.models;
-  const rates = isPlainObject(models) && Object.hasOwn(models, record.model) ? models[record.model] : null;
-  if (!validRates(rates)) return { cost: null, reason: 'unpriced-model' };
-  const n = (k) => tokenCount(record[k]);
-  const write5m = Math.max(0, n('cacheWrite') - n('cacheWrite1h'));
-  const cost = n('input') * rates.input + n('output') * rates.output + n('cacheRead') * rates.cacheRead + write5m * rates.cacheWrite5m + n('cacheWrite1h') * rates.cacheWrite1h;
-  return { cost: cost / 1e6 };
 }
 
 const usageBucket = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 0, cost: null, unpriced: {}, premiumMessages: 0, legacyTokens: 0, legacyCost: null });
@@ -675,13 +652,6 @@ function tokenSummary(rows) {
     inputTokens: { median: medianOf(totals), mean: meanOf(totals) },
     cacheReadShare: { jobs: shares.length, median: medianOf(shares), mean: meanOf(shares) },
   };
-}
-
-// A job's finish time: the `at` of its last plain TERMINAL history entry, or null when there is none or
-// that entry's time does not parse. An earlier terminal entry is never used instead.
-export function finishedAtOf(history) {
-  const last = Array.isArray(history) ? history.findLast((h) => isPlain(h) && TERMINAL.includes(h.stage)) : undefined;
-  return last && !Number.isNaN(timeOf(last.at)) ? last.at : null;
 }
 
 /**
@@ -1326,15 +1296,6 @@ export function growthRules(raw) {
 
 // A column-0 `- Added:` or `* removed :` item of the size estimate; the value is the rest of the line.
 const SIZE_ITEM = /^[-*][ \t]+(added|removed)[ \t]*:/i;
-
-/** `s` without spaces and tabs at either end (only those), by index so a long run costs one pass. */
-export function trimSpaceTab(s) {
-  let from = 0;
-  let to = s.length;
-  while (from < to && (s[from] === ' ' || s[from] === '\t')) from++;
-  while (to > from && (s[to - 1] === ' ' || s[to - 1] === '\t')) to--;
-  return s.slice(from, to);
-}
 
 /**
  * The spec's size estimate, from its first `## Size estimate` section outside a code fence: exactly one `Added:` and

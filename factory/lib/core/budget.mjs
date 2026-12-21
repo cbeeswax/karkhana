@@ -7,8 +7,8 @@
 // from that moment. In USD, unpriced spend is charged at the highest rates the price list holds, never as nothing.
 import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
-import { priceRecord } from './spend.mjs';
 import { own } from './values.mts';
+import { priceRecord } from './pricing.mts';
 
 const RISKS = ['low', 'medium', 'high'];
 const RATE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h'];

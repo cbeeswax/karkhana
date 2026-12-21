@@ -469,3 +469,12 @@ export function renderTestResults(results: unknown, configured: unknown): string
   if (why === undefined) return null;
   return `  WARNING: per-test results unavailable: ${why}. Not blocking.`;
 }
+
+/** The counts a node --test summary may add to tests, pass and fail. */
+export const OPTIONAL_COUNTS = ['cancelled', 'skipped', 'todo'] as const;
+
+/** One of the optional counts. */
+export type OptionalCount = typeof OPTIONAL_COUNTS[number];
+
+// `, <n> skipped` and `, <n> todo` (and cancelled) for each optional count above 0, as a check line prints them.
+export const optionalCounts = (s: Partial<Record<OptionalCount, number>>): string => OPTIONAL_COUNTS.filter((k) => (s[k] ?? 0) > 0).map((k) => `, ${s[k]} ${k}`).join('');

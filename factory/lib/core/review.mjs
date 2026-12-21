@@ -5,7 +5,6 @@ import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import { cleanText } from './routing.mjs';
 import {
   decideLoopStall,
   renderLoopStall,
@@ -13,6 +12,8 @@ import {
 } from './gate.mjs';
 import { sizeBudgetReason } from './spend.mjs';
 import { at, filled, readable, under } from './values.mts';
+import { hashFraction } from './base.mts';
+import { cleanText } from './markdown.mts';
 
 /**
  * How many of the job's rounds count against each cap. A round opened by a base conflict at merge time counts
@@ -54,17 +55,6 @@ export function afterReviews(job, cfg = DEFAULT_CONFIG) {
     ? `Still failing review after ${review} review rounds (round ${round}): ${failed.join(', ')}`
     : `Still failing review at round ${round}, and the review round cap (maxRounds) or the job's count of base-conflict rounds cannot be read: ${failed.join(', ')}`;
   return { done: true, stage: 'needs-human', failed, reason, record };
-}
-
-/** A stable yes/no for "is this one in the sample", so the same job always gets the same answer. */
-export function sampled(id, rate) {
-  return rate > 0 && hashFraction(String(id)) < rate;
-}
-
-function hashFraction(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return ((h >>> 0) % 10000) / 10000;
 }
 
 /**

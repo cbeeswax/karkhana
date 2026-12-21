@@ -7,14 +7,8 @@ import {
 } from './paths.mts';
 import { planReviewAhead } from './routing.mjs';
 import {
-  ascendingUnique,
   listedEarlierItems,
 } from './memory.mjs';
-import {
-  itemEvidence,
-  noteItems,
-  specCriteria,
-} from './text.mjs';
 import {
   TABLE_REASONS,
   WHERE_LINE,
@@ -35,8 +29,9 @@ import {
   sectionTable,
   sectionTableRows,
 } from './context.mjs';
-import { at, countable, own, readable, timeOf, under } from './values.mts';
-import { INDENTED, INVISIBLE, LIST_ITEM, fenced, letters, sectionLines, tokens } from './markdown.mts';
+import { ascendingUnique, at, countable, own, readable, timeOf, under } from './values.mts';
+import { INDENTED, INVISIBLE, LIST_ITEM, fenced, itemEvidence, letters, noteItems, sectionLines, specCriteria, tokens } from './markdown.mts';
+import { autoAnswerCount } from './history.mts';
 
 // ---------------------------------------------------------------- spec check files: lessons and sections
 
@@ -315,9 +310,6 @@ export function reviewFindingDetails(text) {
 }
 
 // ---------------------------------------------------------------- the spec check's recommended answers
-
-/** The history note left each time the factory accepts the spec check's recommended answers itself. */
-export const AUTO_ANSWER_NOTE = 'factory accepted the recommended answers';
 
 const GRILL_SECTIONS = [['question', 'Questions for a human'], ['gap', 'Gaps the spec writer should close']];
 const GRILL_LABEL = '(Gap|Answer|Recommended|Evidence|Needs a human|Builder can close|Repeats|Why it matters|Options)';
@@ -817,11 +809,6 @@ export function renderBuilderGaps(grill, round) {
   ];
   for (const it of items) lines.push('', `## G${round}.${it.n}`, '', String(it.quote ?? '').trim());
   return `${lines.join('\n')}\n`;
-}
-
-/** How many times the factory has accepted the recommended answers on this job, from its history. */
-export function autoAnswerCount(job) {
-  return (job.history || []).filter((h) => h.note === AUTO_ANSWER_NOTE).length;
 }
 
 /**

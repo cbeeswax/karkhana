@@ -13,6 +13,41 @@ export interface FencedLine {
 /** A text's lines as `fenced` gives them: `unclosed` says a fence is still open after the last line. */
 export type FencedLines = FencedLine[] & { unclosed: boolean };
 
+/** An inline code span in a line: where its opening run starts, where its closing run ends, and the text between. */
+export interface SpanRange {
+  at: number;
+  end: number;
+  body: string;
+}
+
+/** One `##` or `###` section of a spec: its key, its heading line as read (null for the preamble), and its other lines. */
+export interface SpecSection {
+  key: string;
+  heading: string | null;
+  body: string[];
+}
+
+/** A spec read as specSections reads it. */
+export interface SpecSections {
+  sections: SpecSection[];
+  lines: string[];
+  problems: string[];
+}
+
+/** One criterion item of a build note: its id, upper case, and its text after the id. */
+export interface NoteItem {
+  id: string;
+  text: string;
+}
+
+/** What one criterion's items prove, as itemEvidence reads them. */
+export interface ItemEvidence {
+  cites: string[];
+  how: string | null;
+  shortHow: boolean;
+  notMet: boolean;
+}
+
 /** Text as the factory reads it: any value as a string, without a byte order mark, with Windows line ends made `\n`. */
 export const normalise = (text: unknown): string => String(text ?? '').replace(/^﻿/, '').replace(/\r\n/g, '\n');
 
@@ -78,3 +113,155 @@ export const TOKEN_RUN = /[A-Za-z0-9_$]+/g;
 
 /** `[position, token]` for each identifier token of `text`. */
 export const tokens = (text: string): [number, string][] => [...text.matchAll(TOKEN_RUN)].filter((m) => !/^\d/.test(m[0])).map((m): [number, string] => [m.index, m[0]]);
+
+/** `s` with every line breaker made a space, so it prints on one line. */
+export const oneLine = (s: string): string => s.replace(LINE_BREAKERS, ' ');
+
+/** Text as one line: line breakers made spaces; `?` when it is not a string. */
+export const cleanText = (v: unknown): string => (typeof v === 'string' ? v.replace(LINE_BREAKERS, ' ') : '?');
+
+/** `s` without spaces and tabs at either end (only those), by index so a long run costs one pass. */
+export function trimSpaceTab(s: string): string {
+  let from = 0;
+  let to = s.length;
+  while (from < to && (s[from] === ' ' || s[from] === '\t')) from++;
+  while (to > from && (s[to - 1] === ' ' || s[to - 1] === '\t')) to--;
+  return s.slice(from, to);
+}
+
+/** An ATX heading line of any level, as CommonMark reads one. */
+export const RUN_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+/** spanBodies' pairing, with where each span starts (`at`, its opening run) and ends (`end`, after its closing run). */
+export function spanRanges(line: string): SpanRange[] {
+  const runs = [...line.matchAll(/`+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length }));
+  const byLength = new Map<number, { list: number[]; next: number }>();
+  runs.forEach((r, i) => {
+    const length = r.end - r.at;
+    const same = byLength.get(length) ?? { list: [], next: 0 };
+    if (!byLength.has(length)) byLength.set(length, same);
+    same.list.push(i);
+  });
+  const spans: SpanRange[] = [];
+  for (let i = 0; i < runs.length;) {
+    const run = runs[i];
+    const same = run && byLength.get(run.end - run.at);
+    if (!run || !same) break;
+    while (same.next < same.list.length && (same.list[same.next] ?? i) <= i) same.next++;
+    const closer = same.list[same.next];
+    const close = closer === undefined ? undefined : runs[closer];
+    if (closer === undefined || !close) { i++; continue; }
+    spans.push({ at: run.at, end: close.end, body: line.slice(run.end, close.at) });
+    i = closer + 1;
+  }
+  return spans;
+}
+
+/** The key of a spec's lines before its first heading. */
+const PREAMBLE = '(before the first heading)';
+
+/** A `##` or `###` heading line: the marks, then the text. */
+export const SPEC_HEADING = /^ {0,3}(#{2,3})(?:[ \t]+([\s\S]*))?$/;
+
+/** A heading's text: a closing `#` run dropped by CommonMark's rule (found by a loop, not a regex), whitespace collapsed. */
+export function headingText(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === '#') end--;
+  const text = end === 0 || raw[end - 1] === ' ' || raw[end - 1] === '\t' ? raw.slice(0, end) : raw;
+  return text.split(/\s+/).filter(Boolean).join(' ');
+}
+
+/**
+ * A spec's `##` and `###` sections in order, `{ key, heading, body }`: heading is the line as read (null for the
+ * preamble), body the section's other lines. `lines` is every line, and `problems` the rule names specSectionDiff
+ * gives. Lines lose trailing whitespace, and blank ones are dropped.
+ */
+export function specSections(text: unknown): SpecSections {
+  const parsed = fenced(text);
+  const sections: SpecSection[] = [];
+  const lines: string[] = [];
+  let parent = PREAMBLE;
+  let section: SpecSection | null = null;
+  for (const { line: raw, inFence } of parsed) {
+    const line = raw.trimEnd();
+    if (!line.trim()) continue;
+    lines.push(line);
+    const m = inFence ? null : SPEC_HEADING.exec(line);
+    if (m) {
+      const name = headingText(m[2] ?? '');
+      if (m[1] === '##') parent = name;
+      sections.push(section = { key: m[1] === '##' ? `## ${name}` : `## ${parent} > ### ${name}`, heading: line, body: [] });
+      continue;
+    }
+    if (!section) sections.push(section = { key: PREAMBLE, heading: null, body: [] });
+    section.body.push(line);
+  }
+  const keys = new Set(sections.map((s) => s.key));
+  const problems = [
+    ...(parsed.unclosed ? ['unclosed-fence'] : []),
+    ...(keys.size < sections.length ? ['duplicate-heading'] : []),
+    ...(lines.length ? [] : ['empty-spec']),
+  ];
+  return { sections, lines, problems };
+}
+
+/** An item's text after its criterion id: leading spaces, colons, full stops, asterisks and dashes dropped. */
+const afterId = (text: string): string => text.replace(/^[\s:.*-]+/, '');
+
+/** The spec's criteria, in order: id to the first line of its text. */
+export function specCriteria(spec: unknown): Map<string, string> {
+  const criteria = new Map<string, string>();
+  for (const { line, inFence } of sectionLines(fenced(spec), 'Acceptance criteria') || []) {
+    const m = !inFence && line.match(CRITERION_ITEM);
+    const id = m ? m[1]?.toUpperCase() : undefined;
+    if (m && id !== undefined && !criteria.has(id)) criteria.set(id, afterId(line.slice(m[0].length)));
+  }
+  return criteria;
+}
+
+/** The note's criterion items: `{ id, text }`, text after the id. Code inside an item's fence keeps its words but loses its backticks. */
+export function noteItems(lines: readonly FencedLine[]): NoteItem[] {
+  const items: NoteItem[] = [];
+  let item: NoteItem | null = null;
+  let inItemFence = false;
+  for (const { line, inFence, opens } of lines) {
+    if (item && inItemFence && inFence && !opens) { item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
+    inItemFence = false;
+    if (item && opens && INDENTED.test(line)) { inItemFence = true; item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
+    const m = !inFence && line.match(CRITERION_ITEM);
+    const id = m ? m[1]?.toUpperCase() : undefined;
+    if (m && id !== undefined) items.push(item = { id, text: line.slice(m[0].length) });
+    else if (item && !inFence && !LIST_ITEM.test(line) && INDENTED.test(line) && line.trim()) item.text += `\n${line}`;
+    else item = null;
+  }
+  return items;
+}
+
+/**
+ * A backticked span read as a committed file's path, or null when it is not a citation.
+ * A span that names no file (empty, or only `/`, once normalized, such as `./` or `/:12`) is not a citation.
+ */
+export function citedPath(span: string): string | null {
+  if (/\s/.test(span) || !span.includes('/') || /^[a-z][a-z0-9+.-]*:\/\//.test(span) || /[*?{[]/.test(span)) return null;
+  const path = span.replace(/^\.\//, '').replace(/\\/g, '/').replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, '');
+  return path === '' || path === '/' ? null : path;
+}
+
+/** What one criterion's items prove: cited paths, the by-hand how, and whether it is marked not met. */
+export function itemEvidence(items: readonly { text: string }[]): ItemEvidence {
+  const cites: string[] = [];
+  let how: string | null = null;
+  let shortHow = false;
+  for (const { text } of items) {
+    const spans = [...text.matchAll(/`([^`]+)`/g)].map((m) => ({ at: m.index, path: citedPath(m[1] ?? '') })).filter((s): s is { at: number; path: string } => s.path !== null);
+    for (const s of spans) if (!cites.includes(s.path)) cites.push(s.path);
+    const phrase = /verified by hand:?/i.exec(text);
+    if (!phrase) continue;
+    const from = phrase.index + phrase[0].length;
+    const next = spans.find((s) => s.at >= from);
+    const candidate = text.slice(from, next ? next.at : undefined).replace(/\s+/g, ' ').trim();
+    if (letters(candidate) >= 20) how = how ?? candidate;
+    else shortHow = true;
+  }
+  return { cites, how, shortHow, notMet: items.some((i) => /^not met/i.test(afterId(i.text))) };
+}

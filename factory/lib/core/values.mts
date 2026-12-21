@@ -69,3 +69,12 @@ export const at = <P,>(path: P, index: number): { path: P; line: number } => ({ 
 
 /** Is `x` an object of any kind, a list included? Narrower than isPlain only in what it lets through. */
 export const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object';
+
+/** Date.parse of a string, or null: a number or an array that Date.parse would read is not a recorded time. */
+export const readTime = (v: unknown): number | null => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null; };
+
+/** The distinct numbers of `list`, smallest first. */
+export const ascendingUnique = (list: Iterable<number>): number[] => [...new Set(list)].sort((a, b) => a - b);
+
+/** `holder`'s own entry for `key`, or undefined when it has none or is not a plain object. */
+export const ownField = (holder: unknown, key: string): unknown => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);

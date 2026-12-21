@@ -6,7 +6,7 @@ import {
   azureText,
   gitlabPullView,
 } from '../factory/lib/core.mjs';
-import { at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, own, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
+import { ascendingUnique, at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, own, ownField, readTime, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
 
 test('wholeIn and isWhole: whole numbers only, and wholeIn keeps both ends', () => {
   for (const v of [1, 720, 5]) assert.equal(wholeIn(v, 1, 720), true, String(v));
@@ -72,4 +72,15 @@ test('the small readers: counts, caps, lists, times and places', () => {
   for (const v of ['not a time', 1766275200000, null, undefined, {}]) assert.ok(Number.isNaN(timeOf(v)), String(v));
   assert.deepEqual(at('a/b.mjs', 0), { path: 'a/b.mjs', line: 1 });
   assert.deepEqual(['b', 'a', 'B', 'ä', 'a'].sort(byCodeUnit), ['B', 'a', 'a', 'b', 'ä']);
+});
+
+test('readTime, ascendingUnique and ownField: a recorded time, a sorted set of numbers, an own entry (#545)', () => {
+  assert.equal(readTime('2026-12-21T00:00:00Z'), Date.UTC(2026, 11, 21));
+  for (const v of ['not a time', 1766275200000, ['2026-12-21'], null, undefined, {}]) assert.equal(readTime(v), null, String(v));
+  assert.deepEqual(ascendingUnique([3, 1, 3, 10, 2, 1]), [1, 2, 3, 10], 'compared as numbers: 10 comes after 3');
+  assert.deepEqual(ascendingUnique([]), []);
+  const holder = { reviewer: { a: 1 } };
+  assert.deepEqual(ownField(holder, 'reviewer'), { a: 1 });
+  for (const key of ['toString', 'constructor', '__proto__', 'missing']) assert.equal(ownField(holder, key), undefined, key);
+  for (const h of [null, undefined, 'reviewer', ['reviewer'], 7]) assert.equal(ownField(h, '0'), undefined, String(h));
 });

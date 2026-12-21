@@ -2,6 +2,8 @@
 // This file is the only way in: callers import from here, and it re-exports each public name by name.
 export {
   LINE_BREAKERS,
+  SHA,
+  sampled,
   ticketRef,
 } from './core/base.mts';
 export {
@@ -89,6 +91,7 @@ export {
   stackReads,
 } from './core/presets.mjs';
 export {
+  changedPaths,
   charterFiles,
   charterGlobs,
   frontPageFiles,
@@ -102,7 +105,6 @@ export {
   CUSTOM_REVIEWER_AGENT,
   afterGrill,
   builderClosable,
-  changedPaths,
   combineRuleSets,
   customReviewerName,
   customReviewerPath,
@@ -136,14 +138,12 @@ export {
   isCodeDecision,
   renderCodeDecision,
   roundsUsed,
-  sampled,
 } from './core/review.mjs';
 export {
   HOST_NEXT_STEP,
   HOST_POLL_MS,
   HOST_WATCH_SLICE_MS,
   MERGE_LOCK_MAX_MS,
-  SHA,
   branchName,
   decideBaseCheck,
   decideGateBase,
@@ -272,7 +272,6 @@ export {
   jobTimeline,
   learnOnFinish,
   parseTranscriptUsage,
-  priceRecord,
   readSizeEstimate,
   repoSizeFrom,
   resolveRunIdentity,
@@ -351,7 +350,6 @@ export {
   renderBrief,
   renderBriefs,
   renderLessons,
-  specCriteria,
   validatePrDescription,
 } from './core/text.mjs';
 export {
@@ -457,8 +455,6 @@ export {
   reviewCommentStats,
 } from './core/corrections.mts';
 export {
-  AUTO_ANSWER_NOTE,
-  autoAnswerCount,
   checkBuildNote,
   checkReview,
   checkSpecCriteria,
@@ -676,3 +672,9 @@ export {
   watchAgain,
   withFailure,
 } from './core/next.mjs';
+export { priceRecord } from './core/pricing.mts';
+export {
+  AUTO_ANSWER_NOTE,
+  autoAnswerCount,
+} from './core/history.mts';
+export { specCriteria } from './core/markdown.mts';

@@ -69,6 +69,9 @@ const CONVERTED = [
   'factory/lib/core/planner.mts',
   'factory/lib/core/regression.mts',
   'factory/lib/core/secrets.mts',
+  // #545: the small shared helpers that held the import cycle.
+  'factory/lib/core/history.mts',
+  'factory/lib/core/pricing.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

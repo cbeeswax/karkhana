@@ -1,18 +1,10 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, SHA } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import { SHA } from './host.mjs';
-import { lower } from './gate.mjs';
-import {
-  changedLines,
-} from './spend.mjs';
-import {
-  specCriteria,
-} from './text.mjs';
 import {
   NEW_PROBE,
   probeKey,
@@ -24,7 +16,7 @@ import {
   parseGrill,
 } from './grill.mjs';
 import { at, own, readable, stringList, under } from './values.mts';
-import { CRITERION_ITEM, INDENTED, INVISIBLE, LIST_ITEM, TOKEN_RUN, fenced, isHeading, letters, normalise, sectionLines, tokens } from './markdown.mts';
+import { CRITERION_ITEM, INDENTED, INVISIBLE, LIST_ITEM, RUN_HEADING, TOKEN_RUN, fenced, isHeading, letters, normalise, sectionLines, spanRanges, specCriteria, specSections, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- boundary probes (lesson L10)
 
@@ -90,29 +82,7 @@ const TEST_NOUNS = new Set(['test', 'tests', 'suite']);
 // Negators and non-assertive words: either one before a verb in its sentence means the verb claims no run.
 const UNASSERTED = new Set(['not', 'never', 'no', 'cannot', 'if', 'unless', 'whether', 'should', 'must', 'will', 'would', 'could', 'can', 'may', 'might', 'shall']);
 const unasserts = (w) => UNASSERTED.has(w) || w.endsWith("n't") || w.endsWith('n’t');
-export const RUN_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const RUN_LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
-
-/** spanBodies' pairing, with where each span starts (`at`, its opening run) and ends (`end`, after its closing run). */
-export function spanRanges(line) {
-  const runs = [...line.matchAll(/`+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length }));
-  const byLength = new Map();
-  runs.forEach((r, i) => {
-    const length = r.end - r.at;
-    if (!byLength.has(length)) byLength.set(length, { list: [], next: 0 });
-    byLength.get(length).list.push(i);
-  });
-  const spans = [];
-  for (let i = 0; i < runs.length;) {
-    const same = byLength.get(runs[i].end - runs[i].at);
-    while (same.next < same.list.length && same.list[same.next] <= i) same.next++;
-    if (same.next === same.list.length) { i++; continue; }
-    const closer = same.list[same.next];
-    spans.push({ at: runs[i].at, end: runs[closer].end, body: line.slice(runs[i].end, runs[closer].at) });
-    i = closer + 1;
-  }
-  return spans;
-}
 
 const collapse = (s) => s.trim().split(/\s+/).join(' ');
 
@@ -520,51 +490,6 @@ export function contradictedCitations(arg) {
 }
 
 // ---------------------------------------------------------------- the round 2+ spec check's scope (#254)
-
-const PREAMBLE = '(before the first heading)';
-export const SPEC_HEADING = /^ {0,3}(#{2,3})(?:[ \t]+([\s\S]*))?$/;
-
-/** A heading's text: a closing `#` run dropped by CommonMark's rule (found by a loop, not a regex), whitespace collapsed. */
-export function headingText(raw) {
-  let end = raw.length;
-  while (end > 0 && raw[end - 1] === '#') end--;
-  const text = end === 0 || raw[end - 1] === ' ' || raw[end - 1] === '\t' ? raw.slice(0, end) : raw;
-  return text.split(/\s+/).filter(Boolean).join(' ');
-}
-
-/**
- * A spec's `##` and `###` sections in order, `{ key, heading, body }`: heading is the line as read (null for the
- * preamble), body the section's other lines. `lines` is every line, and `problems` the rule names specSectionDiff
- * gives. Lines lose trailing whitespace, and blank ones are dropped.
- */
-export function specSections(text) {
-  const parsed = fenced(text);
-  const sections = [];
-  const lines = [];
-  let parent = PREAMBLE;
-  let section = null;
-  for (const { line: raw, inFence } of parsed) {
-    const line = raw.trimEnd();
-    if (!line.trim()) continue;
-    lines.push(line);
-    const m = inFence ? null : SPEC_HEADING.exec(line);
-    if (m) {
-      const name = headingText(m[2] ?? '');
-      if (m[1] === '##') parent = name;
-      sections.push(section = { key: m[1] === '##' ? `## ${name}` : `## ${parent} > ### ${name}`, heading: line, body: [] });
-      continue;
-    }
-    if (!section) sections.push(section = { key: PREAMBLE, heading: null, body: [] });
-    section.body.push(line);
-  }
-  const keys = new Set(sections.map((s) => s.key));
-  const problems = [
-    ...(parsed.unclosed ? ['unclosed-fence'] : []),
-    ...(keys.size < sections.length ? ['duplicate-heading'] : []),
-    ...(lines.length ? [] : ['empty-spec']),
-  ];
-  return { sections, lines, problems };
-}
 
 /** The lines of `lines` left once each line of `other` has matched one equal line, earliest occurrences first. */
 function unmatchedLines(lines, other) {

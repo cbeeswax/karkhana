@@ -1,27 +1,22 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { PatternError, compilePattern } from '../linear-match.mjs';
-import { LINE_BREAKERS, sha256 } from './base.mts';
+import { LINE_BREAKERS, SHA, sha256 } from './base.mts';
 import {
   DEFAULT_CONFIG,
   STAGES,
 } from './config.mts';
-import { oneLine } from './presets.mjs';
 import {
+  changedPaths,
   globMatcher,
   globToRegExp,
   isPlain,
   matchesAny,
   unquoteGitPath,
 } from './paths.mts';
-import {
-  changedPaths,
-  optionalCounts,
-} from './routing.mjs';
 import { namedTests, regressionByTest } from './evidence.mjs';
-import { readTestResults, renderTestResults, resultsSetting } from './results.mts';
-import { SHA } from './host.mjs';
+import { OPTIONAL_COUNTS, optionalCounts, readTestResults, renderTestResults, resultsSetting } from './results.mts';
 import { at, filled, own, readable } from './values.mts';
-import { letters, normalise } from './markdown.mts';
+import { letters, normalise, oneLine } from './markdown.mts';
 import { parseDiff } from './diff.mts';
 import { PLACEHOLDER, SECRET_RULES, blankRoots, scanSecrets } from './secrets.mts';
 import { SNAPSHOT_PATHS, regressionPlan } from './regression.mts';
@@ -1097,7 +1092,6 @@ export function formatDuration(ms) {
 const SUMMARY_LINE = /^(# |ℹ )(tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) (\d+(?:\.\d+)?)$/;
 const SPEC_FAILURE = /^✖ (.+) \(\d+(?:\.\d+)?ms\)$/;
 const TAP_FAILURE = /^( *)not ok \d+ - (.*)$/;
-export const OPTIONAL_COUNTS = ['cancelled', 'skipped', 'todo'];
 
 // The one summary block holding tests, pass and fail, as a Map; null when there is not exactly one.
 function summaryBlock(lines) {

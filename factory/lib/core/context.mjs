@@ -7,11 +7,7 @@ import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import { readTime } from './host.mjs';
 import { scanSecrets } from './secrets.mts';
-import {
-  citedPath,
-} from './text.mjs';
 import {
   BODY_GOES_ON,
   DECLARED,
@@ -29,8 +25,8 @@ import {
   tableCells,
   trimDots,
 } from './spec-checks.mjs';
-import { at, byCodeUnit, own, readable, stringList } from './values.mts';
-import { INVISIBLE, TOKEN_RUN, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
+import { at, byCodeUnit, own, readTime, readable, stringList } from './values.mts';
+import { INVISIBLE, TOKEN_RUN, citedPath, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- context pack (#282)
 

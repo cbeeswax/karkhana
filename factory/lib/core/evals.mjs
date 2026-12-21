@@ -1,15 +1,11 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
-import { oneLine } from './presets.mjs';
 import { isPlain } from './paths.mts';
 import {
   attempt,
 } from './gate.mjs';
 import { scanSecrets } from './secrets.mts';
-import {
-  ownField,
-} from './spend.mjs';
 import {
   citationPath,
   textCitations,
@@ -25,8 +21,8 @@ import {
   parseGrill,
   reviewFindingDetails,
 } from './grill.mjs';
-import { at, byCodeUnit, own, readable } from './values.mts';
-import { fenced } from './markdown.mts';
+import { at, byCodeUnit, own, ownField, readable } from './values.mts';
+import { fenced, oneLine } from './markdown.mts';
 
 // ---------------------------------------------------------------- the agent eval set (#158)
 

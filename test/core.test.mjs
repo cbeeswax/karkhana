@@ -9001,8 +9001,8 @@ test('Plan callers: planCallers and callerSourcePaths never throw (AC14, lesson 
 
 test('Plan callers: the issue\'s case on the real factory/lib/core.mjs (AC15)', () => {
   const sources = coreSources();
-  const r = missingBoundaryProbes(planOf('1. Make `citedPath` in `factory/lib/core/text.mjs` accept Windows paths.'), DEFAULT_CONFIG, sources);
-  assert.deepEqual([r.anchors, rules(r), r.via], [['itemEvidence'], ['probes-missing'], [{ anchor: 'itemEvidence', calls: ['citedPath'], path: 'factory/lib/core/text.mjs' }]]);
+  const r = missingBoundaryProbes(planOf('1. Make `citedPath` in `factory/lib/core/markdown.mts` accept Windows paths.'), DEFAULT_CONFIG, sources);
+  assert.deepEqual([r.anchors, rules(r), r.via], [['itemEvidence'], ['probes-missing'], [{ anchor: 'itemEvidence', calls: ['citedPath'], path: 'factory/lib/core/markdown.mts' }]]);
   assert.deepEqual(missingBoundaryProbes(planOf('1. Make `citedPath` accept Windows paths.'), DEFAULT_CONFIG, sources), { anchors: [], problems: [], via: [] });
 });
 

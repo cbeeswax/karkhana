@@ -1,5 +1,4 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import {
   globToRegExp,
@@ -13,6 +12,7 @@ import {
   pep503,
 } from './gate.mjs';
 import { own, under } from './values.mts';
+import { oneLine } from './markdown.mts';
 
 /** The gems that count as evidence of each tool a Rails project may use, read from Gemfile.lock or else the Gemfile. */
 const RAILS_GEMS = {
@@ -642,7 +642,6 @@ function mergePreset(base, add, defaults) {
   return out;
 }
 
-export const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
 const stringsOf = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []);
 /** The stack a stackPreset result applied, with its string name, or null. */
 function appliedStack(result) {

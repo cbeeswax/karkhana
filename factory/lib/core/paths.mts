@@ -111,3 +111,10 @@ export function unquoteGitPath(col: string): string {
   }
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
+
+/** Every path in `git diff --name-status` output (a rename gives the old path and the new), first-seen order, once each. */
+export function changedPaths(nameStatus: unknown): string[] {
+  if (typeof nameStatus !== 'string') return [];
+  const paths = nameStatus.split('\n').flatMap((row) => row.replace(/\r$/, '').split('\t').slice(1)).map(unquoteGitPath);
+  return [...new Set(paths.filter(Boolean))];
+}

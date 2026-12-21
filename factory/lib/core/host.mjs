@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, SHA } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
 import {
@@ -13,9 +13,8 @@ import {
 import {
   NOTES_LOCK_MAX_MS,
 } from './context.mjs';
-import { at, readable, under } from './values.mts';
+import { at, readTime, readable, under } from './values.mts';
 
-export const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */
 const readSha = (x) => (typeof x === 'string' && SHA.test(x.trim().toLowerCase()) ? x.trim().toLowerCase() : null);
 const hostEnum = (x) => (typeof x === 'string' ? x.trim().toUpperCase() : '');
@@ -67,8 +66,6 @@ function checkState(c) {
   if (status) return RUNNING_STATUSES.includes(status) ? 'running' : 'red';
   return ['PENDING', 'EXPECTED'].includes(hostEnum(c.state)) ? 'running' : 'red';
 }
-/** Date.parse of a string, or null: a number or an array that Date.parse would read is not a recorded time. */
-export const readTime = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null; };
 /** hostWaitMinutes in milliseconds, or null when waiting is off. */
 function waitMs(cfg) {
   const v = isPlain(cfg) ? cfg.hostWaitMinutes : undefined;

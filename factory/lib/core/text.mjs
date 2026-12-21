@@ -39,7 +39,7 @@ import {
 } from './spec-checks.mjs';
 import { at, countable, isCount, own, readable, timeOf } from './values.mts';
 import { ticketRef } from './base.mts';
-import { CRITERION_ITEM, INDENTED, LIST_ITEM, fenced, inlineCode, isHeading, letters, normalise, sectionLines } from './markdown.mts';
+import { fenced, inlineCode, isHeading, normalise } from './markdown.mts';
 
 // ---------------------------------------------------------------- what people and agents see of a recurrence (#112)
 
@@ -771,64 +771,3 @@ export function relativeLinks(text) {
   }
   return links;
 }
-
-// ---------------------------------------------------------------- evidence: build notes and reviews
-
-const afterId = (text) => text.replace(/^[\s:.*-]+/, '');
-
-/** The spec's criteria, in order: id to the first line of its text. */
-export function specCriteria(spec) {
-  const criteria = new Map();
-  for (const { line, inFence } of sectionLines(fenced(spec), 'Acceptance criteria') || []) {
-    const m = !inFence && line.match(CRITERION_ITEM);
-    if (m && !criteria.has(m[1].toUpperCase())) criteria.set(m[1].toUpperCase(), afterId(line.slice(m[0].length)));
-  }
-  return criteria;
-}
-
-/** The note's criterion items: `{ id, text }`, text after the id. Code inside an item's fence keeps its words but loses its backticks. */
-export function noteItems(lines) {
-  const items = [];
-  let item = null;
-  let inItemFence = false;
-  for (const { line, inFence, opens } of lines) {
-    if (inItemFence && inFence && !opens) { item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
-    inItemFence = false;
-    if (item && opens && INDENTED.test(line)) { inItemFence = true; item.text += `\n${line.replace(/`/g, ' ')}`; continue; }
-    const m = !inFence && line.match(CRITERION_ITEM);
-    if (m) items.push(item = { id: m[1].toUpperCase(), text: line.slice(m[0].length) });
-    else if (item && !inFence && !LIST_ITEM.test(line) && INDENTED.test(line) && line.trim()) item.text += `\n${line}`;
-    else item = null;
-  }
-  return items;
-}
-
-/**
- * A backticked span read as a committed file's path, or null when it is not a citation.
- * A span that names no file (empty, or only `/`, once normalized, such as `./` or `/:12`) is not a citation.
- */
-export function citedPath(span) {
-  if (/\s/.test(span) || !span.includes('/') || /^[a-z][a-z0-9+.-]*:\/\//.test(span) || /[*?{[]/.test(span)) return null;
-  const path = span.replace(/^\.\//, '').replace(/\\/g, '/').replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, '');
-  return path === '' || path === '/' ? null : path;
-}
-
-/** What one criterion's items prove: cited paths, the by-hand how, and whether it is marked not met. */
-export function itemEvidence(items) {
-  const cites = [];
-  let how = null;
-  let shortHow = false;
-  for (const { text } of items) {
-    const spans = [...text.matchAll(/`([^`]+)`/g)].map((m) => ({ at: m.index, path: citedPath(m[1]) })).filter((s) => s.path !== null);
-    for (const s of spans) if (!cites.includes(s.path)) cites.push(s.path);
-    const phrase = /verified by hand:?/i.exec(text);
-    if (!phrase) continue;
-    const from = phrase.index + phrase[0].length;
-    const next = spans.find((s) => s.at >= from);
-    const candidate = text.slice(from, next ? next.at : undefined).replace(/\s+/g, ' ').trim();
-    if (letters(candidate) >= 20) how = how ?? candidate;
-    else shortHow = true;
-  }
-  return { cites, how, shortHow, notMet: items.some((i) => /^not met/i.test(afterId(i.text))) };
-}
-
