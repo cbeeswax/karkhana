@@ -34,15 +34,31 @@ test('linearGrowth passes at the first large run within limit * k times the floo
   assert.equal(grow([1, 1, 1, 24]).ok, true, 'the bound is inclusive');
 });
 
-test('linearGrowth retries below k * k / 2 times base and stops at or above it', () => {
+test('linearGrowth retries a miss up to five attempts, and stops at the second reading of k * k / 2 times base or more (#529)', () => {
   const attempt = [1, 1, 1, 30, 30, 30];
-  assert.deepEqual(grow([...attempt, ...attempt, ...attempt]), { ok: false, k: 8, small: 1, big: 30, ratio: 30, attempts: 3, calls: 18 });
+  const five = Array.from({ length: 5 }, () => attempt).flat();
+  assert.deepEqual(grow(five), { ok: false, k: 8, small: 1, big: 30, ratio: 30, attempts: 5, calls: 30 });
+  // Really quadratic work reads k * k / 2 or more every time: the second such reading ends it.
   for (const large of [32, 64]) {
-    const r = grow([1, 1, 1, large, large, large]);
-    assert.deepEqual([r.ok, r.attempts, r.calls], [false, 1, 6], `large ${large}`);
+    const bad = [1, 1, 1, large, large, large];
+    const r = grow([...bad, ...bad, ...bad]);
+    assert.deepEqual([r.ok, r.attempts, r.calls], [false, 2, 12], `large ${large}`);
   }
   const second = grow([...attempt, 1, 1, 1, 10]);
   assert.deepEqual([second.ok, second.attempts], [true, 2]);
+});
+
+test('linearGrowth: one reading inflated by a busy machine does not end the retries (#529)', () => {
+  // The full suite runs test files in parallel, and a long measurement is interrupted more than a short one: on
+  // Node 22.18 linear code read 43 and 46 times its small time once, then would have passed.
+  const inflated = [1, 1, 1, 44, 46, 45];
+  const afterOne = grow([...inflated, 1, 1, 1, 10]);
+  assert.deepEqual([afterOne.ok, afterOne.attempts, afterOne.ratio], [true, 2, 10]);
+  const miss = [1, 1, 1, 30, 30, 30];
+  const between = grow([...inflated, ...miss, 1, 1, 1, 20]);
+  assert.deepEqual([between.ok, between.attempts], [true, 3], 'a plain miss between does not count as a second reading');
+  const twice = grow([...inflated, ...miss, ...inflated, 1, 1, 1, 10]);
+  assert.deepEqual([twice.ok, twice.attempts], [false, 3], 'two such readings end it, wherever they fall');
 });
 
 test('linearGrowth builds both sizes per attempt, small first, and warms the small thunk up before timing', () => {
@@ -58,6 +74,8 @@ test('linearGrowth builds both sizes per attempt, small first, and warms the sma
 
 test('growthMessage names the case, both best times, the ratio and the limit', () => {
   assert.equal(growthMessage('p on tail 3', { small: 2, big: 60, ratio: 30, k: 8 }), 'p on tail 3: small 2 ms, large 60 ms, ratio 30, limit 24');
+  assert.equal(growthMessage('p', { small: 2, big: 60, ratio: 30, k: 8, attempts: 5 }), 'p: small 2 ms, large 60 ms, ratio 30, limit 24, after 5 attempts');
+  assert.equal(growthMessage('p', { small: 2, big: 160, ratio: 80, k: 8, attempts: 1 }), 'p: small 2 ms, large 160 ms, ratio 80, limit 24, after 1 attempt');
 });
 
 // Real-clock fixtures: deliberately quadratic work must fail the check, linear and constant work must pass it.

@@ -195,3 +195,17 @@ test('the regression runner exits 1 on a failing file and when given no file (#1
   assert.equal(empty.code, 1);
   assert.ok(empty.stderr.includes('No test files given.'), empty.stderr);
 });
+
+// #529: node --test runs a file on all but one logical CPU by default, and then the tests that time a small and a large
+// input fail on a busy machine. The runner is one file that runs when loaded, so its rule is read from its source.
+test('the runner runs test files on half the logical CPUs, at least one, and a caller can still set its own number (#529)', () => {
+  const source = readFileSync(RUNNER, 'utf8');
+  const rule = /^const testConcurrency = (\(cpus\) => .+);$/m.exec(source);
+  assert.ok(rule, 'the runner defines testConcurrency on one line');
+  const testConcurrency = new Function(`return ${rule[1]}`)();
+  assert.deepEqual([1, 2, 3, 8, 16, 0, -4, 2.5, undefined, '8'].map(testConcurrency), [1, 1, 1, 4, 8, 1, 1, 1, 1, 1]);
+  assert.match(source, /\['--test', `--test-concurrency=\$\{testConcurrency\(availableParallelism\(\)\)\}`, \.\.\.args, \.\.\.files\]/, 'the default comes before the caller\'s arguments, so theirs wins');
+  const own = runIn({ 'a.test.mjs': passing('a'), 'b.test.mjs': passing('b') }, { args: ['--test-concurrency=1'] });
+  assert.equal(own.code, 0, own.stderr);
+  assert.equal(summarizeTestOutput(own.stdout).pass, 2);
+});

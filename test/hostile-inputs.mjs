@@ -26,14 +26,17 @@ export const CATASTROPHIC = ['(a+)+$', '(a|a)*$', '(\\s*)*x', '.*x', 'a+b', '(a|
  * Whether the work `make(size)` returns grows linearly from `small` to `big`, measured by the best of `runs` timed
  * calls at each size. With k = big / small, a pass needs one large run within `limit * k` times the small time
  * (floored at `floor` ms); a fail needs every attempt to miss. An attempt whose large time reaches k * k / 2 times the
- * small one is clearly quadratic and stops the retries. `make` builds its input outside the timer; `time` is injectable
- * so the decision logic can be tested without a clock.
+ * small one reads as quadratic, and the second such attempt stops the retries: work that is really quadratic reads so
+ * every time, while one such reading is what a busy machine gives linear work, because the suite runs test files in
+ * parallel and a long measurement is interrupted more than a short one (#529). `make` builds its input outside the
+ * timer; `time` is injectable so the decision logic can be tested without a clock.
  */
-export function linearGrowth(make, { small = 12_500, big = 100_000, runs = 3, attempts = 3, limit = 3, floor = 1, time = elapsed } = {}) {
+export function linearGrowth(make, { small = 12_500, big = 100_000, runs = 3, attempts = 5, limit = 3, floor = 1, time = elapsed } = {}) {
   const k = big / small;
   let tSmall;
   let tBig;
   let attempt = 0;
+  let quadraticReadings = 0;
   const result = (ok) => ({ ok, k, small: tSmall, big: tBig, ratio: tBig / Math.max(tSmall, floor), attempts: attempt });
   while (attempt < attempts) {
     attempt += 1;
@@ -48,14 +51,14 @@ export function linearGrowth(make, { small = 12_500, big = 100_000, runs = 3, at
       tBig = Math.min(tBig, time(b));
       if (tBig <= limit * k * base) return result(true);
     }
-    if (tBig >= ((k * k) / 2) * base) break;
+    if (tBig >= ((k * k) / 2) * base && ++quadraticReadings === 2) break;
   }
   return result(false);
 }
 
-/** The failure message for a growth check: the case, the best small and large times, the ratio and its limit. */
-export const growthMessage = (label, { small, big, ratio, k }, limit = 3) =>
-  `${label}: small ${small} ms, large ${big} ms, ratio ${ratio}, limit ${limit * k}`;
+/** The failure message for a growth check: the case, the best small and large times, the ratio and its limit, and how many attempts were made when that is known. */
+export const growthMessage = (label, { small, big, ratio, k, attempts }, limit = 3) =>
+  `${label}: small ${small} ms, large ${big} ms, ratio ${ratio}, limit ${limit * k}${attempts === undefined ? '' : `, after ${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`}`;
 
 /** Asserts that the work `make(size)` returns grows linearly, with `options` passed to linearGrowth. */
 export function assertLinear(label, make, options) {

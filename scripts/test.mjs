@@ -2,12 +2,21 @@
 // every supported Node: Node 22 to 24 load a directory argument as a module, and naming files needs no glob support.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // Plain ASCII only: Node 21+ reads glob characters such as [ ] * ? in a file argument as a pattern.
 const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$/;
+
+/**
+ * How many test files run at once: half the logical CPUs, at least one. `node --test` uses all but one by default, and
+ * then the tests that time a small and a large input (linearGrowth) fail on a busy machine although the code is linear:
+ * two logical CPUs share one core, so every long measurement runs slow on every retry, and the short one it is
+ * compared with does not (#529).
+ */
+const testConcurrency = (cpus) => Math.max(1, Math.floor((Number.isInteger(cpus) && cpus > 0 ? cpus : 1) / 2));
 
 function isFile(path) {
   try {
@@ -38,7 +47,8 @@ function run(args) {
   }
   // One call, so the output holds one summary for the gate to read; forward slashes, which Node never reads as escapes.
   const files = candidates.map((name) => `test/${name}`);
-  const child = spawnSync(process.execPath, ['--test', ...args, ...files], { cwd: root, stdio: 'inherit' });
+  // A caller's own --test-concurrency wins: it comes later on the command line.
+  const child = spawnSync(process.execPath, ['--test', `--test-concurrency=${testConcurrency(availableParallelism())}`, ...args, ...files], { cwd: root, stdio: 'inherit' });
   if (child.error) {
     console.error(`Could not start node --test: ${child.error.message}.`);
     return 1;
