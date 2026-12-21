@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   budgetSettings,
+  chargeUsage,
   computeStats,
   contextReport,
   readRunnerState,
@@ -104,5 +105,19 @@ test('job.mjs refuses a command named __proto__, constructor or toString as unkn
     assert.deepEqual(readdirSync(root), [], 'nothing was written in the throwaway root');
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+test('chargeUsage counts a stage and a model named __proto__, constructor or toString like any other (#549)', () => {
+  const before = [names(Object.prototype), names(Object), names(Object.prototype.toString)];
+  const records = KEYS.flatMap((k) => [{ tokens: 50, stage: k, model: k }, { tokens: 25, stage: k, model: k }]);
+  const charge = chargeUsage(records, {}, 'tokens');
+  assert.deepEqual([names(Object.prototype), names(Object), names(Object.prototype.toString)], before);
+  assert.deepEqual(charge.byStage, table(() => 75));
+  assert.deepEqual(charge.byModel, table(() => 75));
+  assert.equal(charge.spent, 225);
+  for (const part of [charge.byStage, charge.byModel]) {
+    assert.deepEqual(names(part), [...KEYS].sort());
+    assert.equal(Object.getPrototypeOf(part), Object.prototype);
   }
 });

@@ -186,7 +186,8 @@ export function chargeUsage(records: unknown, pricing: unknown, unit: unknown = 
     out.spent += cost;
     for (const [into, key] of [[out.byStage, r.stage], [out.byModel, r.model]] as const) {
       const k = typeof key === 'string' && key ? key.slice(0, 40) : 'unknown';
-      into[k] = (lookup(into, k) ?? 0) + cost;
+      // Defined, not assigned: a stage or model named `__proto__` is an entry like any other (#549).
+      Object.defineProperty(into, k, { value: (lookup(into, k) ?? 0) + cost, enumerable: true, writable: true, configurable: true });
     }
   }
   return out;
