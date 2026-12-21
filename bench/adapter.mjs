@@ -107,6 +107,7 @@ import {
   strictnessFindings,
   summarizeTestOutput,
   testImpactFiles,
+  unansweredToolProbes,
   unbackedRunClaims,
   validatePrDescription,
   waitingLessonsFor,
@@ -308,6 +309,11 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     // Sections checked (E9.12): `grill` refuses the file, for every result, without a readable table of the sections it read.
     if (typeof fixture.grill === 'string') {
       signals.push(...missingSectionsChecked({ text: fixture.grill, file: 'grill-1.md' }).map(() => ({ probe: 'grill', outcome: 'block', rule: 'sections-unchecked' })));
+    }
+    // A no-answer Tool probes row (#508): `grill` refuses the file, for every result, unless it asks a person or cites what answers it.
+    if (typeof fixture.grill === 'string' && typeof fixture.spec === 'string') {
+      const noteIds = Array.isArray(fixture.noteIds) ? fixture.noteIds : null;
+      signals.push(...unansweredToolProbes({ spec: fixture.spec, text: fixture.grill, file: 'grill-1.md', noteIds }).map(() => ({ probe: 'grill', outcome: 'block', rule: 'tool-probe-unanswered' })));
     }
     // Lessons waiting for a check: `grill` refuses the file, for every result, without a readable row for each.
     if (Array.isArray(fixture.waiting) && typeof fixture.grill === 'string') {

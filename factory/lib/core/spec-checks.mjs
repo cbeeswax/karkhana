@@ -35,6 +35,7 @@ import {
 import {
   SETEXT,
   blankCode,
+  parseGrill,
 } from './grill.mjs';
 
 // ---------------------------------------------------------------- boundary probes (lesson L10)
@@ -2254,5 +2255,45 @@ export function missingToolProbes(spec, cfg = DEFAULT_CONFIG) {
     return { problems };
   } catch {
     return { problems: [] };
+  }
+}
+
+// A research note id (factory/memory/notes.json) or an http(s) source, as a spec check cites what answers a probe.
+const NOTE_ID = /(?<![\w-])N([1-9]\d*)(?![\w-])/g;
+const SOURCE_URL = /\bhttps?:\/\/[^\s)`<>|]+/i;
+
+/**
+ * What keeps job.mjs grill from accepting a spec check that let a "## Tool probes" row of spec.md whose Output says
+ * `no answer` pass with nobody asked (#508, lesson L68). For each such row's tool, grill-<n>.md needs a question under
+ * "## Questions for a human" whose Needs a human marker is yes and that names the tool, or a line under
+ * "## Claims checked" that names the tool and cites what answers it: a research note id (`N<n>`, one of `noteIds`
+ * when that is a list) or an http(s) source. One problem per tool, rule `tool-probe-unanswered`; messages name the
+ * file by `file` only. Pure; never throws; [] when the spec has no such row.
+ * arg: { spec, text, file, noteIds }
+ */
+export function unansweredToolProbes(arg) {
+  try {
+    if (!isPlain(arg) || typeof arg.spec !== 'string') return [];
+    const file = typeof arg.file === 'string' ? arg.file : 'the spec check file';
+    const text = typeof arg.text === 'string' ? arg.text : '';
+    const known = Array.isArray(arg.noteIds) ? new Set(arg.noteIds.filter((id) => typeof id === 'string')) : null;
+    const rows = sectionUnits(fenced(arg.spec, true), TOOL_PROBES).filter((u) => u.text.trimStart().startsWith('|') && !isSeparator(u.text)).slice(1);
+    const tools = [];
+    for (const r of rows) {
+      // The first cell names the tool and the last holds the output; a pipe inside the command only adds cells between.
+      const cells = r.text.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      if (cells.length < 3 || !/\bno answer\b/i.test(cells[cells.length - 1])) continue;
+      const tool = cells[0].replace(/[`*]/g, '').trim().toLowerCase();
+      if (tool && !tools.includes(tool)) tools.push(tool);
+    }
+    if (!tools.length) return [];
+    const names = (s, tool) => new RegExp(`(?<![\\w-])${escapeRe(tool)}(?![\\w-])`, 'i').test(s);
+    const asked = parseGrill(text).items.filter((i) => i.section === 'question' && i.needsHuman === true);
+    const claims = sectionUnits(fenced(text, true), 'claims checked').map((u) => u.text);
+    const cites = (line) => SOURCE_URL.test(line) || [...line.matchAll(NOTE_ID)].some((m) => !known || known.has(`N${m[1]}`));
+    return tools.filter((tool) => !asked.some((i) => names(i.quote, tool)) && !claims.some((c) => names(c, tool) && cites(c)))
+      .map((tool) => probe('tool-probe-unanswered', `Lesson L68: the "## Tool probes" row of spec.md for ${tool} says no answer, and ${file} neither asks a person about it nor names what answers it. Put the row's command in one question under "## Questions for a human" with **Needs a human:** yes, or, when a research note or a source settles the claim, add a line under "## Claims checked" that names ${tool} and that note's id (N<n>) or the source's URL.`));
+  } catch {
+    return [];
   }
 }

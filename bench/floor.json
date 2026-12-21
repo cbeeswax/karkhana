@@ -52,6 +52,7 @@
     "test-results": { "detected": 5 },
     "unforeseen-surface": { "detected": 6 },
     "unanswered-lens": { "detected": 4 },
+    "unanswered-tool-probe": { "detected": 5 },
     "unasked-question": { "detected": 5 },
     "unattributed-commit": { "detected": 3 },
     "unchecked-sections": { "detected": 4 },

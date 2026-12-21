@@ -101,7 +101,7 @@ const DETECTOR_SOURCES = ['spec-loop', 'review-loop', 'gate', 'build-note', 'run
 const REFUSAL_SOURCES = ['spec-done', 'grill', 'verdict'];
 const SPEC_DONE_KINDS = { 'spec-missing': 'spec-missing', 'no-criteria': 'spec-no-criteria' };
 // grill's five checks of a spec check file, as the facts key that holds its problems and the name its detail uses.
-const GRILL_CHECKS = [['beyond', 'probes beyond'], ['lessonRows', 'lesson rows'], ['earlierGaps', 'earlier gaps'], ['format', 'format'], ['sectionsChecked', 'sections checked']];
+const GRILL_CHECKS = [['beyond', 'probes beyond'], ['lessonRows', 'lesson rows'], ['earlierGaps', 'earlier gaps'], ['format', 'format'], ['sectionsChecked', 'sections checked'], ['toolProbes', 'tool probes']];
 
 /** The one entry a write-time refusal of an agent's file records (spec-done, grill, verdict), or []. Reads plain facts. */
 function refusalSloppy(source, facts) {

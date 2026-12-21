@@ -316,6 +316,7 @@ import {
   ticketRef,
   transcriptContext,
   trustedComment,
+  unansweredToolProbes,
   unarchiveLesson,
   unbackedRunClaims,
   updateNote,
@@ -2144,11 +2145,15 @@ commands.grill = ({ _, flags }) => {
   // Every earlier item the brief lists needs its row, for clear too, so no round leaves one unanswered.
   const earlierGaps = earlierGapAnswers({ text, file, result: flags.result, earlier: earlierFor(job) });
   const sectionsChecked = missingSectionsChecked({ text, file });
+  // A Tool probes row that says no answer goes to a person, or the file names the note or source that answers it (#508).
+  let noteIds = null;
+  try { noteIds = readNoteStore().map((n) => n.id); } catch { /* an unreadable store: any note id counts */ }
+  const toolProbes = unansweredToolProbes({ spec, text, file, noteIds });
   // A waiting lesson, an earlier item and the Sections checked table need their rows for clear too: a clear spec check
   // that skipped one is the recurrence this stops.
-  if (beyond.length || lessonRows.length || earlierGaps.problems.length || sectionsChecked.length || format.length) {
-    const message = [...beyond, ...lessonRows, ...earlierGaps.problems, ...sectionsChecked].map((p) => p.message).concat(rewrite).join('\n');
-    refuseSloppy(job, detectedSloppy('grill', { beyond, lessonRows, earlierGaps: earlierGaps.problems, format, sectionsChecked }), message);
+  if (beyond.length || lessonRows.length || earlierGaps.problems.length || sectionsChecked.length || toolProbes.length || format.length) {
+    const message = [...beyond, ...lessonRows, ...earlierGaps.problems, ...sectionsChecked, ...toolProbes].map((p) => p.message).concat(rewrite).join('\n');
+    refuseSloppy(job, detectedSloppy('grill', { beyond, lessonRows, earlierGaps: earlierGaps.problems, format, sectionsChecked, toolProbes }), message);
   }
   // The spec as this round checked it: the same text the stall brake hashes below, written before any state changes.
   writeJobFile(job, 'spec-' + job.specRound + '.md', spec);

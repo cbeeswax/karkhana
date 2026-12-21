@@ -443,6 +443,7 @@ import {
   ticketAllowed,
   toolProbeNames,
   touchedSections,
+  unansweredToolProbes,
   unarchiveLesson,
   unbackedRunClaims,
   unreleasedJobs,
@@ -12995,6 +12996,8 @@ const REFUSAL_CASES = [
   ['E9.12 AC5 all five', 'grill', { beyond: [P], lessonRows: [P], earlierGaps: [P], format: ['x'], sectionsChecked: [P] },
     [{ kind: 'grill-refused', detail: 'probes beyond, lesson rows, earlier gaps, format, sections checked' }]],
   ['E9.12 AC5 sections checked empty', 'grill', { sectionsChecked: [] }, []],
+  ['#508 tool probes', 'grill', { toolProbes: [P] }, [{ kind: 'grill-refused', detail: 'tool probes' }]],
+  ['#508 sections checked and tool probes', 'grill', { sectionsChecked: [P], toolProbes: [P] }, [{ kind: 'grill-refused', detail: 'sections checked, tool probes' }]],
   ['AC11 earlier gaps a string', 'grill', { earlierGaps: 'x' }, []],
   ['AC11 earlier gaps an object', 'grill', { earlierGaps: {} }, []],
   ['AC11 missing wins over earlier gaps', 'grill', { missing: true, specRound: 2, earlierGaps: [P] }, [{ kind: 'grill-missing', detail: 'spec round 2' }]],
@@ -23636,6 +23639,41 @@ test('missingToolProbes: a claim about how a tool treats an input needs a Tool p
   assert.deepEqual(toolProbeNames({}), toolProbeNames(DEFAULT_CONFIG));
   for (const junk of [null, 42, undefined]) assert.deepEqual(missingToolProbes(junk, DEFAULT_CONFIG), { problems: [] });
   assert.deepEqual(missingToolProbes(`${head}\n## Assumptions\n${claim}\n`, null).problems.length, 1, 'no config reads the default tools');
+});
+
+test('unansweredToolProbes: a Tool probes row that says no answer needs a question for a person or a cited note or source (#508)', () => {
+  const row = (tool, output) => `| ${tool} | \`curl -s https://example.test/api | jq .\` | ${output} |`;
+  const spec = (...rows) => ['# Spec', '', '## Tool probes', '| Tool | Command | Output |', '|---|---|---|', ...rows, '', '## Assumptions', '- none', ''].join('\n');
+  const grill = ({ question = '', claims = 'The claim about `src/app.js` holds.' } = {}) => ['# Spec check, round 1: ASK', '', '## Questions for a human',
+    question || 'None.', '', '## Gaps the spec writer should close', 'None.', '', '## Claims checked', claims, ''].join('\n');
+  const ask = (tool, marker = 'yes') => `1. **How does ${tool} answer the probe?** Run the command in the Tool probes row.\n   **Recommended:** run it with a token.\n   **Needs a human:** ${marker}`;
+  const run = (s, text, noteIds) => unansweredToolProbes({ spec: s, text, file: 'grill-1.md', noteIds }).map((p) => p.rule);
+  const unanswered = spec(row('gitlab', '`{"message":"401 Unauthorized"}`: no answer'));
+  // Job 506: nobody asked and nothing cited.
+  assert.deepEqual(run(unanswered, grill()), ['tool-probe-unanswered']);
+  assert.match(unansweredToolProbes({ spec: unanswered, text: grill(), file: 'grill-1.md' })[0].message,
+    /^Lesson L68: the "## Tool probes" row of spec\.md for gitlab says no answer, and grill-1\.md neither asks a person about it nor names what answers it\./);
+  // A question for a person that names the tool answers it; one whose marker is no does not.
+  assert.deepEqual(run(unanswered, grill({ question: ask('GitLab') })), []);
+  assert.deepEqual(run(unanswered, grill({ question: ask('GitLab', 'no') })), ['tool-probe-unanswered']);
+  assert.deepEqual(run(unanswered, grill({ question: ask('mermaid') })), ['tool-probe-unanswered'], 'a question about another tool');
+  // A Claims checked line naming the tool and a note id or a URL answers it; the tool or the citation alone does not.
+  assert.deepEqual(run(unanswered, grill({ claims: '- The fields rest on note N25, which reads GitLab\'s `note.rb`.' })), []);
+  assert.deepEqual(run(unanswered, grill({ claims: '- GitLab documents the fields at https://docs.gitlab.com/api/notes/.' })), []);
+  assert.deepEqual(run(unanswered, grill({ claims: '- GitLab returns the fields the spec names.' })), ['tool-probe-unanswered']);
+  assert.deepEqual(run(unanswered, grill({ claims: '- Note N25 settles the field names.' })), ['tool-probe-unanswered'], 'the note without the tool');
+  assert.deepEqual(run(unanswered, grill({ claims: '- The gitlab-runner reads note N25.' })), ['tool-probe-unanswered'], 'a longer name is not the tool');
+  // With the store's ids, a note id must be one of them.
+  const n25 = grill({ claims: '- GitLab: note N25 settles it.' });
+  assert.deepEqual([run(unanswered, n25, ['N25']), run(unanswered, n25, ['N2', 'N250'])], [[], ['tool-probe-unanswered']]);
+  // A row with its output, or a spec without the table, owes nothing; one problem per tool, in row order.
+  assert.deepEqual(run(spec(row('gitlab', '`[]`')), grill()), []);
+  assert.deepEqual(run('# Spec\n\n## Assumptions\n- no answer\n', grill()), []);
+  assert.deepEqual(unansweredToolProbes({ spec: spec(row('gitlab', 'no answer'), row('`GitLab`', 'no answer'), row('yaml', 'No answer: no parser')), text: grill(), file: 'g' }).map((p) => p.message.split(' ')[10]), ['gitlab', 'yaml']);
+  // A row inside a code fence is not a row.
+  assert.deepEqual(run(['# Spec', '## Tool probes', '```', '| Tool | Command | Output |', '| gitlab | `x` | no answer |', '```', ''].join('\n'), grill()), []);
+  for (const junk of [null, 42, undefined, {}, { spec: 7 }]) assert.deepEqual(unansweredToolProbes(junk), []);
+  assert.deepEqual(unansweredToolProbes({ spec: unanswered }).map((p) => p.rule), ['tool-probe-unanswered'], 'no grill text answers nothing');
 });
 
 // ---------------------------------------------------------------- what people say on factory pull requests (#502)

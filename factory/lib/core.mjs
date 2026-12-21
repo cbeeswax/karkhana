@@ -383,6 +383,7 @@ export {
   missingTestImpact,
   missingTestPlan,
   missingToolProbes,
+  unansweredToolProbes,
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,

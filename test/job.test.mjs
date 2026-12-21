@@ -12250,6 +12250,27 @@ test('Tool probes: spec-done refuses a claim about how a tool treats an input un
   } finally { r.cleanup(); }
 });
 
+test('Tool probes: grill refuses a spec check that lets a no-answer probe row pass unasked, until it asks a person or cites what answers it (#508)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Keep diagram semicolons', undefined, 'feature');
+    const spec = readFileSync(join(r.root, 'factory', 'jobs', id, 'spec.md'), 'utf8');
+    r.jobFile(id, 'spec.md', `${spec}\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n| mermaid | \`node test/tools/mermaid-oracle.mjs --file p.md\` | no answer: the oracle could not download mermaid |\n\n## Assumptions\n- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.\n`);
+    assert.equal(r.job('spec-done', id).code, 0, 'spec-done accepts a no-answer row');
+    const dir = join(r.root, 'factory', 'jobs', id);
+    r.jobFile(id, 'grill-1.md', READABLE_GRILL);
+    for (const result of ['clear', 'revise']) {
+      const out = r.job('grill', id, '--result', result);
+      assert.deepEqual([out.code, r.state(id).stage], [1, 'grill'], result);
+      assert.ok(out.out.includes('the "## Tool probes" row of spec.md for mermaid says no answer, and grill-1.md neither asks a person about it nor names what answers it.'), out.out);
+    }
+    assert.deepEqual(refusals(dir), [['grill-refused', 'tool probes'], ['grill-refused', 'tool probes']]);
+    r.jobFile(id, 'grill-1.md', READABLE_GRILL.replace('The claim about `src/app.js` holds.', 'mermaid accepts the semicolon: https://mermaid.js.org/syntax/flowchart.html says so.'));
+    const done = r.job('grill', id, '--result', 'revise');
+    assert.equal(done.code, 0, done.out);
+  } finally { r.cleanup(); }
+});
+
 test('pull request feedback (#502): people\'s comments on a merged job\'s pull request are recorded once, written to pr-comments.md and send it to the retro', () => {
   const r = makeRepo();
   const h = makeHost(r);
