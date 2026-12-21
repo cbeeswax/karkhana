@@ -30,7 +30,7 @@ export {
   contractSourcePaths,
   contractTestPaths,
   renderContracts,
-} from './core/contracts.mjs';
+} from './core/contracts.mts';
 export {
   renderStrictness,
   strictCompilerConfigProblems,

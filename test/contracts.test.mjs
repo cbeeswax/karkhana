@@ -1,4 +1,4 @@
-// Function contracts (#446): the pure gate check in factory/lib/core/contracts.mjs, its config key and its brief section.
+// Function contracts (#446): the pure gate check in factory/lib/core/contracts.mts, its config key and its brief section.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
