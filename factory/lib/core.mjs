@@ -540,7 +540,7 @@ export {
   stepRefusal,
   ticketAllowed,
   workerAuth,
-} from './core/coordinator.mjs';
+} from './core/coordinator.mts';
 export {
   MIN_PASS_GAP_MS,
   SERVE_DEFAULTS,

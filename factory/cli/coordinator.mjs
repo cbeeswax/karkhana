@@ -10,7 +10,7 @@
 //   GET  /status                                     -> the queue
 // The state is kept in .factory/coordinator.json, written whole after each change, so a restart loses nothing. Every
 // lease, release, lapse and refused request is appended to .factory/coordinator-audit.jsonl with the worker's name.
-// The decisions are in core/coordinator.mjs; this file is the HTTP and the disk.
+// The decisions are in core/coordinator.mts; this file is the HTTP and the disk.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
