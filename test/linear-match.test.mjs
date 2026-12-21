@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as linear from '../factory/lib/linear-match.mjs';
+import * as linear from '../factory/lib/linear-match.mts';
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
 
 const { MAX_STEPS, MAX_PATTERN_LENGTH, PatternError, compilePattern } = linear;
 
 test('linear-match has no imports and exports the caps, PatternError and compilePattern', () => {
-  const source = readFileSync(new URL('../factory/lib/linear-match.mjs', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../factory/lib/linear-match.mts', import.meta.url), 'utf8');
   assert.ok(!/^\s*import\b/m.test(source));
   assert.deepEqual(Object.keys(linear).sort(), ['MAX_PATTERN_LENGTH', 'MAX_STEPS', 'PatternError', 'compilePattern']);
   assert.equal(MAX_STEPS, 64);

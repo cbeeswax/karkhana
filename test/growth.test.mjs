@@ -5,7 +5,7 @@ import {
   jobAtlas,
   refreshAtlas,
 } from '../factory/lib/core.mjs';
-import { compilePattern } from '../factory/lib/linear-match.mjs';
+import { compilePattern } from '../factory/lib/linear-match.mts';
 import { HOSTILE_TAILS, assertLinear, growthMessage, hostileTails, linearGrowth } from './hostile-inputs.mjs';
 
 test('hostileTails(100_000) is the HOSTILE_TAILS literal from before job 180, and the tails scale with size', () => {

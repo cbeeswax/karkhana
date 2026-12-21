@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { PatternError, compilePattern } from '../linear-match.mjs';
+import { PatternError, compilePattern } from '../linear-match.mts';
 import { LINE_BREAKERS, SHA, sha256 } from './base.mts';
 import {
   DEFAULT_CONFIG,
