@@ -151,7 +151,7 @@ export {
   notesLockHeld,
   pickBaseBranch,
   waitingOnChecks,
-} from './core/host.mjs';
+} from './core/host.mts';
 export {
   BENCH_COMMAND,
   BENCH_HEADLINE,

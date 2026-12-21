@@ -20,7 +20,7 @@ import {
   HOST_WATCH_SLICE_MS,
   hostWaitDeadline,
   waitingOnChecks,
-} from './host.mjs';
+} from './host.mts';
 import {
   RESUME_REASON_TEXT,
   resumeDecision,
