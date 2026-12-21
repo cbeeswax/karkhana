@@ -31,7 +31,7 @@ import {
   specSections,
 } from './spec-checks.mjs';
 import { autoAnswerHeld } from './grill.mjs';
-import { resultsSetting } from './results.mjs';
+import { resultsSetting } from './results.mts';
 import { at, filled, own, readable } from './values.mts';
 import { CRITERION_ITEM, INDENTED, fenced, tokens } from './markdown.mts';
 

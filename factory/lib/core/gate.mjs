@@ -18,7 +18,7 @@ import {
   unquoteGitPath,
 } from './routing.mjs';
 import { namedTests, regressionByTest } from './evidence.mjs';
-import { readTestResults, renderTestResults, resultsSetting } from './results.mjs';
+import { readTestResults, renderTestResults, resultsSetting } from './results.mts';
 import { SHA } from './host.mjs';
 import { at, filled, own, readable } from './values.mts';
 import { letters, normalise } from './markdown.mts';

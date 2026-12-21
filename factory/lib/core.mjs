@@ -75,7 +75,7 @@ export {
   readTestResults,
   renderTestResults,
   resultsSetting,
-} from './core/results.mjs';
+} from './core/results.mts';
 export {
   STACK_FOLLOW_MAX,
   STACK_PRESETS,

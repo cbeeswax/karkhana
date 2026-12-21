@@ -3,7 +3,7 @@
 // Criterion evidence that ran: an acceptance criterion the build note proves with tests counts as proven only when
 // each test it quotes ran in this gate's checks and passed. The note quotes test names after a cited file, as the
 // builder instructions ask: `test/split.test.mjs` ("splits evenly (#12 AC1)"). The per-test results come from
-// readTestResults (results.mjs).
+// readTestResults (results.mts).
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { languageTestGlobs } from './languages.mts';

@@ -1,4 +1,4 @@
-// Per-test results (factory/lib/core/results.mjs): which tests a check ran and how each ended, read from node --test
+// Per-test results (factory/lib/core/results.mts): which tests a check ran and how each ended, read from node --test
 // output or from the JUnit XML files a check's `results` setting names, and the line the gate file shows for them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
