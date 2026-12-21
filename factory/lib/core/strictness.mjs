@@ -5,7 +5,7 @@
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
-import { parseDiff } from './gate.mjs';
+import { parseDiff } from './diff.mts';
 import { languageOf as tableLanguage, uncheckedLines } from './languages.mts';
 import { isPlain, matchesAny } from './paths.mts';
 import { stringList } from './values.mts';

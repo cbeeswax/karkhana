@@ -5,7 +5,7 @@
 // so a shape it does not know is never a declaration: misreading only drops a check. Other languages are reported as not checked.
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG, contractsMode } from './config.mts';
-import { parseDiff } from './gate.mjs';
+import { parseDiff } from './diff.mts';
 import { isPlain, matchesAny } from './paths.mts';
 import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mts';
 import { stringList } from './values.mts';

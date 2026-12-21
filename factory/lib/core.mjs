@@ -198,7 +198,6 @@ export {
   lastReviewed,
   mergeMessage,
   needsRegeneration,
-  parseDiff,
   regressionPlan,
   renderAttribution,
   renderCheck,
@@ -219,6 +218,7 @@ export {
   summarizeTestOutput,
   withTrailers,
 } from './core/gate.mjs';
+export { parseDiff } from './core/diff.mts';
 export {
   ACCEPTANCE_MAX_FILES,
   ACCEPTANCE_MODES,

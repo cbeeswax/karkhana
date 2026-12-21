@@ -3,7 +3,7 @@
 // repository is a copy, and the lesson "look for an existing helper first" has not stopped copies as advice. job.mjs
 // reads the tracked source files at the gated commit; these functions decide which files count and what is a copy.
 import { DEFAULT_CONFIG } from './config.mts';
-import { parseDiff } from './gate.mjs';
+import { parseDiff } from './diff.mts';
 import { globToRegExp, isPlain } from './paths.mts';
 import { languageOf, languageTestGlobs } from './languages.mts';
 import { stringList } from './values.mts';

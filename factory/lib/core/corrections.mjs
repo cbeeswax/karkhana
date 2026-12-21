@@ -2,7 +2,7 @@
 // Human corrections (#469): a person changing lines a factory job added, soon after it merged, is the plainest sign of
 // what the factory got wrong on this project. job.mjs reads git; these functions judge what it read.
 import { DEFAULT_CONFIG } from './config.mts';
-import { parseDiff } from './gate.mjs';
+import { parseDiff } from './diff.mts';
 import { isPlain } from './paths.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -22,6 +22,7 @@ import { readTestResults, renderTestResults, resultsSetting } from './results.mt
 import { SHA } from './host.mjs';
 import { at, filled, own, readable } from './values.mts';
 import { letters, normalise } from './markdown.mts';
+import { parseDiff } from './diff.mts';
 
 // ---------------------------------------------------------------- commit attribution
 
@@ -901,47 +902,6 @@ export const SCAN_PATTERNS = Object.freeze([
     .map(([name, re]) => ({ name, re })),
   ...Object.entries(Object.assign({}, ...MANIFESTS.map((k) => k.patterns))).map(([name, re]) => ({ name, re })),
 ]);
-
-/**
- * Splits a unified diff into per-file added, removed and context lines and hunk positions (a count left out of a hunk
- * header means 1). An added or context line's `n` is its new-file line, a removed line's `n` its old-file line; an `@@` line that does
- * not match the header pattern starts both at 1. A file deleted outright (`+++ /dev/null`) is left out.
- */
-export function parseDiff(diff) {
-  const files = [];
-  let cur = null;
-  let newLine = 0;
-  let oldLine = 0;
-  let inHeader = false;
-  for (const line of String(diff || '').split(/\r?\n/)) {
-    if (line.startsWith('diff --git ')) { cur = null; inHeader = true; continue; }
-    if (inHeader && line.startsWith('+++ ')) {
-      const p = line.slice(4).trim();
-      cur = p === '/dev/null' ? null : { path: p.replace(/^b\//, ''), added: [], removed: [], context: [], isNew: false, hunks: [] };
-      if (cur) files.push(cur);
-      continue;
-    }
-    if (inHeader && !line.startsWith('@@')) continue;
-    if (!cur) continue;
-    if (line.startsWith('@@')) {
-      inHeader = false;
-      const h = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-      if (h) cur.hunks.push({ oldStart: Number(h[1]), oldLines: Number(h[2] ?? 1), newStart: Number(h[3]), newLines: Number(h[4] ?? 1) });
-      const m = line.match(/\+(\d+)/);
-      newLine = m ? Number(m[1]) : 1;
-      oldLine = h ? Number(h[1]) : 1;
-      if (/^@@ -0,0 /.test(line)) cur.isNew = true;
-      continue;
-    }
-    if (line.startsWith('+')) { cur.added.push({ n: newLine, text: line.slice(1) }); newLine++; }
-    else if (line.startsWith('-')) { cur.removed.push({ n: oldLine, text: line.slice(1) }); oldLine++; }
-    else if (!line.startsWith('\\')) {
-      if (line.startsWith(' ')) cur.context.push({ n: newLine, text: line.slice(1) });
-      newLine++; oldLine++;
-    }
-  }
-  return files;
-}
 
 /**
  * Builds a slop finding; every slop rule goes through here. `blocking` is decided here and nowhere else: a flag never

@@ -5,7 +5,8 @@
 // swapped && or ||, a flipped boolean), runs the branch's test files against each (`regression.cmd` with `{files}`),
 // and records which mutants no test caught. Code makes the mutants, so the check costs test runs, not tokens.
 import { DEFAULT_CONFIG, RISKS } from './config.mts';
-import { parseDiff, regressionPlan } from './gate.mjs';
+import { regressionPlan } from './gate.mjs';
+import { parseDiff } from './diff.mts';
 import { languageOf } from './languages.mts';
 import { LINE_BREAKERS } from './base.mts';
 import { globMatcher, isPlain } from './paths.mts';
