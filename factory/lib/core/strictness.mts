@@ -9,7 +9,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { parseDiff } from './diff.mts';
 import { languageOf, uncheckedLines } from './languages.mts';
 import { matchesAny } from './paths.mts';
-import { isOneOf, isPlain, stringList } from './values.mts';
+import { isOneOf, isPlain, own, stringList } from './values.mts';
 
 /** A language the check has rules for. */
 export type StrictLanguage = (typeof ORDER)[number];
@@ -296,11 +296,12 @@ function sections(text: string): Record<string, Record<string, string>> {
     const head = line.match(/^\[([^\]]+)\]$/);
     if (head) {
       current = (head[1] ?? '').trim();
-      section = (out[current] ??= {});
+      // An own entry, defined: a header of `__proto__` or `constructor` must not reach a prototype (#538).
+      section = own(out, current, () => ({}));
       continue;
     }
     const eq = line.indexOf('=');
-    if (eq > 0 && current && section) section[line.slice(0, eq).trim()] = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    if (eq > 0 && current && section) Object.defineProperty(section, line.slice(0, eq).trim(), { value: line.slice(eq + 1).trim().replace(/^["']|["']$/g, ''), enumerable: true, writable: true, configurable: true });
   }
   return out;
 }
