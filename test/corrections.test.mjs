@@ -1,5 +1,5 @@
 // Human corrections (#469): a person's commit that changes lines a merged factory job added, inside the window after
-// the merge, is recorded as a mistake and sends the job back to the retro (factory/lib/core/corrections.mjs).
+// the merge, is recorded as a mistake and sends the job back to the retro (factory/lib/core/corrections.mts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

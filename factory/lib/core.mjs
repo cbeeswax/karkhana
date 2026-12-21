@@ -456,7 +456,7 @@ export {
   renderPullFeedback,
   reviewCommentScope,
   reviewCommentStats,
-} from './core/corrections.mjs';
+} from './core/corrections.mts';
 export {
   AUTO_ANSWER_NOTE,
   autoAnswerCount,
