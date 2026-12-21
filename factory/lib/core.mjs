@@ -640,7 +640,7 @@ export {
   renderPickComment,
   renderPlan,
   renderPlannerHandoff,
-} from './core/planner.mjs';
+} from './core/planner.mts';
 export {
   OUTAGE_MAX_WAITS,
   RESULT_SHAPES,
