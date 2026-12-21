@@ -454,7 +454,11 @@ export function renderBacklog(input: BacklogInput | null | undefined): string {
   const candidateBodies: { issue: number; at: number }[] = [];
   for (const c of candidates) {
     const deps = c.dependsOn;
-    blocks.push(`### #${c.issue} ${titleOf(c.title)}`, `Priority: ${c.priority}. Depends on: ${deps.length ? `${issueList(deps)} (all closed)` : 'none'}.`, quote(c.body));
+    // Only issue numbers are checked for being open: a tracker key is shown as not checked, never as closed (#542).
+    const numbers = deps.filter((d) => typeof d === 'number');
+    const keys = deps.filter((d) => typeof d !== 'number');
+    const shown = [numbers.length ? `${issueList(numbers)} (all closed)` : '', keys.length ? `${keys.join(', ')} (not checked: not an issue number)` : ''].filter(Boolean).join('; ');
+    blocks.push(`### #${c.issue} ${titleOf(c.title)}`, `Priority: ${c.priority}. Depends on: ${shown || 'none'}.`, quote(c.body));
     candidateBodies.push({ issue: c.issue, at: blocks.length - 1 });
   }
   const others = ineligible ?? [];

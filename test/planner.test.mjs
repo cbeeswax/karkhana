@@ -453,3 +453,16 @@ test('the planner\'s readers run in linear time on hostile input (#385 AC16)', (
     return () => renderBacklog(input);
   });
 });
+
+test('renderBacklog: a dependency given as a tracker key is shown as not checked, never as closed (#542)', () => {
+  const candidate = (issue, dependsOn) => ({ issue, title: `T${issue}`, tier: 0, priority: 'priority:P1', dependsOn, body: '' });
+  const text = renderBacklog({ run: 'P9', eligible: [candidate(5, [2, 'PROJ-12']), candidate(6, ['PROJ-12', 'OPS-3']), candidate(7, [2, 9]), candidate(8, [])], ineligible: [], roadmap: null, priorityLabels: ['priority:P1'], maxBytes: 60000 });
+  assert.ok(text.includes('Priority: priority:P1. Depends on: #2 (all closed); PROJ-12 (not checked: not an issue number).'), text);
+  assert.ok(text.includes('Priority: priority:P1. Depends on: PROJ-12, OPS-3 (not checked: not an issue number).'), text);
+  assert.ok(text.includes('Priority: priority:P1. Depends on: #2, #9 (all closed).'), text);
+  assert.ok(text.includes('Priority: priority:P1. Depends on: none.'), text);
+  assert.equal(text.includes('#PROJ-12'), false, 'a key gets no #');
+  // The key comes from the issue body, as planCandidates reads it.
+  const read = planCandidates({ tickets: [{ id: 5, title: 'A', body: 'Depends on PROJ-12 and #2', url: null, open: true, labels: ['priority:P1'], comments: [] }], jobs: [], planner: DEFAULTS, label: 'factory' });
+  assert.deepEqual(read.eligible.map((c) => c.dependsOn), [['PROJ-12', 2]]);
+});
