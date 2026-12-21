@@ -589,7 +589,7 @@ export {
   formatConfig,
   settingValue,
   settingsProblems,
-} from './core/dashboard.mjs';
+} from './core/dashboard.mts';
 export {
   gitlabPullFeedback,
   gitlabPullView,
