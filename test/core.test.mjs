@@ -207,6 +207,7 @@ import {
   globToRegExp,
   grillFormatProblems,
   grillItemId,
+  growthConfigProblems,
   growthOf,
   growthRules,
   growthStats,
@@ -407,6 +408,8 @@ import {
   sharedPaths,
   signalAction,
   sizeBand,
+  sizeBudget,
+  sizeBudgetReason,
   skippedCheckRows,
   sliceAfterMark,
   slopFinding,
@@ -19918,7 +19921,7 @@ const grThrows = () => { throw new Error('x'); };
 
 test('growth is the last config key, and growthRules takes each usable value and defaults the rest (#110 AC1)', () => {
   const d = { overFactor: 2, minExcess: 150 };
-  assert.deepEqual(DEFAULT_CONFIG.growth, d);
+  assert.deepEqual(DEFAULT_CONFIG.growth, { ...d, budget: null }, 'growth.budget is off by default (#510)');
   assert.deepEqual(Object.keys(DEFAULT_CONFIG).slice(-2), ['growth', 'runner']);
   assert.deepEqual(growthRules(undefined), d);
   assert.deepEqual(growthRules({}), d);
@@ -19994,6 +19997,41 @@ test('repoSizeFrom gives null on a malformed record, and never throws (#110 AC7)
   assert.equal(repoSizeFrom([null], DEFAULT_CONFIG), null);
   assert.deepEqual(repoSizeFrom(GR_NUMSTAT, [null]), { files: 3, lines: 5, binary: 1 });
   assert.equal(repoSizeFrom(GR_NUMSTAT, { get slop() { return grThrows(); } }), null);
+});
+
+test('size budget (#510): a job that adds lines past growth.budget needs a human at approval; shrinking never does', () => {
+  const on = (budget) => ({ ...DEFAULT_CONFIG, growth: { ...DEFAULT_CONFIG.growth, budget } });
+  assert.equal(DEFAULT_CONFIG.growth.budget, null, 'off by default');
+  assert.deepEqual([null, 0, -5, 1.5, '900', NaN, undefined].map((b) => sizeBudget(on(b))), [null, null, null, null, null, null, null]);
+  assert.deepEqual([sizeBudget(on(1)), sizeBudget(on(1000)), sizeBudget(null), sizeBudget({ growth: 7 })], [1, 1000, null, null]);
+  // Config check: absent and null pass; anything else that is not a whole number of 1 or more is named.
+  assert.deepEqual([growthConfigProblems(DEFAULT_CONFIG), growthConfigProblems({}), growthConfigProblems(on(500))], [[], [], []]);
+  assert.deepEqual(growthConfigProblems(on(0)), ['growth.budget must be null or a whole number of lines, 1 or more (it is 0).']);
+  assert.deepEqual(growthConfigProblems(on('1000')), ['growth.budget must be null or a whole number of lines, 1 or more (it is "1000").']);
+  const grows = grJob(10, 0, 40, 10);
+  const shrinks = grJob(10, 0, 5, 30);
+  const reason = (job, lines, cfg = on(1000)) => sizeBudgetReason({ job, size: lines === null ? null : { files: 3, lines, binary: 0 } }, cfg);
+  assert.equal(reason(grows, 1200, DEFAULT_CONFIG), null, 'budget off');
+  assert.equal(reason(grows, 1000), null, 'at the budget is within it');
+  assert.equal(reason(grows, 1001), 'The merge brings the repository to 1001 lines, over growth.budget (1000); this job adds 30 net. Approve it and raise growth.budget with the reason, or send it back for a smaller change');
+  assert.equal(reason(shrinks, 5000), null, 'a job that removes lines is never held');
+  assert.equal(reason(grJob(0, 0, 7, 7), 5000), null, 'net 0 is not growth');
+  assert.match(reason({ lastGate: null }, 5000), /^The merge brings the repository to 5000 lines, over growth\.budget \(1000\); its net lines could not be read\./);
+  // On with no usable size: fail closed.
+  for (const size of [null, { lines: -1 }, { lines: '9' }, 7]) {
+    assert.equal(sizeBudgetReason({ job: grows, size }, on(1000)), "The repository's size at this job's head could not be measured, so growth.budget (1000 lines) was not checked", JSON.stringify(size));
+  }
+  assert.equal(sizeBudgetReason(undefined, on(1000)), "The repository's size at this job's head could not be measured, so growth.budget (1000 lines) was not checked");
+  // growthRules keeps its two keys; the budget is read on its own.
+  assert.deepEqual(growthRules(on(1000).growth), { overFactor: 2, minExcess: 150 });
+  // decideApprover and decideApproval both carry the reason; without a size, the old calls are unchanged when the budget is off.
+  const cfg = { ...on(1000), approval: { ...DEFAULT_CONFIG.approval, auditRate: 0, autoMerge: true, escalatePaths: [], escalateRisk: [] } };
+  const job = { id: 'j1', risk: 'low', ...grows, lastGate: { ...grows.lastGate, checks: [{ cmd: 'npm test' }] } };
+  const big = { files: 3, lines: 1500, binary: 0 };
+  assert.deepEqual(decideApprover({ job, files: ['src/a.js'], size: big }, cfg).reasons, [reason(grows, 1500)]);
+  assert.deepEqual(decideApproval({ job, recommendation: 'merge', files: ['src/a.js'], size: big }, cfg), { merge: false, reasons: [reason(grows, 1500)] });
+  assert.equal(decideApproval({ job, recommendation: 'merge', files: ['src/a.js'], size: { ...big, lines: 900 } }, cfg).merge, true);
+  assert.equal(decideApproval({ job, recommendation: 'merge', files: ['src/a.js'] }, { ...cfg, growth: DEFAULT_CONFIG.growth }).merge, true);
 });
 
 test('growthOf compares added lines with the estimate: over past both minExcess and overFactor (#110 AC8)', () => {

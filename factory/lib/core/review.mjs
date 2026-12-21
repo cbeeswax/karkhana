@@ -13,6 +13,7 @@ import {
   roundReviewers,
 } from './gate.mjs';
 import { at } from './context.mjs';
+import { sizeBudgetReason } from './spend.mjs';
 
 /**
  * How many of the job's rounds count against each cap. A round opened by a base conflict at merge time counts
@@ -105,9 +106,9 @@ export function newSkipReason(skipped, job) {
  * The approver agent recommends; this decides. An agent can always escalate, but it can only
  * merge when every deterministic rule also allows it.
  */
-export function decideApproval({ job, recommendation, files = [] }, cfg = DEFAULT_CONFIG) {
+export function decideApproval({ job, recommendation, files = [], size = null }, cfg = DEFAULT_CONFIG) {
   const a = cfg.approval;
-  const reasons = [...(recommendation !== 'merge' ? ['Approver agent escalated'] : []), ...ruleReasons(job, files, cfg)];
+  const reasons = [...(recommendation !== 'merge' ? ['Approver agent escalated'] : []), ...ruleReasons(job, files, cfg, size)];
   if (!reasons.length && a.auditRate > 0 && hashFraction(job.id) < a.auditRate) {
     reasons.push(`Spot-check audit (${Math.round(a.auditRate * 100)}% of auto-mergeable jobs get a human look)`);
   }
@@ -120,8 +121,8 @@ export function decideApproval({ job, recommendation, files = [] }, cfg = DEFAUL
  * reason: it samples jobs the rules would merge so a human can check the approver's judgement, so an audited job
  * still runs the approver, and decideApproval escalates it afterwards.
  */
-export function decideApprover({ job, files = [] }, cfg = DEFAULT_CONFIG) {
-  const reasons = ruleReasons(job, files, cfg);
+export function decideApprover({ job, files = [], size = null }, cfg = DEFAULT_CONFIG) {
+  const reasons = ruleReasons(job, files, cfg, size);
   return { run: reasons.length === 0, reasons };
 }
 
@@ -198,7 +199,7 @@ function verdictLines(verdicts, round) {
 }
 
 /** Every deterministic reason a job needs a human, whatever the approver recommends: the shared core of decideApproval and decideApprover. */
-function ruleReasons(job, files, cfg) {
+function ruleReasons(job, files, cfg, size = null) {
   const a = cfg.approval;
   const reasons = [];
   if (!a.autoMerge) reasons.push('Auto-merge is turned off');
@@ -216,6 +217,9 @@ function ruleReasons(job, files, cfg) {
   if (!job.lastGate || job.lastGate.none) reasons.push('The gate ran no checks, so nothing verified this build');
   reasons.push(...skipReasons(job.lastGate));
   if (job.hostCheck?.next === 'wait') reasons.push(`The host will refuse the merge: ${job.hostCheck.reason}`);
+  // The size budget (#510): `size` is the tree at the gated head, measured only while growth.budget is on.
+  const budget = sizeBudgetReason({ job, size }, cfg);
+  if (budget) reasons.push(budget);
   return reasons;
 }
 

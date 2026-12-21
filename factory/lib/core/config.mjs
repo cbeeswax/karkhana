@@ -496,7 +496,8 @@ export const DEFAULT_CONFIG = {
   // source file. 'flag' reports it in the gate file as a warning, 'block' fails the gate, 'off' skips it.
   duplication: { mode: 'flag', minLines: 6 },
   // Code growth against the spec's size estimate (growthOf). Reporting, not gating: nothing the factory decides reads it.
-  growth: { overFactor: 2, minExcess: 150 },
+  // growth.budget (#510): the most lines the repository may hold; over it, a job that adds lines needs a human at approval. null: off.
+  growth: { overFactor: 2, minExcess: 150, budget: null },
   // The headless orchestrator (node factory/bin/run.mjs, runnerChoice): the CLI adapter, the CLI to run (null: the
   // adapter's own name on PATH), the permission mode of every agent run, minutes per run by stage, and a spending cap per run.
   runner: { adapter: 'claude-code', command: null, permissionMode: 'auto', timeoutMinutes: { default: 45, build: 120 }, maxBudgetUsd: null, stages: {}, reviewerFamily: 'any' },

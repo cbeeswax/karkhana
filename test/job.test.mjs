@@ -12301,6 +12301,30 @@ test('pull request feedback (#502): people\'s comments on a merged job\'s pull r
   } finally { r.cleanup(); }
 });
 
+test('size budget (#510): over growth.budget a growing job goes to a human at approval; under it the approver decides', () => {
+  for (const [budget, over] of [[1, true], [1000000, false]]) {
+    const r = makeRepo({ growth: { budget } });
+    try {
+      const id = toBuild(r, 'Grow the repository');
+      specDone(r, id);
+      r.commit(id, 'a.txt', 'a\n');
+      assert.match(r.job('gate', id).out, /Gate PASSED/);
+      passAllReviews(r, id);
+      const s = r.state(id);
+      if (over) {
+        assert.equal(s.stage, 'needs-human');
+        assert.equal(s.approval.decidedBy, 'code');
+        assert.equal(s.approval.escalations.length, 1, JSON.stringify(s.approval.escalations));
+        assert.match(s.approval.escalations[0], /^The merge brings the repository to \d+ lines, over growth\.budget \(1\); this job adds 1 net\. Approve it and raise growth\.budget with the reason, or send it back for a smaller change$/);
+      } else {
+        assert.equal(s.stage, 'approve');
+        r.job('approve', id, '--decision', 'merge', '--reason', 'ok');
+        assert.equal(r.state(id).stage, 'merged');
+      }
+    } finally { r.cleanup(); }
+  }
+});
+
 // Duplicated code (#504): the gate's duplication check end to end.
 const MEAN_BODY = ['  const a = input.trim();', '  const b = a.split(",");', '  const c = b.map(Number);', '  const d = c.filter(Number.isFinite);', '  const e = d.reduce((x, y) => x + y, 0);', '  return e / d.length;'];
 const meanFn = (name) => [`function ${name}(input) {`, ...MEAN_BODY, '}', `module.exports = { ${name} };`, ''].join('\n');

@@ -141,6 +141,7 @@ import {
   fmtTokens,
   formatDuration,
   grillFormatProblems,
+  growthConfigProblems,
   growthRules,
   growthStatus,
   hostChoice,
@@ -290,6 +291,7 @@ import {
   scanSecrets,
   setAtlasProse,
   shareDecision,
+  sizeBudget,
   skippedCheckRows,
   sliceAfterMark,
   sloppyEntry,
@@ -417,7 +419,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...duplicationConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...duplicationConfigProblems(cfg), ...growthConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
 // A custom reviewer with no rules file would run with nothing to judge by (#483).
 for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
@@ -3080,7 +3082,7 @@ commands.verdict = ({ _, flags }) => {
     }
     transition(job, 'approve');
     comment(job, `round ${job.round} reviews all passed (${summary}).${job.pr ? ` Pull request: ${job.pr.url}` : ''}${host}`);
-    const approver = decideApprover({ job, files: touchedPaths(job) }, cfg);
+    const approver = decideApprover({ job, files: touchedPaths(job), size: budgetSize(job) }, cfg);
     if (approver.run) return report(job, 'All reviewers passed.');
     escalateByRules(job, approver.reasons);
     return report(job, 'All reviewers passed. Escalated to a human by the rules; the approver did not run.');
@@ -3242,15 +3244,27 @@ function landedBody(job, pinned) {
 function measureRepo(job) {
   try {
     const head = job.lastGate?.head;
-    if (typeof head !== 'string' || !head) return;
-    // The empty tree's id, from git so it holds for SHA-1 and SHA-256 repositories alike; stdin is empty.
-    const empty = gitTry(['hash-object', '-t', 'tree', '--stdin']);
-    if (!empty.ok || !empty.out) return;
-    const diff = gitRaw(['diff', '--numstat', '-z', '--no-renames', '--no-textconv', '--no-ext-diff', empty.out, head]);
-    const size = diff.ok ? repoSizeFrom(diff.out, cfg) : null;
+    const size = treeSize(head);
     if (size) job.repoSize = { commit: head, ...size, at: new Date().toISOString() };
   } catch { /* no size is recorded; the merge is */ }
 }
+
+/** repoSizeFrom's count of the tree at commit `head`, read from the object store; null when it cannot be read. Never throws. */
+function treeSize(head) {
+  try {
+    if (typeof head !== 'string' || !head) return null;
+    // The empty tree's id, from git so it holds for SHA-1 and SHA-256 repositories alike; stdin is empty.
+    const empty = gitTry(['hash-object', '-t', 'tree', '--stdin']);
+    if (!empty.ok || !empty.out) return null;
+    const diff = gitRaw(['diff', '--numstat', '-z', '--no-renames', '--no-textconv', '--no-ext-diff', empty.out, head]);
+    return diff.ok ? repoSizeFrom(diff.out, cfg) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The size the approval rules read for growth.budget (#510): the gated head's tree, measured only while the budget is on. */
+const budgetSize = (job) => (sizeBudget(cfg) === null ? null : treeSize(job.lastGate?.head));
 
 /** Merges exactly the pinned head (job.lastGate.head), with mergeMessage as the landed commit's body (none for the rebase method), and records it only once the host or git says it merged. */
 function doMerge(job, by) {
@@ -3378,7 +3392,7 @@ commands.approve = ({ _, flags }) => {
   const decision = join(jobDir(job.id), 'decision.md');
   if (!existsSync(decision)) fail(`decision.md is missing from ${jobDir(job.id)}. The approver must write it before its recommendation is recorded.`);
   if (isCodeDecision(readJobText(decision))) fail('decision.md was written by the factory, not the approver. The approver must write its own decision.md before its recommendation is recorded.');
-  const verdict = decideApproval({ job, recommendation: flags.decision, files: touchedPaths(job) }, cfg);
+  const verdict = decideApproval({ job, recommendation: flags.decision, files: touchedPaths(job), size: budgetSize(job) }, cfg);
   job.approval = { decidedBy: 'approver', round: job.round, recommendation: flags.decision, reason: flags.reason === true ? '' : flags.reason || '', escalations: verdict.reasons, at: new Date().toISOString() };
   if (verdict.merge) return tryMerge(job, 'factory');
   const why = [...verdict.reasons, job.approval.reason].filter(Boolean).join('. ');
