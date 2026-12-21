@@ -2,7 +2,10 @@
 // missing or of the wrong kind is ranked and counted like the others instead of stopping the brief.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markSeen, selectLessons } from '../factory/lib/core.mjs';
+import {
+  markSeen,
+  selectLessons,
+} from '../factory/lib/core.mjs';
 
 const lesson = (id, extra = {}) => ({ id, text: `Lesson ${id}.`, agents: ['builder'], types: ['bug'], surfaces: [], seen: 1, updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
 
