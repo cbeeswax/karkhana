@@ -221,6 +221,7 @@ import {
   promotionOf,
   promotionTicket,
   prosePathShown,
+  pullFeedback,
   pullTitle,
   readAtlasProse,
   readLessonSet,
@@ -260,6 +261,7 @@ import {
   renderPlan,
   renderPlannerHandoff,
   renderPrescopedIntake,
+  renderPullFeedback,
   renderReroute,
   renderResolvedConflicts,
   renderRetroHandoff,
@@ -270,6 +272,8 @@ import {
   restatedSettledItems,
   retroBatch,
   reusableCheckRun,
+  reviewCommentScope,
+  reviewCommentStats,
   reviewFindings,
   reviewRange,
   reviewerYield,
@@ -3796,7 +3800,7 @@ commands.stats = ({ flags }) => {
   const jobs = listJobs();
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = spendReport(jobs);
-  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, jobs.map((j) => ({ job: j.id, set: jobText(j, LESSON_SET_FILE) }))) }, null, 2));
+  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, jobs.map((j) => ({ job: j.id, set: jobText(j, LESSON_SET_FILE) }))), reviewComments: reviewCommentStats(jobs) }, null, 2));
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.
@@ -4289,9 +4293,46 @@ function correctionLines(found) {
   return found.map(({ id, fresh }) => `Job ${id}: ${fresh.length} human correction(s) recorded (${fresh.map((c) => c.sha.slice(0, 12)).join(', ')}); it goes back to the retro.`).join('\n');
 }
 
+/**
+ * What people said on factory pull requests (#502): for each merged or rejected job inside
+ * learning.correctionWindowDays of its end (reviewCommentScope), reads its pull request's comments, reviews and line
+ * comments from the code host, keeps people's feedback (pullFeedback), and records each piece not seen before once: on
+ * job.reviewComments ({ id, kind, at }), as a human-review-comment mistake, in pr-comments.md in the job folder (all of
+ * it, rewritten), and by setting the job's learn to pending, which sends it back to the retro. A host that cannot read
+ * comments, or a read that fails, skips the job. Returns [{ id, fresh }], the jobs with new feedback.
+ */
+function scanReviewComments(jobs, now = new Date().toISOString()) {
+  const found = [];
+  if (!codeHost.enabled || typeof codeHost.pullFeedback !== 'function') return found;
+  for (const job of jobs) {
+    if (!reviewCommentScope(job, now, cfg).open) continue;
+    let read;
+    try { read = attempt(() => codeHost.pullFeedback(job.pr.number)); } catch { continue; } // output it cannot parse
+    if (!read.ok) continue;
+    const all = pullFeedback(read.value, cfg);
+    const seen = new Set((Array.isArray(job.reviewComments) ? job.reviewComments : []).map((c) => c?.id));
+    const fresh = all.filter((c) => !seen.has(c.id));
+    if (!fresh.length) continue;
+    job.reviewComments = [...(Array.isArray(job.reviewComments) ? job.reviewComments : []), ...fresh.map(({ id, kind, at }) => ({ id, kind, at }))];
+    writeJobFile(job, 'pr-comments.md', renderPullFeedback(all));
+    for (const c of fresh) recordMistake(job, 'review', 'human-review-comment', `${c.kind}${c.path ? ` on ${c.path}` : ''}: ${c.text.replace(/\s+/g, ' ').slice(0, 120)}`);
+    job.learn = 'pending';
+    saveJob(job);
+    found.push({ id: job.id, fresh });
+  }
+  return found;
+}
+
+/** The report line for scanReviewComments' result, or '' when there is nothing new. */
+function reviewCommentLines(found) {
+  return found.map(({ id, fresh }) => `Job ${id}: ${fresh.length} pull request comment(s) from people recorded in pr-comments.md; it goes back to the retro.`).join('\n');
+}
+
 commands.corrections = ({ _ }) => {
   if (_.length) fail('Usage: corrections');
-  say(correctionLines(scanCorrections(listJobs())));
+  const jobs = listJobs();
+  const comments = reviewCommentLines(scanReviewComments(jobs));
+  say([correctionLines(scanCorrections(jobs)), comments].filter(Boolean).join('\n'));
 };
 
 commands.learn = ({ _ }) => {
@@ -4299,8 +4340,9 @@ commands.learn = ({ _ }) => {
   const jobs = listJobs();
   // Corrections first, so a job a person corrected since its merge is in this retro batch.
   const found = scanCorrections(jobs);
+  const comments = reviewCommentLines(scanReviewComments(jobs));
   const { ids } = retroBatch(jobs, cfg, true);
-  say(`${found.length ? `${correctionLines(found)}\n` : ''}${ids.length ? retroHandoff(ids, jobs) : 'Nothing waiting to be learned.'}`);
+  say(`${found.length ? `${correctionLines(found)}\n` : ''}${comments ? `${comments}\n` : ''}${ids.length ? retroHandoff(ids, jobs) : 'Nothing waiting to be learned.'}`);
 };
 
 const LEARNED_USAGE = 'Usage: learned <job> [<job> ...]  |  learned --pending';
@@ -4470,7 +4512,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   plan apply <run> [--no-setup]           Apply the planner's ranking: pick, create the job, comment, label
   usage <job> --stage --transcript <f>    Record an agent run's or the session's spend and who ran it (--agent, --cli, --cli-version; --tokens <n> [--model] if no transcript)
   lesson add|seen|edit|draft|landed|file|remove|list|unarchive  The factory's memory of its own mistakes
-  corrections                             Record human commits that changed lines a merged job added, within learning.correctionWindowDays of its merge; each sends the job back to the retro
+  corrections                             Record human commits that changed lines a merged job added, and people's comments on a merged or rejected job's pull request, within learning.correctionWindowDays; each sends the job back to the retro
   learn                                   Offer the retro now over the oldest jobs waiting to be learned, at most max(memory.retroBatch, 15)
   learned <job> [<job> ...] | --pending   The retro over finished jobs is done; files lesson tickets once
   pr-preview <job>                        Check pr.md and print the pull request description as it will be posted

@@ -61,7 +61,9 @@ export const DEFAULT_CONFIG = {
   profile: { maxBytes: 3000 },
   // Human corrections (#469): how many days after a merge a person's commit that changes the job's lines is recorded as
   // a human-correction mistake and sends the job back to the retro; 0 turns the scan off (correctionWindowDays).
-  learning: { correctionWindowDays: 14 },
+  // ignoreAuthors (#502): code-host accounts whose pull request comments are a tool's output, not a person's judgement;
+  // a login ending in [bot] is always left out.
+  learning: { correctionWindowDays: 14, ignoreAuthors: ['github-actions', 'copilot-pull-request-reviewer', 'dependabot', 'renovate', 'codecov', 'sonarqubecloud'] },
   models: {
     intake: 'fable',
     decompose: 'opus',

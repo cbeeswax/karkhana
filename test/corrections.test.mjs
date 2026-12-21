@@ -55,7 +55,7 @@ test('findCorrections never throws and reads nothing from malformed input', () =
 });
 
 test('correctionWindowDays and learningConfigProblems read learning.correctionWindowDays', () => {
-  assert.deepEqual(DEFAULT_CONFIG.learning, { correctionWindowDays: 14 });
+  assert.deepEqual(DEFAULT_CONFIG.learning, { correctionWindowDays: 14, ignoreAuthors: ['github-actions', 'copilot-pull-request-reviewer', 'dependabot', 'renovate', 'codecov', 'sonarqubecloud'] });
   assert.equal(correctionWindowDays({ learning: { correctionWindowDays: 0 } }), 0);
   assert.equal(correctionWindowDays({ learning: { correctionWindowDays: 3 } }), 3);
   for (const cfg of [undefined, null, {}, { learning: 1 }, { learning: { correctionWindowDays: -1 } }, { learning: { correctionWindowDays: 1.5 } }]) assert.equal(correctionWindowDays(cfg), 14);

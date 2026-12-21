@@ -102,6 +102,15 @@ export function githubCodeHost() {
       ghTry(['pr', 'checks', String(number), '--required', '--watch', '--fail-fast', '--interval', String(intervalSeconds)], { timeout: timeoutMs });
     },
     closePull: (number) => { ghTry(['pr', 'close', String(number)]); },
+    // What people said on the pull request (#502): its comments and reviews, and its line comments from the REST API
+    // (the first 100; an empty list when that call fails). Throws a HostError when gh cannot read the pull request.
+    pullFeedback: (number) => {
+      const { comments, reviews } = JSON.parse(run(['pr', 'view', String(number), '--json', 'comments,reviews']));
+      const r = ghTry(['api', `repos/{owner}/{repo}/pulls/${number}/comments?per_page=100`]);
+      let lines = [];
+      try { lines = r.ok ? JSON.parse(r.out) : []; } catch { lines = []; }
+      return { comments, reviews, lines };
+    },
     // A GitHub release on an existing tag; returns its url.
     publishRelease: ({ tag, title, notes }) => ({ url: lastLine(run(['release', 'create', tag, '--verify-tag', '--title', title, '--notes-file', '-'], { input: notes })) }),
     defaultBranch,

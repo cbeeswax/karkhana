@@ -30,7 +30,7 @@ import {
 
 const href = (path) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource', 'assignedToMe'];
-const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease', 'defaultBranch'];
+const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease', 'defaultBranch', 'pullFeedback'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
 
@@ -1086,4 +1086,17 @@ test('the two copies of baseBranch are gone: job.mjs and release.mjs both take b
     assert.ok(!lines.some((l) => l.startsWith('function baseBranch(')), `${file} declares baseBranch`);
     assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mjs';$/.test(l)), `${file} imports baseBranchOf`);
   }
+});
+
+test('the GitHub code host reads a pull request\'s comments, reviews and first 100 line comments; a failed line read is none (#502)', () => {
+  const comments = [{ id: 'IC_1', body: 'Please reuse formatDate.', author: { login: 'ann' } }];
+  const reviews = [{ id: 'PRR_1', body: 'Needs a test.', state: 'CHANGES_REQUESTED', author: { login: 'bob' } }];
+  const lines = [{ id: 9, body: 'Throw here.', path: 'a.js', line: 3, user: { login: 'ann', type: 'User' } }];
+  const ok = inChild('return host.pullFeedback(12);', { answers: { 'pr view': [{ out: JSON.stringify({ comments, reviews }) }], 'api repos/{owner}/{repo}/pulls/12/comments?per_page=100': [{ out: JSON.stringify(lines) }] } });
+  assert.deepEqual(ok.value, { comments, reviews, lines });
+  assert.deepEqual(ok.log.map((l) => l.args), [['pr', 'view', '12', '--json', 'comments,reviews'], ['api', 'repos/{owner}/{repo}/pulls/12/comments?per_page=100']]);
+  const noLines = inChild('return host.pullFeedback(12);', { answers: { 'pr view': [{ out: JSON.stringify({ comments, reviews }) }], 'api repos/{owner}/{repo}/pulls/12/comments?per_page=100': [{ code: 1, stderr: 'HTTP 404' }] } });
+  assert.deepEqual(noLines.value, { comments, reviews, lines: [] });
+  const failed = inChild('return host.pullFeedback(12);', { answers: { 'pr view': [{ code: 1, stderr: 'no pull request' }] } }).value;
+  assert.deepEqual([failed.threw.name, failed.threw.err], ['HostError', 'no pull request']);
 });

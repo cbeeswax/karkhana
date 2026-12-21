@@ -31,13 +31,17 @@ export function correctionWindowDays(cfg) {
 /**
  * The problems of cfg.learning, for the config check.
  * Ensures: [] when cfg is not a plain object, learning is undefined, or learning is a plain object whose
- * correctionWindowDays is absent or a safe integer of 0 or more; else one string. Never throws.
+ * correctionWindowDays is absent or a safe integer of 0 or more and whose ignoreAuthors is absent or a list of strings;
+ * else one string per problem. Never throws.
  */
 export function learningConfigProblems(cfg) {
   if (!isPlain(cfg) || cfg.learning === undefined) return [];
   if (!isPlain(cfg.learning)) return ['learning must be an object.'];
   const v = cfg.learning.correctionWindowDays;
-  return v === undefined || (Number.isSafeInteger(v) && v >= 0) ? [] : [`learning.correctionWindowDays must be a whole number of days, 0 or more (it is ${JSON.stringify(v)}).`];
+  const problems = v === undefined || (Number.isSafeInteger(v) && v >= 0) ? [] : [`learning.correctionWindowDays must be a whole number of days, 0 or more (it is ${JSON.stringify(v)}).`];
+  const a = cfg.learning.ignoreAuthors;
+  if (a !== undefined && !(Array.isArray(a) && a.every((x) => typeof x === 'string'))) problems.push('learning.ignoreAuthors must be a list of account names.');
+  return problems;
 }
 
 // The line as compared: trimmed, and only when it holds enough to mean something.
@@ -146,4 +150,108 @@ export function correctionStats(jobs) {
     lines += list.reduce((n, c) => n + c.lines, 0);
   }
   return { merged, corrected, commits, lines };
+}
+
+// ---------------------------------------------------------------- what people say on factory pull requests (#502)
+
+// A comment with fewer non-space characters than this ("LGTM", "Tracked by #463.") carries no lesson.
+const MIN_FEEDBACK_CHARS = 20;
+// Accounts that review automatically: their comments are a tool's output, not a person's judgement.
+const BOT_LOGIN = /\[bot\]$/i;
+const FEEDBACK_KINDS = ['comment', 'review', 'line'];
+
+/**
+ * The window in which people's comments on a job's pull request are read: from the job's merge or rejection for
+ * learning.correctionWindowDays (the same window as human corrections). `open` only for a merged or rejected job with
+ * a pull request number, inside the window, with a window above 0.
+ * Requires: job, now (an ISO time) and cfg anything. Ensures: `{ open, since, until }`; never throws.
+ */
+export function reviewCommentScope(job, now, cfg) {
+  const shut = { open: false, since: null, until: null };
+  try {
+    if (!isPlain(job) || (job.stage !== 'merged' && job.stage !== 'rejected') || !Number.isSafeInteger(job.pr?.number)) return shut;
+    const ended = Array.isArray(job.history) ? job.history.findLast((h) => isPlain(h) && h.stage === job.stage) : null;
+    const since = ended && typeof ended.at === 'string' && Number.isFinite(Date.parse(ended.at)) ? ended.at : null;
+    if (!since) return shut;
+    const days = correctionWindowDays(cfg);
+    const until = new Date(Date.parse(since) + days * DAY_MS).toISOString();
+    return { open: days > 0 && Date.parse(now) < Date.parse(until), since, until };
+  } catch {
+    return shut;
+  }
+}
+
+/**
+ * People's feedback on a pull request, from what the code host returned: `raw` is `{ comments, reviews, lines }` as
+ * GitHub gives them (`gh pr view --json comments,reviews`, and the pull request's line comments from its REST API).
+ * Keeps a comment, a review's text or a line comment when its author is not a bot (a login ending in `[bot]`, a REST
+ * user of type Bot, or a login in cfg.learning.ignoreAuthors), it holds at least 20 non-space characters, and it is
+ * not a `/factory` command. Gives `[{ id, kind, state, path, line, at, text }]` oldest first, each id once; authors
+ * are left out, since the lesson is in what was said.
+ * Requires: raw and cfg anything. Ensures: never throws; `[]` for anything it cannot read.
+ */
+export function pullFeedback(raw, cfg = DEFAULT_CONFIG) {
+  try {
+    if (!isPlain(raw)) return [];
+    const ignore = new Set((isPlain(cfg?.learning) && Array.isArray(cfg.learning.ignoreAuthors) ? cfg.learning.ignoreAuthors : DEFAULT_CONFIG.learning.ignoreAuthors).filter((a) => typeof a === 'string').map((a) => a.toLowerCase()));
+    const list = (v) => (Array.isArray(v) ? v.filter(isPlain) : []);
+    const person = (who) => {
+      const login = isPlain(who) && typeof who.login === 'string' ? who.login : '';
+      return Boolean(login) && !BOT_LOGIN.test(login) && who.type !== 'Bot' && !ignore.has(login.toLowerCase());
+    };
+    const entries = [
+      ...list(raw.comments).map((c) => ({ id: c.id, kind: 'comment', state: null, path: null, line: null, at: c.createdAt, text: c.body, who: c.author })),
+      ...list(raw.reviews).map((r) => ({ id: r.id, kind: 'review', state: typeof r.state === 'string' ? r.state : null, path: null, line: null, at: r.submittedAt, text: r.body, who: r.author })),
+      ...list(raw.lines).map((l) => ({ id: l.id, kind: 'line', state: null, path: typeof l.path === 'string' ? l.path : null, line: Number.isSafeInteger(l.line) ? l.line : null, at: l.created_at, text: l.body, who: l.user })),
+    ];
+    const seen = new Set();
+    const kept = [];
+    for (const e of entries) {
+      const id = typeof e.id === 'string' || Number.isSafeInteger(e.id) ? String(e.id) : null;
+      const text = typeof e.text === 'string' ? e.text.trim() : '';
+      if (!id || seen.has(`${e.kind}:${id}`) || !person(e.who) || text.replace(/\s/g, '').length < MIN_FEEDBACK_CHARS || /^\/factory\b/i.test(text)) continue;
+      seen.add(`${e.kind}:${id}`);
+      const { who, ...rest } = e;
+      kept.push({ ...rest, id, at: typeof e.at === 'string' ? e.at : null, text });
+    }
+    return kept.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * pr-comments.md: every piece of feedback pullFeedback kept, oldest first, each under a heading that says what it is
+ * (a comment, a review and its state, or a line comment and its place), with its text quoted.
+ * Requires: entries anything. Ensures: a string ending in one line break; never throws.
+ */
+export function renderPullFeedback(entries) {
+  try {
+    const list = Array.isArray(entries) ? entries.filter((e) => isPlain(e) && FEEDBACK_KINDS.includes(e.kind) && typeof e.text === 'string') : [];
+    const head = (e) => {
+      if (e.kind === 'review') return `Review${e.state ? ` (${String(e.state).toLowerCase().replaceAll('_', ' ')})` : ''}`;
+      if (e.kind === 'line') return `Line comment${e.path ? ` on \`${e.path}${e.line ? `:${e.line}` : ''}\`` : ''}`;
+      return 'Comment';
+    };
+    const blocks = list.map((e, i) => `## ${i + 1}. ${head(e)}${e.at ? `, ${e.at.slice(0, 10)}` : ''}\n\n${e.text.split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`);
+    return `# What people said on the pull request\n\nRead by \`job.mjs corrections\` after the job ended. Each is a person's judgement of the factory's work: find what the factory missed.\n\n${blocks.join('\n\n') || 'None.'}\n`;
+  } catch {
+    return '# What people said on the pull request\n\nNone.\n';
+  }
+}
+
+/**
+ * Pull request feedback across jobs, for job.mjs stats: `{ ended, commented, comments }`: merged or rejected jobs with a
+ * pull request, those with at least one recorded comment, and the recorded comments. Never throws.
+ */
+export function reviewCommentStats(jobs) {
+  let ended = 0, commented = 0, comments = 0;
+  for (const j of Array.isArray(jobs) ? jobs : []) {
+    if (!isPlain(j) || (j.stage !== 'merged' && j.stage !== 'rejected') || !isPlain(j.pr)) continue;
+    ended += 1;
+    const list = Array.isArray(j.reviewComments) ? j.reviewComments.filter((c) => isPlain(c) && typeof c.id === 'string') : [];
+    if (list.length) commented += 1;
+    comments += list.length;
+  }
+  return { ended, commented, comments };
 }

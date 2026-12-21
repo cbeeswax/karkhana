@@ -207,6 +207,8 @@ export function azureCodeHost(cfg, env = process.env) {
       }
     },
     closePull: (number) => { quiet(() => call('PATCH', pullPath(number), { status: 'abandoned' })); },
+    // People's comments on a pull request (#502) are not read on Azure DevOps yet: null, which the scan reads as nothing.
+    pullFeedback: () => null,
     // Azure Repos has no releases: the annotated tag, which carries the notes, is the release.
     publishRelease: () => ({ url: null }),
     defaultBranch: () => {

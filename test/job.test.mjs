@@ -5488,7 +5488,7 @@ test('stats reports input tokens and cache-read share, split by finish time with
     const plain = stats();
     assert.equal(plain.status, 0, plain.stderr);
     const s = JSON.parse(plain.stdout);
-    assert.deepEqual(Object.keys(s).slice(-5), ['inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry'], 'the context report (#472), human corrections (#469), reviewer yield (#485), then lesson carry (#489), come last');
+    assert.deepEqual(Object.keys(s).slice(-6), ['inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments'], 'the context report (#472), human corrections (#469), reviewer yield (#485), lesson carry (#489), then pull request comments (#502), come last');
     assert.deepEqual([s.inputTokens.byJob['t-before'].cacheReadShare, s.inputTokens.all.jobs, s.inputTokens.split], [0.75, 2, null]);
     for (const key of ['usage', 'passCost', 'sloppyWork']) assert.ok(Object.hasOwn(s, key), key);
     const split = stats('--split', '2026-12-01');
@@ -5626,7 +5626,7 @@ test('stats lists the finished overspent jobs and the causes ranked across them 
     assert.equal(res.code, 0, res.out);
     const s = JSON.parse(res.out);
     const keys = Object.keys(s);
-    assert.deepEqual(keys.slice(-6), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry']);
+    assert.deepEqual(keys.slice(-7), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments']);
     assert.deepEqual(Object.keys(s.overspend), ['rules', 'judged', 'notJudged', 'noNorm', 'overspent', 'ranked']);
     assert.deepEqual(s.overspend.overspent.map((o) => o.id), ['t1', 'd6']);
     assert.equal(s.overspend.judged, 15);
@@ -9668,7 +9668,7 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const stats = JSON.parse(r.job('stats').out);
     const keys = Object.keys(stats);
     assert.deepEqual(keys.slice(keys.indexOf('gapsPerSpecRound'), keys.indexOf('gapsPerSpecRound') + 3), ['gapsPerSpecRound', 'growth', 'lessons']);
-    assert.deepEqual(keys.slice(-6), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry']);
+    assert.deepEqual(keys.slice(-7), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments']);
     assert.deepEqual(stats.growth, growthStats(records, growthRules(undefined)));
     assert.deepEqual(stats.growth.over.map((o) => o.id), ['gd', 'ga']);
     const file = join(r.root, 'factory', 'factory.config.json');
@@ -12247,5 +12247,35 @@ test('Tool probes: spec-done refuses a claim about how a tool treats an input un
     r.jobFile(id, 'spec.md', `${spec}\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n| mermaid | \`node test/tools/mermaid-oracle.mjs --file p.md\` | \`1 diagram: 1 parses, 0 fails, 0 errors\` |\n\n## Assumptions\n- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.\n`);
     const done = r.job('spec-done', id);
     assert.equal(done.code, 0, done.out);
+  } finally { r.cleanup(); }
+});
+
+test('pull request feedback (#502): people\'s comments on a merged job\'s pull request are recorded once, written to pr-comments.md and send it to the retro', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    const id = toBuild(r, 7);
+    specDone(r, id);
+    r.commit(id, 'a.txt', 'a\n');
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    passAllReviews(r, id);
+    r.job('approve', id, '--decision', 'merge', '--reason', 'ok');
+    assert.equal(r.state(id).stage, 'merged');
+    const said = 'Please reuse the formatDate helper instead of a second one.';
+    h.host({ view: { state: 'MERGED', comments: [
+      { id: 'IC_1', author: { login: 'ann' }, body: said, createdAt: '2026-12-02T00:00:00Z' },
+      { id: 'IC_2', author: { login: 'ann' }, body: 'Thanks!', createdAt: '2026-12-02T00:00:00Z' },
+      { id: 'IC_3', author: { login: 'helper[bot]' }, body: said, createdAt: '2026-12-02T00:00:00Z' },
+    ], reviews: [] } });
+    const out = r.job('corrections');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, new RegExp(`Job ${id}: 1 pull request comment\\(s\\) from people recorded in pr-comments\\.md; it goes back to the retro\\.`), out.out);
+    const s = r.state(id);
+    assert.deepEqual(s.reviewComments, [{ id: 'IC_1', kind: 'comment', at: '2026-12-02T00:00:00Z' }]);
+    assert.deepEqual(s.mistakes.filter((m) => m.kind === 'human-review-comment').map((m) => [m.stage, m.detail]), [['review', `comment: ${said}`]]);
+    assert.equal(s.learn, 'pending');
+    assert.ok(jobText(r, id, 'pr-comments.md').includes(`## 1. Comment, 2026-12-02\n\n> ${said}`));
+    assert.doesNotMatch(r.job('corrections').out, /pull request comment/, 'recorded once');
+    assert.deepEqual(JSON.parse(r.job('stats').out).reviewComments, { ended: 1, commented: 1, comments: 1 });
   } finally { r.cleanup(); }
 });

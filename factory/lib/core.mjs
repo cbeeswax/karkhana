@@ -437,6 +437,10 @@ export {
   findCorrections,
   jobAddedLines,
   learningConfigProblems,
+  pullFeedback,
+  renderPullFeedback,
+  reviewCommentScope,
+  reviewCommentStats,
 } from './core/corrections.mjs';
 export {
   AUTO_ANSWER_NOTE,
