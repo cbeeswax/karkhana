@@ -13,7 +13,7 @@ import {
   matchesAny,
   slopValue,
 } from './paths.mts';
-import { autoAnswerHeld } from './grill.mjs';
+import { autoAnswerHeld } from './grill.mts';
 import { optionalCounts, resultsSetting } from './results.mts';
 import { at, filled, own, readable } from './values.mts';
 import { CRITERION_ITEM, INDENTED, RUN_HEADING, SPEC_HEADING, cleanText, fenced, headingText, spanRanges, specSections, tokens } from './markdown.mts';

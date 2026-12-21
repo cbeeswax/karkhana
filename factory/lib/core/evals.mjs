@@ -13,7 +13,7 @@ import {
   checkReview,
   headingVerdict,
   reviewFindingDetails,
-} from './grill.mjs';
+} from './grill.mts';
 import { at, byCodeUnit, own, ownField, readable } from './values.mts';
 import { fenced, oneLine } from './markdown.mts';
 import { citationPath, textCitations } from './citations.mts';
