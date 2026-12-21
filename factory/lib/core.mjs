@@ -47,7 +47,7 @@ export {
   duplicationSettings,
   duplicationSourcePaths,
   renderDuplicates,
-} from './core/duplication.mjs';
+} from './core/duplication.mts';
 export {
   LANGUAGES,
   languageName,
