@@ -237,7 +237,7 @@ export {
   mutatedLine,
   mutationConfigProblems,
   mutationPlan,
-} from './core/mutation.mjs';
+} from './core/mutation.mts';
 export {
   BUILD_NOTE_SLOPPY_KINDS,
   CONTEXT_TOP,
