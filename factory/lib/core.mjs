@@ -67,7 +67,7 @@ export {
   quotedTestStatus,
   renderCriterionEvidence,
   renderEvidenceSummary,
-} from './core/evidence.mjs';
+} from './core/evidence.mts';
 export {
   MAX_REPORT_BYTES,
   MAX_REPORT_FILES,

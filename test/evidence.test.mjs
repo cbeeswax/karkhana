@@ -1,4 +1,4 @@
-// Criterion tests (factory/lib/core/evidence.mjs): a criterion the build note proves with tests counts as proven only
+// Criterion tests (factory/lib/core/evidence.mts): a criterion the build note proves with tests counts as proven only
 // when each test it quotes ran in the gate's checks and passed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
