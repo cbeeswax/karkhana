@@ -291,6 +291,7 @@ export {
   editLesson,
   extendLessonSet,
   isArchived,
+  lessonCarry,
   lessonSet,
   lessonsToFile,
   lessonsToPromote,

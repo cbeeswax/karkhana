@@ -162,7 +162,7 @@ const gateText = (text, c0, c1) => text.split('\n').map((line) => {
 }).join('\n');
 
 /** Prepares one attempt's worktree and job folder (the named steps of #158 AC27); the run.json attempt record. */
-function prepare(run, id, c, k, model, cfg, lessons) {
+function prepare(run, id, c, k, model, cfg, lessons, withLessons = true) {
   const { worktree, job } = attemptPaths(run, { case: id, k });
   const attemptId = `eval-${run}-${id}-${k}`;
   let step = 'worktree';
@@ -191,7 +191,8 @@ function prepare(run, id, c, k, model, cfg, lessons) {
     }
     const plan = acceptedPlan(c.job, cfg).fields;
     const cut = lessons.filter((l) => typeof l?.createdAt === 'string' && Date.parse(l.createdAt) <= Date.parse(c.from.at));
-    const set = JSON.parse(lessonSet(cut, { type: c.job.type, surfaces: c.job.surfaces }, cfg).text).lessons;
+    // --lessons off (#489): the briefs carry no lessons, to measure what carrying them changes.
+    const set = withLessons ? JSON.parse(lessonSet(cut, { type: c.job.type, surfaces: c.job.surfaces }, cfg).text).lessons : [];
     const briefs = renderBriefs({ id: attemptId, title: c.job.title, ...plan, stage: c.stage, round: 1, specRound: 1 }, set, cfg);
     for (const [name, text] of Object.entries(briefs)) writeFileSync(join(job, name), text);
     step = 'job-json';
@@ -210,6 +211,8 @@ function start(args) {
   const attempts = flags.attempts === undefined ? 1 : /^\d{1,2}$/.test(flags.attempts) ? Number(flags.attempts) : 0;
   if (attempts < 1 || attempts > EVAL_MAX_ATTEMPTS) return fail('--attempts must be a whole number from 1 to 10.');
   if (flags.model !== undefined && !MODEL.test(flags.model)) return fail('--model must be a model name of letters, digits, ".", "_", ":" and "-".');
+  if (flags.lessons !== undefined && flags.lessons !== 'on' && flags.lessons !== 'off') return fail('--lessons must be on or off.');
+  const withLessons = flags.lessons !== 'off';
   let ids;
   if (flags.cases !== undefined) {
     ids = [...new Set(String(flags.cases).split(','))].sort(byCodeUnit);
@@ -232,13 +235,14 @@ function start(args) {
   const cfg = mergeConfig(DEFAULT_CONFIG, readJson(join(ROOT, 'factory', 'factory.config.json')) ?? {});
   const cases = Object.fromEntries(ids.map((id) => [id, readCase(id)]));
   const modelFor = (c) => flags.model ?? (c.stage === 'grill' ? cfg.models.grill : typeof cfg.models.reviewer[c.job.risk] === 'string' ? cfg.models.reviewer[c.job.risk] : cfg.models.reviewer.medium);
-  const records = ids.flatMap((id) => Array.from({ length: attempts }, (_, i) => prepare(run, id, cases[id], i + 1, modelFor(cases[id]), cfg, lessons)));
+  const records = ids.flatMap((id) => Array.from({ length: attempts }, (_, i) => prepare(run, id, cases[id], i + 1, modelFor(cases[id]), cfg, lessons, withLessons)));
   const agents = [...new Set(ids.map((id) => cases[id].agent))].sort(byCodeUnit);
   const overlay = createHash('sha256');
   for (const p of [...new Set(Object.values(EVAL_OVERLAY).flat())].sort(byCodeUnit)) overlay.update(`${p}\n${atlasHash(bytes(join(ROOT, p)))}\n`);
   const dirty = git(['status', '--porcelain']).split(/\r?\n/).some((l) => l && !l.slice(3).startsWith('evals/runs/') && l.slice(3) !== 'evals/RESULTS.md');
   const file = {
     format: 1, run, startedAt: new Date().toISOString(), head: rev(ROOT), dirty, model: flags.model ?? null, attemptsPerCase: attempts,
+    ...(withLessons ? {} : { lessons: 'off' }),
     cases: Object.fromEntries(ids.map((id) => { const c = cases[id]; return [id, { hash: treeHash(join(CASES, id)), stage: c.stage, kind: c.kind, agent: c.agent, at: c.from.at, expected: c.expected.map((e) => e.key) }]; })),
     agentHashes: Object.fromEntries(agents.map((a) => [a, atlasHash(bytes(join(ROOT, '.claude', 'agents', `${a}.md`)))])),
     overlayHash: overlay.digest('hex'), memoryHash: treeHash(join(ROOT, 'factory', 'memory')), attempts: records,

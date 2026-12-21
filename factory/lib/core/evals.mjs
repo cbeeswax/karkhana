@@ -336,7 +336,9 @@ export function compareEvalRuns(before, after) {
     const side = (s, agent) => (Object.hasOwn(s.byAgent, agent) ? s.byAgent[agent] : null);
     const rows = [...new Set([...Object.keys(b.byAgent), ...Object.keys(a.byAgent)])].sort(byCodeUnit).map((agent) => ({ agent, before: side(b, agent), after: side(a, agent) }));
     const total = (s, run) => { const { byAttempt, byCase, byAgent, ...t } = s; return { run, ...t }; };
-    return { comparable: !reasons.length, reasons, rows, totals: { before: total(b, before.run), after: total(a, after.run) } };
+    // What the briefs carried and what the attempts spent (#489), so a lessons-on run can be set against a lessons-off one.
+    const lessons = { before: before.lessons === 'off' ? 'off' : 'on', after: after.lessons === 'off' ? 'off' : 'on' };
+    return { comparable: !reasons.length, reasons, rows, totals: { before: total(b, before.run), after: total(a, after.run) }, lessons, tokens: { before: evalTokens(before), after: evalTokens(after) } };
   } catch {
     return unreadable('before');
   }
@@ -661,6 +663,17 @@ export function renderEvalResults(runs) {
 }
 
 /** compareEvalRuns' result as Markdown for a pull request description; '' for anything else. Never throws. */
+/** The tokens an eval run's recorded attempts spent: `{ total, attempts }`, over the attempts whose tokens.total is a whole number. */
+function evalTokens(run) {
+  let total = 0;
+  let attempts = 0;
+  for (const a of run.attempts) {
+    const t = isPlain(a) && isPlain(a.tokens) ? a.tokens.total : null;
+    if (Number.isSafeInteger(t) && t >= 0) { total += t; attempts++; }
+  }
+  return { total, attempts };
+}
+
 export function renderEvalComparison(comparison) {
   try {
     if (!isPlain(comparison) || !Array.isArray(comparison.reasons) || !Array.isArray(comparison.rows) || !isPlain(comparison.totals)) return '';
@@ -672,9 +685,30 @@ export function renderEvalComparison(comparison) {
     return [`## Agent eval: ${evalCell(name(before))} to ${evalCell(name(after))}`, '', evalCell(verdict), '',
       '| Agent | Caught before | Caught after | False alarms before | False alarms after | Verdicts right before | Verdicts right after |',
       '|---|---|---|---|---|---|---|', evalRow(['(all)', ...pair(before, after)]),
-      ...comparison.rows.filter(isPlain).map((r) => evalRow([r.agent, ...pair(r.before, r.after)])), ''].join('\n');
+      ...comparison.rows.filter(isPlain).map((r) => evalRow([r.agent, ...pair(r.before, r.after)])), '', ...evalCostLines(comparison)].join('\n');
   } catch {
     return '';
   }
 }
 
+
+/**
+ * The lines renderEvalComparison adds after its table (#489): what each run's briefs carried, when either run left
+ * lessons out, and the tokens each run's recorded attempts spent, when either recorded any. [] otherwise. Never throws.
+ */
+function evalCostLines(comparison) {
+  try {
+    const lines = [];
+    const l = isPlain(comparison.lessons) ? comparison.lessons : null;
+    if (l && (l.before === 'off' || l.after === 'off')) lines.push(`Lessons in the briefs: ${l.before === 'off' ? 'off' : 'on'} before, ${l.after === 'off' ? 'off' : 'on'} after.`);
+    const t = isPlain(comparison.tokens) ? comparison.tokens : null;
+    const side = (s) => (isPlain(s) && Number.isSafeInteger(s.total) && Number.isSafeInteger(s.attempts) ? s : { total: 0, attempts: 0 });
+    if (t && (side(t.before).attempts || side(t.after).attempts)) {
+      const each = (s) => (s.attempts ? `${s.total} over ${s.attempts} attempt${s.attempts === 1 ? '' : 's'} (${Math.round(s.total / s.attempts)} each)` : 'none recorded');
+      lines.push(`Tokens: ${each(side(t.before))} before; ${each(side(t.after))} after.`);
+    }
+    return lines.length ? [...lines, ''] : [];
+  } catch {
+    return [];
+  }
+}

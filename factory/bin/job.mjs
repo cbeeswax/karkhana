@@ -159,6 +159,7 @@ import {
   lastReviewed,
   learnOnFinish,
   learningConfigProblems,
+  lessonCarry,
   lessonSet,
   lessonsToFile,
   lessonsToPromote,
@@ -3629,7 +3630,7 @@ commands.stats = ({ flags }) => {
   const jobs = listJobs();
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = spendReport(jobs);
-  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs) }, null, 2));
+  say(JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, jobs.map((j) => ({ job: j.id, set: jobText(j, LESSON_SET_FILE) }))) }, null, 2));
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.

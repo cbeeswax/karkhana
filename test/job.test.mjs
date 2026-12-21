@@ -5485,7 +5485,7 @@ test('stats reports input tokens and cache-read share, split by finish time with
     const plain = stats();
     assert.equal(plain.status, 0, plain.stderr);
     const s = JSON.parse(plain.stdout);
-    assert.deepEqual(Object.keys(s).slice(-4), ['inputTokens', 'context', 'corrections', 'reviewerYield'], 'the context report (#472), human corrections (#469), then reviewer yield (#485), come last');
+    assert.deepEqual(Object.keys(s).slice(-5), ['inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry'], 'the context report (#472), human corrections (#469), reviewer yield (#485), then lesson carry (#489), come last');
     assert.deepEqual([s.inputTokens.byJob['t-before'].cacheReadShare, s.inputTokens.all.jobs, s.inputTokens.split], [0.75, 2, null]);
     for (const key of ['usage', 'passCost', 'sloppyWork']) assert.ok(Object.hasOwn(s, key), key);
     const split = stats('--split', '2026-12-01');
@@ -5623,7 +5623,7 @@ test('stats lists the finished overspent jobs and the causes ranked across them 
     assert.equal(res.code, 0, res.out);
     const s = JSON.parse(res.out);
     const keys = Object.keys(s);
-    assert.deepEqual(keys.slice(-5), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield']);
+    assert.deepEqual(keys.slice(-6), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry']);
     assert.deepEqual(Object.keys(s.overspend), ['rules', 'judged', 'notJudged', 'noNorm', 'overspent', 'ranked']);
     assert.deepEqual(s.overspend.overspent.map((o) => o.id), ['t1', 'd6']);
     assert.equal(s.overspend.judged, 15);
@@ -9665,7 +9665,7 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const stats = JSON.parse(r.job('stats').out);
     const keys = Object.keys(stats);
     assert.deepEqual(keys.slice(keys.indexOf('gapsPerSpecRound'), keys.indexOf('gapsPerSpecRound') + 3), ['gapsPerSpecRound', 'growth', 'lessons']);
-    assert.deepEqual(keys.slice(-5), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield']);
+    assert.deepEqual(keys.slice(-6), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry']);
     assert.deepEqual(stats.growth, growthStats(records, growthRules(undefined)));
     assert.deepEqual(stats.growth.over.map((o) => o.id), ['gd', 'ga']);
     const file = join(r.root, 'factory', 'factory.config.json');

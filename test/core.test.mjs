@@ -235,6 +235,7 @@ import {
   latestRelease,
   learnOnFinish,
   leaseNext,
+  lessonCarry,
   lessonSet,
   lessonsToFile,
   lessonsToPromote,
@@ -23367,4 +23368,43 @@ test('acceptedPlan: a low-yield reviewer leaves the plan, its review stage and i
   assert.ok(!fields.plan.stages.some((s) => s.startsWith('review (') && s.includes('qa')));
   assert.deepEqual(fields.reviewerYield, { skipped: [{ name: 'qa', runs: 50, fails: 0 }], audited: [] });
   assert.equal(Object.keys(fields).at(-1), 'reviewerYield');
+});
+
+// ---------------------------------------------------------------- what carrying a lesson costs (#489)
+
+test('lessonCarry: per lesson carried, repeated while carried, bytes; most bytes carried first; junk skipped', () => {
+  const lessons = [
+    { id: 'L1', text: 'abcd', jobs: ['j1', 'j9'] },
+    { id: 'L2', text: 'é', jobs: [] },
+    { id: 'L3', text: 'never carried', jobs: ['j1'] },
+    { id: 'L1', text: 'a duplicate id is ignored', jobs: ['j2'] },
+    null, { id: 4, text: 'x' }, { id: 'L5' },
+  ];
+  const set = (...ids) => JSON.stringify({ version: 1, lessons: ids.map((id) => ({ id, text: '...' })) });
+  const sets = [
+    { job: 'j1', set: set('L1', 'L2', 'L1') }, { job: 'j2', set: set('L1') }, { job: 'j3', set: set('L2', 'L99') },
+    { job: 'j4', set: null }, { job: 'j5', set: '{' }, { job: 'j6', set: '[]' }, null, { set: set('L1') },
+  ];
+  assert.deepEqual(lessonCarry(lessons, sets), [
+    { id: 'L1', carried: 2, repeated: 1, bytes: 4, bytesCarried: 8 },
+    { id: 'L2', carried: 2, repeated: 0, bytes: 2, bytesCarried: 4 },
+  ]);
+  // Ties go by id.
+  assert.deepEqual(lessonCarry([{ id: 'L9', text: 'ab' }, { id: 'L8', text: 'ab' }], [{ job: 'j', set: set('L9', 'L8') }]).map((r) => r.id), ['L8', 'L9']);
+  for (const [l, s] of [[null, null], ['x', 'y'], [lessons, null], [null, sets]]) assert.deepEqual(lessonCarry(l, s), []);
+});
+
+test('compareEvalRuns: each side says whether its briefs carried lessons and what its recorded attempts spent (#489)', () => {
+  const run = (name, extra, tokens) => ({ format: 1, run: name, attemptsPerCase: 2, cases: {}, attempts: tokens.map((t, k) => ({ case: 'x', k: k + 1, tokens: t })), ...extra });
+  const on = run('with', {}, [{ total: 1000 }, { total: 1200 }, null, { total: -1 }, { total: 1.5 }]);
+  const off = run('without', { lessons: 'off' }, [{ total: 700 }]);
+  const cmp = compareEvalRuns(on, off);
+  assert.deepEqual([cmp.lessons, cmp.tokens], [{ before: 'on', after: 'off' }, { before: { total: 2200, attempts: 2 }, after: { total: 700, attempts: 1 } }]);
+  const md = renderEvalComparison(cmp).split('\n');
+  assert.ok(md.includes('Lessons in the briefs: on before, off after.'), md.join('\n'));
+  assert.ok(md.includes('Tokens: 2200 over 2 attempts (1100 each) before; 700 over 1 attempt (700 each) after.'), md.join('\n'));
+  // Both on and nothing recorded: neither line.
+  const plain = renderEvalComparison(compareEvalRuns(run('a', {}, []), run('b', { lessons: 'on' }, [])));
+  assert.ok(!plain.includes('Lessons in the briefs') && !plain.includes('Tokens:'), plain);
+  assert.ok(renderEvalComparison(compareEvalRuns(run('a', {}, [{ total: 5 }]), run('b', {}, []))).includes('Tokens: 5 over 1 attempt (5 each) before; none recorded after.'));
 });

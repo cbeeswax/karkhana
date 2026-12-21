@@ -153,7 +153,7 @@ After their reply, keep the job moving.
 
 An eval run measures the agents that find problems (the spec check and the reviewers) on cases cut from past jobs. It is not a job, and `job.mjs` knows nothing of it.
 
-1. Run `node evals/eval.mjs start <run> [--cases <id,...>] [--agent <agent>] [--attempts <n>] [--model <name>]`, naming the run for what it measures. For a bare `eval`, name it `eval-<yyyy-mm-dd>-<first 7 characters of HEAD>` and run every case with `--attempts 1`. It prints one `NEXT:` line per attempt.
+1. Run `node evals/eval.mjs start <run> [--cases <id,...>] [--agent <agent>] [--attempts <n>] [--model <name>] [--lessons off]`, naming the run for what it measures. `--lessons off` writes the briefs without lessons: run it beside a run with lessons, same cases and attempts, to measure what carrying them changes (#489). For a bare `eval`, name it `eval-<yyyy-mm-dd>-<first 7 characters of HEAD>` and run every case with `--attempts 1`. It prints one `NEXT:` line per attempt.
 2. Do what each `NEXT:` line says: delegate to the agent it names, with its model and exactly its prompt, as for a job, in parallel up to `concurrency`. Then run the `record` command it names, with that agent run's transcript file, `--cli` and `--cli-version`. When the agent run leaves no transcript file, pass `--model <model> --tokens <n>` as the harness reports them instead of `--transcript`.
 3. When every attempt is recorded, run `node evals/eval.mjs finish <run>` and report the headline it prints. If it warns that `factory/memory` changed, tell the user before anything is committed.
 4. To compare two runs, run `node evals/eval.mjs compare <before> <after>` and put its output in the pull request description.

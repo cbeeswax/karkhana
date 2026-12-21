@@ -83,6 +83,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
       [['Bad_Name'], 'Run name Bad_Name must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'], [[], 'Run name undefined must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'],
       [['r-x', '--attempts', '0'], '--attempts must be a whole number from 1 to 10.'], [['r-x', '--attempts', '11'], '--attempts must be a whole number from 1 to 10.'],
       [['r-x', '--model', 'a b'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'], [['r-x', '--model'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'],
+      [['r-x', '--lessons', 'maybe'], '--lessons must be on or off.'], [['r-x', '--lessons'], '--lessons must be on or off.'],
       [['r-x', '--cases', 'nope'], 'nope: missing-case: no folder evals/cases/nope.'], [['r-x', '--agent', 'factory-reviewer-security'], 'No case targets agent factory-reviewer-security.'],
     ];
     for (const [args, line] of refusals) assert.deepEqual([ev('start', ...args).code, ev('start', ...args).lines], [1, [line]], line);
@@ -109,6 +110,13 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     const brief = readFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'job', 'brief-grill.md'), 'utf8');
     assert.ok(brief.includes('Old lesson about null rows.') && !brief.includes('New lesson about sorted lists.'));
     assert.deepEqual(ev('start', 'r-one').lines, ['Run r-one already exists; to discard it, run node evals/eval.mjs clean r-one.']);
+    assert.equal(Object.hasOwn(run, 'lessons'), false, 'a run with lessons stores nothing extra');
+    // --lessons off (#489): the same briefs without the lessons, and the run says so.
+    assert.equal(ev('start', 'r-bare', '--cases', 'grill-tiny', '--lessons', 'off').code, 0);
+    assert.equal(runJson(dir, 'r-bare').lessons, 'off');
+    const bare = readFileSync(join(attemptDir(dir, 'r-bare', 'grill-tiny.1'), 'job', 'brief-grill.md'), 'utf8');
+    assert.ok(!bare.includes('Old lesson about null rows.'), bare);
+    assert.equal(ev('clean', 'r-bare').code, 0);
 
     assert.deepEqual([ev('record', 'nope', 'grill-tiny.1').lines, ev('record', 'r-one', 'grill-tiny.9').lines], [['No run nope under .factory/evals.'], ['Run r-one has no attempt grill-tiny.9.']]);
     assert.deepEqual(ev('record', 'r-one', 'grill-tiny.2').lines, ['grill-tiny.2: unreadable; caught 0 of 2; 0 finding(s); verdict none (wrong).']);
