@@ -132,7 +132,7 @@ const errors = [];
 for (const src of cfg.collect.sources) {
   if (created.length >= cfg.collect.maxPerRun) break;
   try {
-    if (!readers[src.type]) throw new Error(`Unknown source type "${src.type}"`);
+    if (!Object.hasOwn(readers, src.type)) throw new Error(`Unknown source type "${src.type}"`);
     for (const item of await readers[src.type](src)) {
       if (created.length >= cfg.collect.maxPerRun) break;
       const existing = dryRun ? null : find(item.key);

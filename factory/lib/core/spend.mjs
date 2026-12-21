@@ -207,13 +207,17 @@ export function detectedSloppy(source, facts) {
   }
 }
 
+// Adds `by` to a count keyed by free text (a stage, a reviewer, a reason): own entries only, and defined rather than
+// assigned, so `constructor` does not read the prototype's member and `__proto__` does not set the prototype.
+const bump = (obj, key, by = 1) => Object.defineProperty(obj, key, { value: ((Object.hasOwn(obj, key) && obj[key]) || 0) + by, enumerable: true, writable: true, configurable: true });
+
 /** Time spent in each stage, from the job's history of transitions. */
 export function stageDurations(job, now = Date.now()) {
   const out = {};
   const h = job.history || [];
   for (let i = 0; i < h.length; i++) {
     const end = i + 1 < h.length ? Date.parse(h[i + 1].at) : (TERMINAL.includes(h[i].stage) ? Date.parse(h[i].at) : now);
-    out[h[i].stage] = (out[h[i].stage] || 0) + Math.max(0, end - Date.parse(h[i].at));
+    bump(out, h[i].stage, Math.max(0, end - Date.parse(h[i].at)));
   }
   return out;
 }
@@ -1170,19 +1174,19 @@ export function computeStats(jobs, pricing = {}, growth = DEFAULT_CONFIG.growth)
   const sums = {};
   const counts = {};
   for (const j of jobs) {
-    stats.byStage[j.stage] = (stats.byStage[j.stage] || 0) + 1;
+    bump(stats.byStage, j.stage);
     if (j.stage === 'merged') { stats.merged++; if (j.mergedBy === 'human') stats.humanMerged++; else stats.autoMerged++; }
     if (j.stage === 'rejected') stats.rejected++;
     stats.reworkRounds += Math.max(0, (j.round || 1) - 1);
     stats.gateFailures += j.gateFailures || 0;
     for (const round of Object.values(j.verdicts || {})) {
-      for (const [name, v] of Object.entries(round)) if (v.verdict === 'fail') stats.reviewerFails[name] = (stats.reviewerFails[name] || 0) + 1;
+      for (const [name, v] of Object.entries(round)) if (v.verdict === 'fail') bump(stats.reviewerFails, name);
     }
-    for (const h of j.history || []) if (h.stage === 'needs-human' && h.note) stats.blockedReasons[h.note] = (stats.blockedReasons[h.note] || 0) + 1;
+    for (const h of j.history || []) if (h.stage === 'needs-human' && h.note) bump(stats.blockedReasons, h.note);
     stats.specEscalationsAvoided += autoAnswerCount(j);
-    for (const [stage, ms] of Object.entries(stageDurations(j))) { sums[stage] = (sums[stage] || 0) + ms; counts[stage] = (counts[stage] || 0) + 1; }
+    for (const [stage, ms] of Object.entries(stageDurations(j))) { bump(sums, stage, ms); bump(counts, stage); }
   }
-  for (const s of Object.keys(sums)) stats.avgStageMs[s] = Math.round(sums[s] / counts[s]);
+  for (const s of Object.keys(sums)) Object.defineProperty(stats.avgStageMs, s, { value: Math.round(sums[s] / counts[s]), enumerable: true, writable: true, configurable: true });
   return { ...stats, ...usageStats(jobs, pricing), passCost: passCost(jobs, pricing), sloppyWork: sloppyRates(jobs), sloppyWorkByMonth: sloppyRatesByMonth(jobs), gapsPerSpecRound: gapsPerSpecRound(jobs), growth: growthStats(jobs, growth) };
 }
 
@@ -1711,7 +1715,7 @@ export function contextReport(jobs) {
     for (const r of Array.isArray(job?.usage) ? job.usage : []) {
       const c = r?.context;
       if (!isPlainObject(c) || !Number.isSafeInteger(c.toolChars) || c.toolChars < 0 || !Array.isArray(c.top) || typeof r.stage !== 'string') continue;
-      const s = Object.hasOwn(byStage, r.stage) ? byStage[r.stage] : (byStage[r.stage] = { runs: 0, toolChars: 0, keys: new Map() });
+      const s = own(byStage, r.stage, () => ({ runs: 0, toolChars: 0, keys: new Map() }));
       s.runs += 1;
       s.toolChars += c.toolChars;
       runs += 1;
@@ -1730,7 +1734,7 @@ export function contextReport(jobs) {
     const s = byStage[stage];
     const top = [...s.keys.values()].sort((a, b) => b.chars - a.chars || (a.key < b.key ? -1 : 1)).slice(0, CONTEXT_TOP)
       .map((k) => ({ ...k, share: s.toolChars ? Math.round((1000 * k.chars) / s.toolChars) / 1000 : 0 }));
-    out[stage] = { runs: s.runs, toolChars: s.toolChars, top };
+    own(out, stage, () => ({ runs: s.runs, toolChars: s.toolChars, top }));
   }
   return { runs, toolChars, byStage: out };
 }

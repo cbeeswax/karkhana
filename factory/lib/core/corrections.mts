@@ -126,7 +126,7 @@ export function jobAddedLines(diff: unknown): AddedLines {
   try {
     for (const file of parseDiff(diff)) {
       const lines = [...new Set(file.added.map((a) => meaningful(a.text)).filter(isText))];
-      if (lines.length) out[file.path] = lines;
+      if (lines.length) Object.defineProperty(out, file.path, { value: lines, enumerable: true, writable: true, configurable: true });
     }
   } catch { /* a diff parseDiff cannot read adds nothing */ }
   return out;

@@ -85,3 +85,18 @@ test('correctionStats counts merged jobs, corrected ones, commits and lines', ()
   assert.deepEqual(correctionStats(jobs), { merged: 3, corrected: 1, commits: 2, lines: 5 });
   assert.deepEqual(correctionStats(null), { merged: 0, corrected: 0, commits: 0, lines: 0 });
 });
+
+test('jobAddedLines keeps a root file named __proto__, constructor or toString, and a correction to it counts (#541)', () => {
+  const names = (o) => Object.getOwnPropertyNames(o).sort();
+  const proto = names(Object.prototype);
+  const object = names(Object);
+  const keys = ['__proto__', 'constructor', 'toString'];
+  const lines = ['export const limit = 10;', 'export const name = "rules";'];
+  const added = jobAddedLines(diff(...keys.map((k) => [k, [], lines])));
+  assert.deepEqual(names(Object.prototype), proto);
+  assert.deepEqual(names(Object), object);
+  assert.equal(Object.getPrototypeOf(added), Object.prototype);
+  assert.deepEqual(added, Object.fromEntries(keys.map((k) => [k, lines])));
+  const fix = commit(1, diff(['__proto__', lines, ['export const limit = 20;', 'export const name = "x";']]));
+  assert.deepEqual(findCorrections(added, [fix]).corrections, [{ sha: sha(1), at: '2026-12-02T00:00:00Z', files: ['__proto__'], lines: 2, focus: 1 }]);
+});

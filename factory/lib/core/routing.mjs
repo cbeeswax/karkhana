@@ -274,9 +274,9 @@ export function reviewerYield(jobs) {
       if (!isPlain(round)) continue;
       for (const [name, v] of Object.entries(round)) {
         if (!isPlain(v) || typeof v.verdict !== 'string') continue;
-        out[name] ??= { runs: 0, fails: 0 };
-        out[name].runs++;
-        if (v.verdict === 'fail') out[name].fails++;
+        const seen = own(out, name, () => ({ runs: 0, fails: 0 }));
+        seen.runs++;
+        if (v.verdict === 'fail') seen.fails++;
       }
     }
   }

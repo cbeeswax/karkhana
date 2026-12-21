@@ -1188,3 +1188,18 @@ test('the GitHub code host reads a pull request\'s comments, reviews and first 1
   const failed = inChild('return host.pullFeedback(12);', { answers: { 'pr view': [{ code: 1, stderr: 'no pull request' }] } }).value;
   assert.deepEqual([failed.threw.name, failed.threw.err], ['HostError', 'no pull request']);
 });
+
+test('azure: a merge method of __proto__, constructor or toString falls back to squash and reaches no prototype (#541)', () => {
+  const names = (o) => Object.getOwnPropertyNames(o).sort();
+  const proto = names(Object.prototype);
+  const object = names(Object);
+  const sha = 'e'.repeat(40);
+  const done = { pullRequestId: 5, status: 'completed', mergeStatus: 'succeeded', lastMergeSourceCommit: { commitId: sha }, repository: { project: { id: 'p-1' } }, reviewers: [] };
+  for (const method of ['__proto__', 'constructor', 'toString']) {
+    const r = withAzure([{ status: 200, body: {} }, { status: 200, body: done }, { status: 200, body: { value: [] } }], (_, h) => h.merge(5, { method, head: sha, body: 'm' }));
+    assert.deepEqual(names(Object.prototype), proto);
+    assert.deepEqual(names(Object), object);
+    assert.equal(r.threw, null, String(r.threw?.stack));
+    assert.deepEqual(r.log[0].body.completionOptions, { mergeStrategy: 'squash', mergeCommitMessage: 'm', deleteSourceBranch: false, transitionWorkItems: false }, method);
+  }
+});

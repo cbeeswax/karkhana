@@ -192,7 +192,7 @@ export function azureCodeHost(cfg, env = process.env) {
       call('PATCH', pullPath(number), {
         status: 'completed',
         lastMergeSourceCommit: { commitId: head },
-        completionOptions: { mergeStrategy: STRATEGY[method] ?? 'squash', mergeCommitMessage: body, deleteSourceBranch: false, transitionWorkItems: false },
+        completionOptions: { mergeStrategy: (Object.hasOwn(STRATEGY, method) ? STRATEGY[method] : undefined) ?? 'squash', mergeCommitMessage: body, deleteSourceBranch: false, transitionWorkItems: false },
       });
       const end = Date.now() + 30_000;
       while (Date.now() < end && host.pull(number)?.state === 'OPEN') pause(2000);

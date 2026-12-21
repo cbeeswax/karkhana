@@ -172,3 +172,17 @@ test('a failing tracker search is an error and files nothing (AC25)', () => {
     assert.ok(!log().some((c) => c.startsWith('issue create')));
   });
 });
+
+test('a source type named __proto__, constructor or toString is an unknown source type (#541)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-collect-'));
+  try {
+    const keys = ['__proto__', 'constructor', 'toString'];
+    mkdirSync(join(dir, 'factory'), { recursive: true });
+    writeFileSync(join(dir, 'factory', 'factory.config.json'), JSON.stringify({ collect: { sources: keys.map((type) => ({ type })) } }));
+    const r = spawnSync(process.execPath, [collector, '--dry-run'], { cwd: dir, env: { ...process.env, FACTORY_ROOT: dir, FACTORY_NO_GH: '1' }, encoding: 'utf8' });
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual([r.status, out.created, out.errors], [1, [], keys.map((type) => ({ source: type, error: `Unknown source type "${type}"` }))]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

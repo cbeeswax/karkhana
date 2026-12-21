@@ -30,6 +30,7 @@ import {
   resumeDecision,
   retroReason,
 } from './spend.mjs';
+import { own } from './values.mts';
 
 export const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 
@@ -341,7 +342,7 @@ export function readRunnerState(text, now) {
   const failures = {};
   for (const [key, v] of Object.entries(isPlain(raw.failures) ? raw.failures : {})) {
     const at = isPlain(v) ? Date.parse(v.at) : NaN;
-    if (Number.isSafeInteger(v?.n) && v.n > 0 && Number.isFinite(at) && now - at < FAILURE_TTL_MS) failures[key] = { n: v.n, at: v.at };
+    if (Number.isSafeInteger(v?.n) && v.n > 0 && Number.isFinite(at) && now - at < FAILURE_TTL_MS) own(failures, key, () => ({ n: v.n, at: v.at }));
   }
   const outage = Number.isSafeInteger(raw.outage) && raw.outage > 0 ? raw.outage : 0;
   const run = raw.lastRun;

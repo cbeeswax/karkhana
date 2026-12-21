@@ -8,6 +8,7 @@
 import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
 import { priceRecord } from './spend.mjs';
+import { own } from './values.mts';
 
 const RISKS = ['low', 'medium', 'high'];
 const RATE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h'];
@@ -64,11 +65,11 @@ export function budgetSettings(cfg) {
   const rows = isPlain(given.job) ? given.job : {};
   for (const type of new Set(['default', ...Object.keys(rows)])) {
     const row = isPlain(rows[type]) ? rows[type] : {};
-    job[type] = {};
+    const caps = own(job, type, () => ({}));
     for (const risk of RISKS) {
       const fallback = type === 'default' ? base.job.default[risk] : undefined;
       const value = pick(row[risk], fallback, `budget.job.${type}.${risk}`, isCap);
-      if (value !== undefined) job[type][risk] = value;
+      if (value !== undefined) caps[risk] = value;
     }
   }
   const inst = isPlain(given.instance) ? given.instance : {};

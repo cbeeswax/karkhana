@@ -4582,7 +4582,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   next <job> [--json] | status [job] | list`);
 
 const [cmd = 'help', ...rest] = process.argv.slice(2);
-if (!commands[cmd]) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
+if (!Object.hasOwn(commands, cmd)) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
 try { commands[cmd](parseArgs(rest)); } catch (e) { fail(String(e.stderr || e.message).trim()); }
 // A job saved by this command is shared after it, once, whatever the command (team.share).
 shareSaved();
