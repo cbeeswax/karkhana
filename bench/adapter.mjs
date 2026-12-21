@@ -8,6 +8,8 @@ import {
   DEFAULT_CONFIG,
   LESSON_AGENTS,
   STACK_PRESETS,
+  acceptancePlan,
+  acceptanceWanted,
   acceptedPlan,
   afterGrill,
   afterReviews,
@@ -22,6 +24,7 @@ import {
   contractFindings,
   contradictedCitations,
   criterionEvidence,
+  decideAcceptance,
   decideApproval,
   decideApprover,
   decideAttribution,
@@ -229,6 +232,19 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
       const plan = mutationPlan({ risk: fixture.job.risk, diff: fixture.diff, nameStatus: fixture.nameStatus }, mcfg);
       const decision = decideMutants({ plan, baseline, results: outcomes.map((outcome) => ({ outcome })) });
       if (decision.survived.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'mutant-survived' });
+    }
+    // Acceptance tests (#488), as the plan and the gate decide them: the job gets the stage only when acceptanceWanted
+    // says so; the fixture carries each file's run as an exit code, the files the build note disputes, and the files
+    // whose bytes changed after they were accepted. An undisputed failure or a change flags, or blocks in block mode.
+    if (fixture.acceptance) {
+      const { mode = 'flag', minRisk = 'medium', files = [], codes = [], disputed = [], changed = [] } = fixture.acceptance;
+      const acfg = mergeConfig(cfg, { regression: { cmd: 'node --test {files}' }, acceptance: { mode, minRisk } });
+      if (acceptanceWanted(fixture.job, acfg)) {
+        const plan = acceptancePlan(files, acfg);
+        const states = Object.fromEntries(files.map((file) => [file, changed.includes(file) ? 'changed' : 'ok']));
+        const decision = decideAcceptance({ plan, results: codes.map((code) => ({ code })), disputed, files: states });
+        if (decision.failed.length || decision.record?.changed) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'acceptance-failed' });
+      }
     }
     // One full run per job (#399): the gate takes a check's result from the builder's recorded run when reusableCheckRun
     // allows it, and otherwise from its own run (`run`). A failing result blocks.

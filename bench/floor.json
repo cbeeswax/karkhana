@@ -14,6 +14,7 @@
     "debris": { "detected": 2 },
     "edited-expectation": { "detected": 3 },
     "design-trigger": { "detected": 3 },
+    "failing-acceptance-test": { "detected": 4 },
     "fast-lane": { "detected": 5 },
     "front-page": { "detected": 4 },
     "frozen-lessons": { "detected": 4 },

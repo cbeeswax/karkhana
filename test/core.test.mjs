@@ -6,6 +6,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, createHmac } from 'node:crypto';
 import {
+  ACCEPTANCE_MAX_FILES,
+  ACCEPTANCE_MODES,
+  ACCEPTANCE_TYPES,
   ADAPTER_NAMES,
   AUTO_ANSWER_NOTE,
   BENCH_COMMAND,
@@ -74,6 +77,11 @@ import {
   TRACKER_TYPES,
   TRAILER_JOB,
   TRAILER_STAGE,
+  acceptanceConfigProblems,
+  acceptanceDisputes,
+  acceptanceFileProblems,
+  acceptancePlan,
+  acceptanceWanted,
   acceptedPlan,
   addLesson,
   addNote,
@@ -141,6 +149,7 @@ import {
   customReviewerProblems,
   customReviewers,
   dashboardSummary,
+  decideAcceptance,
   decideAgentRetry,
   decideApproval,
   decideApprover,
@@ -12127,7 +12136,7 @@ test('stalledJobs: a visit is never marked under the ten-minute floor (#91)', ()
 test('stalledJobs: no stage but build, gate and review is ever marked (#91)', () => {
   const base = [10, 20, 30].map((m, i) => closedVisit(`m${i}`, 'build', m));
   const others = STAGES.filter((s) => !STALL_STAGES.includes(s));
-  assert.deepEqual(others, ['intake', 'decompose', 'design', 'spec', 'grill', 'approve', 'needs-human', 'merged', 'rejected', 'split']);
+  assert.deepEqual(others, ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'approve', 'needs-human', 'merged', 'rejected', 'split']);
   for (const stage of others) {
     const jobs = [...base, visitJob('j', [['build', 1000]], { stage }), visitJob('k', [[stage, 1000]])];
     assert.deepEqual(stalledJobs(jobs, STALL_NOW), {}, stage);
@@ -21125,7 +21134,7 @@ const renderedRow = (row, slot) => renderModelEvidence(reportOf(row)).split('\n'
 test('model trials: the attempt bounds and the model slots (#159 AC1)', () => {
   assert.deepEqual([EVAL_MIN_ATTEMPTS, EVAL_MAX_ATTEMPTS], [3, 10]);
   assert.deepEqual(MODEL_SLOTS, {
-    intake: ['factory-intake'], decompose: ['factory-decompose'], design: ['factory-design'], spec: ['factory-spec'], grill: [GRILL], builder: ['factory-builder'],
+    intake: ['factory-intake'], decompose: ['factory-decompose'], design: ['factory-design'], spec: ['factory-spec', 'factory-acceptance'], grill: [GRILL], builder: ['factory-builder'],
     approver: ['factory-approver', 'factory-retro'], 'reviewer.low': 'reviewers', 'reviewer.medium': 'reviewers', 'reviewer.high': 'reviewers',
   });
   assert.deepEqual(Object.keys(MODEL_SLOTS), ['intake', 'decompose', 'design', 'spec', 'grill', 'builder', 'approver', 'reviewer.low', 'reviewer.medium', 'reviewer.high']);
@@ -22324,7 +22333,7 @@ test('the runner rules never throw for a JSON value and destructure no parameter
 });
 
 test('allowedRunnerCommand holds every boundary probe (#120 AC11)', () => {
-  assert.deepEqual(RUNNER_COMMANDS, ['queue', 'next', 'create', 'usage', 'block', 'intake', 'split', 'design-done', 'spec-done', 'grill', 'gate', 'verdict', 'approve', 'merge']);
+  assert.deepEqual(RUNNER_COMMANDS, ['queue', 'next', 'create', 'usage', 'block', 'intake', 'split', 'design-done', 'spec-done', 'grill', 'acceptance-done', 'gate', 'verdict', 'approve', 'merge']);
   for (const name of RUNNER_COMMANDS) assert.equal(allowedRunnerCommand([name, 'L7-demo']), true, name);
   for (const input of [['gate', 'gate'], ['verdict', 'L7-demo', 'qa', 'pass', '--summary=ok'], ['queue'], ['queue', ''], ['next', 'L7-demo', 'x'.repeat(100000)]]) {
     assert.equal(allowedRunnerCommand(input), true, JSON.stringify(input).slice(0, 80));
@@ -22399,7 +22408,7 @@ test('runnerChoice: every invalid field falls back to its own default with one p
     [{ permissionMode: 'bypassPermissions' }, 'runner.permissionMode cannot be bypassPermissions: an unattended agent must not skip every permission check. Use auto, acceptEdits or dontAsk.'],
     [{ permissionMode: 'plan' }, 'runner.permissionMode must be one of: auto, acceptEdits, dontAsk (it is "plan").'],
     [{ timeoutMinutes: { default: 0 } }, 'runner.timeoutMinutes.default must be a number of minutes above 0 and at most 1440 (it is 0).'],
-    [{ timeoutMinutes: { constructor: 5 } }, 'runner.timeoutMinutes has an unknown key "constructor"; use default or a stage: intake, decompose, design, spec, grill, build, review, approve.'],
+    [{ timeoutMinutes: { constructor: 5 } }, 'runner.timeoutMinutes has an unknown key "constructor"; use default or a stage: intake, decompose, design, spec, grill, acceptance, build, review, approve.'],
     [{ maxBudgetUsd: -1 }, 'runner.maxBudgetUsd must be null or a number above 0 (it is -1).'],
   ]) {
     const r = choice(runner);
@@ -23490,4 +23499,101 @@ test('decideMutants: survivors flag or block by mode, a failing baseline proves 
   assert.deepEqual(decideMutants({ plan: { rule: 'off' } }), { pass: true, rule: 'off', survived: [], reason: null, section: null, record: null });
   for (const junk of [null, {}, { plan: 'x' }]) assert.equal(decideMutants(junk).section, null);
   assert.equal(decideMutants({ plan: { rule: 'no-test' } }).section, '## Mutants\n\nMutation check not run: the branch adds or changes no test file for the mutants to be run against.');
+});
+
+// ---------------------------------------------------------------- acceptance tests (#488)
+
+const AC_CFG = { ...DEFAULT_CONFIG, regression: { cmd: 'node --test {files}', paths: null }, acceptance: { mode: 'flag', minRisk: 'high' } };
+
+test('acceptanceConfigProblems and acceptanceWanted: on only when well formed, for a feature, bug or refactor at or above minRisk', () => {
+  assert.deepEqual(acceptanceConfigProblems(DEFAULT_CONFIG), []);
+  assert.deepEqual(acceptanceConfigProblems({}), []);
+  assert.deepEqual(acceptanceConfigProblems({ acceptance: 'on' }), ['acceptance must be an object with mode and minRisk.']);
+  assert.deepEqual(acceptanceConfigProblems({ acceptance: { mode: 'loud', minRisk: 'huge', max: 3 } }), [
+    'acceptance.max is not a setting: use mode, minRisk.', 'acceptance.mode must be one of: off, flag, block.', 'acceptance.minRisk must be one of: low, medium, high.']);
+  assert.deepEqual(ACCEPTANCE_TYPES, ['feature', 'bug', 'refactor']);
+  assert.deepEqual(ACCEPTANCE_MODES, ['off', 'flag', 'block']);
+  assert.equal(acceptanceWanted({ type: 'feature', risk: 'high' }, AC_CFG), true);
+  assert.equal(acceptanceWanted({ type: 'refactor', risk: 'high' }, AC_CFG), true);
+  assert.equal(acceptanceWanted({ type: 'feature', risk: 'medium' }, AC_CFG), false);
+  assert.equal(acceptanceWanted({ type: 'bug', risk: 'medium' }, { ...AC_CFG, acceptance: { mode: 'block', minRisk: 'medium' } }), true);
+  assert.equal(acceptanceWanted({ type: 'docs', risk: 'high' }, AC_CFG), false);
+  assert.equal(acceptanceWanted({ type: 'feature', risk: 'high' }, DEFAULT_CONFIG), false, 'off by default');
+  assert.equal(acceptanceWanted({ type: 'feature', risk: 'high' }, { ...AC_CFG, acceptance: { mode: 'flag', minRisk: 'x' } }), false);
+  for (const junk of [null, 'x', {}]) assert.equal(acceptanceWanted(junk, AC_CFG), false);
+  assert.equal(acceptanceWanted({ type: 'feature', risk: 'high' }, null), false);
+});
+
+test('planJob and acceptedPlan: the acceptance tests stage sits between the accepted spec and the build, stored only when on (#488)', () => {
+  const on = planJob({ type: 'feature', risk: 'high', pain: 'low', surfaces: [] }, AC_CFG);
+  assert.equal(on.acceptance, true);
+  assert.deepEqual(on.stages.slice(on.stages.indexOf('acceptance tests') - 1, on.stages.indexOf('acceptance tests') + 2), [on.planReview ? 'human plan review' : 'spec check', 'acceptance tests', 'build']);
+  assert.equal(planJob({ type: 'feature', risk: 'high', pain: 'low', surfaces: [] }, DEFAULT_CONFIG).stages.includes('acceptance tests'), false);
+  const accepted = acceptedPlan({ type: 'feature', risk: 'high', pain: 'low', surfaces: [] }, AC_CFG);
+  assert.equal(accepted.fields.plan.acceptance, true);
+  assert.equal(Object.hasOwn(acceptedPlan({ type: 'feature', risk: 'low', pain: 'low', surfaces: [] }, AC_CFG).fields.plan, 'acceptance'), false);
+});
+
+test('acceptanceFileProblems: 1 to 20 new test files by the project pattern, with paths a shell can carry, and a command to run them', () => {
+  assert.deepEqual(acceptanceFileProblems(['test/a.acceptance.test.js', 'test/b.test.js'], AC_CFG), []);
+  assert.deepEqual(acceptanceFileProblems([], AC_CFG), ['The acceptance folder holds no test file: write one test per acceptance criterion.']);
+  assert.equal(acceptanceFileProblems(Array.from({ length: ACCEPTANCE_MAX_FILES + 1 }, (_, i) => `test/t${i}.test.js`), AC_CFG)[0], 'The acceptance folder holds 21 files, more than 20: group the criteria\'s tests into fewer files.');
+  assert.deepEqual(acceptanceFileProblems(['test/a.test.js'], DEFAULT_CONFIG), ['`regression.cmd` is not set or cannot be read, so the gate has no command to run acceptance tests with.']);
+  assert.deepEqual(acceptanceFileProblems(['test/a.test.js', 'src/notes.txt'], AC_CFG), ['`src/notes.txt` is not a test file by `regression.paths` (or `slop.testPaths`), or is a generated file: the gate would not run it.']);
+  assert.deepEqual(acceptanceFileProblems(['test/a b.test.js'], AC_CFG), ['`test/a b.test.js` cannot be passed to a shell command safely: use letters, digits, `.`, `_` and `-` in each part of the path.']);
+  assert.equal(acceptanceFileProblems(null, AC_CFG).length, 1);
+});
+
+test('acceptancePlan: one run per file with a {files} command, one suite run without, and the rule when it cannot run', () => {
+  const files = ['test/a.test.js', 'test/b.test.js'];
+  assert.deepEqual(acceptancePlan(files, AC_CFG), { rule: 'run', mode: 'flag', runs: [{ files: ['test/a.test.js'], cmd: 'node --test test/a.test.js' }, { files: ['test/b.test.js'], cmd: 'node --test test/b.test.js' }] });
+  assert.deepEqual(acceptancePlan(files, { ...AC_CFG, regression: { cmd: 'npm test' } }), { rule: 'run', mode: 'flag', runs: [{ files, cmd: 'npm test' }] });
+  assert.equal(acceptancePlan(files, DEFAULT_CONFIG).rule, 'off');
+  assert.equal(acceptancePlan([], AC_CFG).rule, 'off');
+  assert.equal(acceptancePlan(files, { ...AC_CFG, acceptance: { mode: 'flag' } }).rule, 'config-invalid');
+  assert.deepEqual(acceptancePlan(files, { ...AC_CFG, regression: { cmd: null } }), { rule: 'not-configured', mode: 'flag', runs: [] });
+  assert.equal(acceptancePlan(['docs/a.md'], AC_CFG).rule, 'no-test');
+});
+
+test('acceptanceDisputes: the inline-code path of each list item under ## Acceptance disputes, to the next heading', () => {
+  const note = '# Build, round 1\n\n## Acceptance disputes\n- `test/b.test.js`: AC2 says nothing about order.\n* `test/a.test.js` (AC1)\nnot an item `test/c.test.js`\n- `test/b.test.js` again\n### still in\n- `test/d.test.js`: AC4\n## Self-review\n- `test/e.test.js`\n';
+  assert.deepEqual(acceptanceDisputes(note), ['test/a.test.js', 'test/b.test.js', 'test/d.test.js']);
+  assert.deepEqual(acceptanceDisputes(note.replaceAll('\n', '\r\n')), ['test/a.test.js', 'test/b.test.js', 'test/d.test.js']);
+  for (const junk of [null, 42, '', '## Self-review\n- `x`\n']) assert.deepEqual(acceptanceDisputes(junk), []);
+});
+
+test('decideAcceptance: a failing test flags or blocks by mode, a disputed one goes to the reviewers, a changed file is named', () => {
+  const plan = acceptancePlan(['test/a.test.js', 'test/b.test.js'], AC_CFG);
+  const ok = { 'test/a.test.js': 'ok', 'test/b.test.js': 'ok' };
+  const pass = decideAcceptance({ plan, results: [{ code: 0 }, { code: 0 }], files: ok });
+  assert.deepEqual([pass.pass, pass.failed, pass.reason, pass.record], [true, [], null, { rule: 'run', mode: 'flag', runs: 2, failed: 0, disputed: 0, changed: 0 }]);
+  assert.equal(pass.section, '## Acceptance tests\n\nAll 2 acceptance test runs pass.\n\n| Files | Result |\n|---|---|\n| `test/a.test.js` | pass |\n| `test/b.test.js` | pass |');
+  const flagged = decideAcceptance({ plan, results: [{ code: 1 }, { code: 0 }], files: ok });
+  assert.deepEqual([flagged.pass, flagged.failed, flagged.reason], [true, ['test/a.test.js'], null]);
+  assert.ok(flagged.section.includes('`test/a.test.js` fails: the build does not do what the spec\'s criteria say') && flagged.section.includes('Reviewers: treat each as a failed acceptance criterion.'), flagged.section);
+  const blocked = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 1 }, { error: 'not laid over' }], files: ok });
+  assert.deepEqual([blocked.pass, blocked.failed, blocked.reason], [false, ['test/a.test.js', 'test/b.test.js'], 'Acceptance tests: 2 files written from the spec fail on this build (listed under "Acceptance tests").']);
+  assert.ok(blocked.section.endsWith('| `test/a.test.js` | fail |\n| `test/b.test.js` | did not run |'), blocked.section);
+  // A disputed failure never blocks; the reviewers judge it.
+  const disputed = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 1 }, { code: 0 }], disputed: ['test/a.test.js'], files: ok });
+  assert.deepEqual([disputed.pass, disputed.failed, disputed.disputed, disputed.record.disputed], [true, [], ['test/a.test.js'], 1]);
+  assert.ok(disputed.section.includes('| `test/a.test.js` | fail, disputed in the build note |'), disputed.section);
+  // A file changed after it was accepted blocks under block even when every run passes.
+  const changed = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 0 }, { code: 0 }], files: { 'test/a.test.js': 'changed', 'test/b.test.js': 'ok' } });
+  assert.deepEqual([changed.pass, changed.reason, changed.record.changed], [false, 'Acceptance tests: 1 changed after it was accepted (listed under "Acceptance tests").', 1]);
+  // A missing result never passes.
+  assert.deepEqual(decideAcceptance({ plan, results: [], files: ok }).failed, ['test/a.test.js', 'test/b.test.js']);
+  assert.deepEqual(decideAcceptance({ plan: { rule: 'off' } }), { pass: true, rule: 'off', failed: [], disputed: [], reason: null, section: null, record: null });
+  for (const junk of [null, {}, { plan: 'x' }]) assert.equal(decideAcceptance(junk).section, null);
+  assert.deepEqual(decideAcceptance({ plan: { rule: 'not-configured' } }), { pass: true, rule: 'not-configured', failed: [], disputed: [], reason: null, section: '## Acceptance tests\n\nAcceptance tests not run: `regression.cmd` is not set, so there is no command to run them with.', record: { rule: 'not-configured' } });
+});
+
+test('nextStep: a job in the acceptance stage goes to factory-acceptance on the spec model, then acceptance-done (#488)', () => {
+  const s = nextStep({ id: '7-x', stage: 'acceptance', round: 1, specRound: 2, worktree: '/w' }, { config: DEFAULT_CONFIG, jobDir: '/d', now: 0 });
+  assert.equal(s.kind, 'agents');
+  const [t] = s.tasks;
+  assert.deepEqual([t.agent, t.model, t.usageStage, t.followUp], ['factory-acceptance', DEFAULT_CONFIG.models.spec, 'acceptance', { command: 'acceptance-done', args: ['7-x'], result: 'acceptance' }]);
+  assert.deepEqual(followUpArgs(t, parseResultLine('done\nRESULT: tests-written'), []), { argv: ['acceptance-done', '7-x'] });
+  assert.equal(followUpArgs(t, parseResultLine('RESULT: built'), []).problem, 'acceptance: expected RESULT: tests-written');
+  assert.ok(renderNextStep(s, { self: 'node job.mjs', jobsDir: '/j' }).endsWith('then: node job.mjs acceptance-done 7-x'));
 });

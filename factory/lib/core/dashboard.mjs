@@ -6,7 +6,7 @@ import { RECORDS_DEFAULTS } from './records.mjs';
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
-const ACTIVE = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'gate', 'review', 'approve'];
+const ACTIVE = ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'build', 'gate', 'review', 'approve'];
 
 const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const time = (s) => (typeof s === 'string' ? Date.parse(s) : NaN);

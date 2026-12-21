@@ -32,6 +32,7 @@ flowchart TD
   intake -->|too big: split into tickets| issue
   intake -->|not worth building| rejected
   grill -->|gaps| spec
+  grill -.->|high risk, when on| acc("acceptance tests") -.->|tests from the spec| gate
   grill -->|a question only a person can answer| answers -->|answers| spec
   grill -->|hard to reverse or a design trigger| plan -->|approved| build
   gate -->|fails| build
@@ -51,7 +52,7 @@ flowchart TD
   classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
   classDef dropped fill:#fee2e2,stroke:#b91c1c,color:#450a0a
   classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
-  class intake,design,spec,grill,build,reviews,approve,learn agent
+  class intake,design,spec,grill,acc,build,reviews,approve,learn agent
   class gate,base code
   class answers,plan,merge human
   class sources,triage,issue,chat source
@@ -60,7 +61,7 @@ flowchart TD
   class brief,pack,atlas,notes,proof,records,lessons file
 ```
 
-Purple: where work comes from. Blue: an agent does the work. Grey: code decides, no agent. Amber hexagons: the job stops until a person replies. Green and red: the job ends merged or rejected. Dashed boxes: files the factory writes, never an agent: each agent reads its brief (the plan, its skills and the lessons for it), the context pack of what the spec names, the repo atlas and the research notes before it opens the code; the gate writes the evidence record each round; every decision publishes a job record. Design and the spec check run only when the job's plan needs them. A dotted arrow carries files or lessons, not a job.
+Purple: where work comes from. Blue: an agent does the work. Grey: code decides, no agent. Amber hexagons: the job stops until a person replies. Green and red: the job ends merged or rejected. Dashed boxes: files the factory writes, never an agent: each agent reads its brief (the plan, its skills and the lessons for it), the context pack of what the spec names, the repo atlas and the research notes before it opens the code; the gate writes the evidence record each round; every decision publishes a job record. Design and the spec check run only when the job's plan needs them. The dashed acceptance tests step runs only when `acceptance` is on for the job's risk. A dotted arrow carries files or lessons, not a job.
 
 ## What it does
 
@@ -80,10 +81,12 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
 4. **Spec check.** A second agent grills the spec for gaps before any code is written: decisions it left open, criteria nobody could test, claims about the codebase that are not true. Gaps the code or the issue can settle go back to the spec writer. Questions only a person can answer stop the job and are put to you, each with a recommended answer. From the second round on, the spec check's brief lists each earlier question and gap that still counts, quoted under an id the factory makes (`Q1.2` is question 2 of round 1, `G1.3` gap 3), and the factory keeps the spec each round checked as `spec-<n>.md`. From the second round on, the brief also says which sections of the spec changed since the round before and which unchanged sections name something that changed, and the spec check raises new gaps only there; it reads the whole spec instead when much of it changed (`grill.fullReadAbove`), nothing changed, the design changed, a person gave feedback, or the factory cannot tell.
 
    When the gaps persist but the spec check marks no item as needing a person, the factory accepts its recommended answers itself (at most `maxAutoAnswers` times per job) instead of stopping, unless the round repeats the one before it (an earlier item the spec check marks `no` in its `## Earlier gaps` table, an unchanged spec, a spec changed only in wording, or the same Boundary-probe failure), which goes to a person as not converging. A docs job that changes a front-page file never gets the factory's own answers: its questions always go to a person.
-5. **Build.** An agent implements the spec test-first in its own git worktree, so several jobs run in parallel without touching each other or your checkout.
+5. **Acceptance tests (off by default).** For a feature, bug or refactor at or above `acceptance.minRisk`, a separate agent writes one test per acceptance criterion from the spec and the interface, before any code exists (#488). When the job adds or changes an interface, the design agent first writes it as stubs that compile and commits them, so the tests call real names and fail only on behaviour. The tests go in the job folder, not the branch, and the factory records each file's hash. The builder may read them as its target, but never commits or edits them.
+
+6. **Build.** An agent implements the spec test-first in its own git worktree, so several jobs run in parallel without touching each other or your checkout.
 
    When a job comes back to the spec writer or the builder for another round, the factory tells the orchestrator to continue the agent run that did the last round instead of starting a fresh one, when that run ended at most `resume.maxIdleMinutes` ago (so its prompt cache is likely still warm) and its context is no larger than `resume.maxContextTokens`. A continued run reads only what is new and re-reads each file before editing it. Anything else, or a harness that cannot continue a run, gets a fresh agent. `job.mjs status` shows the cost of each pass of the spec and build stages, and `job.mjs stats` pools them as `passCost`.
-6. **Gate.** No agent involved. A script runs your real checks (lint, types, tests, build) and scans the diff for committed credentials, suppressed lint rules, skipped or deleted tests, oversized files and runaway diffs, and flags a diff over its target size for the reviewers. With contracts on (the default), it also fails a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class the diff adds or changes without a contract. With `strictCompiler` on (the default), it fails TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift (or JavaScript under `checkJs`) the diff changes when the compiler's or type checker's safety settings are off or no check runs the checker. A failing build goes straight back to the builder and never reaches a reviewer. It also fails a build with a commit the job added that does not end in this job's `Factory-Job: <id>` and `Factory-Stage: <stage>` trailers.
+7. **Gate.** No agent involved. A script runs your real checks (lint, types, tests, build) and scans the diff for committed credentials, suppressed lint rules, skipped or deleted tests, oversized files and runaway diffs, and flags a diff over its target size for the reviewers. With contracts on (the default), it also fails a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class the diff adds or changes without a contract. With `strictCompiler` on (the default), it fails TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift (or JavaScript under `checkJs`) the diff changes when the compiler's or type checker's safety settings are off or no check runs the checker. A failing build goes straight back to the builder and never reaches a reviewer. It also fails a build with a commit the job added that does not end in this job's `Factory-Job: <id>` and `Factory-Stage: <stage>` trailers.
 
    A failed check shows its first 40 and last 80 lines in the gate file, with the number of lines left out between them, and its full output is saved to a log in the job folder that the gate file names.
 
@@ -93,6 +96,8 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
    Each gate round also writes `evidence-<round>.json` to the job folder: what proves each criterion, which quoted tests ran and how they ended, each check's per-test counts, and the regression verdict. The pull request's `### Evidence` section is built from it, not from anything the builder wrote, and ends by naming every criterion not proven by a test that ran and passed, so the human who ships it sees that first.
 
    For a bug job, the gate also runs the test files the branch added or changed on the base code, where they must fail, and on the branch, where they must pass, with the command the config names as `regression.cmd` ([Configuration](configuration.md)). For runners that take no list of files (`dotnet test`, Maven, Gradle, `go test`), the command runs the whole suite on both sides and the gate compares the tests one by one. A test that also passes on the old code fails the gate. When the gate can read each run's tests (`node --test` output, or the JUnit XML `regression.results` names), it names the tests that reproduce the bug, and warns when the old code failed only because a test never ran there, such as a test file that imports what the fix adds. Until a project sets the command, the gate file says the check did not run.
+
+   For a job with acceptance tests, the gate lays them over the worktree, runs them through `regression.cmd` (one run per file when it takes `{files}`), and takes them away again. A failing one is listed under `## Acceptance tests`: for the reviewers under `flag`, a gate failure under `block`. A test the build note disputes under `## Acceptance disputes` is left to the reviewers, and a file whose bytes no longer match the hash recorded when it was written is named as changed.
 
    When everything so far passed and `mutation.mode` is on for the job's risk, the gate checks that the tests would fail on wrong code (#487). It makes up to five mutants of the lines the build added: a comparison flipped (`===` to `!==`, `>=` to `>`), `&&` swapped with `||`, `true` with `false`. Comments, strings and test files are left alone. It runs the branch's test files on each mutant through `regression.cmd` and puts the file back byte for byte. A mutant no test catches is listed under `## Mutants`: for the reviewers under `flag`, a gate failure under `block`. The check costs test runs, not tokens, and is off by default.
 The gate, step by step. Grey steps decide pass or fail; green steps read which tests ran. When a step before the checks finds a problem, the checks are skipped so the builder hears about it at once.
@@ -110,7 +115,8 @@ flowchart TD
   checks --> pertest["read per-test results of each check"]
   pertest --> regression["bug job: regression test fails on the base, passes on the branch, judged by test"]
   regression --> criteria["criterion tests: each quoted test ran and passed"]
-  criteria --> mutants["mutation check, when on and all passed: each mutant must fail a test"]
+  criteria --> acceptance["acceptance tests, when the job has them: each test written from the spec must pass"]
+  acceptance --> mutants["mutation check, when on and all passed: each mutant must fail a test"]
   early -->|yes: checks are skipped| attribution
   mutants --> attribution["commit attribution trailers"]
   attribution --> write["write gate-N.md and evidence-N.json"]
@@ -122,12 +128,12 @@ flowchart TD
   classDef stop fill:#fee2e2,stroke:#b91c1c,color:#450a0a
   classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   class tree,scan,prmd,note,contracts,strict,checks,attribution,write code
-  class pertest,regression,criteria,mutants evidence
+  class pertest,regression,criteria,acceptance,mutants evidence
   class builder stop
   class reviews agent
 ```
 
-7. **Reviews.** Reviewers are chosen per job and run in parallel:
+8. **Reviews.** Reviewers are chosen per job and run in parallel:
 
    | Reviewer | Runs when | Looks for |
    |---|---|---|
@@ -146,11 +152,11 @@ flowchart TD
    From round 2 on, every reviewer still runs, but a reviewer that gave a verdict in an earlier round is told to read only the change since the commit it last reviewed: it checks its earlier findings were fixed, reads that change in full, and opens the whole diff wherever the change touches code it passed.
 
    A reviewer new to the job, and any case the factory cannot prove safe (a rewritten history, a merge in between, a git error, a job from before this rule), reads the whole diff. The gate file records each reviewer's range.
-8. **Approve.** When a rule already needs a human (auto-merge off, a spike, high risk, protected paths, a charter edit, changed files that cannot be listed, a gate that ran no checks or skipped one of main's, a host that will refuse the merge), the factory sends the job to a person without running the approver, and writes `decision.md` itself. Otherwise an agent recommends merge or escalate, and a random spot-check can still force a human review.
+9. **Approve.** When a rule already needs a human (auto-merge off, a spike, high risk, protected paths, a charter edit, changed files that cannot be listed, a gate that ran no checks or skipped one of main's, a host that will refuse the merge), the factory sends the job to a person without running the approver, and writes `decision.md` itself. Otherwise an agent recommends merge or escalate, and a random spot-check can still force a human review.
 
    Before any merge, the factory's or a human's, the base check runs: if the base branch moved since the gate, the factory merges it into the job's branch and runs the whole gate again. A clean, green result merges without another review, unless the re-run skipped one of main's checks that the approved gate ran, which goes to a human; a conflict or a failed check goes back to the builder.
-9. **Merge.** Once the base check passes, the pull request is merged, the worktree is removed, and the issue is closed with the full history in its comments. If the host's required checks are still running, the factory waits for them (up to `hostWaitMinutes`, default 30) and merges once they pass; a failed check, or checks still running after that, goes to a person.
-10. **Learn.** If anything went wrong on the way, the job waits to be learned from. Once `memory.retroBatch` jobs are waiting (10 by default), a retro agent works out the causes across them and records lessons. See [How it learns](learning.md).
+10. **Merge.** Once the base check passes, the pull request is merged, the worktree is removed, and the issue is closed with the full history in its comments. If the host's required checks are still running, the factory waits for them (up to `hostWaitMinutes`, default 30) and merges once they pass; a failed check, or checks still running after that, goes to a person.
+11. **Learn.** If anything went wrong on the way, the job waits to be learned from. Once `memory.retroBatch` jobs are waiting (10 by default), a retro agent works out the causes across them and records lessons. See [How it learns](learning.md).
 
 `/factory collect` turns production errors, inbox notes and the other configured sources (commands, a ratchet list, the gardener) into new issues, which closes the loop.
 

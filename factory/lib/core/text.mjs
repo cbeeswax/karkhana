@@ -234,6 +234,7 @@ export function renderBrief(job, lessons, cfg = DEFAULT_CONFIG, charter = [], ro
     const forcedBy = Array.isArray(plan.designTriggers) ? designTriggerText(plan.designTriggers) : '';
     lines.push(`- **Kind of job:** ${job.type}`, `- **Risk:** ${job.risk} | **Cost of reversing the design:** ${job.pain} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'}`, `- **Pipeline:** ${plan.stages.join(' → ')}`);
     if (forcedBy) lines.push(`- **Design forced by:** ${forcedBy}`);
+    if (plan.acceptance === true) lines.push('- **Acceptance tests:** on. The design writes the new or changed interface as stubs and commits them; the acceptance agent writes one test per criterion into `acceptance/` in the job folder, from the spec and the interface; the builder fills in the stubs without changing them, and the gate runs those tests.');
     lines.push('', '## How to approach this kind of job', '', plan.approach, '');
     const skills = Object.entries(plan.skills).filter(([agent, list]) => !role || (agent === role && list.length));
     if (skills.length) lines.push('## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', ...skills.map(([agent, list]) => `- **${agent}:** ${list.map((s) => `\`${s}\``).join(', ')}`), '');

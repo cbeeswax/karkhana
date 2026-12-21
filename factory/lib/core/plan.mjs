@@ -22,6 +22,7 @@ import {
 } from './routing.mjs';
 import { own } from './spend.mjs';
 import { decideRecurrence } from './recurrence.mjs';
+import { acceptanceWanted } from './acceptance.mjs';
 import { at } from './context.mjs';
 import {
   classificationProblems,
@@ -122,6 +123,7 @@ export function designTriggerText(triggers) {
  * whose recurrence is escalated (decideRecurrence) has the design stage and a plan review whatever the rest says, even
  * under planReview 'never' and in the fast lane; a fast-lane job still has no spec check (unless the front-page rule
  * adds one) and keeps its one reviewer. `skip` names reviewers to leave out of route's list (decideYieldSkips, #485).
+ * `acceptance` (acceptanceWanted, #488) adds the acceptance tests stage between the accepted spec and the build.
  */
 export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null, skip = [] }, cfg = DEFAULT_CONFIG) {
   const pb = cfg.playbooks[type] || cfg.playbooks.feature;
@@ -133,8 +135,9 @@ export function planJob({ type, risk, pain, surfaces = [], files = [], text = ''
   const specCheck = Boolean(cfg.specReview) && (frontPage.length > 0 || (!lane && pb.specCheck !== false));
   const reviewers = route({ type, risk, pain, surfaces }, cfg).filter((r) => !skip.includes(r.name));
   const planReview = escalated || needsPlanReview({ risk, pain }, cfg) || (fired && cfg.planReview !== 'never');
-  const stages = ['intake', ...(design ? ['design'] : []), 'spec', ...(specCheck ? ['spec check'] : []), ...(planReview ? ['human plan review'] : []), 'build', 'gate', `review (${reviewers.map((r) => r.name).join(', ')})`, 'approve'];
-  return { design, specCheck, lane, planReview, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, designTriggers, frontPage };
+  const acceptance = acceptanceWanted({ type, risk }, cfg);
+  const stages = ['intake', ...(design ? ['design'] : []), 'spec', ...(specCheck ? ['spec check'] : []), ...(planReview ? ['human plan review'] : []), ...(acceptance ? ['acceptance tests'] : []), 'build', 'gate', `review (${reviewers.map((r) => r.name).join(', ')})`, 'approve'];
+  return { design, specCheck, lane, planReview, acceptance, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, designTriggers, frontPage };
 }
 
 /**
@@ -143,6 +146,7 @@ export function planJob({ type, risk, pain, surfaces = [], files = [], text = ''
  * `files` are the job's expected files (jobFiles); plan.frontPage is stored, after stages, only when planJob's frontPage is non-empty.
  * `text` is the issue's title and body; plan.designTriggers is stored, after frontPage, only when planJob's designTriggers is non-empty.
  * With a history ({ self, jobs, at }), a bug's recurrence (decideRecurrence) is stored after plan and can force the design stage and the plan review.
+ * plan.acceptance is stored, after designTriggers, only when the job gets the acceptance tests stage (#488).
  * With a history, reviewers that caught almost nothing on this project are left out (decideYieldSkips, #485), and
  * `reviewerYield: { skipped, audited }` is stored last when either is non-empty.
  */
@@ -158,12 +162,12 @@ export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], t
   const yieldDecision = isPlain(history) ? decideYieldSkips({ id: isPlain(history.self) ? history.self.id : null, risk, reviewers: routed.reviewers }, history.jobs, cfg) : { skipped: [], audited: [] };
   const skip = yieldDecision.skipped.map((s) => s.name);
   const plan = skip.length ? planJob({ type, risk, pain, surfaces, files, text, recurrence, skip }, cfg) : routed;
-  const { design, specCheck, autoMerge, approach, skills, stages, frontPage, designTriggers } = plan;
+  const { design, specCheck, autoMerge, approach, skills, stages, frontPage, designTriggers, acceptance } = plan;
   return {
     stage: design ? 'design' : 'spec',
     fields: {
       type, risk, pain, surfaces: [...surfaces], reviewers: plan.reviewers, planReview: plan.planReview,
-      plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}), ...(designTriggers.length ? { designTriggers } : {}) },
+      plan: { design, specCheck, autoMerge, approach, skills, stages, ...(frontPage.length ? { frontPage } : {}), ...(designTriggers.length ? { designTriggers } : {}), ...(acceptance ? { acceptance: true } : {}) },
       ...(recurrence ? { recurrence } : {}),
       ...(yieldDecision.skipped.length || yieldDecision.audited.length ? { reviewerYield: yieldDecision } : {}),
     },

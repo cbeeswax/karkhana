@@ -176,7 +176,7 @@ test('docs: docs/how-it-works.md opens with the detailed flowchart, short labels
   const firstSection = fileLines.findIndex((l) => l.startsWith('## '));
   assert.ok(title >= 0 && title < open && open < firstSection, 'the flowchart sits under the title and before the first ## heading');
   const { nodes } = flowchartLabels(bodies[0]);
-  assert.equal(nodes.size, 26);
+  assert.equal(nodes.size, 27);
   for (const [id, label] of nodes) {
     assert.notEqual(label, null, id);
     assert.ok(label.length <= 16, `${id}: "${label}" is over 16 characters`);

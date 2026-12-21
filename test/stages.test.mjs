@@ -20,7 +20,7 @@ test('runnerChoice reads runner.stages and drops each invalid entry with one pro
   const bad = choice({ stages: { deploy: {}, review: 'codex', build: { adapter: 'cursor' }, spec: { model: 'two words' }, grill: { cli: 'x' }, intake: { command: '' }, design: { adapter: 'gemini' } }, reviewerFamily: 'same' });
   assert.deepEqual(bad.runner.stages, { design: { adapter: 'gemini' } });
   assert.deepEqual(bad.problems, [
-    'runner.stages.deploy is not a stage; use one of: intake, decompose, design, spec, grill, build, review, approve.',
+    'runner.stages.deploy is not a stage; use one of: intake, decompose, design, spec, grill, acceptance, build, review, approve.',
     'runner.stages.review must be an object with adapter, command or model (it is "codex").',
     'runner.stages.build.adapter must be one of: claude-code, codex, copilot, gemini, grok, kiro (it is "cursor").',
     'runner.stages.spec.model must be a model name (it is "two words").',

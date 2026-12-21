@@ -42,6 +42,7 @@ const AGENT_STAGES = {
   design: ['factory-design', 'design', 'design-done'],
   spec: ['factory-spec', 'spec', 'spec-done'],
   grill: ['factory-grill', 'grill', 'grill'],
+  acceptance: ['factory-acceptance', 'spec', 'acceptance-done'],
   build: ['factory-builder', 'builder', 'gate'],
   approve: ['factory-approver', 'approver', 'approve'],
 };
@@ -227,6 +228,7 @@ export const RESULT_SHAPES = Object.freeze({
   design: { status: 'designed' },
   spec: { status: 'spec-written' },
   grill: { fields: { result: ['clear', 'revise', 'ask'], summary: 'text' }, required: ['result', 'summary'] },
+  acceptance: { status: 'tests-written' },
   build: { status: 'built' },
   review: { fields: { verdict: ['pass', 'fail'], summary: 'text' }, required: ['verdict', 'summary'] },
   approve: { fields: { decision: ['merge', 'escalate'], reason: 'text' }, required: ['decision', 'reason'] },
@@ -282,7 +284,7 @@ export function followUpArgs(task, parsed, roots) {
 // ---------------------------------------------------------------- what the runner may run, and how it retries
 
 /** The job.mjs subcommands the headless orchestrator may run. Never a human's: approve-human, feedback, reject, answer. */
-export const RUNNER_COMMANDS = Object.freeze(['queue', 'next', 'create', 'usage', 'block', 'intake', 'split', 'design-done', 'spec-done', 'grill', 'gate', 'verdict', 'approve', 'merge']);
+export const RUNNER_COMMANDS = Object.freeze(['queue', 'next', 'create', 'usage', 'block', 'intake', 'split', 'design-done', 'spec-done', 'grill', 'acceptance-done', 'gate', 'verdict', 'approve', 'merge']);
 
 /** May the runner spawn job.mjs with `argv`: an array of strings, none with a NUL, whose first is in RUNNER_COMMANDS. */
 export function allowedRunnerCommand(argv) {

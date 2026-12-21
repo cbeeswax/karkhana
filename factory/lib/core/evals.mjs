@@ -354,7 +354,7 @@ export const MODEL_SLOTS = Object.freeze({
   intake: Object.freeze(['factory-intake']),
   decompose: Object.freeze(['factory-decompose']),
   design: Object.freeze(['factory-design']),
-  spec: Object.freeze(['factory-spec']),
+  spec: Object.freeze(['factory-spec', 'factory-acceptance']),
   grill: Object.freeze(['factory-grill']),
   builder: Object.freeze(['factory-builder']),
   approver: Object.freeze(['factory-approver', 'factory-retro']),

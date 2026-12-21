@@ -7,7 +7,7 @@ import { contextPack } from './context.mjs';
 
 // Pure logic for the factory: no I/O, no git, no GitHub. Everything here is unit tested.
 
-export const STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'gate', 'review', 'approve', 'needs-human', 'merged', 'rejected', 'split'];
+export const STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'build', 'gate', 'review', 'approve', 'needs-human', 'merged', 'rejected', 'split'];
 export const TERMINAL = ['merged', 'rejected', 'split'];
 export const RISKS = ['low', 'medium', 'high'];
 export const SURFACES = ['ui', 'api', 'data', 'pii', 'auth', 'infra', 'deps', 'perf', 'docs', 'logic'];
@@ -35,6 +35,10 @@ export const DEFAULT_CONFIG = {
   // branch's test files through regression.cmd (which must take {files}). A mutant no test catches is listed in the gate
   // file: for the reviewers under 'flag', a gate failure under 'block'. 'off' runs nothing.
   mutation: { mode: 'off', minRisk: 'medium', max: 5 },
+  // Acceptance tests (#488): for a feature, bug or refactor job at or above minRisk, the factory-acceptance agent writes one
+  // test per acceptance criterion from the spec and the interface, before the build, into the job folder. The gate runs
+  // them through regression.cmd: a failing one is for the reviewers under 'flag', a gate failure under 'block'.
+  acceptance: { mode: 'off', minRisk: 'high' },
   planReview: 'high-pain',
   specReview: true,
   maxSpecRounds: 2,
@@ -543,7 +547,7 @@ export function contractsConfigProblems(cfg) {
 /** The CLI adapters the headless orchestrator can start agents with (runner.adapter; factory/lib/adapters.mjs). */
 export const ADAPTER_NAMES = ['claude-code', 'codex', 'copilot', 'gemini', 'grok', 'kiro'];
 const PERMISSION_MODES = ['auto', 'acceptEdits', 'dontAsk'];
-const TIMEOUT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'review', 'approve'];
+const TIMEOUT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'build', 'review', 'approve'];
 const CONTROL = new RegExp(LINE_BREAKERS.source);
 
 /**

@@ -12139,3 +12139,95 @@ test('shWithin: passes the exit code on, and past its time limit ends the comman
     assert.equal(alive(pid), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------- acceptance tests (#488)
+
+const AT_TEST = ['test/ok.acceptance.test.js', `${MU_HEAD}test('AC1: zero is not positive', () => assert.equal(ok(0, 1), false));\n`];
+const AT_WRONG = ['lib/ok.js', 'module.exports = (a, b) => a >= 0 && b > 0;\n'];
+const atConfig = (mode) => ({ regression: { cmd: 'node --test {files}' }, acceptance: { mode, minRisk: 'low' } });
+const atWrite = (r, id, [path, text]) => {
+  const file = join(r.root, 'factory', 'jobs', id, 'acceptance', ...path.split('/'));
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+// A refactor job planned with the acceptance stage, taken through it with AT_TEST, then built with `code` and MU_WEAK.
+function acceptanceJob(r, code) {
+  const id = toBuild(r, 'Tighten ok', undefined, 'refactor');
+  specDone(r, id);
+  assert.equal(r.state(id).stage, 'acceptance');
+  atWrite(r, id, AT_TEST);
+  assert.equal(r.job('acceptance-done', id).code, 0);
+  const wt = r.state(id).worktree;
+  writeAt(wt, code[0], code[1]);
+  writeAt(wt, MU_WEAK[0], MU_WEAK[1]);
+  r.commit(id, MU_WEAK[0], MU_WEAK[1]);
+  return id;
+}
+
+test('acceptance tests: the stage runs after the accepted spec, acceptance-done checks and hashes the files, then the build starts (#488)', () => {
+  const r = makeRepo(atConfig('flag'));
+  try {
+    const id = toBuild(r, 'Tighten ok', undefined, 'refactor');
+    assert.equal(r.state(id).plan.acceptance, true);
+    assert.ok(r.state(id).plan.stages.includes('acceptance tests'));
+    assert.ok(jobText(r, id, 'brief-builder.md').includes('- **Acceptance tests:** on.'));
+    const out = specDone(r, id).out;
+    assert.equal(r.state(id).stage, 'acceptance');
+    assert.match(out, /NEXT: delegate to agent "factory-acceptance"/, out);
+    assert.match(out, /then: .* acceptance-done /, out);
+    // Nothing written, a file that is not a test, and a path the worktree already has are refused.
+    const empty = r.job('acceptance-done', id);
+    assert.equal(empty.code, 1);
+    assert.match(empty.out, /holds no test file/);
+    atWrite(r, id, ['src/notes.txt', 'x\n']);
+    assert.match(r.job('acceptance-done', id).out, /`src\/notes.txt` is not a test file/);
+    rmSync(join(r.root, 'factory', 'jobs', id, 'acceptance', 'src'), { recursive: true });
+    writeAt(r.state(id).worktree, AT_TEST[0], 'already here\n');
+    atWrite(r, id, AT_TEST);
+    assert.match(r.job('acceptance-done', id).out, /already exists in the worktree/);
+    rmSync(join(r.state(id).worktree, ...AT_TEST[0].split('/')));
+    const done = r.job('acceptance-done', id);
+    assert.equal(done.code, 0, done.out);
+    assert.match(done.out, /Acceptance tests written: test\/ok\.acceptance\.test\.js\./);
+    const { stage, acceptance } = r.state(id);
+    assert.equal(stage, 'build');
+    assert.deepEqual(acceptance.files, [AT_TEST[0]]);
+    assert.match(acceptance.hashes[AT_TEST[0]], /^[0-9a-f]{64}$/);
+  } finally { r.cleanup(); }
+});
+
+test('acceptance tests: the gate runs them over the build and takes them away; flag lists a failure, block fails the gate, a dispute or a change is named (#488)', () => {
+  const r = makeRepo(atConfig('flag'));
+  try {
+    const id = acceptanceJob(r, AT_WRONG);
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('## Acceptance tests\n\n`test/ok.acceptance.test.js` fails: the build does not do what the spec\'s criteria say'), gate);
+    assert.ok(gate.includes('| `test/ok.acceptance.test.js` | fail |'), gate);
+    assert.deepEqual(r.state(id).lastGate.acceptance, { rule: 'run', mode: 'flag', runs: 1, failed: 1, disputed: 0, changed: 0 });
+    const wt = r.state(id).worktree;
+    assert.equal(existsSync(join(wt, 'test', 'ok.acceptance.test.js')), false);
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: wt, encoding: 'utf8' }), '');
+  } finally { r.cleanup(); }
+  const b = makeRepo(atConfig('block'));
+  try {
+    const wrong = acceptanceJob(b, AT_WRONG);
+    assert.match(b.job('gate', wrong).out, /Gate FAILED/);
+    assert.ok(jobText(b, wrong, 'gate-1.md').includes('- Acceptance tests: 1 file written from the spec fails on this build (listed under "Acceptance tests").'));
+    assert.equal(b.state(wrong).stage, 'build');
+    // The builder disputes the test: the gate passes and the reviewers judge it.
+    const note = join(b.root, 'factory', 'jobs', wrong, 'build-1.md');
+    writeFileSync(note, `${readFileSync(note, 'utf8')}\n## Acceptance disputes\n- \`${AT_TEST[0]}\`: AC1 allows zero.\n`);
+    assert.match(b.job('gate', wrong).out, /Gate PASSED/);
+    assert.ok(jobText(b, wrong, 'gate-1.md').includes('| `test/ok.acceptance.test.js` | fail, disputed in the build note |'));
+    const right = acceptanceJob(b, MU_CODE);
+    assert.match(b.job('gate', right).out, /Gate PASSED/);
+    assert.ok(jobText(b, right, 'gate-1.md').includes('## Acceptance tests\n\nThe acceptance tests pass.'));
+    // Weakening the job folder's copy after it was accepted fails the gate, even though the weakened test passes.
+    const weakened = acceptanceJob(b, AT_WRONG);
+    atWrite(b, weakened, [AT_TEST[0], `${MU_HEAD}test('AC1: zero is not positive', () => assert.ok(true));\n`]);
+    assert.match(b.job('gate', weakened).out, /Gate FAILED/);
+    assert.ok(jobText(b, weakened, 'gate-1.md').includes('- Acceptance tests: 1 changed after it was accepted (listed under "Acceptance tests").'));
+  } finally { b.cleanup(); }
+});

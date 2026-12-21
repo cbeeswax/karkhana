@@ -12,7 +12,7 @@ import { priceRecord } from './spend.mjs';
 const RISKS = ['low', 'medium', 'high'];
 const RATE_KINDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h'];
 // The stages whose next step is an agent run. gate is code; needs-human and the terminal stages run nothing.
-const AGENT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'review', 'approve'];
+const AGENT_STAGES = ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'build', 'review', 'approve'];
 
 const UNITS = ['tokens', 'usd'];
 const isCap = (v) => v === null || (typeof v === 'number' && Number.isFinite(v) && v > 0);

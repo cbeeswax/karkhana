@@ -3,7 +3,7 @@
 // Agents never edit job state. They do their work, then the orchestrator calls a command here,
 // and this script decides what stage the job is in and what happens next.
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -32,6 +32,10 @@ import {
   TRANSCRIPT_ID,
   TYPES,
   WORK_REF,
+  acceptanceConfigProblems,
+  acceptanceDisputes,
+  acceptanceFileProblems,
+  acceptancePlan,
   acceptedPlan,
   addLesson,
   addNote,
@@ -90,6 +94,7 @@ import {
   customReviewerPath,
   customReviewerProblems,
   customReviewers,
+  decideAcceptance,
   decideApproval,
   decideApprover,
   decideAttribution,
@@ -382,7 +387,7 @@ function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg
 function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
-const hostProblems = [...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
+const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
 // A custom reviewer with no rules file would run with nothing to judge by (#483).
 for (const [name] of customReviewers(cfg)) if (!existsSync(join(ROOT, customReviewerPath(name)))) hostProblems.push(`routing.custom names the reviewer "${name}", but ${customReviewerPath(name)} is missing: write its rules there, or remove it from routing.custom.`);
 if (hostProblems.length) fail(hostProblems.join(' '));
@@ -841,6 +846,62 @@ function mutationCheck(job, { diff, nameStatus }) {
     }
   });
   return decideMutants({ plan, baseline: 0, results });
+}
+
+/**
+ * The acceptance check of a gate that reached its checks (#488), for a job whose plan has acceptance tests and whose
+ * tests were accepted: acceptancePlan, then each file's bytes read from the job folder and compared with the hash
+ * `acceptance-done` recorded, laid over the worktree, run, and taken away again (in a finally, so a crash cannot leave
+ * one behind). A path that is not inside the worktree, or is there as something other than a regular file it can put
+ * back, is not laid over and its run counts as not run. A failing run's output goes to `<stem>-acceptance-<n>.log`.
+ * Returns decideAcceptance's result plus `logs`, the gate file sections showing failing output.
+ */
+function acceptanceCheck(job, { noteText, stem }) {
+  const off = { ...decideAcceptance(null), logs: [] };
+  if (job.plan?.acceptance !== true || !Array.isArray(job.acceptance?.files)) return off;
+  const plan = acceptancePlan(job.acceptance.files, cfg);
+  if (plan.rule !== 'run') return { ...decideAcceptance({ plan }), logs: [] };
+  const wt = resolve(job.worktree);
+  const states = {};
+  const bytes = {};
+  for (const f of job.acceptance.files) {
+    try {
+      const b = readFileSync(join(jobDir(job.id), ACCEPTANCE_DIR, f));
+      bytes[f] = b;
+      states[f] = sha256(b) === job.acceptance.hashes?.[f] ? 'ok' : 'changed';
+    } catch { states[f] = 'missing'; }
+  }
+  const logs = [];
+  const results = plan.runs.map((run, i) => {
+    const laid = [];
+    try {
+      for (const f of run.files) {
+        const path = resolve(wt, f);
+        if (!path.startsWith(wt + sep) || !bytes[f]) return { error: 'not laid over' };
+        let original = null;
+        try {
+          const st = lstatSync(path);
+          if (!st.isFile()) return { error: 'not laid over' };
+          original = readFileSync(path);
+        } catch (e) { if (e.code !== 'ENOENT') return { error: 'not laid over' }; }
+        mkdirSync(dirname(path), { recursive: true });
+        laid.push({ path, original });
+        writeFileSync(path, bytes[f]);
+      }
+      const r = sh(run.cmd, wt);
+      if (r.code !== 0) {
+        const name = `${stem}-acceptance-${i + 1}.log`;
+        try { writeJobFile(job, name, String(r.out ?? '')); logs.push(renderCheckOutput({ cmd: run.cmd, out: String(r.out ?? '') }, join(jobDir(job.id), name))); }
+        catch { /* the verdict still stands without its log */ }
+      }
+      return { code: r.code };
+    } finally {
+      for (const { path, original } of laid.reverse()) {
+        try { if (original === null) unlinkSync(path); else writeFileSync(path, original); } catch { /* the uncommitted check of the next gate shows it */ }
+      }
+    }
+  });
+  return { ...decideAcceptance({ plan, results, disputed: acceptanceDisputes(noteText), files: states }), logs };
 }
 
 function blockJob(job, reason, waitingFor = null) {
@@ -1975,9 +2036,59 @@ function specAccepted(job, headline, sizeLine) {
     blockJob(job, planReviewReason(job), 'plan');
     return report(job, `${headline} Waiting for a human to approve the plan.${size}`);
   }
-  transition(job, 'build');
+  toBuild(job);
   report(job, headline + size);
 }
+
+/** The step after an accepted, approved spec: the acceptance tests stage when the plan has it (#488), else the build. */
+function toBuild(job, note) {
+  transition(job, job.plan?.acceptance === true ? 'acceptance' : 'build', note);
+}
+
+const ACCEPTANCE_DIR = 'acceptance';
+
+/**
+ * The files under `<job dir>/acceptance/`, as `{ files, problems }`: each regular file's path relative to it with
+ * forward slashes, sorted; anything else there (a link, a socket) is a problem. A folder that is missing gives none.
+ */
+function acceptanceFolder(job) {
+  const root = join(jobDir(job.id), ACCEPTANCE_DIR);
+  const files = [];
+  const problems = [];
+  const walk = (dir, rel) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const path = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(join(dir, e.name), path);
+      else if (e.isFile()) files.push(path);
+      else problems.push(`\`${path}\` is not a regular file: write plain files only.`);
+    }
+  };
+  walk(root, '');
+  return { files: files.sort(), problems };
+}
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// The acceptance agent wrote its tests (#488): checks them and records each one's hash, which the gate compares
+// before it runs them, then moves the job on to the build.
+commands['acceptance-done'] = ({ _ }) => {
+  const job = loadJob(_[0]);
+  requireStage(job, 'acceptance');
+  const { files, problems } = acceptanceFolder(job);
+  const taken = job.worktree ? files.filter((f) => existsSync(join(job.worktree, f))) : [];
+  const all = [
+    ...problems,
+    ...acceptanceFileProblems(files, cfg),
+    ...taken.map((f) => `\`${f}\` already exists in the worktree: an acceptance test goes in a new file, so the gate never replaces one of the project's own.`),
+  ];
+  if (all.length) fail(`The acceptance tests in ${join(jobDir(job.id), ACCEPTANCE_DIR)} cannot be accepted:\n${all.map((p) => `- ${p}`).join('\n')}`);
+  const hashes = Object.fromEntries(files.map((f) => [f, sha256(readFileSync(join(jobDir(job.id), ACCEPTANCE_DIR, f)))]));
+  job.acceptance = { specRound: job.specRound, files, hashes };
+  transition(job, 'build', `${files.length} acceptance test file${files.length === 1 ? '' : 's'} written`);
+  report(job, `Acceptance tests written: ${files.join(', ')}.`);
+};
 
 commands.grill = ({ _, flags }) => {
   const job = loadJob(_[0]);
@@ -2306,6 +2417,11 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     problems.push(`The job's own rules (factory/factory.config.json on the branch) fail${sets.failed.includes('main') ? ' too' : " where main's pass"}: ${why.filter(Boolean).join('; ')}.`);
   }
 
+  // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
+  const acceptance = ranChecks ? acceptanceCheck(job, { noteText, stem: file.replace(/\.md$/, '') }) : null;
+  if (acceptance?.section) sections.push(acceptance.section, ...acceptance.logs);
+  if (acceptance && !acceptance.pass) problems.push(acceptance.reason);
+
   // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
   const mutation = ranChecks && !problems.length ? mutationCheck(job, { diff, nameStatus }) : null;
   if (mutation?.section) sections.push(mutation.section);
@@ -2336,6 +2452,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   if (mutation?.record) record.mutation = mutation.record;
+  if (acceptance?.record) record.acceptance = acceptance.record;
   if (criteria?.rows.length) record.criterionTests = { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) };
   // The round's evidence record: what proves each criterion, which tests ran, and the regression verdict, from the
   // gate's own facts. The pull request's Evidence section is built from it, never from what the builder wrote.
@@ -3343,7 +3460,7 @@ commands['approve-human'] = ({ _ }) => {
     job.planApproved = true;
     job.blockedReason = null;
     job.waitingFor = null;
-    transition(job, 'build', 'plan approved by human');
+    toBuild(job, 'plan approved by human');
     comment(job, 'plan approved by a human. Building.');
     return report(job, 'Plan approved.');
   }
@@ -3376,7 +3493,7 @@ commands.feedback = ({ _, flags }) => {
   if (job.waitingFor === 'budget') job.budgetGrants = [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, cfg)];
   const prev = job.prevStage;
   const to = flags.to || (prev === 'approve' || prev === 'review' || prev === 'gate' ? 'build' : prev === 'grill' ? 'spec' : prev);
-  if (!['intake', 'design', 'spec', 'build'].includes(to)) fail(`Cannot resume into "${to}". Use --to intake, design, spec or build.`);
+  if (!['intake', 'design', 'spec', 'acceptance', 'build'].includes(to)) fail(`Cannot resume into "${to}". Use --to intake, design, spec, acceptance or build.`);
   // Back to intake, the job is planned again: its next accept makes a new lesson set (this also repairs a broken one).
   if (to === 'intake') job.lessonSet = null;
   if (to === 'build' && (prev === 'approve' || prev === 'review')) job.round += 1;
@@ -4338,6 +4455,7 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   design-done <job>                       Design is written
   spec-done <job>                         Spec is written; it goes to the spec check
   grill <job> --result <clear|revise|ask> Record the spec check (may stop for answers or plan review)
+  acceptance-done <job>                   Acceptance tests are written; the build starts
   gate <job>                              Run the deterministic checks on the build
   verdict <job> <reviewer> <pass|fail>    Record one reviewer's verdict
   approve <job> --decision <merge|escalate> --reason

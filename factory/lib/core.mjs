@@ -209,6 +209,17 @@ export {
   withTrailers,
 } from './core/gate.mjs';
 export {
+  ACCEPTANCE_MAX_FILES,
+  ACCEPTANCE_MODES,
+  ACCEPTANCE_TYPES,
+  acceptanceConfigProblems,
+  acceptanceDisputes,
+  acceptanceFileProblems,
+  acceptancePlan,
+  acceptanceWanted,
+  decideAcceptance,
+} from './core/acceptance.mjs';
+export {
   MUTATION_MAX,
   MUTATION_MODES,
   decideMutants,
