@@ -62,6 +62,7 @@
     "unprobed-rule": { "detected": 8 },
     "unproven-claim": { "detected": 6 },
     "unrecorded-gap": { "detected": 4 },
+    "unrun-tool-claim": { "detected": 4 },
     "untested-change": { "detected": 5 },
     "untraced-criterion": { "detected": 3 }
   }

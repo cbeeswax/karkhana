@@ -372,6 +372,7 @@ export {
   missingSpecPins,
   missingTestImpact,
   missingTestPlan,
+  missingToolProbes,
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,
@@ -382,6 +383,7 @@ export {
   specSizeLimits,
   specTestPaths,
   testImpactFiles,
+  toolProbeNames,
   touchedSections,
   unbackedRunClaims,
 } from './core/spec-checks.mjs';

@@ -2206,3 +2206,53 @@ export function specSize(spec, cfg) {
     : [];
   return { bytes, budget, ceiling, over: bytes > budget, sections: ranked, problems };
 }
+
+// ---------------------------------------------------------------- claims about another tool (lesson L68)
+
+const TOOL_CLAIM_SECTIONS = ['acceptance criteria', 'decisions that are hard to reverse', 'assumptions'];
+const TOOL_PROBES = 'tool probes';
+// The verbs of a claim about what a tool does with an input. Not after a hyphen, so `git rev-parse` is no claim.
+const TOOL_VERB = '(?<![-\\w])(?:accepts?|rejects?|parses?|renders?|treats?)(?![-\\w])';
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The tool names of cfg.probes.tools, lower-cased and each once; the default list when the setting is missing. */
+export function toolProbeNames(cfg = DEFAULT_CONFIG) {
+  try {
+    const raw = isPlain(cfg?.probes) && Object.hasOwn(cfg.probes, 'tools') ? cfg.probes.tools : DEFAULT_CONFIG.probes.tools;
+    return [...new Set(stringList(raw).map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What stops a spec for lesson L68: a criterion, a "## Decisions that are hard to reverse" row or an Assumption that
+ * claims how another tool treats an input ("mermaid accepts ...", "GitHub renders ...": a name from probes.tools, then
+ * accepts, rejects, parses, renders or treats within the same sentence, outside code spans) needs a row in a
+ * "## Tool probes" table that names the tool and holds the command that was run in a code span, and its output in a
+ * second code span or the words "no answer" (the tool could not be run, so the spec check asks a person). One problem
+ * per tool, rule `tool-claim-unrun`. Requires: nothing. Ensures: never throws; `[]` problems for a spec without claims.
+ */
+export function missingToolProbes(spec, cfg = DEFAULT_CONFIG) {
+  try {
+    if (typeof spec !== 'string') return { problems: [] };
+    const tools = toolProbeNames(cfg);
+    if (!tools.length) return { problems: [] };
+    const lines = fenced(spec, true);
+    const claimText = TOOL_CLAIM_SECTIONS.flatMap((s) => sectionUnits(lines, s)).map((u) => u.text.replace(/`[^`\n]*`/g, ' ')).join('\n');
+    const rows = sectionUnits(lines, TOOL_PROBES).filter((u) => u.text.trimStart().startsWith('|') && !isSeparator(u.text));
+    const probed = (tool) => rows.slice(1).some((r) => {
+      const spans = r.text.match(/`[^`\n]+`/g) ?? [];
+      return r.text.toLowerCase().includes(tool) && spans.length >= 1 && (spans.length >= 2 || /\bno answer\b/i.test(r.text));
+    });
+    const problems = [];
+    for (const tool of tools) {
+      const claim = new RegExp(`(?<![\\w-])${escapeRe(tool)}(?![\\w-])[^.\\n|]{0,50}?${TOOL_VERB}`, 'i').exec(claimText);
+      if (!claim || probed(tool)) continue;
+      problems.push(probe('tool-claim-unrun', `Lesson L68: the spec claims how ${tool} treats an input ("${claim[0].replace(/\s+/g, ' ').trim().slice(0, 70)}") without running it. Run the real tool on each input the claim covers and add a row to a "## Tool probes" table (| Tool | Command | Output |) naming ${tool}, with the command in a code span and its output in another; if it cannot be run, write "no answer" in the Output cell so the spec check asks a person.`));
+    }
+    return { problems };
+  } catch {
+    return { problems: [] };
+  }
+}

@@ -28,32 +28,6 @@ Add a reader in `factory/lib/core.mjs`, called by `spec-done` beside `missingIoT
 Filed automatically by the software factory from its lessons.
 Factory-Source: lesson:L30:20261205220016620
 
-### Turn lesson L68 into a check (spec-done): Before a rule claims another tool accepts or rejects an inpu...
-
-Ticket: #449
-
-A lesson in the factory's memory has gone wrong 5 times, at or over `memory.promoteAfter` (3). Advice is not working: it needs a check.
-
-**The lesson** (L68, for design, spec, grill)
-
-```
-Before a rule claims another tool accepts or rejects an input (mermaid, YAML, a CLI), run the real tool, not a reading of its grammar: for mermaid, put the probes as mermaid fences in a file, run node test/tools/mermaid-oracle.mjs --file on it, cite its output (exit 2 is no answer). If you cannot, put each probe in one grill question for a human. Job 184 misread ~~~ and edge text: 4 human rounds.
-```
-
-**Seen in jobs:** `184-check-mermaid-diagrams-and-relative-link`, `103-e1-1-publish-each-job-s-record-where-the`, `390-test-suite-slowed-from-2-5-to-18-25-minu`, `390-test-suite-slowed-from-2-5-to-18-25-minu-r2`, `446-function-contracts-builder-writes-requir`
-
-**Drafted check (spec-done)**
-
-```
-spec-done refuses a spec that states how an outside tool behaves (node and its test reporters, Worker env, eslint directives, git, mermaid, a CLI) in an Assumption, criterion or Decisions row without a matching row in a '## Tool probes' table giving the exact command run and its quoted output. Add the rule tool-claim-unrun to missingSpecPins in factory/lib/core/spec-checks.mjs, keyed on the tool names in probes.tools, with factory-spec.md documenting the table.
-```
-
-**Done when** the check is on the default branch and someone has run `node factory/bin/job.mjs lesson landed L68 --check "<what and where>"`. Until then, every job whose brief carries this lesson answers it in the `## Lessons waiting for a check` table of its spec check. Closing this ticket without a check leaves the lesson waiting.
-
----
-Filed automatically by the software factory from its lessons.
-Factory-Source: lesson:L68:20261207214419359
-
 ## Checks that landed
 
 - [L3] missingBudgetBasis in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
@@ -69,6 +43,7 @@ Factory-Source: lesson:L68:20261207214419359
 - [L51] missingDocImpact in factory/lib/core.mjs, run by spec-done (landed 2026-12-11)
 - [L52] missingSpecPins (rule rival-unpinned) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L61] slop rule agent-text-refusal-examples (flag) in factory/factory.config.json slop.rules (landed 2026-12-14)
+- [L68] spec-done's Tool probes check (missingToolProbes in factory/lib/core/spec-checks.mjs, rule tool-claim-unrun, #449) (landed 2026-12-21)
 - [L69] missingBoundaryProbes in factory/lib/core.mjs, run by spec-done: it refused job 319's spec when its Plan named stringList, a helper of anchors (landed 2026-12-11)
 - [L70] missingSpecPins (rule red-probe-unlisted, with the base's core.mjs exports) in factory/lib/core/spec-checks.mjs, run by spec-done (landed 2026-12-14)
 - [L78] missingNullSafety in factory/lib/core.mjs, run by spec-done when probes.throwClaims is set (#239) (landed 2026-12-10)

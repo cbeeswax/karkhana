@@ -1452,13 +1452,13 @@
     "updatedAt": "2026-12-20T04:45:33.952Z",
     "seenAt": "2026-12-20T04:45:33.952Z",
     "promotion": {
-      "state": "waiting",
+      "state": "landed",
       "kind": "spec-done",
       "draft": "spec-done refuses a spec that states how an outside tool behaves (node and its test reporters, Worker env, eslint directives, git, mermaid, a CLI) in an Assumption, criterion or Decisions row without a matching row in a '## Tool probes' table giving the exact command run and its quoted output. Add the rule tool-claim-unrun to missingSpecPins in factory/lib/core/spec-checks.mjs, keyed on the tool names in probes.tools, with factory-spec.md documenting the table.",
       "issue": 449,
       "filedAt": "2026-12-20T04:45:55.282Z",
-      "check": null,
-      "landedAt": null,
+      "check": "spec-done's Tool probes check (missingToolProbes in factory/lib/core/spec-checks.mjs, rule tool-claim-unrun, #449)",
+      "landedAt": "2026-12-21T07:11:42.476Z",
       "since": "2026-12-20T04:45:31.589Z"
     }
   },

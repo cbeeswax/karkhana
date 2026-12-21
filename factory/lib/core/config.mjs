@@ -440,6 +440,9 @@ export const DEFAULT_CONFIG = {
     docAnchors: [],
     // The document whose "## Known gaps" section records the limits a spec accepts (lesson L119), relative to the repository root. Off by default (null): every installed project receives a copy of the factory's own factory/DESIGN.md, so a project opts in, as this repository's factory/factory.config.json does.
     knownGaps: null,
+    // Tools whose handling of an input a spec may claim (lesson L68): a criterion, Decisions row or Assumption saying one
+    // accepts, rejects, parses, renders or treats something needs a "## Tool probes" row with the command run and its output.
+    tools: ['mermaid', 'yaml', 'markdown', 'github', 'gitlab', 'git', 'eslint', 'prettier', 'tsc', 'node', 'npm'],
   },
   collect: { label: 'factory:triage', autoQueue: false, maxPerRun: 5, sources: [] },
   // The backlog planner (#385, plannerChoice): off by default. An idle queue offers a planning run; code picks one eligible issue.

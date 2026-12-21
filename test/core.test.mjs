@@ -279,6 +279,7 @@ import {
   missingSkills,
   missingSpecPins,
   missingTestImpact,
+  missingToolProbes,
   modelEvidenceReport,
   modelEvidenceRuns,
   mutantsOf,
@@ -435,6 +436,7 @@ import {
   teamRows,
   testImpactFiles,
   ticketAllowed,
+  toolProbeNames,
   touchedSections,
   unarchiveLesson,
   unbackedRunClaims,
@@ -8666,7 +8668,7 @@ test('Docs that change: missingDocImpact runs in linear time (AC8)', () => {
 
 test('Docs that change: probes.docAnchors is off by default, its own key, merged as arrays are (AC9)', () => {
   assert.deepEqual(DEFAULT_CONFIG.probes.docAnchors, []);
-  assert.deepEqual(Object.keys(DEFAULT_CONFIG.probes), ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors', 'knownGaps']);
+  assert.deepEqual(Object.keys(DEFAULT_CONFIG.probes), ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors', 'knownGaps', 'tools']);
   for (const key of ['anchors', 'testAnchors', 'throwClaims']) assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { probes: { [key]: [] } }).probes.docAnchors, [], key);
   const own = mergeConfig(DEFAULT_CONFIG, { probes: { docAnchors: ['x'] } }).probes;
   assert.deepEqual([own.anchors, own.traceAnchors, own.testAnchors, own.throwClaims, own.docAnchors],
@@ -23596,4 +23598,37 @@ test('nextStep: a job in the acceptance stage goes to factory-acceptance on the 
   assert.deepEqual(followUpArgs(t, parseResultLine('done\nRESULT: tests-written'), []), { argv: ['acceptance-done', '7-x'] });
   assert.equal(followUpArgs(t, parseResultLine('RESULT: built'), []).problem, 'acceptance: expected RESULT: tests-written');
   assert.ok(renderNextStep(s, { self: 'node job.mjs', jobsDir: '/j' }).endsWith('then: node job.mjs acceptance-done 7-x'));
+});
+
+// ---------------------------------------------------------------- claims about another tool (lesson L68, #449)
+
+test('missingToolProbes: a claim about how a tool treats an input needs a Tool probes row with the command and its output (#449)', () => {
+  const head = '# Spec\n\n## Acceptance criteria\n- AC1: Exports rows.\n';
+  const at = (section, text, probes = '') => missingToolProbes(`${head}${probes}\n## ${section}\n${text}\n`, DEFAULT_CONFIG).problems;
+  const claim = '- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.';
+  const [p] = at('Assumptions', claim);
+  assert.equal(p.rule, 'tool-claim-unrun');
+  assert.ok(p.message.startsWith('Lesson L68: the spec claims how mermaid treats an input ("mermaid accepts") without running it.'), p.message);
+  // Criteria and Decisions rows are read too; Plan and Out of scope are not.
+  assert.equal(missingToolProbes('# S\n## Acceptance criteria\n- AC1: GitHub renders a quoted comma as text.\n', DEFAULT_CONFIG).problems.length, 1);
+  assert.equal(at('Decisions that are hard to reverse', '| Decision | Chosen |\n|---|---|\n| quoting | YAML treats on as a string |').length, 1);
+  assert.deepEqual(at('Plan', claim), []);
+  assert.deepEqual(at('Out of scope', claim), []);
+  // A probe row with the command and its output, or "no answer", satisfies it; a command alone does not.
+  const table = (row) => `\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n${row}\n`;
+  assert.deepEqual(at('Assumptions', claim, table('| mermaid | `node oracle.mjs --file p.md` | `1 diagram: 1 parses` |')), []);
+  assert.deepEqual(at('Assumptions', claim, table('| Mermaid | `node oracle.mjs --file p.md` | no answer: offline |')), []);
+  assert.equal(at('Assumptions', claim, table('| mermaid | `node oracle.mjs --file p.md` | it parses |')).length, 1);
+  assert.equal(at('Assumptions', claim, table('| yaml | `yq . a.yml` | `ok` |')).length, 1, 'a row for another tool');
+  // Not a claim: the tool inside a code span, a hyphenated command, no claim verb, or a word that only contains a tool name.
+  for (const text of ['- The record keeps what `git rev-parse HEAD` gives.', '- The job runs git rev-parse to read the commit.', '- The export runs after git has fetched.', '- A nodejs build renders nothing here.']) {
+    assert.deepEqual(at('Assumptions', text), [], text);
+  }
+  // One problem per tool, in probes.tools order; the setting narrows or turns off the check.
+  assert.deepEqual(at('Assumptions', `${claim}\n- GitHub renders it, and mermaid parses it again.`).map((x) => x.message.split(' ')[6]), ['mermaid', 'github']);
+  assert.deepEqual(missingToolProbes(`${head}\n## Assumptions\n${claim}\n`, { ...DEFAULT_CONFIG, probes: { ...DEFAULT_CONFIG.probes, tools: [] } }).problems, []);
+  assert.deepEqual(toolProbeNames({ probes: { tools: [' Mermaid ', 'mermaid', '', 7] } }), ['mermaid']);
+  assert.deepEqual(toolProbeNames({}), toolProbeNames(DEFAULT_CONFIG));
+  for (const junk of [null, 42, undefined]) assert.deepEqual(missingToolProbes(junk, DEFAULT_CONFIG), { problems: [] });
+  assert.deepEqual(missingToolProbes(`${head}\n## Assumptions\n${claim}\n`, null).problems.length, 1, 'no config reads the default tools');
 });

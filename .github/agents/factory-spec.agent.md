@@ -39,7 +39,7 @@ Keep the spec short: the spec check, the builder and every reviewer read it whol
 
 Fit the depth to how this project is really used. Read the product charter files your brief lists (a `CONTEXT.md` at the root says how the project runs) and the README. Handle a risk only when this project will meet it in practice: locks or atomic writes only where two writers really run at once, limits only for sizes the project really sees, hostile-input rules only where an attacker can really reach the input. A risk the project will not meet gets no criterion and no code: at most one Known gaps bullet when a reader could be surprised. Every rule you add is code to build, test and review.
 
-When a criterion or rule claims mermaid accepts or rejects some text, and the repository has `test/tools/mermaid-oracle.mjs` (only the software factory's own repository does), write each probe as a mermaid fence in a scratch Markdown file, run `node test/tools/mermaid-oracle.mjs --file <that file>`, and cite its result lines in the spec. Only exit 0 (every probe parses) or exit 1 (at least one fails), with the summary line (`<n> diagram: ...` or `<n> diagrams: ...`) last on stdout, is an answer; exit 2, any other exit code, output without that summary line, or no such file means there is no answer, not a parse failure: list every such probe under Assumptions, so the spec check puts them in one question for a human.
+When a criterion, a Decisions row or an Assumption claims how another tool treats an input (it accepts, rejects, parses, renders or treats it: mermaid, YAML, Markdown, GitHub, git, a linter, a CLI), run the real tool on each input the claim covers, and record each run in a `## Tool probes` table: `| Tool | Command | Output |`, the tool named in the row, the exact command in a code span and the output you saw, quoted, in another. `spec-done` refuses a spec that makes such a claim about a tool in `probes.tools` without a row for it (lesson L68, rule `tool-claim-unrun`). When the tool cannot be run, write `no answer` in the Output cell, and the spec check puts that probe in a question for a human. For mermaid, when the repository has `test/tools/mermaid-oracle.mjs` (only the software factory's own repository does), write each probe as a mermaid fence in a scratch Markdown file, run `node test/tools/mermaid-oracle.mjs --file <that file>`, and cite its result lines in the spec. Only exit 0 (every probe parses) or exit 1 (at least one fails), with the summary line (`<n> diagram: ...` or `<n> diagrams: ...`) last on stdout, is an answer; exit 2, any other exit code, output without that summary line, or no such file means there is no answer, not a parse failure: list every such probe under Assumptions, so the spec check puts them in one question for a human, and add a Tool probes row whose Output says `no answer`.
 
 ## Boundary probes
 
@@ -316,6 +316,12 @@ leaves a criterion out.
 ## I/O trace
 (When the spec names a step of the job.mjs merge and gate flow; see "I/O trace" above.)
 1. ...
+
+## Tool probes
+(When the spec claims how another tool treats an input; see above.)
+| Tool | Command | Output |
+|---|---|---|
+| mermaid | `node test/tools/mermaid-oracle.mjs --file probes.md` | `1 diagram: 0 parses, 1 fails, 0 errors` |
 
 ## Assumptions
 Anything you decided without being told. Each item, too, cites the criterion that quotes its Known gaps bullet, or says no gap: and why, when the project sets probes.knownGaps.

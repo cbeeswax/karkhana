@@ -12231,3 +12231,21 @@ test('acceptance tests: the gate runs them over the build and takes them away; f
     assert.ok(jobText(b, weakened, 'gate-1.md').includes('- Acceptance tests: 1 changed after it was accepted (listed under "Acceptance tests").'));
   } finally { b.cleanup(); }
 });
+
+// ---------------------------------------------------------------- claims about another tool (lesson L68, #449)
+
+test('Tool probes: spec-done refuses a claim about how a tool treats an input until a probe row records the command and its output (#449)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Keep diagram semicolons');
+    const spec = readFileSync(join(r.root, 'factory', 'jobs', id, 'spec.md'), 'utf8');
+    r.jobFile(id, 'spec.md', `${spec}\n## Assumptions\n- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.\n`);
+    const refused = r.job('spec-done', id);
+    assert.equal(refused.code, 1);
+    assert.match(refused.out, /the Tool probes check \(lesson L68\)/, refused.out);
+    assert.ok(jobText(r, id, 'probes-1.md').includes('# Tool probes, spec round 1: FAIL'));
+    r.jobFile(id, 'spec.md', `${spec}\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n| mermaid | \`node test/tools/mermaid-oracle.mjs --file p.md\` | \`1 diagram: 1 parses, 0 fails, 0 errors\` |\n\n## Assumptions\n- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.\n`);
+    const done = r.job('spec-done', id);
+    assert.equal(done.code, 0, done.out);
+  } finally { r.cleanup(); }
+});
