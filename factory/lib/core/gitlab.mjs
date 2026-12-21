@@ -1,7 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 // The pure side of the GitLab adapter (factory/lib/gitlab.mjs): a merge request read from GitLab's REST API v4 turned
-// into the view decideHostMerge reads (GitHub's field names), and a project member's access level turned into the
-// role tracker.trusted lists, so the merge rules and the comment trust rule stay the same on either host.
+// into the view decideHostMerge reads (GitHub's field names), a project member's access level turned into the
+// role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge
+// rules, the comment trust rule and the learning filter stay the same on either host.
 import { isPlain } from './paths.mjs';
 
 // detailed_merge_status values (GitLab 15.6+) and what decideHostMerge should make of each. Any other value blocks,
@@ -58,4 +59,43 @@ export function gitlabRole(accessLevel) {
   if (accessLevel >= 40) return 'MEMBER';
   if (accessLevel >= 30) return 'COLLABORATOR';
   return 'NONE';
+}
+
+// The user name GitLab gives a project or group access token's bot user: `project_<id>_bot_<32 hex>`, or on older
+// GitLab `project_<id>_bot`, either with an optional counter (research note N25). A note's author carries no bot
+// flag, so this name is the only bot GitLab lets us recognise.
+const TOKEN_BOT = /^(?:project|group)_\d+_bot(?:_[0-9a-f]+|\d*)$/i;
+
+/** A note's author as GitHub's `{ login, type }`, or null when it names no user. */
+function noteAuthor(author) {
+  if (!isPlain(author) || typeof author.username !== 'string' || !author.username) return null;
+  return { login: author.username, type: TOKEN_BOT.test(author.username) ? 'Bot' : 'User' };
+}
+
+/** The file and line a diff note sits on: the new side when usable, else the old (a removed line), else null. */
+function notePlace(position) {
+  const p = isPlain(position) ? position : {};
+  const path = [p.new_path, p.old_path].find((v) => typeof v === 'string') ?? null;
+  const line = [p.new_line, p.old_line].find((v) => Number.isSafeInteger(v)) ?? null;
+  return { path, line };
+}
+
+/**
+ * A merge request's notes (GET /projects/:id/merge_requests/:iid/notes) as the `{ comments, reviews, lines }` GitHub
+ * gives, the shape core's pullFeedback reads, so the same filter keeps a person's words on either host.
+ * Requires: notes any JSON value; entries that are not objects are skipped.
+ * Ensures (AC1): a system note is left out; a DiffNote becomes a line comment `{ id, body, created_at, path, line,
+ * user }` and any other note a comment `{ id, body, createdAt, author }`, each list in input order; `reviews` is [].
+ * Ensures (AC3): never throws; anything not an array gives `{ comments: [], reviews: [], lines: [] }`.
+ */
+export function gitlabPullFeedback(notes) {
+  const comments = [];
+  const lines = [];
+  for (const n of Array.isArray(notes) ? notes : []) {
+    if (!isPlain(n) || n.system === true) continue;
+    const who = noteAuthor(n.author);
+    if (n.type === 'DiffNote') lines.push({ id: n.id, body: n.body, created_at: n.created_at, ...notePlace(n.position), user: who });
+    else comments.push({ id: n.id, body: n.body, createdAt: n.created_at, author: who });
+  }
+  return { comments, reviews: [], lines };
 }

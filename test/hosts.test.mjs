@@ -13,18 +13,21 @@ import { azureCodeHost, azureTracker } from '../factory/lib/azure.mjs';
 import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mjs';
 import { jiraTracker } from '../factory/lib/jira.mjs';
 import {
+  DEFAULT_CONFIG,
   adfToText,
   azureConfigProblems,
   azurePullView,
   azureQueries,
   azureText,
   decideHostMerge,
+  gitlabPullFeedback,
   gitlabPullView,
   gitlabRole,
   hostChoice,
   pickAzureState,
   pickIssueType,
   pickTransition,
+  pullFeedback,
   trustedComment,
 } from '../factory/lib/core.mjs';
 
@@ -779,6 +782,84 @@ test('gitlabPullView maps a merge request onto the merge rules, and an unknown s
   assert.equal(rule({ state: 'weird' }), 'host-unreadable');
   for (const odd of [null, [], 'x']) assert.equal(gitlabPullView(odd), null);
   assert.deepEqual([50, 40, 30, 20, undefined, '50'].map(gitlabRole), ['OWNER', 'MEMBER', 'COLLABORATOR', 'NONE', 'NONE', 'NONE']);
+});
+
+// A merge request's notes as GitLab returns them (#506): a system note, a general note, a discussion reply, diff notes
+// on a new line, on a removed line and on an image, the last by a project access token's bot user.
+const NOTES = [
+  { id: 1, type: null, system: true, body: 'added 1 commit', author: { username: 'ann' }, created_at: '2026-01-01T00:00:00Z' },
+  { id: 2, type: null, system: false, body: 'Please reuse formatDate from utils here.', author: { username: 'ann' }, created_at: '2026-01-02T00:00:00Z' },
+  { id: 3, type: 'DiscussionNote', system: false, body: 'Why is the retry count three and not five?', author: { username: 'bob' }, created_at: '2026-01-03T00:00:00Z' },
+  { id: 4, type: 'DiffNote', system: false, body: 'This should throw instead of returning null.', author: { username: 'ann' }, created_at: '2026-01-04T00:00:00Z', position: { new_path: 'src/a.js', old_path: 'src/a.js', new_line: 12, old_line: null, position_type: 'text' } },
+  { id: 5, type: 'DiffNote', system: false, body: 'Removing this line breaks the CLI help text.', author: { username: 'bob' }, created_at: '2026-01-05T00:00:00Z', position: { new_path: 'src/b.js', old_path: 'src/b.js', new_line: null, old_line: 7, position_type: 'text' } },
+  { id: 6, type: 'DiffNote', system: false, body: 'This image is the wrong size for the docs page.', author: { username: 'project_42_bot_0123456789abcdef0123456789abcdef' }, created_at: '2026-01-06T00:00:00Z', position: { new_path: 'docs/x.png', old_path: 'docs/x.png', new_line: null, old_line: null, position_type: 'image' } },
+];
+const EMPTY_FEEDBACK = { comments: [], reviews: [], lines: [] };
+
+test('gitlabPullFeedback shapes merge request notes as GitHub comments and line comments, leaving out system notes (#506)', () => {
+  const [, n2, n3, n4, n5, n6] = NOTES;
+  assert.deepStrictEqual(gitlabPullFeedback(NOTES), {
+    comments: [
+      { id: 2, body: n2.body, createdAt: n2.created_at, author: { login: 'ann', type: 'User' } },
+      { id: 3, body: n3.body, createdAt: n3.created_at, author: { login: 'bob', type: 'User' } },
+    ],
+    reviews: [],
+    lines: [
+      { id: 4, body: n4.body, created_at: n4.created_at, path: 'src/a.js', line: 12, user: { login: 'ann', type: 'User' } },
+      { id: 5, body: n5.body, created_at: n5.created_at, path: 'src/b.js', line: 7, user: { login: 'bob', type: 'User' } },
+      { id: 6, body: n6.body, created_at: n6.created_at, path: 'docs/x.png', line: null, user: { login: n6.author.username, type: 'Bot' } },
+    ],
+  });
+  assert.deepStrictEqual(gitlabPullFeedback([]), EMPTY_FEEDBACK);
+  assert.deepStrictEqual(gitlabPullFeedback([n4, n5]).lines.map((l) => l.id), [4, 5], 'two of one kind keep input order');
+});
+
+test('gitlabPullFeedback knows only an access token bot user as a bot, and an author with no user name is null (#506)', () => {
+  const typeOf = (author) => gitlabPullFeedback([{ id: 1, body: 'b', created_at: 't', author }]).comments[0].author;
+  for (const bot of ['project_42_bot_0123456789abcdef0123456789abcdef', 'group_3_bot_0123456789abcdef0123456789abcdef1', 'project_7_bot', 'PROJECT_7_BOT2']) assert.equal(typeOf({ username: bot }).type, 'Bot', bot);
+  for (const user of ['project_bot', 'ann', 'project_7_botany', 'project_7_bot_']) assert.equal(typeOf({ username: user }).type, 'User', user);
+  for (const none of [{ username: '' }, 'ann', undefined, null, { username: 5 }]) assert.equal(typeOf(none), null, JSON.stringify(none));
+});
+
+test('gitlabPullFeedback never throws: junk gives empty lists, a system diff note is left out, a bad position gives null (#506)', () => {
+  for (const junk of [null, [null], 'x', {}, [5, 'x', [], true], undefined, 0, -1, NaN]) assert.deepStrictEqual(gitlabPullFeedback(junk), EMPTY_FEEDBACK, String(junk));
+  assert.deepStrictEqual(gitlabPullFeedback([{ id: 8, type: 'DiffNote', system: true, body: 'b', created_at: 't', author: { username: 'ann' }, position: { new_path: 'a.js', new_line: 1 } }]), EMPTY_FEEDBACK);
+  const note = (position) => [{ id: 9, type: 'DiffNote', body: 'b', created_at: 't', author: { username: 'ann' }, position }];
+  assert.deepStrictEqual(gitlabPullFeedback(note('x')).lines, [{ id: 9, body: 'b', created_at: 't', path: null, line: null, user: { login: 'ann', type: 'User' } }]);
+  assert.deepStrictEqual(gitlabPullFeedback(note({ new_path: 5, old_path: 'c.js', new_line: '12', old_line: 4 })).lines.map((l) => [l.path, l.line]), [['c.js', 4]]);
+  assert.deepStrictEqual(gitlabPullFeedback(note({ new_line: Number.MAX_SAFE_INTEGER + 1, old_line: 0 })).lines.map((l) => l.line), [0], 'only a safe integer is a line');
+  // 1000 seeded random notes built from the fields GitLab sends and odd values in their place.
+  let seed = 506;
+  const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+  const pick = (values) => values[next() % values.length];
+  const odd = [null, undefined, '', 'x', 0, -1, NaN, 1.5, true, [], {}, [null]];
+  for (let i = 0; i < 1000; i += 1) {
+    const n = { id: pick([i, ...odd]), type: pick(['DiffNote', 'DiscussionNote', ...odd]), system: pick([true, false, ...odd]), body: pick(['text', ...odd]), created_at: pick(['t', ...odd]), author: pick([{ username: 'ann' }, { username: pick(odd) }, ...odd]), position: pick([{ new_path: pick(['a', ...odd]), old_path: pick(['b', ...odd]), new_line: pick([1, ...odd]), old_line: pick([2, ...odd]) }, ...odd]) };
+    const out = gitlabPullFeedback(pick([[n], [n, n], n]));
+    assert.deepStrictEqual(out.reviews, []);
+    assert.ok(out.comments.length + out.lines.length <= 2, 'never more entries than notes');
+    for (const l of out.lines) assert.ok(l.line === null || Number.isSafeInteger(l.line));
+  }
+});
+
+test('gitlab notes pass through the unchanged pullFeedback filter: people kept, the token bot and system note left out (#506)', () => {
+  const kept = pullFeedback(gitlabPullFeedback(NOTES), DEFAULT_CONFIG);
+  assert.deepStrictEqual(kept.map((e) => [e.id, e.kind]), [['2', 'comment'], ['3', 'comment'], ['4', 'line'], ['5', 'line']]);
+  assert.deepStrictEqual(kept.filter((e) => e.kind === 'line').map((e) => [e.path, e.line]), [['src/a.js', 12], ['src/b.js', 7]]);
+});
+
+test('gitlab: the code host reads a merge request\'s notes as pull request feedback (#506)', () => {
+  const r = withGlab([{ out: NOTES }], (_, host) => host.pullFeedback(12));
+  assert.equal(r.threw, null, String(r.threw?.stack));
+  assert.deepStrictEqual(r.value, gitlabPullFeedback(NOTES));
+  assert.deepStrictEqual(r.log.map((c) => c.args), [['api', '-X', 'GET', 'projects/:id/merge_requests/12/notes', '-f', 'sort=asc', '-f', 'order_by=created_at', '-f', 'per_page=100', '--paginate']]);
+  const failed = withGlab([{ code: 1, stderr: 'glab: 404 Not Found (HTTP 404)' + LF + 'more' }], (_, host) => host.pullFeedback(12));
+  assert.ok(failed.threw instanceof HostError);
+  assert.equal(failed.threw.err, 'glab: 404 Not Found (HTTP 404)');
+  const off = withGlab([{ out: NOTES }], (_, host) => { process.env.FACTORY_NO_GLAB = '1'; return host.pullFeedback(12); });
+  assert.ok(off.threw instanceof HostError);
+  assert.deepStrictEqual(off.log, []);
+  assert.equal(azureCodeHost(AZ_CFG, {}).pullFeedback(12), null, 'Azure DevOps still answers none');
 });
 
 // ---------------------------------------------------------------- Azure DevOps, through a stub request

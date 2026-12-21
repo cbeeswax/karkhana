@@ -591,6 +591,7 @@ export {
   settingsProblems,
 } from './core/dashboard.mjs';
 export {
+  gitlabPullFeedback,
   gitlabPullView,
   gitlabRole,
 } from './core/gitlab.mjs';
