@@ -64,6 +64,9 @@ const CONVERTED = [
   'factory/lib/core/duplication.mts',
   'factory/lib/core/strictness.mts',
   // #540
+  'factory/lib/core/acceptance.mts',
+  'factory/lib/core/mutation.mts',
+  'factory/lib/core/planner.mts',
   'factory/lib/core/regression.mts',
   'factory/lib/core/secrets.mts',
 ];
