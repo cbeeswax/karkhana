@@ -5,7 +5,7 @@
 // shared refs (team.share). These functions are the coordinator's whole state machine: they take the state and return
 // the new state, and never read a clock or a file.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { compareTicketIds } from './tickets.mjs';
+import { compareTicketIds } from './tickets.mts';
 import { isPlain } from './paths.mts';
 
 export const COORDINATOR_DEFAULTS = { port: 8090, host: '127.0.0.1', leaseSeconds: 300, refreshSeconds: 60, recheckMinutes: 30 };

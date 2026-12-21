@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import {
   isTicketId,
-} from './tickets.mjs';
+} from './tickets.mts';
 import { LINE_BREAKERS, ticketRef } from './base.mts';
 import {
   DEFAULT_CONFIG,
@@ -24,7 +24,7 @@ import { acceptanceWanted } from './acceptance.mjs';
 import {
   classificationProblems,
   pathsIn,
-} from './tickets.mjs';
+} from './tickets.mts';
 import { at, own } from './values.mts';
 
 // ---------------------------------------------------------------- planning a job

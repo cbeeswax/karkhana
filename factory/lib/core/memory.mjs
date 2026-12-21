@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import {
   isTicketId,
-} from './tickets.mjs';
+} from './tickets.mts';
 import { LINE_BREAKERS, sha256, ticketRef } from './base.mts';
 import {
   DEFAULT_CONFIG,

@@ -50,6 +50,10 @@ const CONVERTED = [
   'factory/lib/core/config.mts',
   // #525: the markdown-reading helpers every area shares.
   'factory/lib/core/markdown.mts',
+  // #527
+  'factory/lib/core/profile.mts',
+  'factory/lib/core/release.mts',
+  'factory/lib/core/tickets.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

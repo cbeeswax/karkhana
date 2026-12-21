@@ -1,5 +1,5 @@
 // The project profile (#470): profile.md, worked out once per job from the files tracked at the base and its recent
-// commit subjects, so agents do not rediscover the layout by listing folders (factory/lib/core/profile.mjs).
+// commit subjects, so agents do not rediscover the layout by listing folders (factory/lib/core/profile.mts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

@@ -444,7 +444,7 @@ export {
 export {
   profileLimit,
   projectProfile,
-} from './core/profile.mjs';
+} from './core/profile.mts';
 export {
   correctionScope,
   correctionStats,
@@ -525,7 +525,7 @@ export {
   suspectJobs,
   unreleasedJobs,
   watchErrorTicket,
-} from './core/release.mjs';
+} from './core/release.mts';
 export {
   COORDINATOR_DEFAULTS,
   coordinatorConfigProblems,
@@ -627,7 +627,7 @@ export {
   sharedPaths,
   ticketId,
   validateTickets,
-} from './core/tickets.mjs';
+} from './core/tickets.mts';
 export {
   currentPick,
   decidePick,

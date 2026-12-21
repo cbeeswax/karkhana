@@ -5,7 +5,7 @@ import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG, TERMINAL } from './config.mts';
 import { blankRoots, scanSecrets } from './gate.mjs';
 import { isPlain } from './paths.mts';
-import { localSplitStatus, parseDependencies } from './tickets.mjs';
+import { localSplitStatus, parseDependencies } from './tickets.mts';
 
 const CONTROL = new RegExp(LINE_BREAKERS.source);
 const isIssue = (n) => Number.isSafeInteger(n) && n > 0;

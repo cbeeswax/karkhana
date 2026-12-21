@@ -66,3 +66,6 @@ export const timeOf = (at: unknown): number => (typeof at === 'string' ? Date.pa
 
 /** Where a line is: its file and its 1-based line number, from a 0-based index. */
 export const at = <P,>(path: P, index: number): { path: P; line: number } => ({ path, line: index + 1 });
+
+/** Is `x` an object of any kind, a list included? Narrower than isPlain only in what it lets through. */
+export const isObject = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object';

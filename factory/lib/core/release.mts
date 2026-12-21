@@ -2,20 +2,63 @@
 // The release station (factory/bin/release.mjs): which merged jobs a release takes, the version it gets, and the notes
 // it carries. The record of what was released is git itself: each release is an annotated tag whose message ends in
 // one `Factory-Job: <id>` line per job, so the jobs a release took are read back from the tags.
-import { isPlain } from './paths.mts';
+import type { Job } from './types.mts';
+import { isOneOf, isPlain, wholeIn } from './values.mts';
+
+/** A release version: major, minor, patch. */
+export type Version = [number, number, number];
+export type Bump = 'major' | 'minor' | 'patch';
+export type Station = 'staging' | 'production';
+
+/** One line of the deploy log. */
+export interface DeployEntry {
+  station?: string;
+  tag?: string;
+  ok?: boolean;
+  [key: string]: unknown;
+}
+
+/** What a rollback did, for a failure ticket. */
+export interface RollbackResult {
+  ran?: boolean;
+  ok?: boolean;
+  to?: string | null;
+}
+
+/** A job whose changes a stack trace names. */
+export interface Suspect {
+  id: unknown;
+  paths: string[];
+  score: number;
+}
+
+/** One production error as the watch reads it. */
+export interface WatchError {
+  key: string;
+  title?: unknown;
+  body?: unknown;
+  firstSeen?: unknown;
+  [key: string]: unknown;
+}
+
+/** A ticket to file. */
+export interface TicketDraft {
+  title: string;
+  body: string;
+}
 import { ticketRef } from './base.mts';
 
 export const RELEASE_TRAILER = 'Factory-Job';
-export const BUMPS = ['major', 'minor', 'patch'];
+export const BUMPS: readonly Bump[] = ['major', 'minor', 'patch'];
 const PREFIX = /^[A-Za-z0-9._/-]{0,20}$/;
-const SECTIONS = [['feature', 'Features'], ['bug', 'Fixes'], ['refactor', 'Changes'], ['docs', 'Documentation'], ['chore', 'Chores']];
+const SECTIONS: readonly (readonly [string, string])[] = [['feature', 'Features'], ['bug', 'Fixes'], ['refactor', 'Changes'], ['docs', 'Documentation'], ['chore', 'Chores']];
 
 /** What is wrong with the `release` block: tagPrefix is up to 20 letters, digits, `.`, `_`, `/` or `-`. */
-export function releaseConfigProblems(cfg) {
+export function releaseConfigProblems(cfg: unknown): string[] {
   const release = isPlain(cfg) ? cfg.release : undefined;
   if (release === undefined) return [];
   if (!isPlain(release)) return ['release must be an object.'];
-  const problems = [];
+  const problems: string[] = [];
   if (release.tagPrefix !== undefined && !(typeof release.tagPrefix === 'string' && PREFIX.test(release.tagPrefix))) {
     problems.push(`release.tagPrefix must be up to 20 letters, digits, ".", "_", "/" or "-", such as "v" (it is ${JSON.stringify(release.tagPrefix)}).`);
   }
@@ -23,18 +66,18 @@ export function releaseConfigProblems(cfg) {
 }
 
 /** The [major, minor, patch] of a tag that is exactly `<prefix>X.Y.Z`, or null. */
-export function parseVersion(tag, prefix = 'v') {
+export function parseVersion(tag: unknown, prefix = 'v'): Version | null {
   if (typeof tag !== 'string' || !tag.startsWith(prefix)) return null;
   const m = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.exec(tag.slice(prefix.length));
-  return m ? m.slice(1).map(Number) : null;
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
 /** Orders two [major, minor, patch] versions. */
-const compareVersions = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const compareVersions = (a: Version, b: Version): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /** The highest release among `tags`, as `{ tag, version }`, or null when none is a release tag. */
-export function latestRelease(tags, prefix = 'v') {
-  let best = null;
+export function latestRelease(tags: unknown, prefix = 'v'): { tag: string; version: Version } | null {
+  let best: { tag: string; version: Version } | null = null;
   for (const tag of Array.isArray(tags) ? tags : []) {
     const version = parseVersion(tag, prefix);
     if (!version) continue;
@@ -44,13 +87,13 @@ export function latestRelease(tags, prefix = 'v') {
 }
 
 /** The bump a release takes: `forced` when it is one of BUMPS, else minor when any job is a feature, else patch. */
-export function releaseBump(jobs, forced = null) {
-  if (BUMPS.includes(forced)) return forced;
-  return (Array.isArray(jobs) ? jobs : []).some((j) => j?.type === 'feature') ? 'minor' : 'patch';
+export function releaseBump(jobs: unknown, forced: unknown = null): Bump {
+  if (isOneOf(BUMPS, forced)) return forced;
+  return (Array.isArray(jobs) ? jobs : []).some((j: unknown) => isPlain(j) && j.type === 'feature') ? 'minor' : 'patch';
 }
 
 /** The version after `current` ([x, y, z] or null for a first release, which is 0.1.0, or 1.0.0 for major). */
-export function nextVersion(current, bump) {
+export function nextVersion(current: Version | null | undefined, bump: string): string {
   if (!current) return bump === 'major' ? '1.0.0' : '0.1.0';
   const [x, y, z] = current;
   if (bump === 'major') return `${x + 1}.0.0`;
@@ -59,33 +102,37 @@ export function nextVersion(current, bump) {
 }
 
 /** The job ids the release tags' messages name in their `Factory-Job:` lines. */
-export function releasedJobIds(messages) {
-  const ids = new Set();
+export function releasedJobIds(messages: unknown): Set<string> {
+  const ids = new Set<string>();
   for (const text of Array.isArray(messages) ? messages : []) {
     for (const line of String(text ?? '').split(/\r?\n/)) {
       const m = new RegExp(`^${RELEASE_TRAILER}: (\\S+)$`).exec(line.trim());
-      if (m) ids.add(m[1]);
+      if (m?.[1] !== undefined) ids.add(m[1]);
     }
   }
   return ids;
 }
 
 /** When a job reached merged (ISO), from its history, or null. */
-export function mergedAt(job) {
+export function mergedAt(job: Job | null | undefined): string | null {
   const history = Array.isArray(job?.history) ? job.history : [];
-  for (let i = history.length - 1; i >= 0; i--) if (history[i]?.stage === 'merged' && typeof history[i].at === 'string') return history[i].at;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i];
+    if (entry?.stage === 'merged' && typeof entry.at === 'string') return entry.at;
+  }
   return null;
 }
 
 /** The merged jobs no release took yet, oldest merge first. */
-export function unreleasedJobs(jobs, released) {
-  return (Array.isArray(jobs) ? jobs : [])
-    .filter((j) => isPlain(j) && j.stage === 'merged' && typeof j.id === 'string' && !released.has(j.id))
+export function unreleasedJobs(jobs: unknown, released: ReadonlySet<string>): Job[] {
+  const list: unknown[] = Array.isArray(jobs) ? jobs : [];
+  return list
+    .filter((j): j is Job & { id: string } => isPlain(j) && j.stage === 'merged' && typeof j.id === 'string' && !released.has(j.id))
     .sort((a, b) => String(mergedAt(a) ?? '').localeCompare(String(mergedAt(b) ?? '')));
 }
 
 /** One job as a line of the notes: its title and ticket, its pull request when it had one, and its job id. */
-function noteLine(job) {
+function noteLine(job: Job): string {
   const ticket = job.issue !== null && job.issue !== undefined ? ` (${ticketRef(job.issue)})` : '';
   const pull = typeof job.pr?.url === 'string' ? `[pull request](${job.pr.url}), ` : '';
   return `- ${String(job.title ?? job.id).replace(/\s+/g, ' ').trim()}${ticket}: ${pull}job \`${job.id}\``;
@@ -95,12 +142,12 @@ function noteLine(job) {
  * The release notes for `tag`: the jobs grouped by type (features, fixes, changes, documentation, chores, then any
  * other), each linked to its pull request and named by its job id, then one `Factory-Job:` line per job.
  */
-export function releaseNotes({ tag, date, jobs }) {
+export function releaseNotes({ tag, date, jobs }: { tag: string; date: string; jobs: Job[] }): string {
   const lines = [`# ${tag} (${date})`, ''];
   const known = SECTIONS.map(([type]) => type);
-  const groups = [...SECTIONS, ['other', 'Other']];
+  const groups: readonly (readonly [string, string])[] = [...SECTIONS, ['other', 'Other']];
   for (const [type, heading] of groups) {
-    const taken = jobs.filter((j) => (type === 'other' ? !known.includes(j.type) : j.type === type));
+    const taken = jobs.filter((j) => (type === 'other' ? !(typeof j.type === 'string' && known.includes(j.type)) : j.type === type));
     if (!taken.length) continue;
     lines.push(`## ${heading}`, '', ...taken.map(noteLine), '');
   }
@@ -110,17 +157,17 @@ export function releaseNotes({ tag, date, jobs }) {
 
 // ---------------------------------------------------------------- deploy stations (E7.2, E7.3)
 
-export const STATIONS = ['staging', 'production'];
+export const STATIONS: readonly Station[] = ['staging', 'production'];
 const CHECK_KEYS = ['name', 'url', 'cmd', 'attempts', 'waitSeconds'];
 const EVIDENCE_LINES = 60;
 
 /** A station's watch block: minutes and intervalSeconds, health checks as smoke checks, and an errors source. */
-function watchProblems(at, w, command) {
+function watchProblems(at: string, w: unknown, command: (v: unknown) => boolean): string[] {
   if (!isPlain(w)) return [`${at}.watch must be an object with minutes, health and errors.`];
-  const problems = [];
-  if (w.minutes !== undefined && !(Number.isInteger(w.minutes) && w.minutes >= 1 && w.minutes <= 1440)) problems.push(`${at}.watch.minutes must be a whole number of minutes from 1 to 1440 (it is ${JSON.stringify(w.minutes)}).`);
-  if (w.intervalSeconds !== undefined && !(Number.isInteger(w.intervalSeconds) && w.intervalSeconds >= 10 && w.intervalSeconds <= 3600)) problems.push(`${at}.watch.intervalSeconds must be a whole number from 10 to 3600 (it is ${JSON.stringify(w.intervalSeconds)}).`);
-  if (w.health !== undefined && !(Array.isArray(w.health) && w.health.every((c) => isPlain(c) && ((typeof c.url === 'string' && /^https?:\/\/\S+$/.test(c.url)) !== command(c.cmd)) && Object.keys(c).every((k) => CHECK_KEYS.includes(k))))) {
+  const problems: string[] = [];
+  if (w.minutes !== undefined && !wholeIn(w.minutes, 1, 1440)) problems.push(`${at}.watch.minutes must be a whole number of minutes from 1 to 1440 (it is ${JSON.stringify(w.minutes)}).`);
+  if (w.intervalSeconds !== undefined && !wholeIn(w.intervalSeconds, 10, 3600)) problems.push(`${at}.watch.intervalSeconds must be a whole number from 10 to 3600 (it is ${JSON.stringify(w.intervalSeconds)}).`);
+  if (w.health !== undefined && !(Array.isArray(w.health) && w.health.every((c: unknown) => isPlain(c) && ((typeof c.url === 'string' && /^https?:\/\/\S+$/.test(c.url)) !== command(c.cmd)) && Object.keys(c).every((k) => CHECK_KEYS.includes(k))))) {
     problems.push(`${at}.watch.health must be a list of checks, each with a name and exactly one of url or cmd.`);
   }
   const e = w.errors;
@@ -131,19 +178,19 @@ function watchProblems(at, w, command) {
 }
 
 /** One station's problems: a deploy command, smoke checks each with exactly one url or cmd, and for production a rollback. */
-function stationProblems(name, s) {
+function stationProblems(name: Station, s: unknown): string[] {
   const at = `deploy.${name}`;
   if (!isPlain(s)) return [`${at} must be an object with deploy and smoke.`];
-  const problems = [];
-  const command = (v) => typeof v === 'string' && v.trim() !== '';
+  const problems: string[] = [];
+  const command = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
   if (!command(s.deploy)) problems.push(`${at}.deploy must be the command that deploys the release (it gets the tag in FACTORY_RELEASE_TAG).`);
   if (s.smoke !== undefined) {
-    const ok = Array.isArray(s.smoke) && s.smoke.every((c) => isPlain(c)
-      && (c.name === undefined || (typeof c.name === 'string' && c.name.trim()))
+    const ok = Array.isArray(s.smoke) && s.smoke.every((c: unknown) => isPlain(c)
+      && (c.name === undefined || (typeof c.name === 'string' && c.name.trim() !== ''))
       && ((typeof c.url === 'string' && /^https?:\/\/\S+$/.test(c.url)) !== (command(c.cmd)))
       && Object.keys(c).every((k) => CHECK_KEYS.includes(k))
-      && (c.attempts === undefined || (Number.isInteger(c.attempts) && c.attempts >= 1 && c.attempts <= 20))
-      && (c.waitSeconds === undefined || (Number.isInteger(c.waitSeconds) && c.waitSeconds >= 0 && c.waitSeconds <= 300)));
+      && (c.attempts === undefined || wholeIn(c.attempts, 1, 20))
+      && (c.waitSeconds === undefined || wholeIn(c.waitSeconds, 0, 300)));
     if (!ok) problems.push(`${at}.smoke must be a list of checks, each with a name and exactly one of url (an http or https address that must answer 2xx) or cmd (a command that must exit 0), and optionally attempts (1 to 20) and waitSeconds (0 to 300).`);
   }
   if (s.watch !== undefined) problems.push(...watchProblems(at, s.watch, command));
@@ -153,20 +200,23 @@ function stationProblems(name, s) {
 }
 
 /** What is wrong with the `deploy` block: optional; staging and production, each a station. */
-export function deployConfigProblems(cfg) {
+export function deployConfigProblems(cfg: unknown): string[] {
   const deploy = isPlain(cfg) ? cfg.deploy : undefined;
   if (deploy === undefined) return [];
   if (!isPlain(deploy)) return ['deploy must be an object with staging and production.'];
-  const problems = [];
-  for (const key of Object.keys(deploy)) if (!STATIONS.includes(key)) problems.push(`deploy has an unknown key ${JSON.stringify(key)}; it takes staging and production.`);
+  const problems: string[] = [];
+  for (const key of Object.keys(deploy)) if (!isOneOf(STATIONS, key)) problems.push(`deploy has an unknown key ${JSON.stringify(key)}; it takes staging and production.`);
   for (const name of STATIONS) if (deploy[name] !== undefined) problems.push(...stationProblems(name, deploy[name]));
   return problems;
 }
 
 /** The release last deployed to `station` and passing its checks, from the deploy log, or null. */
-export function lastDeployed(log, station) {
-  const entries = Array.isArray(log) ? log : [];
-  for (let i = entries.length - 1; i >= 0; i--) if (entries[i]?.station === station && entries[i].ok === true) return entries[i].tag;
+export function lastDeployed(log: unknown, station: string): unknown {
+  const entries: unknown[] = Array.isArray(log) ? log : [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (isPlain(entry) && entry.station === station && entry.ok === true) return entry.tag;
+  }
   return null;
 }
 
@@ -175,9 +225,9 @@ export function lastDeployed(log, station) {
  * production runs. `{ ok: true, previous }`, previous being production's release now (the rollback target), or
  * `{ problem }`.
  */
-export function decidePromotion(tag, log, { staging }) {
-  const entries = Array.isArray(log) ? log : [];
-  if (staging && !entries.some((e) => e?.station === 'staging' && e.tag === tag && e.ok === true)) {
+export function decidePromotion(tag: string, log: unknown, { staging }: { staging?: unknown }): { problem: string } | { ok: true; previous: unknown } {
+  const entries: unknown[] = Array.isArray(log) ? log : [];
+  if (staging && !entries.some((e) => isPlain(e) && e.station === 'staging' && e.tag === tag && e.ok === true)) {
     return { problem: `${tag} has not passed staging. Deploy it there first: node factory/bin/release.mjs deploy ${tag}` };
   }
   const previous = lastDeployed(entries, 'production');
@@ -190,7 +240,7 @@ export function decidePromotion(tag, log, { staging }) {
  * what the rollback did, and the jobs the release took, so the cause is traceable. Factory-Source keeps it to one
  * ticket per release and station.
  */
-export function deployFailureTicket({ tag, station, step, evidence, rollback = null, jobs = [], source = `deploy-${station}-${tag}` }) {
+export function deployFailureTicket({ tag, station, step, evidence, rollback = null, jobs = [], source = `deploy-${station}-${tag}` }: { tag: string; station: string; step: string; evidence?: unknown; rollback?: RollbackResult | null; jobs?: string[]; source?: string }): TicketDraft {
   const tail = String(evidence ?? '').replace(/\r\n/g, '\n').trimEnd().split('\n').slice(-EVIDENCE_LINES).join('\n');
   const fence = '`'.repeat(Math.max(3, ...[...tail.matchAll(/`+/g)].map((m) => m[0].length + 1)));
   const lines = [
@@ -209,7 +259,7 @@ export function deployFailureTicket({ tag, station, step, evidence, rollback = n
  * A stack frame's file as a repository path: a bundler or app scheme (webpack:///, app:///, file://), a leading ./ and
  * backslashes are taken off. Absolute paths stay absolute; suspectJobs matches them by their ending.
  */
-function framePath(file) {
+function framePath(file: unknown): string {
   return String(file ?? '').replace(/\\/g, '/').replace(/^[a-z][a-z0-9+.-]*:\/\/\/?/i, '').replace(/^(\.\/)+/, '').replace(/\?.*$/, '');
 }
 
@@ -218,22 +268,26 @@ function framePath(file) {
  * with as a whole path segment, with the paths matched and a score, the path segments matched in all (so src/pay.js
  * outweighs a pay.js at the root); highest score first, then release order. Empty when no frame names a changed file.
  */
-export function suspectJobs(files, jobs) {
-  const frames = [...new Set((Array.isArray(files) ? files : []).map(framePath).filter(Boolean))];
-  const out = [];
-  for (const [order, job] of (Array.isArray(jobs) ? jobs : []).entries()) {
-    const changed = Array.isArray(job?.changedPaths) ? job.changedPaths : [];
-    const paths = changed.filter((p) => typeof p === 'string' && p && frames.some((f) => f === p || f.endsWith(`/${p}`)));
-    if (paths.length) out.push({ id: job.id, paths, score: paths.reduce((n, p) => n + p.split('/').length, 0), order });
+export function suspectJobs(files: unknown, jobs: unknown): Suspect[] {
+  const given: unknown[] = Array.isArray(files) ? files : [];
+  const frames = [...new Set(given.map(framePath).filter(Boolean))];
+  const out: (Suspect & { order: number })[] = [];
+  const list: unknown[] = Array.isArray(jobs) ? jobs : [];
+  for (const [order, job] of list.entries()) {
+    const changed: unknown[] = isPlain(job) && Array.isArray(job.changedPaths) ? job.changedPaths : [];
+    const paths = changed.filter((p): p is string => typeof p === 'string' && p !== '' && frames.some((f) => f === p || f.endsWith(`/${p}`)));
+    if (isPlain(job) && paths.length) out.push({ id: job.id, paths, score: paths.reduce((n, p) => n + p.split('/').length, 0), order });
   }
   return out.sort((a, b) => b.score - a.score || a.order - b.order).map(({ id, paths, score }) => ({ id, paths, score }));
 }
 
 /** The errors not seen before: those first seen at or after the deploy (when they say), whose key is not in `seen`. */
-export function newErrors(errors, deployedAt, seen) {
-  const since = Date.parse(deployedAt);
-  return (Array.isArray(errors) ? errors : []).filter((e) => isPlain(e) && typeof e.key === 'string' && e.key && !seen.has(e.key)
-    && !(Number.isFinite(since) && Number.isFinite(Date.parse(e.firstSeen)) && Date.parse(e.firstSeen) < since));
+export function newErrors(errors: unknown, deployedAt: unknown, seen: ReadonlySet<string>): WatchError[] {
+  // Date.parse reads its argument as a string, so a time that is not one reads as no time.
+  const since = Date.parse(String(deployedAt));
+  const list: unknown[] = Array.isArray(errors) ? errors : [];
+  return list.filter((e): e is WatchError => isPlain(e) && typeof e.key === 'string' && e.key !== '' && !seen.has(e.key)
+    && !(Number.isFinite(since) && Number.isFinite(Date.parse(String(e.firstSeen))) && Date.parse(String(e.firstSeen)) < since));
 }
 
 /**
@@ -241,7 +295,7 @@ export function newErrors(errors, deployedAt, seen) {
  * stack trace points at (the cause, when one job's changes match best; else every suspect), and every job the release
  * took. Factory-Source keeps it to one ticket per error.
  */
-export function watchErrorTicket({ error, tag, deployedAt, jobs, suspects }) {
+export function watchErrorTicket({ error, tag, deployedAt, jobs, suspects }: { error: WatchError; tag: string; deployedAt: string; jobs: string[]; suspects: Suspect[] }): TicketDraft {
   const title = String(error.title ?? error.key).replace(/\s+/g, ' ').trim().slice(0, 200);
   const lines = [`A production error first seen after ${tag} was deployed (${deployedAt}).`, ''];
   if (error.body) lines.push(String(error.body).trim(), '');

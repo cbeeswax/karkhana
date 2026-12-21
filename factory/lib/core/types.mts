@@ -60,6 +60,12 @@ export interface Job {
   pr?: { number?: number | null; url?: string | null };
   lastGate?: LastGate;
   record?: { decisionAt?: string };
+  createdAt?: string;
+  /** For a child of a local split: the parent job's id and the ticket's key. */
+  parent?: string;
+  ticket?: string;
+  /** For a split parent: its tickets. */
+  tickets?: { key: string; title?: string; dependsOn?: string[] }[];
   [field: string]: unknown;
 }
 
