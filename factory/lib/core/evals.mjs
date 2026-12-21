@@ -8,7 +8,7 @@ import {
 import { scanSecrets } from './secrets.mts';
 import {
   personalData,
-} from './context.mjs';
+} from './context.mts';
 import {
   checkReview,
   headingVerdict,

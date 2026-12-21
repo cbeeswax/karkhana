@@ -21,7 +21,7 @@ import {
 import {
   LESSON_RESULTS,
   missingProbesBeyond,
-} from './context.mjs';
+} from './context.mts';
 import { ascendingUnique, at, countable, own, readable, timeOf, under } from './values.mts';
 import { fenced, itemEvidence, letters, noteItems, sectionLines, specCriteria, tokens } from './markdown.mts';
 import { autoAnswerCount } from './history.mts';

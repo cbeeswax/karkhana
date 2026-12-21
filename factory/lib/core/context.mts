@@ -4,7 +4,6 @@ import { LINE_BREAKERS, sha256 } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import {
   globMatcher,
-  isPlain,
   matchesAny,
 } from './paths.mts';
 import { scanSecrets } from './secrets.mts';
@@ -22,9 +21,20 @@ import {
   spanBodies,
   trimDots,
 } from './spec-checks.mts';
-import { at, byCodeUnit, own, readTime, readable, stringList } from './values.mts';
-import { INVISIBLE, TOKEN_RUN, citedPath, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
+import type { IoTraceStep, Probe } from './spec-checks.mts';
+import { at, byCodeUnit, countable, isCount, isPlain, readTime, stringList } from './values.mts';
+import { INVISIBLE, TOKEN_RUN, citedPath, fenced, inlineCode, normalise, sectionLines } from './markdown.mts';
 import { NEW_PROBE, commentedLines, probeKey } from './tables.mts';
+import type { CommentableLine } from './tables.mts';
+
+/** A line of a file: its path and its 1-based line number. */
+export interface Where {
+  path: string;
+  line: number;
+}
+
+/** The line a source line is at, or '' past the end: every caller reads an index it already knows is in range. */
+const lineAt = (lines: readonly string[], index: number): string => lines[index] ?? '';
 
 // ---------------------------------------------------------------- context pack (#282)
 
@@ -48,33 +58,104 @@ const PACK_BUILT = "Built by `job.mjs spec-done` from spec.md and the job's work
 const PACK_NOT_FOUND = 'Named in the spec, but neither declared at column 0 with `function`, `class`, `const`, `let` or `var` (or assigned as `a.b =`) in a JavaScript or TypeScript source, nor a tracked file (it may be a type, a config key, a property, a local name or a typo):';
 const PACK_LEFT_OUT = 'Left out by the size cap: see Left out.';
 
-const memberLabel = (m) => `${m[1]}.${m[2] ?? m[3] ?? m[4]}`;
-const candidateKey = (c) => `${c.kind}\0${c.name}`;
-const cutLine = (line) => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)} ...` : line);
+/** What an inline code span names: a tracked path, a member (`a.b`) or a plain name. */
+export type CodeNameKind = 'path' | 'member' | 'name';
+
+/** One thing a spec names in inline code, as specCodeNames gives it: `line` is the 1-based spec line of its first sighting. */
+export interface SpecCodeName {
+  name: string;
+  kind: CodeNameKind;
+  line: number;
+}
+
+/** What one span or column-0 head names. */
+interface Candidate {
+  kind: CodeNameKind;
+  name: string;
+}
+
+/** A head's place in the sources: its path and 0-based line index. */
+interface Definition {
+  path: string;
+  index: number;
+}
+
+/** A line using a name: its path, 0-based line index and the head whose body it is in (null: top level). */
+interface Use extends Definition {
+  open: string | null;
+}
+
+interface SourceLines {
+  path: string;
+  lines: string[];
+}
+
+/** A pack line: its text, where a secret on it came from (null: the pack's own line), and the uncut line it was cut from. */
+interface PackLine {
+  text: string;
+  origin: Where | null;
+  uncut: string | null;
+}
+
+/** One entry of a pack section: its Left out label, where it came from, its lines and whether the cap kept it. */
+interface PackEntry {
+  label: string;
+  origin: Where;
+  lines: PackLine[];
+  kept?: boolean;
+}
+
+interface PackSection {
+  title: string;
+  entries: PackEntry[];
+  empty?: string;
+  joined?: boolean;
+}
+
+/** A likely secret in a context pack: its rule and the origin of the line it fell on. */
+export interface PackSecret {
+  rule: string;
+  path: string;
+  line: number;
+}
+
+/** What contextPack gives: the text, or null and why. */
+export interface ContextPack {
+  text: string | null;
+  reason: 'off' | 'secret' | 'error' | null;
+  secrets: PackSecret[];
+  dropped: string[];
+  limit: number | null;
+}
+
+const memberLabel = (m: RegExpMatchArray): string => `${m[1]}.${m[2] ?? m[3] ?? m[4]}`;
+const candidateKey = (c: Candidate): string => `${c.kind}\0${c.name}`;
+const cutLine = (line: string): string => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)} ...` : line);
 
 /** What one inline code span body names: `{ kind, name }` (kind path, member or name), or null. */
-function spanCandidate(raw) {
+function spanCandidate(raw: string): Candidate | null {
   const body = raw.trim();
   if (!body || body.length > SPAN_MAX) return null;
   const path = citedPath(body);
   if (path !== null && !path.startsWith('/') && !SCHEME_LIKE.test(path)) return { kind: 'path', name: path };
   if (body.includes('/')) return null;
   const member = body.match(MEMBER);
-  if (member && !RESERVED.has(member[1])) return { kind: 'member', name: memberLabel(member) };
+  if (member && !RESERVED.has(member[1] ?? '')) return { kind: 'member', name: memberLabel(member) };
   const id = body.match(IDENT);
   return id && !RESERVED.has(id[0]) ? { kind: 'name', name: id[0] } : null;
 }
 
-const lineCandidates = (line) => spanBodies(line).map(spanCandidate).filter(Boolean);
+const lineCandidates = (line: string): Candidate[] => spanBodies(line).map(spanCandidate).filter((c) => c !== null);
 
 /**
  * The names and paths a spec puts in inline code outside fences and HTML comments: `[{ name, kind, line }]`, each kind
  * and name once, in first-seen order, `line` the 1-based spec line of the first sighting. `[]` for anything but a string.
  */
-export function specCodeNames(spec) {
+export function specCodeNames(spec: unknown): SpecCodeName[] {
   if (typeof spec !== 'string') return [];
-  const found = new Map();
-  commentedLines(fenced(spec.replace(INVISIBLE, ''), true)).forEach((l, i) => {
+  const found = new Map<string, SpecCodeName>();
+  const lines: CommentableLine[] = commentedLines(fenced(spec.replace(INVISIBLE, ''), true));
+  lines.forEach((l, i) => {
     if (l.inFence || l.commented) return;
     for (const c of lineCandidates(l.line)) if (!found.has(candidateKey(c))) found.set(candidateKey(c), { name: c.name, kind: c.kind, line: i + 1 });
   });
@@ -82,32 +163,34 @@ export function specCodeNames(spec) {
 }
 
 /** The column-0 head a source line opens: a declared name (function, class, const, let, var) or an assigned member. */
-function headOf(line) {
+function headOf(line: string): Candidate | null {
   const declared = line.match(DECLARED) || line.match(CLASS_HEAD);
-  if (declared) return { kind: 'name', name: declared[1] ?? declared[2] };
+  // Each of the two patterns captures the name in group 1 or 2 whenever it matches.
+  if (declared) return { kind: 'name', name: declared[1] ?? declared[2] ?? '' };
   const member = line.match(MEMBER_HEAD);
   return member ? { kind: 'member', name: memberLabel(member) } : null;
 }
 
 /** Does the token at `index` come directly after a single `.` (a property read), not after a spread `...`? */
-const afterSingleDot = (line, index) => line[index - 1] === '.' && line[index - 2] !== '.';
+const afterSingleDot = (line: string, index: number): boolean => line[index - 1] === '.' && line[index - 2] !== '.';
 
 /**
  * One pass over the sources (path order): every head by candidate key, and for each of `names`, the lines using it as a
  * whole token, not after a single `.` and not the head that declares it, each with the head whose body it is in.
  */
-function indexSources(sources, names) {
-  const heads = new Map();
-  const uses = new Map(names.map((n) => [n, []]));
+function indexSources(sources: readonly SourceLines[], names: readonly string[]): { heads: Map<string, Definition[]>; uses: Map<string, Use[]> } {
+  const heads = new Map<string, Definition[]>();
+  const uses = new Map<string, Use[]>(names.map((n) => [n, []]));
   for (const { path, lines } of sources) {
-    let open = null;
+    let open: string | null = null;
     lines.forEach((line, index) => {
       const head = headOf(line);
       if (head) {
         open = head.name;
         const key = candidateKey(head);
-        if (!heads.has(key)) heads.set(key, []);
-        heads.get(key).push({ path, index });
+        let list = heads.get(key);
+        if (!list) heads.set(key, list = []);
+        list.push({ path, index });
       } else if (!BODY_GOES_ON.test(line)) open = null;
       for (const m of line.matchAll(TOKEN_RUN)) {
         const list = uses.get(m[0]);
@@ -122,25 +205,25 @@ function indexSources(sources, names) {
 }
 
 /** The index just past the body of the head at `index`: the lines BODY_GOES_ON keeps going, less the blank lines at its end. */
-function bodyEnd(lines, index) {
+function bodyEnd(lines: readonly string[], index: number): number {
   let end = index + 1;
-  while (end < lines.length && BODY_GOES_ON.test(lines[end])) end++;
-  while (end > index + 1 && !lines[end - 1].trim()) end--;
+  while (end < lines.length && BODY_GOES_ON.test(lineAt(lines, end))) end++;
+  while (end > index + 1 && !lineAt(lines, end - 1).trim()) end--;
   return end;
 }
 
 // A pack line: its text, where a secret on it came from (null: the pack's own line), and the uncut line it was cut from.
-const packLine = (text, origin = null, uncut = null) => ({ text, origin, uncut });
-const copied = (line, origin) => packLine(cutLine(line), origin, line.length > LINE_MAX ? line : null);
+const packLine = (text: string, origin: Where | null = null, uncut: string | null = null): PackLine => ({ text, origin, uncut });
+const copied = (line: string, origin: Where): PackLine => packLine(cutLine(line), origin, line.length > LINE_MAX ? line : null);
 
-function definitionEntry(c, def, lines, more) {
+function definitionEntry(c: Candidate, def: Definition, lines: readonly string[], more: number): PackEntry {
   const head = at(def.path, def.index);
   let top = def.index;
-  while (top > 0 && def.index - top < 10 && DOC_LINE.test(lines[top - 1])) top--;
+  while (top > 0 && def.index - top < 10 && DOC_LINE.test(lineAt(lines, top - 1))) top--;
   const end = bodyEnd(lines, def.index);
   const shownEnd = Math.min(end, def.index + 30);
-  const shown = [];
-  for (let k = top; k < shownEnd; k++) shown.push(copied(lines[k], at(def.path, k)));
+  const shown: PackLine[] = [];
+  for (let k = top; k < shownEnd; k++) shown.push(copied(lineAt(lines, k), at(def.path, k)));
   if (end > shownEnd) shown.push(packLine(`... ${end - shownEnd} more lines`, head));
   let longest = 2;
   for (const l of shown) for (const [run] of l.text.matchAll(/`+/g)) longest = Math.max(longest, run.length);
@@ -150,13 +233,14 @@ function definitionEntry(c, def, lines, more) {
   return { label: `Definition of \`${c.name}\` (${def.path}:${head.line})`, origin: head, lines: out };
 }
 
-function callersEntry(c, defs, uses, sourceLines) {
-  const first = at(defs[0].path, defs[0].index);
+/** The Callers entry of a name whose first definition is `def`. */
+function callersEntry(c: Candidate, def: Definition, uses: readonly Use[], sourceLines: ReadonlyMap<string, readonly string[]>): PackEntry {
+  const first = at(def.path, def.index);
   const out = [packLine(`### Callers of \`${c.name}\``, first), packLine('')];
   for (const u of uses.slice(0, 5)) {
     const where = u.open === null ? 'at top level' : `in \`${u.open}\``;
     const prefix = `- ${u.path}:${u.index + 1} ${where}: `;
-    const raw = sourceLines.get(u.path)[u.index];
+    const raw = lineAt(sourceLines.get(u.path) ?? [], u.index);
     const text = raw.trim();
     out.push(packLine(prefix + cutLine(text), at(u.path, u.index), text.length > LINE_MAX ? raw : null));
   }
@@ -165,12 +249,12 @@ function callersEntry(c, defs, uses, sourceLines) {
   return { label: `Callers of \`${c.name}\``, origin: first, lines: out };
 }
 
-function traceEntry(step, specLines, locate) {
+function traceEntry(step: IoTraceStep, specLines: readonly string[], locate: (c: Candidate) => string): PackEntry {
   const origin = { path: 'spec.md', line: step.line + 1 };
   const out = [packLine(`### Step ${step.number} (spec.md:${origin.line})`, origin), packLine('')];
-  const text = step.lines[0].replace(/^ {0,3}\d+[.)]/, '').trim();
-  out.push(packLine(cutLine(text), origin, text.length > LINE_MAX ? specLines[step.line] : null));
-  const seen = new Map();
+  const text = lineAt(step.lines, 0).replace(/^ {0,3}\d+[.)]/, '').trim();
+  out.push(packLine(cutLine(text), origin, text.length > LINE_MAX ? lineAt(specLines, step.line) : null));
+  const seen = new Map<string, Candidate>();
   for (const line of step.lines) for (const c of lineCandidates(line)) if (!seen.has(candidateKey(c))) seen.set(candidateKey(c), c);
   if (seen.size) out.push(packLine(''));
   for (const c of seen.values()) out.push(packLine(`- \`${c.name}\`: ${locate(c)}`, origin));
@@ -178,21 +262,22 @@ function traceEntry(step, specLines, locate) {
 }
 
 /** `{ limit, line }`: the cap cfg[key].maxBytes sets (fallback when it is not a whole number of 0 or more), and the Size cap line that says so. */
-function byteCap(cfg, key, fallback) {
+function byteCap(cfg: unknown, key: string, fallback: number): { limit: number; line: string } {
   const section = isPlain(cfg) ? cfg[key] : undefined;
   const raw = isPlain(section) ? section.maxBytes : undefined;
-  if (Number.isSafeInteger(raw) && raw >= 0) return { limit: raw, line: `Size cap: ${raw} bytes (\`${key}.maxBytes\`).` };
+  if (isCount(raw)) return { limit: raw, line: `Size cap: ${raw} bytes (\`${key}.maxBytes\`).` };
   return { limit: fallback, line: `Size cap: ${fallback} bytes (the default: \`${key}.maxBytes\` is not a whole number of 0 or more).` };
 }
 
 /** The secrets in the pack's lines, by the origin of the line each fell on: `[{ rule, path, line }]`, once per rule, path and line. */
-function packSecrets(lines, text) {
-  const own = new Map(scanSecrets(text).map((h) => [h.line - 1, h.rule]));
-  const hits = [];
-  const seen = new Set();
+function packSecrets(lines: readonly PackLine[], text: string): PackSecret[] {
+  const own = new Map(scanSecrets(text).map((h) => [(h.line ?? 0) - 1, h.rule]));
+  const hits: PackSecret[] = [];
+  const seen = new Set<string>();
   lines.forEach((l, i) => {
     const { path, line } = l.origin || { path: 'context.md', line: i + 1 };
-    const rules = [...(own.has(i) ? [own.get(i)] : []), ...(l.uncut === null ? [] : scanSecrets(l.uncut).map((h) => h.rule))];
+    const mine = own.get(i);
+    const rules = [...(mine === undefined ? [] : [mine]), ...(l.uncut === null ? [] : scanSecrets(l.uncut).map((h) => h.rule))];
     for (const rule of rules) {
       const key = `${rule}\0${path}\0${line}`;
       if (!seen.has(key)) { seen.add(key); hits.push({ rule, path, line }); }
@@ -208,18 +293,17 @@ function packSecrets(lines, text) {
  * `{ text, reason, secrets, dropped, limit }`: text null with reason 'off' (a cap of 0), 'secret' (scanSecrets found
  * something; secrets names rule and origin, never the text) or 'error'. Pure; never throws; the same input gives the same text.
  */
-export function contextPack(input, cfg = DEFAULT_CONFIG) {
-  let limit = null;
+export function contextPack(input: unknown, cfg: unknown = DEFAULT_CONFIG): ContextPack {
   try {
     const cap = byteCap(cfg, 'contextPack', CONTEXT_PACK_BYTES);
-    limit = cap.limit;
+    const { limit } = cap;
     if (limit === 0) return { text: null, reason: 'off', secrets: [], dropped: [], limit };
     const fields = isPlain(input) ? input : {};
     const spec = typeof fields.spec === 'string' ? fields.spec.replace(INVISIBLE, '') : '';
     const fileList = fields.files;
-    const files = new Set(Array.isArray(fileList) ? fileList.filter((f) => typeof f === 'string') : []);
+    const files = new Set<string>(Array.isArray(fileList) ? fileList.filter((f: unknown) => typeof f === 'string') : []);
     const sourceList = fields.sources;
-    const sourceLines = new Map();
+    const sourceLines = new Map<string, string[]>();
     for (const s of Array.isArray(sourceList) ? sourceList : []) {
       if (!isPlain(s)) continue;
       const { path, text } = s;
@@ -229,8 +313,8 @@ export function contextPack(input, cfg = DEFAULT_CONFIG) {
     const candidates = specCodeNames(spec);
     const named = candidates.filter((c) => c.kind === 'name').map((c) => c.name);
     const { heads, uses } = indexSources(sources, named);
-    const defsOf = (c) => (c.kind === 'path' ? [] : heads.get(candidateKey(c)) || []);
-    const locate = (c) => {
+    const defsOf = (c: Candidate): Definition[] => (c.kind === 'path' ? [] : heads.get(candidateKey(c)) || []);
+    const locate = (c: Candidate): string => {
       if (c.kind === 'path') return files.has(c.name) ? 'tracked file' : 'not found';
       const defs = defsOf(c);
       if (!defs.length) return 'not found';
@@ -242,20 +326,25 @@ export function contextPack(input, cfg = DEFAULT_CONFIG) {
     const steps = ioTraceSteps(spec);
     const definitions = candidates.filter((c) => c.kind !== 'path').flatMap((c) => {
       const defs = defsOf(c);
-      return defs.slice(0, 3).map((d, i) => definitionEntry(c, d, sourceLines.get(d.path), i === 2 ? defs.length - 3 : 0));
+      return defs.slice(0, 3).map((d, i) => definitionEntry(c, d, sourceLines.get(d.path) ?? [], i === 2 ? defs.length - 3 : 0));
     });
-    const callers = candidates.filter((c) => c.kind === 'name' && defsOf(c).length).map((c) => callersEntry(c, defsOf(c), uses.get(c.name), sourceLines));
+    // A name with a definition: its first definition heads the entry.
+    const callers = candidates.filter((c) => c.kind === 'name').flatMap((c) => {
+      const [first] = defsOf(c);
+      return first ? [callersEntry(c, first, uses.get(c.name) ?? [], sourceLines)] : [];
+    });
     const fileEntries = candidates.filter((c) => c.kind === 'path' && files.has(c.name)).map((c) => {
       const origin = { path: 'spec.md', line: c.line };
       return { label: `File \`${c.name}\``, origin, lines: [packLine(`- \`${c.name}\``, origin)] };
     });
     const missing = candidates.filter((c) => (c.kind === 'path' ? !files.has(c.name) : !defsOf(c).length));
-    const notFound = missing.length ? [{
+    const [firstMissing] = missing;
+    const notFound = firstMissing ? [{
       label: 'Not found list',
-      origin: { path: 'spec.md', line: missing[0].line },
+      origin: { path: 'spec.md', line: firstMissing.line },
       lines: [packLine(PACK_NOT_FOUND), packLine(''), ...missing.map((c) => packLine(`- \`${c.name}\``, { path: 'spec.md', line: c.line }))],
     }] : [];
-    const sections = [
+    const sections: PackSection[] = [
       { title: 'I/O trace', entries: (steps || []).map((s) => traceEntry(s, specLines, locate)), empty: steps ? "The spec's I/O trace has no numbered step." : 'The spec has no I/O trace.' },
       { title: 'Definitions', entries: definitions },
       { title: 'Callers', entries: callers },
@@ -264,9 +353,9 @@ export function contextPack(input, cfg = DEFAULT_CONFIG) {
     ];
 
     const header = [packLine('# Context pack'), packLine(''), packLine(PACK_BUILT), packLine(''), packLine(cap.line)];
-    const bytes = (lines) => Buffer.byteLength(lines.map((l) => l.text).join('\n'), 'utf8');
+    const bytes = (lines: readonly PackLine[]): number => Buffer.byteLength(lines.map((l) => l.text).join('\n'), 'utf8');
     let total = bytes(header);
-    const dropped = [];
+    const dropped: PackEntry[] = [];
     for (const e of sections.flatMap((s) => s.entries)) {
       const size = bytes(e.lines);
       e.kept = total + size <= limit;
@@ -295,8 +384,8 @@ export function contextPack(input, cfg = DEFAULT_CONFIG) {
 }
 
 /** The sentence spec-done appends to its report for a contextPack result: '' when the pack has text, else why it is not written. */
-export function contextPackNote(result) {
-  const why = (text) => ` context.md not written: ${text}.`;
+export function contextPackNote(result: unknown): string {
+  const why = (text: string): string => ` context.md not written: ${text}.`;
   try {
     if (!isPlain(result)) return why('the pack could not be built');
     if (typeof result.text === 'string') return '';
@@ -310,7 +399,6 @@ export function contextPackNote(result) {
     return why('the pack could not be built');
   }
 }
-
 // ---------------------------------------------------------------- repo atlas (#319)
 
 // Any change that makes the same bytes give a different entry (a parser, the secrets rules) bumps the version: refreshAtlas reuses entries by hash, and a reader treats any other version as unreadable.
@@ -331,49 +419,149 @@ const ATLAS_LEFT_OUT = 'The size cap left these out; open them in the checkout:'
 const ATLAS_CHANGED = "These files are different in this job's worktree, or gone from it, so their atlas entries are left out. Open them in the worktree:";
 const UTF8 = new TextDecoder('utf-8');
 
-const isSourcePath = (path) => SOURCE_EXTENSIONS.some((e) => path.endsWith(e));
+/** One column-0 name of an atlas module: its 1-based line, whether it is exported, and the files that use it (exported names only). */
+export interface AtlasName {
+  name: string;
+  line: number;
+  exported: boolean;
+  callers: string[];
+}
+
+/**
+ * One module of the repo atlas: its hash and size, and for a JavaScript or TypeScript source either its purpose and
+ * names, or the secrets rules that withheld them; all three null for any other file.
+ */
+export interface AtlasEntry {
+  path: string;
+  sha256: string;
+  bytes: number;
+  purpose: string | null;
+  names: AtlasName[] | null;
+  withheld: string[] | null;
+}
+
+/** The repo atlas as buildAtlas and refreshAtlas give it. */
+export interface Atlas {
+  version: number;
+  entries: AtlasEntry[];
+}
+
+/** A stored atlas a reader can read: version 1 with an entries array, whose entries are not yet checked. */
+interface StoredAtlas {
+  version: number;
+  entries: unknown[];
+}
+
+/** A file whose atlas text the secrets scan withheld, and the rules that matched. */
+export interface AtlasWithheld {
+  path: string;
+  rules: string[];
+}
+
+/** What buildAtlas gives: the atlas and its JSON text, or nulls with reason 'error'. */
+export interface AtlasBuild {
+  atlas: Atlas | null;
+  text: string | null;
+  withheld: AtlasWithheld[];
+  reason: 'error' | null;
+}
+
+/** What refreshAtlas gives: buildAtlas's result, how it was made, and the counts. */
+export interface AtlasRefresh extends AtlasBuild {
+  mode: 'incremental' | 'full';
+  why: 'no-atlas' | 'unreadable' | 'error' | null;
+  reused: number;
+  rebuilt: number;
+  dropped: number;
+  relinked: number;
+}
+
+/** How a stored atlas compares with the current hashes, as atlasStaleness gives it. */
+export interface AtlasStaleness {
+  readable: boolean;
+  stale: string[];
+  missing: string[];
+  gone: string[];
+}
+
+/** A likely secret in the rendered atlas: its rule and the path of the entry it fell in (null: the renderer's own line). */
+export interface AtlasSecret {
+  rule: string;
+  path: string | null;
+}
+
+/** What renderAtlas gives: the Markdown, or null and why. */
+export interface AtlasRender {
+  text: string | null;
+  reason: 'off' | 'unreadable' | 'secret' | 'error' | null;
+  secrets: AtlasSecret[];
+  dropped: string[];
+  limit: number | null;
+}
+
+/** What jobAtlas gives: renderAtlas's text and reasons, with atlasStaleness's lists. */
+export interface JobAtlas {
+  text: string | null;
+  reason: AtlasRender['reason'] | 'absent';
+  stale: string[];
+  gone: string[];
+  missing: string[];
+  dropped: string[];
+  secrets: AtlasSecret[];
+  limit: number | null;
+}
+
+/** A source decoded for the caller linker: its path and lines. */
+type DecodedSource = readonly [string, readonly string[]];
+
+const isSourcePath = (path: string): boolean => SOURCE_EXTENSIONS.some((e) => path.endsWith(e));
 /** A non-empty string with no control character (code points 0 to 31 and 127). */
-const isClean = (s) => typeof s === 'string' && s !== '' && ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
-const isReadableAtlas = (atlas) => isPlain(atlas) && atlas.version === ATLAS_VERSION && Array.isArray(atlas.entries);
+const isClean = (s: unknown): s is string => typeof s === 'string' && s !== '' && ![...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+const isReadableAtlas = (atlas: unknown): atlas is StoredAtlas => isPlain(atlas) && atlas.version === ATLAS_VERSION && Array.isArray(atlas.entries);
 /** The clean strings of `list`, in the order given, each once; [] for anything but an array. */
-const cleanList = (list) => (Array.isArray(list) ? [...new Set(list.filter(isClean))] : []);
+const cleanList = (list: unknown): string[] => (Array.isArray(list) ? [...new Set(list.filter(isClean))] : []);
 
 /** The bytes with each CR LF pair folded to LF, as a new array; nothing is decoded. */
-function foldCrlf(bytes) {
+function foldCrlf(bytes: Uint8Array): Uint8Array {
   const out = new Uint8Array(bytes.length);
   let n = 0;
-  for (let i = 0; i < bytes.length; i++) if (bytes[i] !== 13 || bytes[i + 1] !== 10) out[n++] = bytes[i];
+  bytes.forEach((b, i) => {
+    if (b !== 13 || bytes[i + 1] !== 10) out[n++] = b;
+  });
   return out.subarray(0, n);
 }
+
+/** The slop section atlasModulePaths and gardenerProposals read: cfg.slop when it is a plain object, else DEFAULT_CONFIG's. */
+const slopOf = (cfg: unknown): { testPaths?: unknown; generated?: unknown } => (isPlain(cfg) && isPlain(cfg.slop) ? cfg.slop : DEFAULT_CONFIG.slop);
 
 /**
  * The tracked paths that are modules of the repo atlas: each string path once, sorted by code unit, minus `.factory/`,
  * `factory/jobs/` and the paths matching cfg.slop.generated or cfg.slop.testPaths (DEFAULT_CONFIG's when cfg or
  * cfg.slop is not a plain object). Never throws.
  */
-export function atlasModulePaths(files, cfg) {
+export function atlasModulePaths(files: unknown, cfg: unknown): string[] {
   if (!Array.isArray(files)) return [];
-  const slop = isPlain(cfg) && isPlain(cfg.slop) ? cfg.slop : DEFAULT_CONFIG.slop;
+  const slop = slopOf(cfg);
   const skipped = [...stringList(slop.testPaths), ...stringList(slop.generated)];
   const kept = new Set(stringList(files).filter((p) => !ATLAS_SKIPPED.some((s) => p.startsWith(s)) && !matchesAny(p, skipped)));
   return [...kept].sort(byCodeUnit);
 }
 
 /** The lower-case hex sha256 of a Uint8Array after each CR LF becomes LF; null for anything else. Never throws. */
-export function atlasHash(bytes) {
+export function atlasHash(bytes: unknown): string | null {
   return bytes instanceof Uint8Array ? sha256(foldCrlf(bytes)) : null;
 }
 
 /** The first sentence of the comment a source opens with (after a `#!` line and blank lines), or null. */
-function atlasPurpose(lines) {
+function atlasPurpose(lines: readonly string[]): string | null {
   let i = lines[0]?.startsWith('#!') ? 1 : 0;
-  while (i < lines.length && !lines[i].trim()) i++;
+  while (i < lines.length && !lineAt(lines, i).trim()) i++;
   if (i >= lines.length) return null;
-  const first = lines[i].replace(/^\s*/, '');
-  const pieces = [];
+  const first = lineAt(lines, i).replace(/^\s*/, '');
+  const pieces: string[] = [];
   if (first.startsWith('//')) {
     for (; i < lines.length; i++) {
-      const line = lines[i].replace(/^\s*/, '');
+      const line = lineAt(lines, i).replace(/^\s*/, '');
       if (!line.startsWith('//')) break;
       pieces.push(line.replace(/^\/+/, ''));
     }
@@ -382,14 +570,14 @@ function atlasPurpose(lines) {
     while (!rest.includes('*/')) {
       pieces.push(rest);
       if (++i >= lines.length) return null;
-      rest = lines[i];
+      rest = lineAt(lines, i);
     }
     pieces.push(rest.slice(0, rest.indexOf('*/')));
     pieces.forEach((piece, k) => { pieces[k] = piece.replace(/^\s*\**/, ''); });
   } else return null;
   const text = pieces.join(' ').replace(/\s+/g, ' ').trim();
   if (!text) return null;
-  const end = text.match(SENTENCE_END);
+  const end = SENTENCE_END.exec(text);
   const sentence = end ? text.slice(0, end.index + 1) : text;
   return sentence.length > LINE_MAX ? `${sentence.slice(0, LINE_MAX)} ...` : sentence;
 }
@@ -398,16 +586,16 @@ function atlasPurpose(lines) {
  * The local names a source's export lists name. A list opens at a column-0 `export {` and runs to the first `}` after
  * it, or to the end of the file; the next one can open only on a later line, so the scan reads each line once.
  */
-function exportListNames(lines) {
-  const listed = new Set();
+function exportListNames(lines: readonly string[]): Set<string> {
+  const listed = new Set<string>();
   for (let i = 0; i < lines.length; i++) {
-    const open = lines[i].match(EXPORT_LIST);
+    const open = lineAt(lines, i).match(EXPORT_LIST);
     if (!open) continue;
-    const parts = [];
-    let rest = lines[i].slice(open[0].length);
+    const parts: string[] = [];
+    let rest = lineAt(lines, i).slice(open[0].length);
     while (!rest.includes('}') && i + 1 < lines.length) {
       parts.push(rest);
-      rest = lines[++i];
+      rest = lineAt(lines, ++i);
     }
     parts.push(rest.includes('}') ? rest.slice(0, rest.indexOf('}')) : rest);
     for (const item of parts.join('\n').split(',')) {
@@ -419,10 +607,10 @@ function exportListNames(lines) {
 }
 
 /** A JavaScript or TypeScript source's column-0 names, each once at its first head, with its exported flag. */
-function atlasNames(lines) {
+function atlasNames(lines: readonly string[]): AtlasName[] {
   const listed = exportListNames(lines);
   const esm = lines.some((l) => EXPORT_ANY.test(l));
-  const names = new Map();
+  const names = new Map<string, AtlasName>();
   lines.forEach((line, index) => {
     const head = headOf(line);
     if (head?.kind !== 'name' || names.has(head.name)) return;
@@ -433,17 +621,18 @@ function atlasNames(lines) {
 }
 
 /** What one source uses for the caller rule: its whole tokens (not after a single `.`, not its own head) and the paths its relative specifiers resolve to. */
-function atlasUses(path, lines) {
-  const tokens = new Set();
-  const specifiers = new Set();
+function atlasUses(path: string, lines: readonly string[]): { tokens: Set<string>; resolved: Set<string> } {
+  const tokens = new Set<string>();
+  const specifiers = new Set<string>();
   for (const line of lines) {
     const head = headOf(line);
     for (const m of line.matchAll(TOKEN_RUN)) {
       if (!afterSingleDot(line, m.index) && !(head?.kind === 'name' && head.name === m[0])) tokens.add(m[0]);
     }
-    for (const m of line.matchAll(SPECIFIER)) specifiers.add(m[2]);
+    // Group 2 takes part in every match.
+    for (const [, , specifier] of line.matchAll(SPECIFIER)) if (specifier !== undefined) specifiers.add(specifier);
   }
-  const resolved = new Set();
+  const resolved = new Set<string>();
   for (const s of specifiers) {
     const r = resolveSpecifier(path, s);
     if (r !== null) resolved.add(r);
@@ -452,17 +641,17 @@ function atlasUses(path, lines) {
 }
 
 /** The repository path the relative specifier `s` of the file at `path` names, or null when it leaves the repository. */
-function resolveSpecifier(path, s) {
+function resolveSpecifier(path: string, s: string): string | null {
   const r = posix.normalize(posix.join(posix.dirname(path), s)).replace(/\/$/, '');
   return r && r !== '.' && r !== '..' && !r.startsWith('../') ? r : null;
 }
 
 /** The modules a resolved specifier `r` names: `r` itself, `r` with a source extension, or `r/index` with one. */
-const specifierTargets = (r, modules) => [r, ...SOURCE_EXTENSIONS.map((e) => r + e), ...SOURCE_EXTENSIONS.map((e) => `${r}/index${e}`)].filter((p) => modules.has(p));
+const specifierTargets = (r: string, modules: { has(path: string): boolean }): string[] => [r, ...SOURCE_EXTENSIONS.map((e) => r + e), ...SOURCE_EXTENSIONS.map((e) => `${r}/index${e}`)].filter((p) => modules.has(p));
 
 /** Each source's bytes by path (`[{ path, bytes }]`, bytes a Uint8Array), the first source per path; others are skipped. */
-function atlasSourceBytes(sources) {
-  const bytesOf = new Map();
+function atlasSourceBytes(sources: unknown): Map<string, Uint8Array> {
+  const bytesOf = new Map<string, Uint8Array>();
   for (const s of Array.isArray(sources) ? sources : []) {
     if (isPlain(s) && typeof s.path === 'string' && s.bytes instanceof Uint8Array && !bytesOf.has(s.path)) bytesOf.set(s.path, s.bytes);
   }
@@ -473,8 +662,8 @@ function atlasSourceBytes(sources) {
  * One module's atlas entry from its CR LF-folded bytes and their hash: `{ entry }`, plus the decoded `lines` when the
  * file is read (a JavaScript or TypeScript source the secrets scan did not withhold), for the caller linker.
  */
-function atlasEntry(path, folded, hash) {
-  const entry = { path, sha256: hash, bytes: folded.length, purpose: null, names: null, withheld: null };
+function atlasEntry(path: string, folded: Uint8Array, hash: string): { entry: AtlasEntry; lines?: string[] } {
+  const entry: AtlasEntry = { path, sha256: hash, bytes: folded.length, purpose: null, names: null, withheld: null };
   if (!isSourcePath(path)) return { entry };
   const lines = UTF8.decode(folded).split('\n');
   const purpose = atlasPurpose(lines);
@@ -488,28 +677,28 @@ function atlasEntry(path, folded, hash) {
  * Pushes each `[path, lines]` of `sources`, in the order given, onto the callers of the exported names it uses in the
  * modules its specifiers resolve to. `read` maps every read module's path to its names, which are changed in place.
  */
-function linkAtlasCallers(sources, read) {
+function linkAtlasCallers(sources: Iterable<DecodedSource>, read: ReadonlyMap<string, AtlasName[]>): void {
   for (const [path, lines] of sources) {
     const { tokens, resolved } = atlasUses(path, lines);
     const targets = new Set([...resolved].flatMap((r) => specifierTargets(r, read)));
     targets.delete(path);
     for (const target of targets) {
-      for (const n of read.get(target)) if (n.exported && tokens.has(n.name)) n.callers.push(path);
+      for (const n of read.get(target) ?? []) if (n.exported && tokens.has(n.name)) n.callers.push(path);
     }
   }
 }
 
 /** The read modules among `entries`, each path to its names: an entry is read exactly when it has a names array. */
-const atlasRead = (entries) => new Map(entries.filter((e) => Array.isArray(e.names)).map((e) => [e.path, e.names]));
+const atlasRead = (entries: readonly AtlasEntry[]): Map<string, AtlasName[]> => new Map(entries.flatMap((e) => (Array.isArray(e.names) ? [[e.path, e.names] as const] : [])));
 
 /** The `{ atlas, text, withheld, reason }` both builders return for `entries` in path order. */
-function atlasResult(entries) {
+function atlasResult(entries: AtlasEntry[]): AtlasBuild {
   const atlas = { version: ATLAS_VERSION, entries };
-  const withheld = entries.filter((e) => e.withheld).map((e) => ({ path: e.path, rules: e.withheld }));
+  const withheld = entries.flatMap((e) => (e.withheld ? [{ path: e.path, rules: e.withheld }] : []));
   return { atlas, text: `${JSON.stringify(atlas, null, 2)}\n`, withheld, reason: null };
 }
 
-const atlasError = () => ({ atlas: null, text: null, withheld: [], reason: 'error' });
+const atlasError = (): AtlasBuild => ({ atlas: null, text: null, withheld: [], reason: 'error' });
 
 /**
  * The repo atlas of `input` `{ files, sources }` (sources `[{ path, bytes }]`, bytes a Uint8Array): one entry per path
@@ -518,16 +707,18 @@ const atlasError = () => ({ atlas: null, text: null, withheld: [], reason: 'erro
  * a likely secret keeps only the rule names. Returns `{ atlas, text, withheld, reason }`; reason is null, or 'error'
  * with atlas and text null. Pure; never throws; the same input gives the same text.
  */
-export function buildAtlas(input, cfg) {
+export function buildAtlas(input: unknown, cfg: unknown): AtlasBuild {
   try {
     const fields = isPlain(input) ? input : {};
     const bytesOf = atlasSourceBytes(fields.sources);
-    const lines = new Map();
-    const entries = atlasModulePaths(fields.files, cfg).filter((path) => bytesOf.has(path)).map((path) => {
-      const folded = foldCrlf(bytesOf.get(path));
+    const lines = new Map<string, string[]>();
+    const entries = atlasModulePaths(fields.files, cfg).flatMap((path) => {
+      const bytes = bytesOf.get(path);
+      if (!bytes) return [];
+      const folded = foldCrlf(bytes);
       const built = atlasEntry(path, folded, sha256(folded));
       if (built.lines) lines.set(path, built.lines);
-      return built.entry;
+      return [built.entry];
     });
     // Callers: each file that is read (path order) against the modules its specifiers resolve to.
     linkAtlasCallers(lines, atlasRead(entries));
@@ -538,11 +729,11 @@ export function buildAtlas(input, cfg) {
 }
 
 /** True when every index of `list` holds an item `ok` accepts; holes fail. */
-const allOf = (list, ok) => {
+const allOf = (list: readonly unknown[], ok: (item: unknown) => boolean): boolean => {
   for (let i = 0; i < list.length; i++) if (!ok(list[i])) return false;
   return true;
 };
-const isAtlasName = (n) => isPlain(n) && typeof n.name === 'string' && NAME_RUN.test(n.name) && Number.isSafeInteger(n.line) && n.line >= 1
+const isAtlasName = (n: unknown): n is AtlasName => isPlain(n) && typeof n.name === 'string' && NAME_RUN.test(n.name) && countable(n.line)
   && typeof n.exported === 'boolean' && Array.isArray(n.callers) && allOf(n.callers, isClean) && (n.exported || n.callers.length === 0);
 
 /**
@@ -550,25 +741,25 @@ const isAtlasName = (n) => isPlain(n) && typeof n.name === 'string' && NAME_RUN.
  * 0 or more; for a path that is not a source, purpose, names and withheld all null; for a source, either a non-empty
  * list of clean rule names with purpose and names null, or withheld null, purpose null or a string, and well-formed names.
  */
-function atlasEntryValid(e) {
-  if (!isPlain(e) || !isClean(e.path) || typeof e.sha256 !== 'string' || !SHA256_HEX.test(e.sha256) || !Number.isSafeInteger(e.bytes) || e.bytes < 0) return false;
+function atlasEntryValid(e: unknown): e is AtlasEntry {
+  if (!isPlain(e) || !isClean(e.path) || typeof e.sha256 !== 'string' || !SHA256_HEX.test(e.sha256) || !isCount(e.bytes)) return false;
   if (!isSourcePath(e.path)) return e.purpose === null && e.names === null && e.withheld === null;
   if (e.withheld !== null) return Array.isArray(e.withheld) && e.withheld.length > 0 && allOf(e.withheld, isClean) && e.purpose === null && e.names === null;
   return (e.purpose === null || typeof e.purpose === 'string') && Array.isArray(e.names) && allOf(e.names, isAtlasName);
 }
 
 /** A copy of a stored entry that passed atlasEntryValid, field by field in buildAtlas's key order. */
-const copyAtlasEntry = (e) => ({
+const copyAtlasEntry = (e: AtlasEntry): AtlasEntry => ({
   path: e.path, sha256: e.sha256, bytes: e.bytes, purpose: e.purpose,
   names: e.names && e.names.map((n) => ({ name: n.name, line: n.line, exported: n.exported, callers: [...n.callers] })),
   withheld: e.withheld && [...e.withheld],
 });
 
 /** A Uint8Array read as Latin-1: one code unit per byte, so every byte of 128 or more is a boundary of an ASCII run. */
-const latin1 = (bytes) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+const latin1 = (bytes: Uint8Array): string => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
 
 /** Whether a maximal run of `A-Za-z0-9_$` in `bytes`, read as Latin-1, is in `names`. */
-function holdsRun(bytes, names) {
+function holdsRun(bytes: Uint8Array, names: ReadonlySet<string>): boolean {
   for (const m of latin1(bytes).matchAll(TOKEN_RUN)) if (names.has(m[0])) return true;
   return false;
 }
@@ -586,8 +777,8 @@ function holdsRun(bytes, names) {
  * unchanged read sources with a run equal to a newly exported name) and its own path; the relink set is linked
  * again, and every list ends sorted by code unit, each path once. Pure: changes neither argument; never throws.
  */
-export function refreshAtlas(previous, input, cfg) {
-  const counted = (result, mode, why, reused, rebuilt, dropped, relinked) => ({ ...result, mode, why, reused, rebuilt, dropped, relinked });
+export function refreshAtlas(previous: unknown, input: unknown, cfg: unknown): AtlasRefresh {
+  const counted = (result: AtlasBuild, mode: AtlasRefresh['mode'], why: AtlasRefresh['why'], reused: number, rebuilt: number, dropped: number, relinked: number): AtlasRefresh => ({ ...result, mode, why, reused, rebuilt, dropped, relinked });
   try {
     if (previous === undefined || !isReadableAtlas(previous)) {
       const built = buildAtlas(input, cfg);
@@ -596,16 +787,18 @@ export function refreshAtlas(previous, input, cfg) {
     const fields = isPlain(input) ? input : {};
     const bytesOf = atlasSourceBytes(fields.sources);
     // Each stored path's first plain-object entry, or null when that entry fails the shape check.
-    const stored = new Map();
+    const stored = new Map<string, AtlasEntry | null>();
     for (const e of previous.entries) {
       if (isPlain(e) && typeof e.path === 'string' && e.path && !stored.has(e.path)) stored.set(e.path, atlasEntryValid(e) ? e : null);
     }
-    const entries = [];
-    const relink = new Map();
-    const gained = new Set();
+    const entries: AtlasEntry[] = [];
+    const relink = new Map<string, readonly string[]>();
+    const gained = new Set<string>();
     let reused = 0;
-    for (const path of atlasModulePaths(fields.files, cfg).filter((p) => bytesOf.has(p))) {
-      const folded = foldCrlf(bytesOf.get(path));
+    for (const path of atlasModulePaths(fields.files, cfg)) {
+      const bytes = bytesOf.get(path);
+      if (!bytes) continue;
+      const folded = foldCrlf(bytes);
       const hash = sha256(folded);
       const old = stored.get(path);
       if (old && old.sha256 === hash) {
@@ -618,8 +811,10 @@ export function refreshAtlas(previous, input, cfg) {
       if (!built.lines) continue;
       relink.set(path, built.lines);
       const oldCallers = new Map((old?.names ?? []).filter((n) => n.exported).map((n) => [n.name, n.callers]));
-      for (const n of built.entry.names.filter((x) => x.exported)) {
-        if (oldCallers.has(n.name)) n.callers = [...oldCallers.get(n.name)];
+      // A read source's entry always has its names.
+      for (const n of (built.entry.names ?? []).filter((x) => x.exported)) {
+        const callers = oldCallers.get(n.name);
+        if (callers) n.callers = [...callers];
         else gained.add(n.name);
       }
     }
@@ -627,12 +822,13 @@ export function refreshAtlas(previous, input, cfg) {
     let relinked = 0;
     if (gained.size) {
       for (const path of read.keys()) {
-        if (relink.has(path) || !holdsRun(bytesOf.get(path), gained)) continue;
-        relink.set(path, UTF8.decode(foldCrlf(bytesOf.get(path))).split('\n'));
+        const bytes = bytesOf.get(path);
+        if (relink.has(path) || !bytes || !holdsRun(bytes, gained)) continue;
+        relink.set(path, UTF8.decode(foldCrlf(bytes)).split('\n'));
         relinked++;
       }
     }
-    const lists = entries.flatMap((e) => (e.names ?? []).map((n) => [e.path, n]));
+    const lists = entries.flatMap((e) => (e.names ?? []).map((n) => [e.path, n] as const));
     for (const [path, n] of lists) n.callers = n.exported ? n.callers.filter((c) => read.has(c) && !relink.has(c) && c !== path) : [];
     linkAtlasCallers([...relink].sort(([a], [b]) => byCodeUnit(a, b)), read);
     for (const [, n] of lists) n.callers = [...new Set(n.callers)].sort(byCodeUnit);
@@ -645,8 +841,8 @@ export function refreshAtlas(previous, input, cfg) {
 }
 
 /** Each counted item's path and sha256 (a plain object, non-empty string path, 64 lower-case hex digits), first wins. */
-function atlasHashes(items) {
-  const out = new Map();
+function atlasHashes(items: unknown): Map<string, string> {
+  const out = new Map<string, string>();
   for (const item of Array.isArray(items) ? items : []) {
     if (!isPlain(item) || typeof item.path !== 'string' || !item.path || typeof item.sha256 !== 'string' || !SHA256_HEX.test(item.sha256)) continue;
     if (!out.has(item.path)) out.set(item.path, item.sha256);
@@ -658,12 +854,12 @@ function atlasHashes(items) {
  * How a stored atlas compares with `current` `[{ path, sha256 }]`: `{ readable, stale, missing, gone }`, each list
  * sorted by code unit. An unreadable atlas (not version 1 with an entries array) is read as empty. Never throws.
  */
-export function atlasStaleness(stored, current) {
+export function atlasStaleness(stored: unknown, current: unknown): AtlasStaleness {
   try {
     const readable = isReadableAtlas(stored);
     const was = atlasHashes(readable ? stored.entries : []);
     const now = atlasHashes(current);
-    const paths = (map, keep) => [...map.keys()].filter(keep).sort(byCodeUnit);
+    const paths = (map: ReadonlyMap<string, string>, keep: (path: string) => boolean): string[] => [...map.keys()].filter(keep).sort(byCodeUnit);
     return {
       readable,
       stale: paths(now, (p) => was.has(p) && was.get(p) !== now.get(p)),
@@ -676,31 +872,33 @@ export function atlasStaleness(stored, current) {
 }
 
 /** The repo atlas's size cap, cfg.atlas.maxBytes, or 40000 when that is not a whole number of 0 or more. Never throws. */
-export function atlasLimit(cfg) {
+export function atlasLimit(cfg: unknown): number {
   return byteCap(cfg, 'atlas', ATLAS_BYTES).limit;
 }
 
 /**
- * One readable atlas entry and its module prose record (or none) as the renderer shows it: `{ path, other, lines }`,
- * other true for an "Other files" line, which an entry that is not a source has only when it has no record.
+ * One readable atlas entry (at `path`) and its module prose record (or none) as the renderer shows it: `{ path, other,
+ * lines }`, other true for an "Other files" line, which an entry that is not a source has only when it has no record.
  */
-function atlasBlock(entry, record) {
-  const { path } = entry;
+function atlasBlock(path: string, entry: Readonly<Record<string, unknown>>, record: ProseRecord | undefined): { path: string; other: boolean; lines: string[] } {
   const prose = proseLines(record, entry.sha256);
   const rules = cleanList(entry.withheld);
   if (rules.length) return { path, other: false, lines: [`## ${path}`, '', `The secrets scan withheld this file's text (${rules.join(', ')}).`, ...prose] };
-  if (!Array.isArray(entry.names)) {
-    const sized = Number.isSafeInteger(entry.bytes) && entry.bytes >= 0;
-    if (!record) return { path, other: true, lines: [`- ${path}${sized ? ` (${entry.bytes} bytes)` : ''}`] };
-    return { path, other: false, lines: [`## ${path}`, '', ...(sized ? [`Size: ${entry.bytes} bytes.`] : []), ...prose] };
+  const { names } = entry;
+  if (!Array.isArray(names)) {
+    const { bytes } = entry;
+    const sized = isCount(bytes);
+    if (!record) return { path, other: true, lines: [`- ${path}${sized ? ` (${bytes} bytes)` : ''}`] };
+    return { path, other: false, lines: [`## ${path}`, '', ...(sized ? [`Size: ${bytes} bytes.`] : []), ...prose] };
   }
   const lines = [`## ${path}`, ''];
   const purpose = typeof entry.purpose === 'string' ? entry.purpose.replace(/\s+/g, ' ').trim() : '';
   if (purpose) lines.push(purpose);
   lines.push(...prose);
-  const shown = entry.names.filter((n) => isPlain(n) && typeof n.name === 'string' && NAME_RUN.test(n.name) && n.exported === true);
+  const listed: unknown[] = names;
+  const shown = listed.filter(isPlain).filter((n) => typeof n.name === 'string' && NAME_RUN.test(n.name) && n.exported === true);
   for (const n of shown) {
-    const at = Number.isSafeInteger(n.line) && n.line >= 1 ? ` (line ${n.line})` : '';
+    const at = countable(n.line) ? ` (line ${n.line})` : '';
     const callers = cleanList(n.callers);
     const more = callers.length > 5 ? `, and ${callers.length - 5} more` : '';
     lines.push(`- \`${n.name}\`${at}: ${callers.length ? callers.slice(0, 5).join(', ') + more : 'no callers found'}`);
@@ -720,49 +918,54 @@ function atlasBlock(entry, record) {
  * Returns `{ text, reason, secrets, dropped, limit }`: text null with reason 'off' (a cap of 0), 'unreadable',
  * 'secret' (secrets `[{ rule, path }]`, never the text) or 'error'. Pure; never throws.
  */
-export function renderAtlas(atlas, cfg = DEFAULT_CONFIG, options) {
-  let limit = null;
+export function renderAtlas(atlas: unknown, cfg: unknown = DEFAULT_CONFIG, options?: unknown): AtlasRender {
   try {
     const cap = byteCap(cfg, 'atlas', ATLAS_BYTES);
-    limit = cap.limit;
-    const result = (text, reason, secrets = [], dropped = []) => ({ text, reason, secrets, dropped, limit });
+    const { limit } = cap;
+    const result = (text: string | null, reason: AtlasRender['reason'], secrets: AtlasSecret[] = [], dropped: string[] = []): AtlasRender => ({ text, reason, secrets, dropped, limit });
     if (limit === 0) return result(null, 'off');
     if (!isReadableAtlas(atlas)) return result(null, 'unreadable');
-    const byPath = new Map();
-    for (const e of atlas.entries) if (isPlain(e) && isClean(e.path) && !byPath.has(e.path)) byPath.set(e.path, e);
+    const byPath = new Map<string, Record<string, unknown>>();
+    for (const e of atlas.entries) {
+      if (!isPlain(e)) continue;
+      const { path } = e;
+      if (isClean(path) && !byPath.has(path)) byPath.set(path, e);
+    }
     const wanted = isPlain(options) && Array.isArray(options.paths) ? cleanList(options.paths) : null;
     const changed = isPlain(options) ? cleanList(options.changed) : [];
     const leftOut = new Set(changed);
-    const order = (wanted ? wanted.filter((p) => byPath.has(p)).map((p) => byPath.get(p)) : [...byPath.values()]).filter((e) => !leftOut.has(e.path));
+    // The paths of the entries shown, in render order.
+    const order = (wanted ? wanted.filter((p) => byPath.has(p)) : [...byPath.keys()]).filter((p) => !leftOut.has(p));
     const unknown = wanted ? wanted.filter((p) => !byPath.has(p) && !leftOut.has(p)) : [];
     const prose = proseByPath(options);
 
     // Each line with the path of the entry it belongs to (null: the renderer's own line), for the secrets report.
-    const own = (text, path = null) => ({ text, path });
+    const own = (text: string, path: string | null = null): { text: string; path: string | null } => ({ text, path });
     const header = ['# Repo atlas', '', ATLAS_BUILT, '', cap.line];
-    const size = (lines) => Buffer.byteLength(lines.join('\n'), 'utf8');
+    const size = (lines: readonly string[]): number => Buffer.byteLength(lines.join('\n'), 'utf8');
     let total = size(header);
-    const kept = [];
-    const dropped = [];
-    for (const block of order.map((e) => atlasBlock(e, prose.get(e.path)))) {
+    const kept: ReturnType<typeof atlasBlock>[] = [];
+    const dropped: string[] = [];
+    for (const block of order.map((p) => atlasBlock(p, byPath.get(p) ?? {}, prose.get(p)))) {
       const bytes = size(block.lines);
       if (total + bytes <= limit) { total += bytes; kept.push(block); } else dropped.push(block.path);
     }
     const lines = header.map((t) => own(t));
     if (!order.length) lines.push(own(''), own('No entries.'));
     for (const b of kept.filter((k) => !k.other)) lines.push(own(''), ...b.lines.map((t) => own(t, b.path)));
-    const section = (title, items) => {
+    const section = (title: string, items: ReturnType<typeof own>[]): void => {
       if (items.length) lines.push(own(''), own(`## ${title}`), own(''), ...items);
     };
-    section('Other files', kept.filter((k) => k.other).map((b) => own(b.lines[0], b.path)));
+    section('Other files', kept.filter((k) => k.other).map((b) => own(lineAt(b.lines, 0), b.path)));
     section('Not in the atlas', unknown.map((p) => own(`- ${p}`)));
     section('Changed since the atlas was built', changed.length ? [own(ATLAS_CHANGED), own(''), ...changed.map((p) => own(`- ${p}`, p))] : []);
     section('Left out', dropped.length ? [own(ATLAS_LEFT_OUT), own(''), ...dropped.map((p) => own(`- ${p}`, p))] : []);
     const text = `${lines.map((l) => l.text).join('\n')}\n`;
-    const secrets = [];
-    const seen = new Set();
+    const secrets: AtlasSecret[] = [];
+    const seen = new Set<string>();
     for (const hit of scanSecrets(text)) {
-      const { path } = lines[hit.line - 1];
+      // A hit is on one of the lines: the text's last line, after the final line break, is empty.
+      const path = lines[(hit.line ?? 0) - 1]?.path ?? null;
       const key = `${hit.rule}\0${path ?? ''}`;
       if (!seen.has(key)) { seen.add(key); secrets.push({ rule: hit.rule, path }); }
     }
@@ -784,14 +987,14 @@ export function renderAtlas(atlas, cfg = DEFAULT_CONFIG, options) {
  * copied once with structuredClone in its own try and passed to renderAtlas; one that cannot be copied gives no prose,
  * never 'error'. Pure; never throws.
  */
-export function jobAtlas(stored, current, cfg = DEFAULT_CONFIG, prose = null) {
-  const nothing = (reason, limit) => ({ text: null, reason, stale: [], gone: [], missing: [], dropped: [], secrets: [], limit });
+export function jobAtlas(stored: unknown, current: unknown, cfg: unknown = DEFAULT_CONFIG, prose: unknown = null): JobAtlas {
+  const nothing = (reason: JobAtlas['reason'], limit: number | null): JobAtlas => ({ text: null, reason, stale: [], gone: [], missing: [], dropped: [], secrets: [], limit });
   try {
     const limit = atlasLimit(cfg);
     if (limit === 0) return nothing('off', 0);
     if (stored === undefined) return nothing('absent', limit);
-    let atlas;
-    let items;
+    let atlas: unknown;
+    let items: unknown;
     try {
       atlas = structuredClone(stored);
       items = structuredClone(current);
@@ -800,13 +1003,13 @@ export function jobAtlas(stored, current, cfg = DEFAULT_CONFIG, prose = null) {
     }
     if (!isReadableAtlas(atlas)) return nothing('unreadable', limit);
     if (!Array.isArray(items)) return nothing('error', null);
-    let records = null;
+    let records: unknown = null;
     try { records = structuredClone(prose); } catch { /* no prose */ }
     const { stale, gone, missing } = atlasStaleness(atlas, items);
     const was = atlasHashes(atlas.entries);
     const now = atlasHashes(items);
-    const isCurrent = (p) => now.has(p) && was.get(p) === now.get(p);
-    const entries = atlas.entries.filter((e) => isPlain(e) && isCurrent(e.path) && e.sha256 === now.get(e.path));
+    const isCurrent = (p: string): boolean => now.has(p) && was.get(p) === now.get(p);
+    const entries = atlas.entries.filter((e) => isPlain(e) && typeof e.path === 'string' && isCurrent(e.path) && e.sha256 === now.get(e.path));
     const paths = [...[...now.keys()].filter(isCurrent).sort(byCodeUnit), ...missing];
     const shown = renderAtlas({ version: atlas.version, entries }, cfg, { paths, changed: [...stale, ...gone].sort(byCodeUnit), prose: records });
     return { text: shown.text, reason: shown.reason, stale, gone, missing, dropped: shown.dropped, secrets: shown.secrets, limit: shown.limit };
@@ -820,20 +1023,20 @@ export function jobAtlas(stored, current, cfg = DEFAULT_CONFIG, prose = null) {
  * atlas.md is not written. A secret is named by rule and path, never quoted: a path the secrets scan flags is not
  * printed. Never throws.
  */
-export function jobAtlasNote(result) {
-  const why = (text) => `atlas.md not written: ${text}.`;
+export function jobAtlasNote(result: unknown): string {
+  const why = (text: string): string => `atlas.md not written: ${text}.`;
   const unchecked = why('the atlas could not be checked against the worktree');
   try {
     if (!isPlain(result)) return unchecked;
     if (typeof result.text === 'string' || result.reason === 'off' || result.reason === 'absent') return '';
     if (result.reason === 'unreadable') return why('.factory/atlas.json could not be read. Run job.mjs atlas --full to rebuild it');
     if (result.reason !== 'secret') return unchecked;
-    const phrase = ({ rule, path }) => {
+    const phrase = ({ rule, path }: Record<string, unknown>): string => {
       if (typeof path !== 'string') return `${rule} in a path the atlas lists`;
       return scanSecrets(path).length ? `${rule} in a path that looks like a secret` : `${rule} in ${path}`;
     };
-    const hits = Array.isArray(result.secrets) ? result.secrets : [];
-    const phrases = [...new Set(hits.filter((h) => isPlain(h) && typeof h.rule === 'string').map(phrase))];
+    const hits: unknown[] = Array.isArray(result.secrets) ? result.secrets : [];
+    const phrases = [...new Set(hits.filter(isPlain).filter((h) => typeof h.rule === 'string').map(phrase))];
     if (!phrases.length) return why('the secrets scan found a likely secret');
     const more = phrases.length > 5 ? `, and ${phrases.length - 5} more` : '';
     return why(`the secrets scan found ${phrases.slice(0, 5).join(', ')}${more}`);
@@ -841,9 +1044,16 @@ export function jobAtlasNote(result) {
     return unchecked;
   }
 }
+/** What missingProbesBeyond reads: the spec, the grill or build file's text and name, and the diff. */
+export interface ProbesBeyondInput {
+  spec?: unknown;
+  text?: unknown;
+  file?: unknown;
+  diff?: unknown;
+}
 
 /** Does grill-N.md or build-N.md (`text`, named `file`) add a probe row the spec's table does not have? */
-export function missingProbesBeyond({ spec, text, file, diff = '' } = {}, cfg = DEFAULT_CONFIG) {
+export function missingProbesBeyond({ spec, text, file, diff = '' }: ProbesBeyondInput = {}, cfg: unknown = DEFAULT_CONFIG): Probe[] {
   const anchors = ruleAnchors({ spec, diff }, cfg);
   const own = parseBoundaryProbes(spec);
   if (!anchors.spec.length && !anchors.diff.length && !own) return [];
@@ -854,7 +1064,10 @@ export function missingProbesBeyond({ spec, text, file, diff = '' } = {}, cfg = 
   return [probe('probes-beyond-missing', `${file} needs a "## Probes beyond the spec" section: a | Probe | Input | Expected | table with at least one hostile row whose Input is not in the spec's Boundary probes table and whose Expected is pass or hold (lesson L10).`)];
 }
 
-export const LESSON_RESULTS = ['met', 'gap', 'not applicable'];
+/** How a lesson's result is recorded: the lesson was met, a gap, or not applicable. */
+export type LessonResult = 'met' | 'gap' | 'not applicable';
+
+export const LESSON_RESULTS: readonly LessonResult[] = ['met', 'gap', 'not applicable'];
 
 // ---------------------------------------------------------------- gardener (#113)
 
@@ -892,12 +1105,49 @@ const GARDENER_TO_DO = [
   "Delete what is listed above, and anything only it uses. Change nothing else: behaviour must stay the same and the existing tests must pass unchanged. If it is used in a way the scan cannot see, close this ticket without merging: it will not be filed again while the same names, or the same file, are unused. To stop a path being proposed, add it to the gardener's `keep` list.",
 ];
 
-const fileNameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
-const isMarkupPath = (path) => MARKUP_EXTENSIONS.some((e) => path.endsWith(e));
-const addCount = (counts, key, n = 1) => counts.set(key, (counts.get(key) ?? 0) + n);
+/** A name a gardener proposal deletes, at its 1-based line. */
+export interface GardenerName {
+  name: string;
+  line: number;
+}
+
+/** One gardener proposal: a dead file, or a file's unused names, as a ticket with its key, title and body. */
+export interface GardenerProposal {
+  key: string;
+  recurring: boolean;
+  title: string;
+  body: string;
+  kind: 'file' | 'names';
+  path: string;
+  names: GardenerName[];
+  lines: number;
+}
+
+/** A proposal before its body is written. */
+interface GardenerDraft extends Omit<GardenerProposal, 'body'> {
+  body: null;
+}
+
+/** What gardenerProposals gives. */
+export interface GardenerResult {
+  proposals: GardenerProposal[];
+  withheld: number;
+  withheldPaths: string[];
+  reason: 'error' | null;
+}
+
+/** A column-0 name of a use file: its 1-based line, and whether it may be proposed. */
+interface GardenerHead {
+  line: number;
+  proposable: boolean;
+}
+
+const fileNameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const isMarkupPath = (path: string): boolean => MARKUP_EXTENSIONS.some((e) => path.endsWith(e));
+const addCount = (counts: Map<string, number>, key: string, n = 1): Map<string, number> => counts.set(key, (counts.get(key) ?? 0) + n);
 
 /** Never proposed, as a tool loads it by convention: a declaration file, a `.config.` file, or a dot file or folder. */
-function loadedByConvention(path) {
+function loadedByConvention(path: string): boolean {
   const name = fileNameOf(path);
   return DECLARATION_ENDINGS.some((e) => name.endsWith(e)) || name.includes('.config.') || path.split('/').some((part) => part.startsWith('.'));
 }
@@ -906,10 +1156,11 @@ function loadedByConvention(path) {
  * The tracked paths the gardener reads: each string path once, sorted by code unit, minus the empty string, paths
  * holding a LINE_BREAKERS character, and `.factory/` and `factory/jobs/`. Never throws: [] for anything but an array.
  */
-export function gardenerPaths(files) {
+export function gardenerPaths(files: unknown): string[] {
   try {
     if (!Array.isArray(files)) return [];
-    const kept = files.filter((p) => typeof p === 'string' && p !== '' && p.search(LINE_BREAKERS) < 0 && !ATLAS_SKIPPED.some((s) => p.startsWith(s)));
+    const list: unknown[] = files;
+    const kept = list.filter((p): p is string => typeof p === 'string' && p !== '' && p.search(LINE_BREAKERS) < 0 && !ATLAS_SKIPPED.some((s) => p.startsWith(s)));
     return [...new Set(kept)].sort(byCodeUnit);
   } catch {
     return [];
@@ -921,10 +1172,10 @@ export function gardenerPaths(files) {
  * proposed (not a default export, not a TYPE_HEAD name), each token's use count (a token on a line whose head declares
  * it is not a use), and its relative specifiers.
  */
-function gardenerScan(lines) {
-  const names = new Map();
-  const uses = new Map();
-  const specifiers = [];
+function gardenerScan(lines: readonly string[]): { names: Map<string, GardenerHead>; uses: Map<string, number>; specifiers: string[] } {
+  const names = new Map<string, GardenerHead>();
+  const uses = new Map<string, number>();
+  const specifiers: string[] = [];
   lines.forEach((line, index) => {
     const head = headOf(line);
     const declared = head?.kind === 'name' ? head.name : null;
@@ -932,13 +1183,14 @@ function gardenerScan(lines) {
     const name = declared ?? (typed && (typed[1] ?? typed[2]));
     if (name && !names.has(name)) names.set(name, { line: index + 1, proposable: declared !== null && !DEFAULT_EXPORT.test(line) });
     for (const [token] of line.matchAll(TOKEN_RUN)) if (token !== declared) addCount(uses, token);
-    for (const m of line.matchAll(SPECIFIER)) specifiers.push(m[2]);
+    // Group 2 takes part in every match.
+    for (const [, , specifier] of line.matchAll(SPECIFIER)) if (specifier !== undefined) specifiers.push(specifier);
   });
   return { names, uses, specifiers };
 }
 
 /** The candidates a relative specifier of the file at `path` reaches: specifierTargets, plus the TS twins of a .js path. */
-function gardenerTargets(path, specifier, candidates) {
+function gardenerTargets(path: string, specifier: string, candidates: ReadonlySet<string>): string[] {
   const r = resolveSpecifier(path, specifier);
   if (r === null) return [];
   const twins = JS_EXTENSION.test(r) ? TS_EXTENSIONS.map((e) => r.replace(JS_EXTENSION, e)).filter((p) => candidates.has(p)) : [];
@@ -946,11 +1198,11 @@ function gardenerTargets(path, specifier, candidates) {
 }
 
 /** The title of a proposal, at most GARDENER_TITLE_MAX code units: the names, else their count, then a cut path. */
-function gardenerTitle(kind, path, names) {
+function gardenerTitle(kind: GardenerProposal['kind'], path: string, names: readonly string[]): string {
   const n = names.length;
-  const full = (p) => `Delete unused names in ${p}: ${names.join(', ')}`;
-  const counted = (p) => `Delete ${n} unused ${n === 1 ? 'name' : 'names'} in ${p}`;
-  const form = kind === 'file' ? (p) => `Delete unused file: ${p}` : full(path).length <= GARDENER_TITLE_MAX ? full : counted;
+  const full = (p: string): string => `Delete unused names in ${p}: ${names.join(', ')}`;
+  const counted = (p: string): string => `Delete ${n} unused ${n === 1 ? 'name' : 'names'} in ${p}`;
+  const form = kind === 'file' ? (p: string): string => `Delete unused file: ${p}` : full(path).length <= GARDENER_TITLE_MAX ? full : counted;
   if (form(path).length <= GARDENER_TITLE_MAX) return form(path);
   const tail = path.slice(-GARDENER_TITLE_TAIL);
   const low = tail.charCodeAt(0) >= 0xdc00 && tail.charCodeAt(0) <= 0xdfff;
@@ -958,7 +1210,7 @@ function gardenerTitle(kind, path, names) {
 }
 
 /** The body of a proposal: what to delete, the evidence, the mentions to update, what the scan cannot see, what to do. */
-function gardenerBody(p, searched, mentions) {
+function gardenerBody(p: GardenerDraft, searched: number, mentions: readonly string[]): string {
   const what = p.kind === 'file'
     ? [`- \`${p.path}\` (${p.lines} ${p.lines === 1 ? 'line' : 'lines'})`]
     : [`In \`${p.path}\`:`, '', ...p.names.map((n) => `- \`${n.name}\` (line ${n.line})`)];
@@ -971,12 +1223,12 @@ function gardenerBody(p, searched, mentions) {
 }
 
 /** A proposal, its key a hash of its path (and of its names, sorted by code unit, for a names proposal). */
-function gardenerProposal(kind, path, names, lines) {
+function gardenerProposal(kind: GardenerProposal['kind'], path: string, names: GardenerName[], lines: number): GardenerDraft {
   const hashed = kind === 'file' ? path : [path, ...names.map((n) => n.name).sort(byCodeUnit)].join('\n');
   return { key: `gardener:${kind}:${sha256(hashed).slice(0, 12)}`, recurring: false, title: gardenerTitle(kind, path, names.map((n) => n.name)), body: null, kind, path, names, lines };
 }
 
-const proposalOrder = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'file' ? -1 : 1) || b.lines - a.lines || byCodeUnit(a.path, b.path);
+const proposalOrder = (a: GardenerDraft, b: GardenerDraft): number => (a.kind === b.kind ? 0 : a.kind === 'file' ? -1 : 1) || b.lines - a.lines || byCodeUnit(a.path, b.path);
 
 /**
  * The gardener's proposals for deleting dead code, from `input` `{ files, sources }` (sources `[{ path, bytes }]`,
@@ -990,21 +1242,23 @@ const proposalOrder = (a, b) => (a.kind === b.kind ? 0 : a.kind === 'file' ? -1 
  * withheldPaths, reason }`, files first, then by lines descending and path; reason is null, or 'error' when a throw
  * was caught. Pure; never throws.
  */
-export function gardenerProposals(input, cfg, src) {
+export function gardenerProposals(input: unknown, cfg: unknown, src: unknown): GardenerResult {
   try {
     const fields = isPlain(input) ? input : {};
-    const slop = isPlain(cfg) && isPlain(cfg.slop) ? cfg.slop : DEFAULT_CONFIG.slop;
+    const slop = slopOf(cfg);
     const keep = isPlain(src) && Array.isArray(src.keep) ? stringList(src.keep) : [];
     const skipped = globMatcher([...stringList(slop.testPaths), ...stringList(slop.generated), ...keep]);
     const bytesOf = atlasSourceBytes(fields.sources);
-    const read = gardenerPaths(fields.files).filter((path) => bytesOf.has(path)).map((path) => {
-      const folded = foldCrlf(bytesOf.get(path));
+    const read = gardenerPaths(fields.files).flatMap((path) => {
+      const bytes = bytesOf.get(path);
+      if (!bytes) return [];
+      const folded = foldCrlf(bytes);
       const use = isSourcePath(path) || isMarkupPath(path);
-      return { path, use, text: use ? UTF8.decode(folded) : latin1(folded) };
+      return [{ path, use, text: use ? UTF8.decode(folded) : latin1(folded) }];
     });
     const candidatePaths = new Set(read.filter((f) => isSourcePath(f.path) && !skipped(f.path) && !loadedByConvention(f.path)).map((f) => f.path));
-    const uses = new Map();
-    const reached = new Set();
+    const uses = new Map<string, number>();
+    const reached = new Set<string>();
     const candidates = [];
     for (const f of read.filter((r) => r.use)) {
       const lines = f.text.split('\n');
@@ -1016,20 +1270,21 @@ export function gardenerProposals(input, cfg, src) {
     }
     // For each candidate file name, up to two distinct read files holding it as a run: enough to know whether another does.
     const fileNames = new Set(candidates.map((c) => fileNameOf(c.path)));
-    const holders = new Map();
+    const holders = new Map<string, Set<string>>();
     for (const f of read) {
       for (const [run] of f.text.matchAll(FILE_RUN)) {
         const name = trimDots(run);
         if (!fileNames.has(name)) continue;
-        if (!holders.has(name)) holders.set(name, new Set());
-        if (holders.get(name).size < 2) holders.get(name).add(f.path);
+        let held = holders.get(name);
+        if (!held) holders.set(name, held = new Set());
+        if (held.size < 2) held.add(f.path);
       }
     }
-    const named = (c) => !FILE_NAME.test(fileNameOf(c.path)) || [...(holders.get(fileNameOf(c.path)) ?? [])].some((p) => p !== c.path);
-    const usedElsewhere = (c) => [...c.own].some(([name, own]) => (uses.get(name) ?? 0) > own);
-    const proposals = [];
+    const named = (c: { path: string }): boolean => !FILE_NAME.test(fileNameOf(c.path)) || [...(holders.get(fileNameOf(c.path)) ?? [])].some((p) => p !== c.path);
+    const usedElsewhere = (c: { own: Map<string, number> }): boolean => [...c.own].some(([name, own]) => (uses.get(name) ?? 0) > own);
+    const proposals: GardenerDraft[] = [];
     for (const c of candidates) {
-      if (!reached.has(c.path) && !c.lines[0].startsWith('#!') && !named(c) && !usedElsewhere(c)) {
+      if (!reached.has(c.path) && !lineAt(c.lines, 0).startsWith('#!') && !named(c) && !usedElsewhere(c)) {
         const breaks = c.lines.length - 1;
         proposals.push(gardenerProposal('file', c.path, [], breaks + (c.text !== '' && !c.text.endsWith('\n') ? 1 : 0)));
         continue;
@@ -1040,14 +1295,14 @@ export function gardenerProposals(input, cfg, src) {
       proposals.push(gardenerProposal('names', c.path, unused.map(([name, n]) => ({ name, line: n.line })), lines));
     }
     // Mentions: the read files that are not use files holding a proposed name as a token.
-    const mentions = new Map(proposals.flatMap((p) => p.names.map((n) => [n.name, new Set()])));
+    const mentions = new Map(proposals.flatMap((p) => p.names.map((n) => [n.name, new Set<string>()] as const)));
     for (const f of read.filter((r) => !r.use)) for (const [token] of f.text.matchAll(TOKEN_RUN)) mentions.get(token)?.add(f.path);
     const searched = read.filter((r) => r.use).length;
-    const kept = [];
-    const withheldPaths = new Set();
+    const kept: GardenerProposal[] = [];
+    const withheldPaths = new Set<string>();
     let withheld = 0;
     for (const p of proposals.sort(proposalOrder)) {
-      const mentioned = [...new Set(p.names.flatMap((n) => [...mentions.get(n.name)]))].sort(byCodeUnit);
+      const mentioned = [...new Set(p.names.flatMap((n) => [...(mentions.get(n.name) ?? [])]))].sort(byCodeUnit);
       const proposal = { ...p, body: gardenerBody(p, searched, mentioned) };
       if (!scanSecrets(`${proposal.title}\n${proposal.body}`).length) {
         kept.push(proposal);
@@ -1061,7 +1316,6 @@ export function gardenerProposals(input, cfg, src) {
     return { proposals: [], withheld: 0, withheldPaths: [], reason: 'error' };
   }
 }
-
 // ---------------------------------------------------------------- research notes (#320)
 
 // factory/memory/notes.json: facts found outside the repository, each with its source and when it was last verified.
@@ -1078,24 +1332,73 @@ const NOTE_SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//;
 // An absolute local path in a source (a drive, a UNC or root slash, or ~), where a path or word may start, as personalData's
 // home-path rule reads it: it names the machine's layout, so a source must be a URL, a command or a repository path.
 const NOTE_ABSOLUTE_PATH = /(?<![^\s"'(<=])(?:[a-z]:[\x5c/]|~[\x5c/]|[\x5c/]\S)/i;
+/** The text fields of a note the writer checks. */
+type NoteTextField = 'topic' | 'fact' | 'source' | 'job';
+/** The fields of a note the writer takes from its input. */
+type NoteField = NoteTextField | 'freshDays';
 // Length bounds in code points, after cleaning. topic, fact and source are required; job is optional.
-const NOTE_BOUNDS = { topic: [3, 80], fact: [20, 1000], source: [3, 500], job: [1, 200] };
+const NOTE_BOUNDS: Readonly<Record<NoteTextField, readonly [number, number]>> = { topic: [3, 80], fact: [20, 1000], source: [3, 500], job: [1, 200] };
 const NOTE_FACT_SHOWN = 100;
-const PERSONAL_DATA = [
+
+/** A rule of the personal-data check. */
+export type PersonalDataRule = 'email-address' | 'home-path' | 'url-credentials';
+
+const PERSONAL_DATA: ReadonlyArray<readonly [PersonalDataRule, RegExp]> = [
   ['email-address', /(?<=[A-Za-z0-9._%+-])@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/],
   ['home-path', /(?<![^\s"'(<=])(?:[a-z]:[\x5c/]users|\/users|\/home)[\x5c/][^\s\x5c/"'<>)]+/i],
   ['url-credentials', /:\/\/[^\s/@]*@/],
 ];
 
-const noteDaysInRange = (v) => Number.isSafeInteger(v) && v >= 1 && v <= 3650;
-const codePoints = (s) => [...s].length;
-const freshDaysLine = (days) => `Notes stay fresh for ${days} days after they were last verified (notes.freshDays); a note's own freshDays overrides it.`;
+/**
+ * A research note as notes.json stores it and the store's record check accepts it. Fields the factory does not know
+ * are kept as they are.
+ */
+export interface ResearchNote {
+  id: string;
+  topic: string;
+  fact: string;
+  source: string;
+  recordedAt: string;
+  verifiedAt: string;
+  freshDays?: number | null;
+  job?: string | null;
+  [field: string]: unknown;
+}
+
+/** What readNotes gives: the notes, or the first problem found. */
+export type NotesRead = { ok: true; notes: ResearchNote[] } | { ok: false; problem: string };
+
+/** A note change: the store after it, and the note added, changed or removed. */
+export interface NoteChange {
+  notes: ResearchNote[];
+  note: ResearchNote;
+}
+
+/** Is a note fresh, when it goes stale (null when that cannot be read), and the days it stays fresh for. */
+export interface NoteFreshness {
+  fresh: boolean;
+  staleAt: string | null;
+  days: number;
+}
+
+/** The cleaned fields checkedNoteFields gives: the ones it was asked for. */
+interface NoteFields {
+  topic?: string;
+  fact?: string;
+  source?: string;
+  freshDays?: number | null;
+  job?: string | null;
+}
+
+const noteDaysInRange = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= 3650;
+const codePoints = (s: string): number => [...s].length;
+const freshDaysLine = (days: number): string => `Notes stay fresh for ${days} days after they were last verified (notes.freshDays); a note's own freshDays overrides it.`;
 
 /**
  * How many days a note without its own freshDays stays fresh, and the line `note list` opens with: `{ days, line }`.
  * cfg.notes.freshDays when it is a whole number from 1 to 3650, else 90. Never throws.
  */
-export function notesFreshDays(cfg) {
+export function notesFreshDays(cfg: unknown): { days: number; line: string } {
   try {
     const notes = isPlain(cfg) ? cfg.notes : undefined;
     const days = isPlain(notes) ? notes.freshDays : undefined;
@@ -1108,7 +1411,7 @@ export function notesFreshDays(cfg) {
 }
 
 /** `now` in milliseconds when it is a finite number, a date string or a Date, else null. */
-function noteInstant(now) {
+function noteInstant(now: unknown): number | null {
   let t = NaN;
   if (typeof now === 'number') t = now;
   else if (typeof now === 'string') t = Date.parse(now);
@@ -1121,7 +1424,7 @@ function noteInstant(now) {
  * note's own freshDays (1 to 3650) or notesFreshDays(cfg).days. A verifiedAt or now that cannot be read, or a staleAt
  * past the largest date, is stale with staleAt null. Never throws.
  */
-export function noteFreshness(note, now, cfg) {
+export function noteFreshness(note: unknown, now: unknown, cfg: unknown): NoteFreshness {
   try {
     const own = isPlain(note) ? note.freshDays : undefined;
     const days = noteDaysInRange(own) ? own : notesFreshDays(cfg).days;
@@ -1136,7 +1439,7 @@ export function noteFreshness(note, now, cfg) {
 }
 
 /** The rule names of PERSONAL_DATA the text matches, in that order; [] for anything but a string. Never throws. */
-export function personalData(text) {
+export function personalData(text: unknown): PersonalDataRule[] {
   try {
     return typeof text === 'string' ? PERSONAL_DATA.filter(([, re]) => re.test(text)).map(([rule]) => rule) : [];
   } catch {
@@ -1145,11 +1448,11 @@ export function personalData(text) {
 }
 
 /** The problem with one stored record, or null. The reader checks types only, not the writer's lengths or scans. */
-function storedNoteProblem(note, i) {
+function storedNoteProblem(note: unknown, i: number): string | null {
   if (!isPlain(note)) return `note ${i}: not an object`;
   const { id } = note;
   if (typeof id !== 'string' || !NOTE_ID.test(id) || !Number.isSafeInteger(Number(id.slice(1)))) return `note ${i}: id is not N followed by a number`;
-  const field = (problem) => `note ${i} (${id}): ${problem}`;
+  const field = (problem: string): string => `note ${i} (${id}): ${problem}`;
   for (const key of ['topic', 'fact', 'source']) if (typeof note[key] !== 'string') return field(`${key} is not text`);
   for (const key of ['recordedAt', 'verifiedAt']) if (readTime(note[key]) === null) return field(`${key} is not a date`);
   if (note.freshDays !== undefined && note.freshDays !== null && !Number.isSafeInteger(note.freshDays)) return field('freshDays is neither null nor a whole number');
@@ -1157,51 +1460,57 @@ function storedNoteProblem(note, i) {
   return null;
 }
 
+/** Does a stored record pass the store's record check? */
+const isStoredNote = (note: unknown): note is ResearchNote => storedNoteProblem(note, 0) === null;
+
 /**
  * Reads notes.json's text: `{ ok: true, notes }`, or `{ ok: false, problem }` for the first problem found. null (no
  * file) is an empty store. A problem never quotes the file. Never throws.
  */
-export function readNotes(text) {
-  const refuse = (problem) => ({ ok: false, problem });
+export function readNotes(text: unknown): NotesRead {
+  const refuse = (problem: string): NotesRead => ({ ok: false, problem });
   try {
     if (text === null) return { ok: true, notes: [] };
     if (typeof text !== 'string') return refuse('the store is not text');
-    let store;
+    let store: unknown;
     try { store = JSON.parse(text); } catch { return refuse('not valid JSON'); }
     if (!isPlain(store)) return refuse('the top level is not an object');
     const { version, notes } = store;
     if (version !== NOTES_VERSION) {
-      return refuse(Number.isSafeInteger(version) && version > NOTES_VERSION ? `version ${version} was written by a newer factory; this one reads version ${NOTES_VERSION}` : `version is not ${NOTES_VERSION}`);
+      return refuse(Number.isSafeInteger(version) && typeof version === 'number' && version > NOTES_VERSION ? `version ${version} was written by a newer factory; this one reads version ${NOTES_VERSION}` : `version is not ${NOTES_VERSION}`);
     }
     if (!Array.isArray(notes)) return refuse('notes is not a list');
-    const positions = new Map();
-    for (const [index, note] of notes.entries()) {
-      const problem = storedNoteProblem(note, index + 1);
-      if (problem) return refuse(problem);
-      if (positions.has(note.id)) return refuse(`note ${index + 1} (${note.id}): the id is already note ${positions.get(note.id)}`);
+    const records: unknown[] = notes;
+    const checked: ResearchNote[] = [];
+    const positions = new Map<string, number>();
+    for (const [index, note] of records.entries()) {
+      if (!isStoredNote(note)) return refuse(storedNoteProblem(note, index + 1) ?? `note ${index + 1}: not an object`);
+      const earlier = positions.get(note.id);
+      if (earlier !== undefined) return refuse(`note ${index + 1} (${note.id}): the id is already note ${earlier}`);
       positions.set(note.id, index + 1);
+      checked.push(note);
     }
-    return { ok: true, notes };
+    return { ok: true, notes: checked };
   } catch {
     return refuse('the store cannot be read');
   }
 }
 
 /** notes.json's text for these notes: 2-space JSON and a trailing newline. */
-export function notesText(notes) {
+export function notesText(notes: unknown): string {
   return `${JSON.stringify({ version: NOTES_VERSION, notes }, null, 2)}\n`;
 }
 
 /** The problems of one text field's cleaned value, in the order the spec gives: length, shape, secrets, personal data. */
-function noteTextProblems(field, value) {
+function noteTextProblems(field: NoteTextField, value: string): string[] {
   const [min, cap] = NOTE_BOUNDS[field];
   const length = codePoints(value);
   if (length < min) return [`${field} is ${length} characters; it needs at least ${min}`];
   if (length > cap) return [`${field} is ${length} characters; the cap is ${cap}`];
-  const problems = [];
+  const problems: string[] = [];
   if (field === 'topic' && !NOTE_TOPIC.test(value)) problems.push('topic must be lower-case letters and digits in words joined by - . _ or /');
   if (field !== 'topic' && NOTE_CONTROL.test(value)) problems.push(`${field} holds a control character`);
-  const scheme = field === 'source' ? NOTE_SCHEME.exec(value)?.[1].toLowerCase() : undefined;
+  const scheme = field === 'source' ? NOTE_SCHEME.exec(value)?.[1]?.toLowerCase() : undefined;
   if (scheme && scheme !== 'http' && scheme !== 'https') problems.push(`source is a ${scheme} URL; only http and https are allowed`);
   else if (scheme && !URL.canParse(value)) problems.push('source is not a valid URL');
   else if (field === 'source' && !scheme && NOTE_ABSOLUTE_PATH.test(value)) problems.push('source is an absolute path; give a path inside the repository');
@@ -1213,9 +1522,9 @@ function noteTextProblems(field, value) {
  * Cleans and checks the given fields of a note (any of topic, fact, source, freshDays, job, in that order): the cleaned
  * values, or an Error naming every problem by field and rule, never by the text that broke it.
  */
-function checkedNoteFields(input, fields) {
-  const values = {};
-  const problems = [];
+function checkedNoteFields(input: Readonly<Record<string, unknown>>, fields: readonly NoteField[]): NoteFields {
+  const values: NoteFields = {};
+  const problems: string[] = [];
   for (const field of fields) {
     const raw = input[field];
     if (field === 'freshDays') {
@@ -1235,20 +1544,22 @@ function checkedNoteFields(input, fields) {
   return values;
 }
 
-function requireNoteList(notes) {
+function requireNoteList(notes: unknown): void {
   if (!Array.isArray(notes)) throw new Error('The store is not a list of notes.');
 }
 
-function requireNoteTime(now) {
+function requireNoteTime(now: unknown): asserts now is string {
   if (typeof now !== 'string' || !Number.isFinite(Date.parse(now))) throw new Error('The note was not saved: the time is not a date.');
 }
 
 /** At most one fresh note per topic: refuses when a note on `topic` other than `exceptId` is fresh at `now`. */
-function refuseFreshTwin(notes, topic, exceptId, now, cfg) {
-  const twin = findNotes(notes, topic, now, cfg).find((n) => n.id !== exceptId && noteFreshness(n, now, cfg).fresh);
-  if (!twin) return;
-  const until = noteFreshness(twin, now, cfg).staleAt.slice(0, 10);
-  throw new Error(`Note ${twin.id} on topic ${topic} is fresh until ${until}: change it with note update ${twin.id}, or confirm it with note verify ${twin.id}.`);
+function refuseFreshTwin(notes: readonly ResearchNote[], topic: string, exceptId: string | null, now: string, cfg: unknown): void {
+  for (const twin of findNotes(notes, topic, now, cfg)) {
+    if (twin.id === exceptId) continue;
+    // A fresh note always has its staleAt.
+    const { fresh, staleAt } = noteFreshness(twin, now, cfg);
+    if (fresh && staleAt !== null) throw new Error(`Note ${twin.id} on topic ${topic} is fresh until ${staleAt.slice(0, 10)}: change it with note update ${twin.id}, or confirm it with note verify ${twin.id}.`);
+  }
 }
 
 /**
@@ -1256,10 +1567,12 @@ function refuseFreshTwin(notes, topic, exceptId, now, cfg) {
  * objects. Throws its refusal: a list that is not one, a time that is not a date, the field problems, a fresh note on
  * the same topic, or no safe id left.
  */
-export function addNote(notes, input, now, cfg) {
+export function addNote(notes: readonly ResearchNote[], input: unknown, now: unknown, cfg: unknown): NoteChange {
   requireNoteList(notes);
   requireNoteTime(now);
-  const { topic, fact, source, freshDays, job } = checkedNoteFields(isPlain(input) ? input : {}, ['topic', 'fact', 'source', 'freshDays', 'job']);
+  const { topic, fact, source, freshDays = null, job = null } = checkedNoteFields(isPlain(input) ? input : {}, ['topic', 'fact', 'source', 'freshDays', 'job']);
+  // checkedNoteFields sets every field it is asked for, or throws.
+  if (topic === undefined || fact === undefined || source === undefined) throw new Error('The note was not saved: a field is missing.');
   refuseFreshTwin(notes, topic, null, now, cfg);
   const highest = notes.reduce((max, n) => (isPlain(n) && typeof n.id === 'string' && NOTE_ID.test(n.id) ? Math.max(max, Number(n.id.slice(1))) : max), 0);
   if (!Number.isSafeInteger(highest + 1)) throw new Error(`The note was not saved: no id is left after N${highest}.`);
@@ -1271,21 +1584,22 @@ export function addNote(notes, input, now, cfg) {
  * Changes a note's fact, source or freshDays (each read when `changes` has it as an own key that is not undefined) and
  * marks it verified at `now`, in its old place: `{ notes, note }`. id, topic, recordedAt, job and unknown fields are kept.
  */
-export function updateNote(notes, id, changes, now, cfg) {
+export function updateNote(notes: readonly ResearchNote[], id: unknown, changes: unknown, now: unknown, cfg: unknown): NoteChange {
   requireNoteList(notes);
   const index = notes.findIndex((n) => isPlain(n) && n.id === id);
-  if (index < 0) throw new Error(`No research note ${id}.`);
+  const old = notes[index];
+  if (index < 0 || old === undefined) throw new Error(`No research note ${id}.`);
   requireNoteTime(now);
   const given = isPlain(changes) ? changes : {};
-  const changed = checkedNoteFields(given, ['fact', 'source', 'freshDays'].filter((k) => Object.hasOwn(given, k) && given[k] !== undefined));
-  const old = notes[index];
+  const keys: NoteField[] = ['fact', 'source', 'freshDays'];
+  const changed = checkedNoteFields(given, keys.filter((k) => Object.hasOwn(given, k) && given[k] !== undefined));
   refuseFreshTwin(notes, old.topic, old.id, now, cfg);
   const note = { ...old, ...changed, verifiedAt: now };
   return { notes: notes.map((n, i) => (i === index ? note : n)), note };
 }
 
 /** The store without note `id`: `{ notes, note }`. */
-export function removeNote(notes, id) {
+export function removeNote(notes: readonly ResearchNote[], id: unknown): NoteChange {
   requireNoteList(notes);
   const note = notes.find((n) => isPlain(n) && n.id === id);
   if (!note) throw new Error(`No research note ${id}.`);
@@ -1296,35 +1610,36 @@ export function removeNote(notes, id) {
  * The notes `ref` names, as a new array: an id (`N<n>`) gives that note; anything else is a topic, compared exactly,
  * and gives its notes fresh first, then the latest verifiedAt first (an unreadable one last), then in store order.
  */
-export function findNotes(notes, ref, now, cfg) {
+export function findNotes(notes: readonly ResearchNote[], ref: unknown, now: unknown, cfg: unknown): ResearchNote[] {
   if (!Array.isArray(notes)) return [];
-  const records = notes.filter(isPlain);
+  const records = notes.filter((n): boolean => isPlain(n));
   if (typeof ref === 'string' && NOTE_ID.test(ref)) return records.filter((n) => n.id === ref);
-  const latestFirst = (a, b) => (a.at === null || b.at === null ? (a.at === null) - (b.at === null) : b.at - a.at);
+  type Ranked = { note: ResearchNote; index: number; fresh: boolean; at: number | null };
+  const latestFirst = (a: Ranked, b: Ranked): number => (a.at === null || b.at === null ? Number(a.at === null) - Number(b.at === null) : b.at - a.at);
   return records
-    .map((note, index) => ({ note, index, fresh: noteFreshness(note, now, cfg).fresh, at: readTime(note.verifiedAt) }))
+    .map((note, index): Ranked => ({ note, index, fresh: noteFreshness(note, now, cfg).fresh, at: readTime(note.verifiedAt) }))
     .filter((r) => r.note.topic === ref)
-    .sort((a, b) => b.fresh - a.fresh || latestFirst(a, b) || a.index - b.index)
+    .sort((a, b) => Number(b.fresh) - Number(a.fresh) || latestFirst(a, b) || a.index - b.index)
     .map((r) => r.note);
 }
 
-function noteState(note, now, cfg) {
+function noteState(note: unknown, now: unknown, cfg: unknown): string {
   const { fresh, staleAt } = noteFreshness(note, now, cfg);
   if (staleAt === null) return 'stale (its verifiedAt cannot be read)';
   return `${fresh ? 'fresh until' : 'stale since'} ${staleAt.slice(0, 10)}`;
 }
 
-const printableLines = (lines) => lines.map((l) => l.replace(LINE_BREAKERS, ' ')).join('\n');
+const printableLines = (lines: readonly string[]): string => lines.map((l) => l.replace(LINE_BREAKERS, ' ')).join('\n');
 
 /** What `note list` prints: the freshness rule, then one line per note in store order, its fact cut at 100 code points. */
-export function renderNoteList(notes, now, cfg) {
+export function renderNoteList(notes: readonly ResearchNote[], now: unknown, cfg: unknown): string {
   if (!Array.isArray(notes) || !notes.length) return 'No research notes yet.';
-  const shown = (fact) => { const chars = [...fact]; return chars.length > NOTE_FACT_SHOWN ? `${chars.slice(0, NOTE_FACT_SHOWN - 3).join('')}...` : fact; };
+  const shown = (fact: string): string => { const chars = [...fact]; return chars.length > NOTE_FACT_SHOWN ? `${chars.slice(0, NOTE_FACT_SHOWN - 3).join('')}...` : fact; };
   return printableLines([notesFreshDays(cfg).line, ...notes.map((n) => `${n.id}  ${noteState(n, now, cfg)}  ${n.topic}  ${shown(n.fact)}`)]);
 }
 
 /** What `note show` prints for one note: eight lines, nothing cut. */
-export function renderNote(note, now, cfg) {
+export function renderNote(note: ResearchNote, now: unknown, cfg: unknown): string {
   const freshFor = noteDaysInRange(note.freshDays)
     ? `${note.freshDays} days after verified (this note's own freshDays)`
     : `${notesFreshDays(cfg).days} days after verified (notes.freshDays)`;
@@ -1355,8 +1670,35 @@ const NOTES_UNCHECKED = 'notes.md not written: the research notes could not be c
 // jobNotesNote names at most this many rules or withheld notes, then counts the rest.
 const NOTES_NAMED = 5;
 
+/** A fresh note withheld from notes.md, and the rules that matched it. */
+export interface NoteWithheld {
+  id: string;
+  rules: string[];
+}
+
+/** What jobNotes gives: notes.md's text, or null and why, with the ids of the notes in each list. */
+export interface JobNotes {
+  text: string | null;
+  reason: 'off' | 'error' | 'none' | 'secret' | null;
+  shown: string[];
+  stale: string[];
+  withheld: NoteWithheld[];
+  dropped: string[];
+  secrets: string[];
+  limit: number | null;
+}
+
+/** A fresh note that may be shown: its place in the store, when it was verified, its block and its score. */
+interface RankedNote {
+  note: ResearchNote;
+  index: number;
+  verified: number;
+  block: string[];
+  score: number;
+}
+
 /** notes.maxBytes's cap and Size cap line (byteCap), or the default's when cfg cannot be read. Never throws. */
-function notesCap(cfg) {
+function notesCap(cfg: unknown): { limit: number; line: string } {
   try {
     return byteCap(cfg, 'notes', NOTES_BYTES);
   } catch {
@@ -1365,28 +1707,28 @@ function notesCap(cfg) {
 }
 
 /** The size cap of a job's notes.md: cfg.notes.maxBytes, or 8000 when that is not a whole number of 0 or more. Never throws. */
-export function notesLimit(cfg) {
+export function notesLimit(cfg: unknown): number {
   return notesCap(cfg).limit;
 }
 
-const notesBytes = (lines) => Buffer.byteLength(lines.join('\n'), 'utf8');
-const printable = (text) => text.replace(LINE_BREAKERS, ' ');
-const utcDay = (time) => new Date(time).toISOString().slice(0, 10);
+const notesBytes = (lines: readonly string[]): number => Buffer.byteLength(lines.join('\n'), 'utf8');
+const printable = (text: string): string => text.replace(LINE_BREAKERS, ' ');
+const utcDay = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
 /** The rule names scanSecrets, then personalData, find in a note's stored topic, fact and source, without repeats. */
-function noteHits(note) {
+function noteHits(note: ResearchNote): string[] {
   const fields = [note.topic, note.fact, note.source];
   return [...new Set([...fields.flatMap((f) => scanSecrets(f).map((h) => h.rule)), ...fields.flatMap(personalData)])];
 }
 
 /** How many of the topic's distinct words (pieces of 2 or more code units between - . _ /) are job words. */
-function noteScore(topic, jobWords) {
+function noteScore(topic: string, jobWords: ReadonlySet<string>): number {
   const words = new Set(topic.toLowerCase().split(/[-._/]/).filter((w) => w.length >= 2));
   return [...words].filter((w) => jobWords.has(w)).length;
 }
 
 /** A list section of notes.md: a blank line, its heading, its sentence and at most NOTES_LISTED lines; none when empty. */
-function notesSection(title, sentence, items) {
+function notesSection(title: string, sentence: string, items: readonly string[]): string[] {
   if (!items.length) return [];
   const more = items.length > NOTES_LISTED ? [`- and ${items.length - NOTES_LISTED} more`] : [];
   return ['', `## ${title}`, '', sentence, '', ...items.slice(0, NOTES_LISTED), ...more];
@@ -1404,29 +1746,31 @@ function notesSection(title, sentence, items) {
  * not a list, or anything throws; limit null), 'none' (no note shown) or 'secret' (either scan matches the rendered
  * text; secrets holds the rule names). Pure; never throws.
  */
-export function jobNotes(notes, job, cfg = DEFAULT_CONFIG) {
-  const nothing = (reason, limit, lists = {}) => ({ text: null, reason, shown: [], stale: [], withheld: [], dropped: [], secrets: [], limit, ...lists });
+export function jobNotes(notes: unknown, job: unknown, cfg: unknown = DEFAULT_CONFIG): JobNotes {
+  const nothing = (reason: JobNotes['reason'], limit: number | null, lists: Partial<Pick<JobNotes, 'shown' | 'stale' | 'withheld' | 'dropped'>> = {}): JobNotes => ({ text: null, reason, shown: [], stale: [], withheld: [], dropped: [], secrets: [], limit, ...lists });
   try {
     const { limit, line } = notesCap(cfg);
     if (limit === 0) return nothing('off', 0);
-    const copy = structuredClone(notes);
+    const copy: unknown = structuredClone(notes);
     if (!Array.isArray(copy)) return nothing('error', null);
+    const records: unknown[] = copy;
     const given = isPlain(job) ? job.text : '';
     const now = isPlain(job) ? job.now : undefined;
     const jobWords = new Set((typeof given === 'string' ? given : '').toLowerCase().match(/[a-z0-9]+/g));
-    const ids = new Set();
-    const stale = [];
-    const withheld = [];
-    const ranked = [];
-    for (const [index, note] of copy.entries()) {
-      if (storedNoteProblem(note, index + 1) || ids.has(note.id)) continue;
+    const ids = new Set<string>();
+    const stale: ResearchNote[] = [];
+    const withheld: NoteWithheld[] = [];
+    const ranked: RankedNote[] = [];
+    for (const [index, note] of records.entries()) {
+      if (!isStoredNote(note) || ids.has(note.id)) continue;
       ids.add(note.id);
       const { fresh, staleAt } = noteFreshness(note, now, cfg);
-      const rules = fresh ? noteHits(note) : [];
-      if (!fresh) stale.push(note);
-      else if (rules.length) withheld.push({ id: note.id, rules });
+      const verified = readTime(note.verifiedAt);
+      // A fresh note always has its staleAt and a readable verifiedAt.
+      if (!fresh || staleAt === null || verified === null) { stale.push(note); continue; }
+      const rules = noteHits(note);
+      if (rules.length) withheld.push({ id: note.id, rules });
       else {
-        const verified = readTime(note.verifiedAt);
         const block = [`## ${note.id} ${inlineCode(note.topic)}`, '', `Fact: ${printable(note.fact)}`, `Source: ${printable(note.source)}`, `Verified ${utcDay(verified)}, fresh until ${staleAt.slice(0, 10)}.`];
         ranked.push({ note, index, verified, block, score: noteScore(note.topic, jobWords) });
       }
@@ -1434,15 +1778,15 @@ export function jobNotes(notes, job, cfg = DEFAULT_CONFIG) {
     ranked.sort((a, b) => b.score - a.score || b.verified - a.verified || a.index - b.index);
     const header = ['# Research notes', '', NOTES_INTRO, '', line];
     let total = notesBytes(header);
-    const kept = [];
-    const left = [];
+    const kept: RankedNote[] = [];
+    const left: ResearchNote[] = [];
     for (const r of ranked) {
       const size = notesBytes(r.block);
       if (total + size <= limit) { total += size; kept.push(r); } else left.push(r.note);
     }
     const lists = { shown: kept.map((r) => r.note.id), stale: stale.map((n) => n.id), withheld, dropped: left.map((n) => n.id) };
     if (!kept.length) return nothing('none', limit, lists);
-    const named = (n) => `- ${n.id} ${inlineCode(n.topic)}`;
+    const named = (n: ResearchNote): string => `- ${n.id} ${inlineCode(n.topic)}`;
     const text = [
       ...header,
       ...kept.flatMap((r) => ['', ...r.block]),
@@ -1463,17 +1807,17 @@ export function jobNotes(notes, job, cfg = DEFAULT_CONFIG) {
  * fresh notes were withheld, which it names by id and rules; else why notes.md was not written. A secret is named by
  * rule, never quoted. Never throws.
  */
-export function jobNotesNote(result) {
-  const counted = (items) => `${items.slice(0, NOTES_NAMED).join(', ')}${items.length > NOTES_NAMED ? `, and ${items.length - NOTES_NAMED} more` : ''}`;
+export function jobNotesNote(result: unknown): string {
+  const counted = (items: readonly string[]): string => `${items.slice(0, NOTES_NAMED).join(', ')}${items.length > NOTES_NAMED ? `, and ${items.length - NOTES_NAMED} more` : ''}`;
   try {
     if (!isPlain(result)) return NOTES_UNCHECKED;
     if (result.reason === 'secret') {
-      const names = [...new Set((Array.isArray(result.secrets) ? result.secrets : []).filter((s) => typeof s === 'string'))];
+      const names = [...new Set((Array.isArray(result.secrets) ? result.secrets : []).filter((s: unknown): s is string => typeof s === 'string'))];
       return `notes.md not written: the secrets scan or the personal-data check found ${names.length ? counted(names) : 'a likely secret or personal data'} in it.`;
     }
     const written = typeof result.text === 'string' || result.reason === 'none';
     if (!written && result.reason !== 'off') return NOTES_UNCHECKED;
-    const readable = (w) => isPlain(w) && typeof w.id === 'string' && NOTE_ID.test(w.id) && Array.isArray(w.rules) && w.rules.length > 0 && w.rules.every((r) => typeof r === 'string');
+    const readable = (w: unknown): w is NoteWithheld => isPlain(w) && typeof w.id === 'string' && NOTE_ID.test(w.id) && Array.isArray(w.rules) && w.rules.length > 0 && w.rules.every((r: unknown) => typeof r === 'string');
     const withheld = written && Array.isArray(result.withheld) ? result.withheld.filter(readable) : [];
     if (!withheld.length) return '';
     return `Research notes withheld from notes.md by the secrets scan or the personal-data check: ${counted(withheld.map((w) => `${w.id} (${w.rules.join(', ')})`))}.`;
@@ -1481,7 +1825,6 @@ export function jobNotesNote(result) {
     return NOTES_UNCHECKED;
   }
 }
-
 // ---------------------------------------------------------------- module prose (#323)
 
 // factory/memory/atlas-prose.json: a purpose line and conventions an agent recorded for one atlas module, stamped
@@ -1491,18 +1834,38 @@ const PROSE_VERSION = 1;
 // Each purpose and convention is at most this many code points; a record holds at most PROSE_CONVENTIONS conventions.
 const PROSE_CAP = 200;
 const PROSE_CONVENTIONS = 5;
+
+/** A module prose record as atlas-prose.json stores it and the record check accepts it. */
+export interface ProseRecord {
+  path: string;
+  sha256: string;
+  purpose: string;
+  conventions: string[];
+  job: string | null;
+  recordedAt: string;
+}
+
+/** What readAtlasProse gives: the records, or the first problem found. */
+export type ProseRead = { ok: true; modules: ProseRecord[] } | { ok: false; problem: string };
+
+/** A module prose change: the store after it, and the record set or removed. */
+export interface ProseChange {
+  modules: ProseRecord[];
+  record: ProseRecord;
+}
+
 // A record's keys, in the order the file writes them and the record check reads them.
-const PROSE_KEYS = ['path', 'sha256', 'purpose', 'conventions', 'job', 'recordedAt'];
+const PROSE_KEYS: readonly (keyof ProseRecord)[] = ['path', 'sha256', 'purpose', 'conventions', 'job', 'recordedAt'];
 const PROSE_NOT_LIST = 'The store is not a list of module prose.';
 const PROSE_OTHER_VERSION = 'The recorded purpose and conventions are for another version of this file, so they are not shown.';
 
-const noControl = (s) => s === '' || isClean(s);
+const noControl = (s: string): boolean => s === '' || isClean(s);
 /** A repository path: no control character, no backslash, each `/`-separated segment non-empty and neither `.` nor `..`. */
-const isRepoPath = (p) => isClean(p) && !p.includes('\x5c') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
-const byProsePath = (a, b) => byCodeUnit(a?.path, b?.path);
+const isRepoPath = (p: unknown): p is string => isClean(p) && !p.includes('\x5c') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+const byProsePath = (a: ProseRecord, b: ProseRecord): number => byCodeUnit(a.path, b.path);
 
 /** The problems of one purpose or convention labelled `label`: not text, empty or over the cap alone; else shape, secrets, personal data. */
-function proseTextProblems(label, value) {
+function proseTextProblems(label: string, value: unknown): string[] {
   if (typeof value !== 'string') return [`${label} is not text`];
   if (!value.trim()) return [`${label} is empty`];
   const length = codePoints(value);
@@ -1513,7 +1876,7 @@ function proseTextProblems(label, value) {
 }
 
 /** The record check: each problem of one record, its fields read once in the order of PROSE_KEYS. Lazy, so the reader stops at the first. */
-function* proseRecordProblems(record) {
+function* proseRecordProblems(record: unknown): Generator<string, void, undefined> {
   if (!isPlain(record)) { yield 'not an object'; return; }
   const { path, sha256, purpose, conventions, job, recordedAt } = record;
   if (!isRepoPath(path)) yield 'path is not a repository path';
@@ -1528,11 +1891,14 @@ function* proseRecordProblems(record) {
   if (typeof recordedAt !== 'string' || !Number.isFinite(Date.parse(recordedAt))) yield 'recordedAt is not a date';
 }
 
+/** Does a record pass the record check? */
+const isProseRecord = (record: unknown): record is ProseRecord => proseRecordProblems(record).next().done === true;
+
 /**
  * How a refusal names a path: the path itself when it has no control character, the secrets scan finds nothing in it
  * and it is at most 200 code points, else the words "the path given". Never throws.
  */
-export function prosePathShown(path) {
+export function prosePathShown(path: unknown): string {
   try {
     return typeof path === 'string' && noControl(path) && codePoints(path) <= PROSE_CAP && !scanSecrets(path).length ? path : 'the path given';
   } catch {
@@ -1544,34 +1910,40 @@ export function prosePathShown(path) {
  * Reads atlas-prose.json's text: `{ ok: true, modules }`, or `{ ok: false, problem }` for the first problem found, the
  * whole store refused. null (no file) is an empty store. A problem never quotes the file. Never throws.
  */
-export function readAtlasProse(text) {
-  const refuse = (problem) => ({ ok: false, problem });
+export function readAtlasProse(text: unknown): ProseRead {
+  const refuse = (problem: string): ProseRead => ({ ok: false, problem });
   try {
     if (text === null) return { ok: true, modules: [] };
     if (typeof text !== 'string') return refuse('the store is not text');
-    let store;
+    let store: unknown;
     try { store = JSON.parse(text); } catch { return refuse('not valid JSON'); }
     if (!isPlain(store)) return refuse('the top level is not an object');
     const { version, modules } = store;
     if (version !== PROSE_VERSION) {
-      return refuse(Number.isSafeInteger(version) && version > PROSE_VERSION ? `version ${version} was written by a newer factory; this one reads version ${PROSE_VERSION}` : `version is not ${PROSE_VERSION}`);
+      return refuse(Number.isSafeInteger(version) && typeof version === 'number' && version > PROSE_VERSION ? `version ${version} was written by a newer factory; this one reads version ${PROSE_VERSION}` : `version is not ${PROSE_VERSION}`);
     }
     if (!Array.isArray(modules)) return refuse('modules is not a list');
-    const positions = new Map();
-    for (const [index, record] of modules.entries()) {
-      const { value: problem } = proseRecordProblems(record).next();
-      if (problem) return refuse(`module ${index + 1}: ${problem}`);
-      if (positions.has(record.path)) return refuse(`module ${index + 1}: the path is already module ${positions.get(record.path)}`);
+    const records: unknown[] = modules;
+    const checked: ProseRecord[] = [];
+    const positions = new Map<string, number>();
+    for (const [index, record] of records.entries()) {
+      if (!isProseRecord(record)) {
+        const { value: problem } = proseRecordProblems(record).next();
+        return refuse(`module ${index + 1}: ${problem}`);
+      }
+      const earlier = positions.get(record.path);
+      if (earlier !== undefined) return refuse(`module ${index + 1}: the path is already module ${earlier}`);
       positions.set(record.path, index + 1);
+      checked.push(record);
     }
-    return { ok: true, modules };
+    return { ok: true, modules: checked };
   } catch {
     return refuse('the store cannot be read');
   }
 }
 
 /** atlas-prose.json's text: 2-space JSON and a trailing newline, the records sorted by path, each with only the keys of PROSE_KEYS in that order. */
-export function atlasProseText(modules) {
+export function atlasProseText(modules: readonly ProseRecord[]): string {
   const records = [...modules].sort(byProsePath).map((r) => Object.fromEntries(PROSE_KEYS.map((k) => [k, r[k]])));
   return `${JSON.stringify({ version: PROSE_VERSION, modules: records }, null, 2)}\n`;
 }
@@ -1583,15 +1955,15 @@ export function atlasProseText(modules) {
  * Throws its refusal, the first that applies: a store that is not a list, a path modulePaths does not hold, a time
  * that is not a date, then every problem of the record check, by field and rule and never by the text.
  */
-export function setAtlasProse(modules, input, now) {
+export function setAtlasProse(modules: readonly ProseRecord[], input: unknown, now: unknown): ProseChange {
   if (!Array.isArray(modules)) throw new Error(PROSE_NOT_LIST);
   const given = isPlain(input) ? input : {};
-  const { path } = given;
-  if (typeof path !== 'string' || !Array.isArray(given.modulePaths) || !given.modulePaths.includes(path)) {
+  const { path, modulePaths } = given;
+  if (typeof path !== 'string' || !Array.isArray(modulePaths) || !modulePaths.includes(path)) {
     throw new Error(`The prose was not recorded: the atlas does not hold ${prosePathShown(path)}.`);
   }
   if (typeof now !== 'string' || !Number.isFinite(Date.parse(now))) throw new Error('The prose was not recorded: the time is not a date.');
-  const trim = (v) => (typeof v === 'string' ? v.trim() : v);
+  const trim = (v: unknown): unknown => (typeof v === 'string' ? v.trim() : v);
   const { conventions } = given;
   const record = {
     path,
@@ -1602,12 +1974,12 @@ export function setAtlasProse(modules, input, now) {
     recordedAt: now,
   };
   const problems = [...proseRecordProblems(record)];
-  if (problems.length) throw new Error(`The prose was not recorded: ${problems.join('; ')}.`);
+  if (problems.length || !isProseRecord(record)) throw new Error(`The prose was not recorded: ${problems.join('; ')}.`);
   return { modules: [...modules.filter((m) => !(isPlain(m) && m.path === path)), record].sort(byProsePath), record };
 }
 
 /** The store without the record for `path`: `{ modules, record }`, the others kept in order. The path need not be a module. */
-export function removeAtlasProse(modules, path) {
+export function removeAtlasProse(modules: readonly ProseRecord[], path: unknown): ProseChange {
   if (!Array.isArray(modules)) throw new Error(PROSE_NOT_LIST);
   const record = modules.find((m) => isPlain(m) && m.path === path);
   if (!record) throw new Error(`No module prose for ${prosePathShown(path)}.`);
@@ -1618,7 +1990,7 @@ export function removeAtlasProse(modules, path) {
  * The staleness rule: 'current' exactly when record is a plain object, entrySha256 is 64 lower-case hex digits and the
  * record's sha256 equals it; else 'stale'. recordedAt is never read. Never throws.
  */
-export function atlasProseState(record, entrySha256) {
+export function atlasProseState(record: unknown, entrySha256: unknown): 'current' | 'stale' {
   try {
     return isPlain(record) && typeof entrySha256 === 'string' && SHA256_HEX.test(entrySha256) && record.sha256 === entrySha256 ? 'current' : 'stale';
   } catch {
@@ -1630,24 +2002,26 @@ export function atlasProseState(record, entrySha256) {
  * options.prose's records by path, when it is an array: each read once in its own try into a copy of its six fields, a
  * record whose read throws skipped, and kept only when it passes the record check and is the first such for its path.
  */
-function proseByPath(options) {
-  const out = new Map();
+function proseByPath(options: unknown): Map<string, ProseRecord> {
+  const out = new Map<string, ProseRecord>();
   if (!isPlain(options) || !Array.isArray(options.prose)) return out;
-  for (const item of options.prose) {
+  const items: unknown[] = options.prose;
+  for (const item of items) {
     try {
       if (!isPlain(item)) continue;
       const record = Object.fromEntries(PROSE_KEYS.map((k) => [k, item[k]]));
       if (Array.isArray(record.conventions)) record.conventions = [...record.conventions];
-      if (!out.has(record.path) && proseRecordProblems(record).next().done) out.set(record.path, record);
+      // A path that is not a string fails the record check.
+      const { path } = record;
+      if (typeof path === 'string' && !out.has(path) && isProseRecord(record)) out.set(path, record);
     } catch { /* a record whose read throws is skipped */ }
   }
   return out;
 }
 
 /** The lines a module prose record adds to its entry's block: none without one, the text when current, else the other-version line. */
-function proseLines(record, entrySha256) {
+function proseLines(record: ProseRecord | undefined, entrySha256: unknown): string[] {
   if (!record) return [];
   if (atlasProseState(record, entrySha256) !== 'current') return [PROSE_OTHER_VERSION];
   return [`Purpose (recorded by an agent): ${record.purpose}`, ...record.conventions.map((c) => `- Convention: ${c}`)];
 }
-

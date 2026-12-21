@@ -12,7 +12,7 @@ import {
 } from './gate.mts';
 import {
   NOTES_LOCK_MAX_MS,
-} from './context.mjs';
+} from './context.mts';
 import { at, readTime, readable, under } from './values.mts';
 
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */
