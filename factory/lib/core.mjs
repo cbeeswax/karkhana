@@ -301,7 +301,7 @@ export {
   filesRecord,
   recurrenceRules,
   sourceKeyOf,
-} from './core/recurrence.mjs';
+} from './core/recurrence.mts';
 export {
   acceptedPlan,
   decideDesignTriggers,

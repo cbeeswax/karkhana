@@ -19,7 +19,7 @@ import {
   route,
   surfacesFromPaths,
 } from './routing.mjs';
-import { decideRecurrence } from './recurrence.mjs';
+import { decideRecurrence } from './recurrence.mts';
 import { acceptanceWanted } from './acceptance.mts';
 import {
   classificationProblems,

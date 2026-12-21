@@ -12,7 +12,7 @@ import {
   recurrencePaths,
   recurrenceTitle,
   recurrenceUrl,
-} from './recurrence.mjs';
+} from './recurrence.mts';
 import { designTriggerText } from './plan.mjs';
 import {
   AGENT_LABEL,

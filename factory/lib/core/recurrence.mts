@@ -1,11 +1,58 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
-import { changedPaths, isPlain } from './paths.mts';
-import { at, countable, own } from './values.mts';
+import type { Config } from './config-types.mts';
+import { countable, isCount, isPlain } from './values.mts';
 import { trimSpaceTab } from './markdown.mts';
 
 // ---------------------------------------------------------------- recurring bugs (#112)
+
+/** The recurrence rules recurrenceRules gives. */
+export type RecurrenceRules = Config['recurrence'];
+
+/** The stages a recurrence entry can show: a fix is `merged`, an attempt `rejected` or `split`. */
+export type RecurrenceOutcome = 'merged' | 'rejected' | 'split';
+
+/** One earlier job as decideRecurrence records it, its title, url and paths bounded. */
+export interface RecurrenceEntry {
+  id: string;
+  title: string;
+  type: string | null;
+  issue: number | null;
+  pr: number | null;
+  prUrl: string | null;
+  outcome: RecurrenceOutcome;
+  at: string | null;
+  link: string[];
+  paths: string[] | null;
+}
+
+/** What decideRecurrence decides about a bug: whether it was fixed before, and the earlier jobs it links. */
+export interface Recurrence {
+  at: string | null;
+  status: 'checked' | 'unreadable';
+  count: number;
+  escalated: boolean;
+  fixes: RecurrenceEntry[];
+  attempts: RecurrenceEntry[];
+  related: RecurrenceEntry[];
+}
+
+/** One job record read once into what decideRecurrence uses; `S` is what its stage is known to be. */
+interface RecurrenceRecord<S = unknown> {
+  id: string;
+  stage: S;
+  title: string;
+  type: string | null;
+  issue: number | null;
+  key: string | null;
+  pr: number | null;
+  prUrl: string | null;
+  changedPaths: string[] | null;
+  at: string | null;
+  children: number[];
+  parent: string | null;
+}
 
 const SOURCE_LABEL = 'Factory-Source:';
 // LINE_BREAKERS without its global flag, so test() keeps no lastIndex between calls.
@@ -18,16 +65,16 @@ const RECURRENCE_TITLE_MAX = 200;
 const RECURRENCE_URL_MAX = 300;
 const RECURRENCE_PATH_MAX = 300;
 // An issue number a recurrence reads: a safe integer from 1.
-const recurrenceIssue = (v) => (countable(v) ? v : null);
+const recurrenceIssue = (v: unknown): number | null => (countable(v) ? v : null);
 // A Factory-Source key a recurrence reads: what sourceKeyOf can return.
-const recurrenceKey = (v) => (typeof v === 'string' && v.length >= 1 && v.length <= RECURRENCE_KEY_MAX && !LINE_BREAKER.test(v) && trimSpaceTab(v) === v ? v : null);
+const recurrenceKey = (v: unknown): string | null => (typeof v === 'string' && v.length >= 1 && v.length <= RECURRENCE_KEY_MAX && !LINE_BREAKER.test(v) && trimSpaceTab(v) === v ? v : null);
 // Titles, pull request urls and paths come from other jobs and are replayed into later briefs, so each is bounded:
 // a title cut to 200 characters (never half a surrogate pair), an https url of at most 300 without spaces or a user
 // part, and only the paths of at most 300 characters.
-export const recurrenceTitle = (v) => (typeof v === 'string' ? v.slice(0, RECURRENCE_TITLE_MAX).toWellFormed() : '');
+export const recurrenceTitle = (v: unknown): string => (typeof v === 'string' ? v.slice(0, RECURRENCE_TITLE_MAX).toWellFormed() : '');
 const HTTPS_URL = /^https:\/\/[^\s@]+$/;
-export const recurrenceUrl = (v) => (typeof v === 'string' && v.length <= RECURRENCE_URL_MAX && HTTPS_URL.test(v) ? v : null);
-export const recurrencePaths = (v) => v.filter((s) => typeof s === 'string' && s.length <= RECURRENCE_PATH_MAX);
+export const recurrenceUrl = (v: unknown): string | null => (typeof v === 'string' && v.length <= RECURRENCE_URL_MAX && HTTPS_URL.test(v) ? v : null);
+export const recurrencePaths = (v: readonly unknown[]): string[] => v.filter((s): s is string => typeof s === 'string' && s.length <= RECURRENCE_PATH_MAX);
 
 /**
  * The Factory-Source key a collected issue carries (collect.mjs writes `Factory-Source: <key>` as the body's last line), or
@@ -35,9 +82,9 @@ export const recurrencePaths = (v) => v.filter((s) => typeof s === 'string' && s
  * removed at both ends, is 1 to 200 characters with no LINE_BREAKERS character; the last qualifying line wins. Lines
  * are split at CRLF, LF and a lone CR only. Never throws.
  */
-export function sourceKeyOf(issueText) {
+export function sourceKeyOf(issueText: unknown): string | null {
   if (typeof issueText !== 'string') return null;
-  let key = null;
+  let key: string | null = null;
   for (const line of issueText.split(/\r\n|\n|\r/)) {
     if (!line.startsWith(SOURCE_LABEL)) continue;
     const value = recurrenceKey(trimSpaceTab(line.slice(SOURCE_LABEL.length)));
@@ -51,18 +98,18 @@ export function sourceKeyOf(issueText) {
  * each else its default. Each value is read in its own try, and the whole body in one, since isPlain throws on a
  * revoked Proxy. Never throws.
  */
-export function recurrenceRules(raw) {
-  const defaults = () => ({ ...DEFAULT_CONFIG.recurrence });
+export function recurrenceRules(raw: unknown): RecurrenceRules {
+  const defaults = (): RecurrenceRules => ({ ...DEFAULT_CONFIG.recurrence });
   try {
     const rules = defaults();
     if (!isPlain(raw)) return rules;
     try {
       const v = raw.escalateAt;
-      if (Number.isSafeInteger(v) && v >= 0) rules.escalateAt = v;
+      if (isCount(v)) rules.escalateAt = v;
     } catch { /* the default stays */ }
     try {
       const v = raw.commonFileJobs;
-      if (Number.isSafeInteger(v) && v >= 1) rules.commonFileJobs = v;
+      if (countable(v)) rules.commonFileJobs = v;
     } catch { /* the default stays */ }
     return rules;
   } catch {
@@ -71,23 +118,27 @@ export function recurrenceRules(raw) {
 }
 
 /** What a merge records about the files it changed: their count, and the first 300 paths (decideRecurrence reads them). */
-export function filesRecord(files) {
+export function filesRecord(files: readonly string[]): { filesChanged: number; changedPaths: string[] } {
   return { filesChanged: files.length, changedPaths: files.slice(0, MERGED_PATHS_KEPT) };
 }
 
 /** The `at` of the last history entry at `stage`, or null. May throw on a hostile getter; the caller catches. */
-function lastAtStage(history, stage) {
-  let at = null;
+function lastAtStage(history: unknown, stage: unknown): string | null {
+  let at: string | null = null;
   if (!Array.isArray(history)) return at;
   for (const h of history) if (isPlain(h) && h.stage === stage && typeof h.at === 'string') at = h.at;
   return at;
 }
 
-/** One job record read once into what decideRecurrence uses, its title, url and paths bounded, or null when it is not a plain object or a read throws. */
-function recurrenceRecord(job) {
+/**
+ * One job record read once into what decideRecurrence uses, its title, url and paths bounded, or null when it is not a
+ * plain object, its id is not a string or a read throws.
+ */
+function recurrenceRecord(job: unknown): RecurrenceRecord | null {
   try {
     if (!isPlain(job)) return null;
     const { id, title, type, issue, sourceKey, stage, pr, changedPaths, history, children, parent } = job;
+    if (typeof id !== 'string') return null;
     const plainPr = isPlain(pr);
     const number = plainPr ? pr.number : null;
     const url = plainPr ? pr.url : null;
@@ -101,7 +152,7 @@ function recurrenceRecord(job) {
       prUrl: recurrenceUrl(url),
       changedPaths: Array.isArray(changedPaths) ? recurrencePaths(changedPaths) : null,
       at: lastAtStage(history, stage),
-      children: isPlain(children) ? Object.values(children).filter((v) => recurrenceIssue(v) !== null) : [],
+      children: isPlain(children) ? Object.values(children).filter(countable) : [],
       parent: typeof parent === 'string' ? parent : null,
     };
   } catch {
@@ -110,14 +161,17 @@ function recurrenceRecord(job) {
 }
 
 /** Sorts by `at`, ascending or descending, with a null `at` last; the sort is stable, so equal values keep jobs order. */
-const byAt = (descending) => (a, b) => {
+const byAt = (descending: boolean) => (a: { at: string | null }, b: { at: string | null }): number => {
   if (a.at === b.at) return 0;
   if (a.at === null) return 1;
   if (b.at === null) return -1;
   return (a.at < b.at) === descending ? 1 : -1;
 };
 
-const unreadableRecurrence = (at) => ({ at, status: 'unreadable', count: 0, escalated: false, fixes: [], attempts: [], related: [] });
+const unreadableRecurrence = (at: string | null): Recurrence => ({ at, status: 'unreadable', count: 0, escalated: false, fixes: [], attempts: [], related: [] });
+
+const isMerged = (r: RecurrenceRecord): r is RecurrenceRecord<'merged'> => r.stage === 'merged';
+const isAttempt = (r: RecurrenceRecord): r is RecurrenceRecord<'rejected' | 'split'> => r.stage === 'rejected' || r.stage === 'split';
 
 /**
  * Has this bug been fixed before? `subject` is { id, type, issue, sourceKey, files } of the job being planned; `jobs` are
@@ -131,10 +185,10 @@ const unreadableRecurrence = (at) => ({ at, status: 'unreadable', count: 0, esca
  * is not an array or cannot be copied gives the unreadable record. The first record of each id is the one read, and
  * the subject's own id is left out. Never throws.
  */
-export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null) {
+export function decideRecurrence(subject: unknown, jobs: unknown, cfg: unknown = DEFAULT_CONFIG, at: unknown = null): Recurrence | null {
   const when = typeof at === 'string' ? at : null;
   try {
-    let self;
+    let self: { id: unknown; type: unknown; issue: unknown; sourceKey: unknown; files: string[] };
     try {
       if (!isPlain(subject)) return null;
       const { id, type, issue, sourceKey, files } = subject;
@@ -143,13 +197,13 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
       return null;
     }
     if (self.type !== 'bug') return null;
-    let rules;
+    let rules: RecurrenceRules;
     try {
       rules = recurrenceRules(isPlain(cfg) ? cfg.recurrence : undefined);
     } catch {
       rules = recurrenceRules(undefined);
     }
-    let list;
+    let list: unknown[];
     try {
       if (!Array.isArray(jobs)) return unreadableRecurrence(when);
       list = Array.from(jobs);
@@ -157,22 +211,22 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
       return unreadableRecurrence(when);
     }
     const selfId = typeof self.id === 'string' ? self.id : null;
-    const ids = new Set();
-    const records = [];
+    const ids = new Set<string>();
+    const records: RecurrenceRecord[] = [];
     for (const job of list) {
       const r = recurrenceRecord(job);
-      if (!r || typeof r.id !== 'string' || r.id === selfId || ids.has(r.id)) continue;
+      if (!r || r.id === selfId || ids.has(r.id)) continue;
       ids.add(r.id);
       records.push(r);
     }
     // The closure: issues, keys and linked split ids grow until no record links.
     const selfIssue = recurrenceIssue(self.issue);
     const selfKey = recurrenceKey(self.sourceKey);
-    const issues = new Set(selfIssue === null ? [] : [selfIssue]);
-    const keys = new Set(selfKey === null ? [] : [selfKey]);
-    const splits = new Set();
-    const childIssues = new Set();
-    const linked = new Set();
+    const issues = new Set<number | null>(selfIssue === null ? [] : [selfIssue]);
+    const keys = new Set<string | null>(selfKey === null ? [] : [selfKey]);
+    const splits = new Set<string | null>();
+    const childIssues = new Set<number | null>();
+    const linked = new Set<RecurrenceRecord>();
     for (let grew = true; grew;) {
       grew = false;
       for (const r of records) {
@@ -187,29 +241,29 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
       }
     }
     // How many of the subject and the linked records hold each issue and key, for the link words.
-    const issueHolders = new Map();
-    const keyHolders = new Map();
-    const tally = (map, v) => { if (v !== null) map.set(v, (map.get(v) ?? 0) + 1); };
+    const issueHolders = new Map<number | null, number>();
+    const keyHolders = new Map<string | null, number>();
+    const tally = <K,>(map: Map<K, number>, v: K): void => { if (v !== null) map.set(v, (map.get(v) ?? 0) + 1); };
     for (const r of [{ issue: selfIssue, key: selfKey }, ...linked]) { tally(issueHolders, r.issue); tally(keyHolders, r.key); }
-    const linkOf = (r) => [
-      ...(issueHolders.get(r.issue) >= 2 ? ['issue'] : []),
-      ...(keyHolders.get(r.key) >= 2 ? ['source'] : []),
+    const linkOf = (r: RecurrenceRecord): string[] => [
+      ...((issueHolders.get(r.issue) ?? 0) >= 2 ? ['issue'] : []),
+      ...((keyHolders.get(r.key) ?? 0) >= 2 ? ['source'] : []),
       ...(childIssues.has(r.issue) || splits.has(r.parent) ? ['parent'] : []),
     ];
-    const entry = (r, link, paths) => ({ id: r.id, title: r.title, type: r.type, issue: r.issue, pr: r.pr, prUrl: r.prUrl, outcome: r.stage, at: r.at, link, paths });
-    const own = (r) => entry(r, linkOf(r), r.changedPaths ? r.changedPaths.slice(0, RECURRENCE_PATHS_SHOWN) : null);
+    const entry = (r: RecurrenceRecord<RecurrenceOutcome>, link: string[], paths: string[] | null): RecurrenceEntry => ({ id: r.id, title: r.title, type: r.type, issue: r.issue, pr: r.pr, prUrl: r.prUrl, outcome: r.stage, at: r.at, link, paths });
+    const own = (r: RecurrenceRecord<RecurrenceOutcome>): RecurrenceEntry => entry(r, linkOf(r), r.changedPaths ? r.changedPaths.slice(0, RECURRENCE_PATHS_SHOWN) : null);
     const ordered = records.filter((r) => linked.has(r));
-    const fixes = ordered.filter((r) => r.stage === 'merged').map(own).sort(byAt(false));
-    const attempts = ordered.filter((r) => r.stage === 'rejected' || r.stage === 'split').map(own).sort(byAt(false));
+    const fixes = ordered.filter(isMerged).map(own).sort(byAt(false));
+    const attempts = ordered.filter(isAttempt).map(own).sort(byAt(false));
     // Related: merged records sharing a file that fewer than commonFileJobs merged records changed, compared lower-cased.
-    const merged = records.filter((r) => r.stage === 'merged' && r.changedPaths);
-    const lowered = new Map(merged.map((r) => [r, new Set(r.changedPaths.map((p) => p.toLowerCase()))]));
-    const counts = new Map();
+    const lowered = new Map<RecurrenceRecord<'merged'>, Set<string>>();
+    for (const r of records.filter(isMerged)) if (r.changedPaths) lowered.set(r, new Set(r.changedPaths.map((p) => p.toLowerCase())));
+    const counts = new Map<string, number>();
     for (const set of lowered.values()) for (const p of set) counts.set(p, (counts.get(p) ?? 0) + 1);
-    const related = [];
-    for (const r of merged) {
+    const related: RecurrenceEntry[] = [];
+    for (const [r, set] of lowered) {
       if (linked.has(r)) continue;
-      const paths = self.files.filter((p) => lowered.get(r).has(p.toLowerCase()) && counts.get(p.toLowerCase()) < rules.commonFileJobs);
+      const paths = self.files.filter((p) => set.has(p.toLowerCase()) && (counts.get(p.toLowerCase()) ?? 0) < rules.commonFileJobs);
       if (paths.length) related.push(entry(r, ['files'], paths.slice(0, RECURRENCE_PATHS_SHOWN)));
     }
     const count = fixes.length;
@@ -221,4 +275,3 @@ export function decideRecurrence(subject, jobs, cfg = DEFAULT_CONFIG, at = null)
     return unreadableRecurrence(when);
   }
 }
-
