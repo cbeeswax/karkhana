@@ -17,7 +17,7 @@ import {
   decideYieldSkips,
   route,
   surfacesFromPaths,
-} from './routing.mjs';
+} from './routing.mts';
 import { decideRecurrence } from './recurrence.mts';
 import { acceptanceWanted } from './acceptance.mts';
 import {
