@@ -3,7 +3,7 @@
 // orchestrator) every serve.intervalMinutes, and at once when the tracker or code host calls its webhook. These are
 // its decisions: the config check, whether a webhook call is genuine, and how long to wait.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 
 export const SERVE_DEFAULTS = { intervalMinutes: 10, port: 8080, host: '127.0.0.1', collect: true, once: false };
 // A webhook storm cannot run passes back to back: the next pass waits at least this long after the last one began.

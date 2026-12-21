@@ -24,7 +24,7 @@ jobs:
         persistCredentials: true
       - task: NodeTool@0
         inputs:
-          versionSpec: '20.x'
+          versionSpec: '22.x'
       - script: npm install -g @anthropic-ai/claude-code
       - script: |
           git config --global user.name "factory"

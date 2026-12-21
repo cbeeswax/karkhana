@@ -4,7 +4,7 @@ import {
   charterFiles,
   isPlain,
   matchesAny,
-} from './paths.mjs';
+} from './paths.mts';
 import { cleanText } from './routing.mjs';
 import {
   decideLoopStall,

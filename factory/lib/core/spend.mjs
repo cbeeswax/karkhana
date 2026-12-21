@@ -6,7 +6,7 @@ import {
 import {
   globMatcher,
   isPlain,
-} from './paths.mjs';
+} from './paths.mts';
 import { sampled } from './review.mjs';
 import {
   countable,

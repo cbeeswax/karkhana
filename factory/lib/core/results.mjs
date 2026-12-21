@@ -5,7 +5,7 @@
 // check's `results` setting). The JUnit format is what most other runners can write: pytest --junitxml, Maven
 // Surefire, Gradle, dotnet test with a JUnit logger, go-junit-report or gotestsum, cargo nextest, PHPUnit --log-junit,
 // rspec_junit_formatter, jest-junit and vitest --reporter=junit.
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import { normalise } from './text.mjs';
 
 /** The most tests one check's results may hold; a run with more is treated as unreadable rather than cut short. */

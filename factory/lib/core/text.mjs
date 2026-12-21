@@ -7,7 +7,7 @@ import {
   SURFACES,
   contractsMode,
 } from './config.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import { readable } from './review.mjs';
 import { own } from './spend.mjs';
 import {

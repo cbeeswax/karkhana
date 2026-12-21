@@ -3,7 +3,7 @@
 // into the view decideHostMerge reads (GitHub's field names), a project member's access level turned into the
 // role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge
 // rules, the comment trust rule and the learning filter stay the same on either host.
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 
 // detailed_merge_status values (GitLab 15.6+) and what decideHostMerge should make of each. Any other value blocks,
 // so an unknown rule waits for a person rather than merging.

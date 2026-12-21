@@ -2,8 +2,8 @@
 // The pure side of the Azure DevOps adapter (factory/lib/azure.mjs): its config check, the WIQL it sends, the reading
 // of a work item's HTML, the workflow state it moves a work item to, and a pull request with its policy evaluations
 // turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host.
-import { LINE_BREAKERS } from './base.mjs';
-import { isPlain } from './paths.mjs';
+import { LINE_BREAKERS } from './base.mts';
+import { isPlain } from './paths.mts';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NAME_MAX = 100;

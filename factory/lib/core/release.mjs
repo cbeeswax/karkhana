@@ -3,7 +3,7 @@
 // it carries. The record of what was released is git itself: each release is an annotated tag whose message ends in
 // one `Factory-Job: <id>` line per job, so the jobs a release took are read back from the tags.
 import { ticketRef } from './tickets.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 
 export const RELEASE_TRAILER = 'Factory-Job';
 export const BUMPS = ['major', 'minor', 'patch'];

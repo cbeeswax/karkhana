@@ -3,7 +3,7 @@ import {
   isTicketId,
   ticketRef,
 } from './tickets.mjs';
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   SURFACES,
@@ -12,7 +12,7 @@ import {
   frontPageFiles,
   globToRegExp,
   isPlain,
-} from './paths.mjs';
+} from './paths.mts';
 import {
   decideFastLane,
   decideYieldSkips,

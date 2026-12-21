@@ -3,7 +3,7 @@
 // what the factory got wrong on this project. job.mjs reads git; these functions judge what it read.
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A line with fewer non-space characters than this (a brace, `});`, `end`) proves nothing when it matches.

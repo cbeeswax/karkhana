@@ -3,7 +3,7 @@ import {
   isTicketId,
   ticketRef,
 } from './tickets.mjs';
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   LESSON_AGENTS,
@@ -13,7 +13,7 @@ import {
 import {
   charterGlobs,
   isPlain,
-} from './paths.mjs';
+} from './paths.mts';
 import { under } from './review.mjs';
 import {
   filled,

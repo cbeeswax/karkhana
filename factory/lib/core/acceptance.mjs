@@ -8,8 +8,8 @@
 // gate runs the copy whose hash it recorded, so editing them changes nothing.
 import { DEFAULT_CONFIG, RISKS } from './config.mjs';
 import { regressionPlan } from './gate.mjs';
-import { LINE_BREAKERS } from './base.mjs';
-import { isPlain } from './paths.mjs';
+import { LINE_BREAKERS } from './base.mts';
+import { isPlain } from './paths.mts';
 
 export const ACCEPTANCE_MODES = Object.freeze(['off', 'flag', 'block']);
 /** The kinds of job whose criteria describe behaviour a test can check; docs, chores and spikes get none. */

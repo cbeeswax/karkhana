@@ -6,7 +6,7 @@
 // over a limit waits for a human (waitingFor 'budget'); approving it records a grant, which opens fresh limits counted
 // from that moment. In USD, unpriced spend is charged at the highest rates the price list holds, never as nothing.
 import { DEFAULT_CONFIG } from './config.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import { priceRecord } from './spend.mjs';
 
 const RISKS = ['low', 'medium', 'high'];

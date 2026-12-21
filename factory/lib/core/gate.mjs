@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { createHash } from 'node:crypto';
 import { PatternError, compilePattern } from '../linear-match.mjs';
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   STAGES,
@@ -12,7 +12,7 @@ import {
   globToRegExp,
   isPlain,
   matchesAny,
-} from './paths.mjs';
+} from './paths.mts';
 import {
   changedPaths,
   optionalCounts,

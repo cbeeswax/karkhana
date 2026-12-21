@@ -1,10 +1,10 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
 import {
   isPlain,
   matchesAny,
-} from './paths.mjs';
+} from './paths.mts';
 import {
   readable,
   under,

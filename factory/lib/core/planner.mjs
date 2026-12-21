@@ -1,10 +1,10 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 // The backlog planner (#385): which open issues a planning run may rank, which one code picks from the agent's ranking,
 // when the next run may start, and the files a run reads and writes. The agent only ranks; every decision is here.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG, TERMINAL } from './config.mjs';
 import { blankRoots, scanSecrets } from './gate.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import { localSplitStatus, parseDependencies } from './tickets.mjs';
 
 const CONTROL = new RegExp(LINE_BREAKERS.source);

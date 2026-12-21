@@ -2,7 +2,7 @@
 // This file is the only way in: callers import from here, and it re-exports each public name by name.
 export {
   LINE_BREAKERS,
-} from './core/base.mjs';
+} from './core/base.mts';
 export {
   ADAPTER_NAMES,
   BRIEF_ROLES,
@@ -95,7 +95,7 @@ export {
   globToRegExp,
   matchesAny,
   slugify,
-} from './core/paths.mjs';
+} from './core/paths.mts';
 export {
   BUILTIN_REVIEWERS,
   CUSTOM_REVIEWER_AGENT,

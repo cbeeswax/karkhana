@@ -1,8 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { azureConfigProblems } from './azure.mjs';
 import { jiraConfigProblems } from './jira.mjs';
-import { LINE_BREAKERS } from './base.mjs';
-import { isPlain } from './paths.mjs';
+import { LINE_BREAKERS } from './base.mts';
+import { isPlain } from './paths.mts';
 import { contextPack } from './context.mjs';
 
 // Pure logic for the factory: no I/O, no git, no GitHub. Everything here is unit tested.

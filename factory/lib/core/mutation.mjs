@@ -7,8 +7,8 @@
 import { DEFAULT_CONFIG, RISKS } from './config.mjs';
 import { parseDiff, regressionPlan } from './gate.mjs';
 import { languageOf } from './languages.mjs';
-import { LINE_BREAKERS } from './base.mjs';
-import { globMatcher, isPlain } from './paths.mjs';
+import { LINE_BREAKERS } from './base.mts';
+import { globMatcher, isPlain } from './paths.mts';
 
 export const MUTATION_MODES = Object.freeze(['off', 'flag', 'block']);
 const MUTATION_KEYS = ['mode', 'minRisk', 'max'];

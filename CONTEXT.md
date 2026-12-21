@@ -6,7 +6,7 @@ The factory's agents read this file to judge how deep to go: which risks this pr
 
 - One maintainer runs the factory on their own machine, from one checkout. Other people install it into their own projects and run it the same way.
 - One factory session drives one checkout at a time. Two sessions on the same checkout at once is not a supported way to run it, so races between two `job.mjs` processes on one checkout are not worth locks or atomic-rename schemes beyond what already exists.
-- It runs on Windows, macOS and Linux, with Node 20 or later and git. It has no runtime dependencies.
+- It runs on Windows, macOS and Linux, with Node 22.18 or later and git. It has no runtime dependencies and no build step: its typed modules are `.mts` files that Node runs directly.
 
 ## What it reads and writes
 

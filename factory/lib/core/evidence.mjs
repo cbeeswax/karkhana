@@ -4,10 +4,10 @@
 // each test it quotes ran in this gate's checks and passed. The note quotes test names after a cited file, as the
 // builder instructions ask: `test/split.test.mjs` ("splits evenly (#12 AC1)"). The per-test results come from
 // readTestResults (results.mjs).
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
 import { languageTestGlobs } from './languages.mjs';
-import { globMatcher, isPlain } from './paths.mjs';
+import { globMatcher, isPlain } from './paths.mts';
 import { documentCitations } from './spec-checks.mjs';
 import {
   CRITERION_ITEM,

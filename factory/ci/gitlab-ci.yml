@@ -2,7 +2,7 @@
 # (CI/CD > Schedules) or a pipeline trigger. Each run is one pass of the service (`serve.mjs --once`).
 # Needs team.share on in factory/factory.config.json, tracker.type and codeHost.type "gitlab", and these CI/CD variables (masked):
 #   GITLAB_TOKEN       a project or service account token with api and write_repository scopes, used by glab
-# The image must have glab (the GitLab CLI) on its PATH: build one from node:20 with glab installed, as
+# The image must have glab (the GitLab CLI) on its PATH: build one from node:22 with glab installed, as
 # https://gitlab.com/gitlab-org/cli#installation describes, and name it in FACTORY_CI_IMAGE.
 #   ANTHROPIC_API_KEY  for the agent CLI
 factory:

@@ -1,12 +1,12 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { posix } from 'node:path';
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
 import {
   globMatcher,
   isPlain,
   matchesAny,
-} from './paths.mjs';
+} from './paths.mts';
 import { readable } from './review.mjs';
 import { readTime } from './host.mjs';
 import {

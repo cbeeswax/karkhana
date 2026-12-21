@@ -4,7 +4,7 @@
 // Sets the project up for both Claude Code and GitHub Copilot.
 // Safe to run again to upgrade: it never overwrites your factory.config.json or LESSONS.md.
 import { execFileSync } from 'node:child_process';
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -36,6 +36,29 @@ for (const f of readdirSync(join(src, '.claude/agents')).filter((n) => n.startsW
 mkdirSync(join(target, '.github/agents'), { recursive: true });
 for (const f of readdirSync(join(src, '.github/agents')).filter((n) => n.startsWith('factory-'))) copy(`.github/agents/${f}`);
 for (const rel of ['factory/bin', 'factory/lib', 'factory/dashboard', 'factory/docker', 'factory/ci', 'factory/REVIEW_CONTRACT.md', 'factory/DESIGN.md']) copy(rel);
+
+/**
+ * Removes from the target the untyped copy of each module that now ships typed (#515): copying never deletes, so an
+ * upgraded project would keep `x.mjs` beside the new `x.mts`, and nothing would say which one is live. Only a file
+ * whose `.mts` twin is in the source folder is removed. Returns the paths removed, relative to the target.
+ */
+function removeUntypedTwins(rel) {
+  const removed = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(src, dir), { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && entry.name.endsWith('.mts')) {
+        const twin = path.replace(/\.mts$/, '.mjs');
+        if (!existsSync(join(src, twin)) && existsSync(join(target, twin))) { rmSync(join(target, twin)); removed.push(twin); }
+      }
+    }
+  };
+  walk(rel);
+  return removed;
+}
+const untyped = ['factory/bin', 'factory/lib', 'factory/dashboard'].flatMap(removeUntypedTwins);
+for (const p of untyped) done.push(`${p} (removed: it is now ${p.replace(/\.mjs$/, '.mts')})`);
 
 /** The most a stack probe file is read: the first MiB is enough to find a gem, and a huge file cannot stall the install. */
 const PROBE_BYTES = 1048576;

@@ -4,7 +4,7 @@
 // reads the tracked source files at the gated commit; these functions decide which files count and what is a copy.
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
-import { globToRegExp, isPlain } from './paths.mjs';
+import { globToRegExp, isPlain } from './paths.mts';
 import { languageOf, languageTestGlobs } from './languages.mjs';
 import { stringList } from './spec-checks.mjs';
 

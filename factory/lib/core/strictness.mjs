@@ -3,11 +3,11 @@
 // checkJs) is compiled or type-checked with the safety checks on (null tracking, overflow, unchecked
 // indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
 // know is unverified, never assumed strict.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
 import { languageOf as tableLanguage, uncheckedLines } from './languages.mjs';
-import { isPlain, matchesAny } from './paths.mjs';
+import { isPlain, matchesAny } from './paths.mts';
 import { stringList } from './spec-checks.mjs';
 
 const MODES = ['off', 'flag', 'block'];

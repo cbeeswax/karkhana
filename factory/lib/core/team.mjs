@@ -4,7 +4,7 @@
 // <nonce>` before it starts a job, reads the comments back, and keeps the ticket only when its claim is the earliest
 // live one; it posts `Factory-Release: <instance> <nonce>` when the job ends. A claim whose ticket has had no comment
 // at all for team.claimHours is stale (its instance is gone), and the next claim wins.
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 
 const CLAIM = /^Factory-Claim: (\S+) (\S+)$/;
 const RELEASE = /^Factory-Release: (\S+) (\S+)$/;

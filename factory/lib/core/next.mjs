@@ -2,14 +2,14 @@
 // The next step of a job as data (nextStep), its NEXT: prose (renderNextStep), and the rules the headless orchestrator
 // (factory/lib/runner.mjs) follows: reading an agent's RESULT: line, the follow-up it allows, retries, the runner lock,
 // stops and exit codes. Pure functions, no I/O.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   RISKS,
   SURFACES,
   TYPES,
 } from './config.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import { afterReviews } from './review.mjs';
 import {
   blankRoots,

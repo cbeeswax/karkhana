@@ -3,10 +3,10 @@
 // or Ensures: line, and that every contract tag names a criterion of the job's spec. It reads JavaScript and TypeScript
 // export lines at column 0, C# public declarations and Python top-level definitions, each by line shape with no parser,
 // so a shape it does not know is never a declaration: misreading only drops a check. Other languages are reported as not checked.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG, contractsMode } from './config.mjs';
 import { parseDiff } from './gate.mjs';
-import { isPlain, matchesAny } from './paths.mjs';
+import { isPlain, matchesAny } from './paths.mts';
 import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mjs';
 import { stringList } from './spec-checks.mjs';
 // The same extensions as gate.mjs's PROSE_PATH: a tag in prose is an example, not a claim.

@@ -41,7 +41,7 @@ git clone https://github.com/cbeeswax/karkhana.git
 node karkhana/install.mjs /path/to/your/project
 ```
 
-You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CLI, or agent mode in VS Code); Node.js 20 or newer (22.20 or newer for automatic skill installation); git 2.38 or newer; and, for ticket and pull request features, the GitHub CLI `gh` logged in (or `glab` for GitLab; Jira and Azure DevOps need only a token, see [Configuration](docs/configuration.md)). There are no npm dependencies.
+You need [Claude Code](https://claude.com/claude-code) or GitHub Copilot (the CLI, or agent mode in VS Code); Node.js 22.18 or newer (22.20 or newer for automatic skill installation); git 2.38 or newer; and, for ticket and pull request features, the GitHub CLI `gh` logged in (or `glab` for GitLab; Jira and Azure DevOps need only a token, see [Configuration](docs/configuration.md)). There are no npm dependencies.
 
 The installer copies the skill, the agents for both harnesses and the `factory/` folder, adds a section to `CLAUDE.md` and `AGENTS.md`, adds ignore rules, downloads missing agent skills over the network, adds a Claude Code hook on Write and Edit that blocks credentials, and creates the GitHub labels `factory`, `factory:triage`, `factory:running` and `factory:needs-human` ([details](docs/copilot.md#installing-and-upgrading)).
 

@@ -1,15 +1,28 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { DEFAULT_CONFIG } from './config.mjs';
 
-export function slugify(title, max = 40) {
+/** Options for matching a glob. */
+export interface GlobOptions {
+  ignoreCase?: boolean;
+}
+
+/** The part of a config the charter and front-page rules read. */
+interface GlobsConfig {
+  charter?: unknown;
+  frontPage?: unknown;
+}
+
+const isGlobList = (v: unknown): v is string[] => Array.isArray(v) && v.every((g) => typeof g === 'string' && g);
+
+export function slugify(title: unknown, max = 40): string {
   const s = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return (s.slice(0, max).replace(/-+$/, '')) || 'job';
 }
 
-export function globToRegExp(glob, { ignoreCase = false } = {}) {
+export function globToRegExp(glob: string, { ignoreCase = false }: GlobOptions = {}): RegExp {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
+    const c = glob.charAt(i);
     if (c === '*') {
       if (glob[i + 1] === '*') {
         i++;
@@ -21,13 +34,13 @@ export function globToRegExp(glob, { ignoreCase = false } = {}) {
   return new RegExp(`^${re}$`, ignoreCase ? 'i' : '');
 }
 
-export function matchesAny(path, globs = [], { ignoreCase = false } = {}) {
+export function matchesAny(path: string, globs: readonly string[] = [], { ignoreCase = false }: GlobOptions = {}): boolean {
   const p = path.replace(/\\/g, '/');
   return globs.some((g) => globToRegExp(g, { ignoreCase }).test(p));
 }
 
 /** matchesAny over one glob list, compiled once: for testing many paths against the same globs. */
-export function globMatcher(globs) {
+export function globMatcher(globs: readonly string[]): (path: string) => boolean {
   const res = globs.map((g) => globToRegExp(g));
   return (path) => {
     const p = path.replace(/\\/g, '/');
@@ -36,42 +49,45 @@ export function globMatcher(globs) {
 }
 
 /** The effective charter globs: cfg.charter when it is a list of non-empty strings ([] turns the charter off), else the default. */
-export function charterGlobs(cfg = DEFAULT_CONFIG) {
+export function charterGlobs(cfg: GlobsConfig | null | undefined = DEFAULT_CONFIG): string[] {
   const c = cfg?.charter;
-  return Array.isArray(c) && c.every((g) => typeof g === 'string' && g) ? c : DEFAULT_CONFIG.charter;
+  return isGlobList(c) ? c : DEFAULT_CONFIG.charter;
 }
 
 /** The string entries of `paths` that match one of `globs`, case-insensitively, in input order without duplicates and in their original spelling. */
-function rootGlobFiles(paths, globs) {
+function rootGlobFiles(paths: unknown, globs: readonly string[]): string[] {
   if (!Array.isArray(paths)) return [];
   const res = globs.map((g) => new RegExp(globToRegExp(g).source, 'i'));
-  const found = new Set();
+  const found = new Set<string>();
   for (const p of paths) if (typeof p === 'string' && res.some((re) => re.test(p.replace(/\\/g, '/')))) found.add(p);
   return [...found];
 }
 
 /** The paths that are product charter files, case-insensitively, in input order without duplicates and in their original spelling. */
-export function charterFiles(paths, cfg = DEFAULT_CONFIG) {
+export function charterFiles(paths: unknown, cfg: GlobsConfig | null | undefined = DEFAULT_CONFIG): string[] {
   return rootGlobFiles(paths, charterGlobs(cfg));
 }
 
 /** The effective front-page globs: cfg.frontPage when it is a list of non-empty strings ([] turns the rule off), else the default. */
-export function frontPageGlobs(cfg = DEFAULT_CONFIG) {
+export function frontPageGlobs(cfg: GlobsConfig | null | undefined = DEFAULT_CONFIG): string[] {
   const g = cfg?.frontPage;
-  return Array.isArray(g) && g.every((x) => typeof x === 'string' && x) ? g : DEFAULT_CONFIG.frontPage;
+  return isGlobList(g) ? g : DEFAULT_CONFIG.frontPage;
 }
 
 /** The paths that are front-page files, case-insensitively, in input order without duplicates and in their original spelling. */
-export function frontPageFiles(paths, cfg = DEFAULT_CONFIG) {
+export function frontPageFiles(paths: unknown, cfg: GlobsConfig | null | undefined = DEFAULT_CONFIG): string[] {
   return rootGlobFiles(paths, frontPageGlobs(cfg));
 }
 
-export const isPlain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+/** Is `x` a plain object (not null, not an array)? Narrows it to a record of unknown values. */
+export const isPlain = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
 /** Is `v` a value slop setting `key` can take? */
-export function slopValue(key, v) {
+export function slopValue(key: string, v: unknown): boolean {
   if (key === 'mode') return v === 'fail' || v === 'warn';
-  if (key === 'maxDiffLines' || key === 'maxNewFileLines') return Number.isSafeInteger(v) && v >= 0;
-  if (key === 'diffCeiling') return v === null || (Number.isSafeInteger(v) && v >= 0);
+  if (key === 'maxDiffLines' || key === 'maxNewFileLines') return isCount(v);
+  if (key === 'diffCeiling') return v === null || isCount(v);
   // Each entry is checked by compileSlopRules in the branch's own scan, so a bad one is a blocking finding there.
   if (key === 'rules') return Array.isArray(v);
   return Array.isArray(v) && v.every((x) => typeof x === 'string');

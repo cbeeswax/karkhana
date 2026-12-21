@@ -10,15 +10,19 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "test": "node scripts/test.mjs",
+    "typecheck": "tsc -p .",
     "bench": "node bench/run.mjs",
     "eval": "node evals/eval.mjs",
     "dashboard": "node factory/dashboard/server.mjs",
     "queue": "node factory/bin/job.mjs queue",
     "collect": "node factory/bin/collect.mjs",
     "factory": "node factory/bin/run.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
   }
 }

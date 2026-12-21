@@ -1,5 +1,5 @@
 // `npm test`: runs every top-level test/*.test.mjs file through one `node --test` call. Naming each file works on
-// every supported Node: Node 20 cannot take a glob, and Node 21 to 24 load a directory argument as a module.
+// every supported Node: Node 22 to 24 load a directory argument as a module, and naming files needs no glob support.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';

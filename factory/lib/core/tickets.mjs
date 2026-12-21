@@ -5,7 +5,7 @@ import {
   TERMINAL,
   TYPES,
 } from './config.mjs';
-import { isPlain } from './paths.mjs';
+import { isPlain } from './paths.mts';
 import {
   fenced,
   sectionLines,

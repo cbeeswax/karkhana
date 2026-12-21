@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mjs';
+import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   RISKS,
@@ -12,7 +12,7 @@ import {
   isPlain,
   matchesAny,
   slopValue,
-} from './paths.mjs';
+} from './paths.mts';
 import {
   readable,
   sampled,

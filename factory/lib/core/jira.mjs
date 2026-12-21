@@ -1,8 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 // The pure side of the Jira tracker adapter (factory/lib/jira.mjs): its config check, the JQL it sends, and the
 // reading of Atlassian Document Format (ADF), the rich-text JSON Jira Cloud's REST v3 returns for a description.
-import { LINE_BREAKERS } from './base.mjs';
-import { isPlain } from './paths.mjs';
+import { LINE_BREAKERS } from './base.mts';
+import { isPlain } from './paths.mts';
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]*$/;
 // A Jira Cloud account id: 24 hex characters, or a numeric prefix, a colon and a UUID (712020:...).

@@ -27,7 +27,7 @@ This repository is Karkhana, the software factory itself: a Claude Code skill, a
 
 ## Working here
 
-- Run `npm test` before finishing. It needs only Node 20+ and git; there are no dependencies, and adding one needs a strong reason.
+- Run `npm test` before finishing. It needs only Node 22.18+ and git. The factory has no runtime dependencies and no build step: typed modules are `.mts` files that Node runs directly. The one dev dependency is `typescript`, for `npm run typecheck`; after `npm install` the suite runs that check too. Adding any other dependency needs a strong reason.
 - A decision belongs in `core.mjs` (a module under `factory/lib/core/`) with a test, not in an agent's instructions. Agents recommend; code decides.
 - Nothing in an agent file or the skill may assume one harness. Say "delegate to agent X", not "use the Agent tool"; name skills without a plugin prefix. `/karkhana:factory upgrade` is a command the user types, not a skill an agent loads, so it does not break this rule.
 - After editing an agent, run `node factory/bin/sync-agents.mjs`. A test fails if the Copilot copies are stale.
