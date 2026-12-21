@@ -85,6 +85,14 @@ const CONVERTED = [
   'factory/lib/core/spec-scope.mts',
   'factory/lib/core/tables.mts',
   'factory/lib/core/test-output.mts',
+  // #553: the modules the cycle had held back, and the regex matcher gate uses.
+  'factory/lib/core/evidence.mts',
+  'factory/lib/core/gate.mts',
+  'factory/lib/core/memory.mts',
+  'factory/lib/core/presets.mts',
+  'factory/lib/core/review.mts',
+  'factory/lib/core/spec-checks.mts',
+  'factory/lib/linear-match.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
