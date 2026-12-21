@@ -13589,7 +13589,8 @@ test('sloppyRatesByMonth: never throws and counts only plain jobs (#242 AC7)', (
     const r = sloppyRatesByMonth([{ createdAt: '2026-12-01T00:00:00.000Z', history: visits('build'), sloppyWork }]);
     assert.deepEqual(r.months, [{ month: '2026-12', jobs: 1, ...rates(counts(), counts(0, 1, 0)) }], JSON.stringify(sloppyWork));
   }
-  assert.match(sloppyRatesByMonth.toString(), /^function sloppyRatesByMonth\(jobs\) \{/);
+  // Node strips the parameter's type to spaces, so whitespace may follow the name.
+  assert.match(sloppyRatesByMonth.toString(), /^function sloppyRatesByMonth\(jobs\s*\)\s*\{/);
 });
 
 test('computeStats adds sloppyWorkByMonth beside an unchanged sloppyWork (#242 AC8)', () => {
@@ -13620,7 +13621,8 @@ test('sloppyTally: never throws and takes the job whole (#242 AC10)', () => {
     assert.deepEqual(sloppyTally(job), [], JSON.stringify(job));
   }
   assert.deepEqual(sloppyTally({ get sloppyWork() { throw new Error('x'); } }), []);
-  assert.match(sloppyTally.toString(), /^function sloppyTally\(job\) \{/);
+  // Node strips the parameter's type to spaces, so whitespace may follow the name.
+  assert.match(sloppyTally.toString(), /^function sloppyTally\(job\s*\)\s*\{/);
 });
 
 test('learnOnFinish: mistakes or sloppy work owe a retro; a clean merged job is sampled (#242 AC11)', () => {

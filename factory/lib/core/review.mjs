@@ -10,7 +10,7 @@ import {
   renderLoopStall,
   roundReviewers,
 } from './gate.mjs';
-import { sizeBudgetReason } from './spend.mjs';
+import { sizeBudgetReason } from './spend.mts';
 import { at, filled, readable, under } from './values.mts';
 import { hashFraction } from './base.mts';
 import { cleanText } from './markdown.mts';

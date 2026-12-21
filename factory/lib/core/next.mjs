@@ -29,7 +29,7 @@ import {
   RESUME_REASON_TEXT,
   resumeDecision,
   retroReason,
-} from './spend.mjs';
+} from './spend.mts';
 import { own } from './values.mts';
 
 export const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);

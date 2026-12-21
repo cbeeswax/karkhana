@@ -295,7 +295,7 @@ export {
   transcriptContext,
   usagePasses,
   usageRecords,
-} from './core/spend.mjs';
+} from './core/spend.mts';
 export {
   decideRecurrence,
   filesRecord,
