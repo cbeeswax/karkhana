@@ -7,7 +7,7 @@ import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG, contractsMode } from './config.mjs';
 import { parseDiff } from './gate.mjs';
 import { isPlain, matchesAny } from './paths.mts';
-import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mjs';
+import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mts';
 import { stringList } from './spec-checks.mjs';
 // The same extensions as gate.mjs's PROSE_PATH: a tag in prose is an example, not a claim.
 const PROSE = /\.(?:md|markdown|rst|adoc)$/i;

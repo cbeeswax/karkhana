@@ -10,14 +10,20 @@ export const SERVE_DEFAULTS = { intervalMinutes: 10, port: 8080, host: '127.0.0.
 export const MIN_PASS_GAP_MS = 60_000;
 
 /** What is wrong with the `serve` block: intervalMinutes 1 to 1440, port and dashboardPort 1 to 65535, host a name or address, collect a boolean. */
-export function serveConfigProblems(cfg) {
+/** A whole number from `lo` to `hi`. */
+const wholeIn = (v: unknown, lo: number, hi: number): boolean => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+
+/** What verifyWebhook answers: who sent a genuine call, or why the call is refused. */
+export type WebhookVerdict = { ok: true; from: 'github' | 'gitlab' | 'bearer' } | { ok: false; reason: string };
+
+export function serveConfigProblems(cfg: unknown): string[] {
   const s = isPlain(cfg) ? cfg.serve : undefined;
   if (s === undefined) return [];
   if (!isPlain(s)) return ['serve must be an object with intervalMinutes, port, host, collect and dashboardPort.'];
-  const problems = [];
-  if (s.intervalMinutes !== undefined && !(Number.isInteger(s.intervalMinutes) && s.intervalMinutes >= 1 && s.intervalMinutes <= 1440)) problems.push(`serve.intervalMinutes must be a whole number from 1 to 1440 (it is ${JSON.stringify(s.intervalMinutes)}).`);
+  const problems: string[] = [];
+  if (s.intervalMinutes !== undefined && !wholeIn(s.intervalMinutes, 1, 1440)) problems.push(`serve.intervalMinutes must be a whole number from 1 to 1440 (it is ${JSON.stringify(s.intervalMinutes)}).`);
   for (const key of ['port', 'dashboardPort']) {
-    if (s[key] !== undefined && !(Number.isInteger(s[key]) && s[key] >= 1 && s[key] <= 65535)) problems.push(`serve.${key} must be a port number from 1 to 65535 (it is ${JSON.stringify(s[key])}).`);
+    if (s[key] !== undefined && !wholeIn(s[key], 1, 65535)) problems.push(`serve.${key} must be a port number from 1 to 65535 (it is ${JSON.stringify(s[key])}).`);
   }
   if (s.port !== undefined && s.port === s.dashboardPort) problems.push('serve.port and serve.dashboardPort must differ.');
   if (s.host !== undefined && !(typeof s.host === 'string' && /^[A-Za-z0-9.:-]{1,253}$/.test(s.host))) problems.push(`serve.host must be a host name or address, such as 0.0.0.0 in a container (it is ${JSON.stringify(s.host)}).`);
@@ -26,7 +32,7 @@ export function serveConfigProblems(cfg) {
   return problems;
 }
 
-const same = (a, b) => {
+const same = (a: unknown, b: unknown): boolean => {
   const x = Buffer.from(String(a));
   const y = Buffer.from(String(b));
   return x.length === y.length && timingSafeEqual(x, y);
@@ -39,7 +45,7 @@ const same = (a, b) => {
  * `Authorization: Bearer <secret>`. Compared in constant time. With no secret set the webhook is off.
  * Returns `{ ok: true, from }` or `{ ok: false, reason }`.
  */
-export function verifyWebhook(headers, body, secret) {
+export function verifyWebhook(headers: unknown, body: string | Uint8Array | null | undefined, secret: unknown): WebhookVerdict {
   if (typeof secret !== 'string' || secret.length < 16) return { ok: false, reason: 'the webhook is off: set FACTORY_WEBHOOK_SECRET to at least 16 characters' };
   const h = isPlain(headers) ? headers : {};
   const signature = h['x-hub-signature-256'];
@@ -57,7 +63,7 @@ export function verifyWebhook(headers, body, secret) {
  * How long the service waits before its next pass, in ms: until `intervalMinutes` after the last pass began, or, when
  * a webhook asked for one since, until MIN_PASS_GAP_MS after it began. Never below 0.
  */
-export function nextPassDelay({ lastStart, now, intervalMinutes, woken }) {
+export function nextPassDelay({ lastStart, now, intervalMinutes, woken }: { lastStart: number; now: number; intervalMinutes: number; woken?: boolean }): number {
   const due = lastStart + (woken ? MIN_PASS_GAP_MS : intervalMinutes * 60_000);
   return Math.max(0, due - now);
 }

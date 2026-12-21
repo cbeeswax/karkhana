@@ -4,6 +4,21 @@
 // role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge
 // rules, the comment trust rule and the learning filter stay the same on either host.
 import { isPlain } from './paths.mts';
+import type { PullView, RollupCheck } from './types.mts';
+import { isWhole, lookup } from './values.mts';
+
+/** Who wrote a note, in GitHub's words. */
+export interface NoteAuthor {
+  login: string;
+  type: 'Bot' | 'User';
+}
+
+/** A merge request's notes in the shape GitHub gives a pull request's feedback. `id`, `body` and the times are passed on as GitLab sent them. */
+export interface PullFeedback {
+  comments: { id: unknown; body: unknown; createdAt: unknown; author: NoteAuthor | null }[];
+  reviews: never[];
+  lines: { id: unknown; body: unknown; created_at: unknown; path: string | null; line: number | null; user: NoteAuthor | null }[];
+}
 
 // detailed_merge_status values (GitLab 15.6+) and what decideHostMerge should make of each. Any other value blocks,
 // so an unknown rule waits for a person rather than merging.
@@ -11,9 +26,9 @@ const SETTLING = ['checking', 'unchecked', 'preparing', 'approvals_syncing'];
 const PIPELINE_RUNNING = ['created', 'waiting_for_resource', 'preparing', 'pending', 'running', 'scheduled'];
 
 /** A head pipeline as one rollup entry: success and skipped are green, a running one is running, the rest is red. */
-function pipelineCheck(p) {
+function pipelineCheck(p: Record<string, unknown>): RollupCheck {
   const status = typeof p.status === 'string' ? p.status : '';
-  const name = `pipeline ${Number.isInteger(p.id) ? p.id : ''}`.trim();
+  const name = `pipeline ${isWhole(p.id) ? p.id : ''}`.trim();
   if (status === 'success') return { name, status: 'COMPLETED', conclusion: 'SUCCESS' };
   if (status === 'skipped') return { name, status: 'COMPLETED', conclusion: 'SKIPPED' };
   if (PIPELINE_RUNNING.includes(status)) return { name, status: 'IN_PROGRESS' };
@@ -26,9 +41,9 @@ function pipelineCheck(p) {
  * mergeStateStatus, reviewDecision, statusCheckRollup }`, the view decideHostMerge reads; null when `mr` is not an
  * object. A field GitLab leaves out maps to a value decideHostMerge treats as unreadable or blocked, never as clean.
  */
-export function gitlabPullView(mr) {
+export function gitlabPullView(mr: unknown): PullView | null {
   if (!isPlain(mr)) return null;
-  const state = { opened: 'OPEN', merged: 'MERGED', closed: 'CLOSED', locked: 'CLOSED' }[mr.state] ?? '';
+  const state = lookup({ opened: 'OPEN', merged: 'MERGED', closed: 'CLOSED', locked: 'CLOSED' }, mr.state) ?? '';
   const detail = typeof mr.detailed_merge_status === 'string' ? mr.detailed_merge_status : '';
   const conflict = mr.has_conflicts === true || detail === 'conflict';
   let status = 'BLOCKED';
@@ -37,7 +52,7 @@ export function gitlabPullView(mr) {
   else if (detail === 'need_rebase') status = 'BEHIND';
   else if (detail === 'mergeable') status = 'CLEAN';
   else if (SETTLING.includes(detail)) status = 'UNKNOWN';
-  const reviewDecision = { not_approved: 'REVIEW_REQUIRED', requested_changes: 'CHANGES_REQUESTED' }[detail] ?? '';
+  const reviewDecision = lookup({ not_approved: 'REVIEW_REQUIRED', requested_changes: 'CHANGES_REQUESTED' }, detail) ?? '';
   return {
     state,
     headRefOid: typeof mr.sha === 'string' ? mr.sha : null,
@@ -53,8 +68,8 @@ export function gitlabPullView(mr) {
  * MEMBER, Developer (30) COLLABORATOR, as on GitHub the owner, an organization member and a collaborator with write
  * access; anyone else, a member below Developer or not a member at all, is NONE.
  */
-export function gitlabRole(accessLevel) {
-  if (!Number.isInteger(accessLevel)) return 'NONE';
+export function gitlabRole(accessLevel: unknown): 'OWNER' | 'MEMBER' | 'COLLABORATOR' | 'NONE' {
+  if (!isWhole(accessLevel)) return 'NONE';
   if (accessLevel >= 50) return 'OWNER';
   if (accessLevel >= 40) return 'MEMBER';
   if (accessLevel >= 30) return 'COLLABORATOR';
@@ -67,7 +82,7 @@ export function gitlabRole(accessLevel) {
 const TOKEN_BOT = /^(?:project|group)_\d+_bot(?:_[0-9a-f]+|\d*)$/i;
 
 /** A note's author as GitHub's `{ login, type }`, or null when it names no user. */
-function noteAuthor(author) {
+function noteAuthor(author: unknown): NoteAuthor | null {
   if (!isPlain(author) || typeof author.username !== 'string' || !author.username) return null;
   return { login: author.username, type: TOKEN_BOT.test(author.username) ? 'Bot' : 'User' };
 }
@@ -77,10 +92,10 @@ function noteAuthor(author) {
 const USABLE_PATH = /^[^\u0000-\u001f\u007f`]{1,300}$/;
 
 /** The file and line a diff note sits on: the new side when usable, else the old (a removed line), else null. */
-function notePlace(position) {
+function notePlace(position: unknown): { path: string | null; line: number | null } {
   const p = isPlain(position) ? position : {};
-  const path = [p.new_path, p.old_path].find((v) => typeof v === 'string' && USABLE_PATH.test(v)) ?? null;
-  const line = [p.new_line, p.old_line].find((v) => Number.isSafeInteger(v)) ?? null;
+  const path = [p.new_path, p.old_path].find((v): v is string => typeof v === 'string' && USABLE_PATH.test(v)) ?? null;
+  const line = [p.new_line, p.old_line].find((v): v is number => Number.isSafeInteger(v)) ?? null;
   return { path, line };
 }
 
@@ -94,9 +109,9 @@ function notePlace(position) {
  * Ensures: a line comment's path is 1 to 300 characters with no control character or backtick, else the other side's,
  * else null.
  */
-export function gitlabPullFeedback(notes) {
-  const comments = [];
-  const lines = [];
+export function gitlabPullFeedback(notes: unknown): PullFeedback {
+  const comments: PullFeedback['comments'] = [];
+  const lines: PullFeedback['lines'] = [];
   for (const n of Array.isArray(notes) ? notes : []) {
     if (!isPlain(n) || n.system === true) continue;
     const who = noteAuthor(n.author);

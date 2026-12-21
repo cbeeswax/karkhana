@@ -2,13 +2,26 @@
 // The languages the gate's contract and strict-compiler checks know, as data: a row per language. A changed source file
 // in a language with no rule for a check is reported as not checked, never passed in silence.
 
+/** One language the gate knows: see LANGUAGES for what each field means. */
+export interface Language {
+  id: string;
+  name: string;
+  extensions: string[];
+  exclude: string[];
+  contracts: string | null;
+  strict: boolean | null;
+  testFiles: string[];
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+
 /**
  * One row per language. `extensions` pick its source files and `exclude` takes some back out (type declarations).
  * `contracts` names the reader the contract presence check uses for it, or null; `strict` is true when the
  * strict-compiler check has rules for it, false when the language has a compiler or checker the check has no rule for yet
  * (reported as not checked), and null when it has none to hold strict (plain JavaScript). `testFiles` are globs of its test files beyond slop.testPaths.
  */
-export const LANGUAGES = [
+export const LANGUAGES: Language[] = [
   { id: 'javascript', name: 'JavaScript', extensions: ['.js', '.mjs', '.cjs', '.jsx'], exclude: [], contracts: 'js', strict: true, testFiles: [] },
   { id: 'typescript', name: 'TypeScript', extensions: ['.ts', '.mts', '.cts', '.tsx'], exclude: ['.d.ts', '.d.mts', '.d.cts'], contracts: 'js', strict: true, testFiles: [] },
   { id: 'csharp', name: 'C#', extensions: ['.cs'], exclude: [], contracts: 'csharp', strict: true, testFiles: ['**/*Tests.cs', '**/*Test.cs', '**/*.Tests/**', '**/*.Test/**'] },
@@ -50,7 +63,7 @@ const BY_ID = new Map(LANGUAGES.map((l) => [l.id, l]));
  * Ensures: the first row one of whose extensions ends the path and none of whose exclusions does; null for a non-string,
  *   a path git quotes, or an extension no row knows.
  */
-export function languageOf(path) {
+export function languageOf(path: unknown): Language | null {
   if (typeof path !== 'string' || path.startsWith('"')) return null;
   return LANGUAGES.find((l) => l.extensions.some((e) => path.endsWith(e)) && !l.exclude.some((e) => path.endsWith(e))) ?? null;
 }
@@ -60,24 +73,26 @@ export function languageOf(path) {
  * Requires: nothing; any JSON value is read.
  * Ensures: the row's name, or the value as a string when no row has that id.
  */
-export const languageName = (id) => BY_ID.get(id)?.name ?? String(id);
+export const languageName = (id: unknown): string => (typeof id === 'string' ? BY_ID.get(id)?.name : undefined) ?? String(id);
 
 /**
  * Every language's extra test-file globs, for checks that pick test files.
  * Requires: nothing.
  * Ensures: a new array each call, rows in table order.
  */
-export const languageTestGlobs = () => LANGUAGES.flatMap((l) => l.testFiles);
+export const languageTestGlobs = (): string[] => LANGUAGES.flatMap((l) => l.testFiles);
 
 /**
  * The "not checked" lines of a gate section, one per language, in table order.
  * Requires: nothing; any JSON value is read (unchecked as a map of language id to paths, reason as a string).
  * Ensures: one line per language id of LANGUAGES with at least one string path, naming the language, the reason and the paths.
  */
-export function uncheckedLines(unchecked, reason) {
-  if (unchecked === null || typeof unchecked !== 'object' || Array.isArray(unchecked)) return [];
-  return LANGUAGES.filter((l) => Object.hasOwn(unchecked, l.id) && Array.isArray(unchecked[l.id]))
-    .map((l) => [l, unchecked[l.id].filter((p) => typeof p === 'string')])
-    .filter(([, paths]) => paths.length)
-    .map(([l, paths]) => `Not checked, ${String(reason)}: ${l.name} (${paths.join(', ')}).`);
+export function uncheckedLines(unchecked: unknown, reason: unknown): string[] {
+  if (!isRecord(unchecked)) return [];
+  return LANGUAGES.flatMap((l) => {
+    const listed = Object.hasOwn(unchecked, l.id) ? unchecked[l.id] : undefined;
+    if (!Array.isArray(listed)) return [];
+    const paths = listed.filter((p): p is string => typeof p === 'string');
+    return paths.length ? [`Not checked, ${String(reason)}: ${l.name} (${paths.join(', ')}).`] : [];
+  });
 }

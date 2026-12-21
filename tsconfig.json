@@ -11,7 +11,7 @@
     "allowJs": true,
     "checkJs": false,
     "skipLibCheck": true,
-    "types": []
+    "types": ["node"]
   },
   "include": ["factory/**/*.mts", "bench/**/*.mts", "test/**/*.mts", "scripts/**/*.mts", "*.mts"]
 }

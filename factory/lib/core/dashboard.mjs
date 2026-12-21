@@ -2,7 +2,7 @@
 // Pure: the server (factory/dashboard/server.mjs) reads the jobs and the config file and writes the file back.
 import { budgetSettings, chargeUsage, instanceBudget } from './budget.mjs';
 import { DEFAULT_CONFIG } from './config.mjs';
-import { RECORDS_DEFAULTS } from './records.mjs';
+import { RECORDS_DEFAULTS } from './records.mts';
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;

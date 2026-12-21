@@ -53,7 +53,7 @@ export {
   languageOf,
   languageTestGlobs,
   uncheckedLines,
-} from './core/languages.mjs';
+} from './core/languages.mts';
 export {
   EVIDENCE_RECORD_VERSION,
   criterionEvidence,
@@ -503,7 +503,7 @@ export {
   azureText,
   pickAzureState,
   wiqlString,
-} from './core/azure.mjs';
+} from './core/azure.mts';
 export {
   BUMPS,
   RELEASE_TRAILER,
@@ -546,7 +546,7 @@ export {
   nextPassDelay,
   serveConfigProblems,
   verifyWebhook,
-} from './core/serve.mjs';
+} from './core/serve.mts';
 export {
   DEFAULT_CLAIM_HOURS,
   SHARE_REF,
@@ -559,7 +559,7 @@ export {
   shareDecision,
   teamConfigProblems,
   teamRows,
-} from './core/team.mjs';
+} from './core/team.mts';
 export {
   RECORDS_DEFAULTS,
   RECORD_STAGES,
@@ -572,7 +572,7 @@ export {
   recordProjection,
   recordSummary,
   recordsConfigProblems,
-} from './core/records.mjs';
+} from './core/records.mts';
 export {
   TOKEN_WEIGHTS,
   budgetAmount,
@@ -598,7 +598,7 @@ export {
   gitlabPullFeedback,
   gitlabPullView,
   gitlabRole,
-} from './core/gitlab.mjs';
+} from './core/gitlab.mts';
 export {
   adfToText,
   jiraConfigProblems,
@@ -608,7 +608,7 @@ export {
   pickIssueType,
   pickTransition,
   trustedComment,
-} from './core/jira.mjs';
+} from './core/jira.mts';
 export {
   closingLine,
   compareTicketIds,

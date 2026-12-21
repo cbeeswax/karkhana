@@ -2,7 +2,7 @@
 // The project profile (#470): what a job's agents would otherwise rediscover by listing folders and reading files, worked
 // out once from the tracked file list and the base branch's recent commit subjects. Pure: job.mjs hands it the inputs.
 import { DEFAULT_CONFIG } from './config.mjs';
-import { languageOf, languageTestGlobs } from './languages.mjs';
+import { languageOf, languageTestGlobs } from './languages.mts';
 import { isPlain, matchesAny } from './paths.mts';
 
 // Tool settings a project keeps at known paths: their presence says which linter, formatter or type checker it runs.

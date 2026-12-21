@@ -4,6 +4,22 @@
 // turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host.
 import { LINE_BREAKERS } from './base.mts';
 import { isPlain } from './paths.mts';
+import type { PullView, RollupCheck } from './types.mts';
+import { dig, lookup } from './values.mts';
+
+/** The WIQL the Azure DevOps tracker sends. */
+export interface AzureQueries {
+  ready: string;
+  open: string;
+  mine: string;
+  source: (key: string, state: string) => string;
+}
+
+/** A state picked for a work item, or why none could be. */
+export type AzureStatePick = { name: string } | { problem: string };
+
+/** One workflow state of a work item type whose name could be read. */
+type NamedState = Record<string, unknown> & { name: string };
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NAME_MAX = 100;
@@ -11,18 +27,18 @@ const AZURE_KEYS = ['organization', 'project', 'repository', 'trusted', 'workIte
 // The state categories of a closed work item; any other (Proposed, InProgress, Resolved) is open.
 export const AZURE_CLOSED_CATEGORIES = ['Completed', 'Removed'];
 
-const shown = (v) => JSON.stringify(v ?? null).replace(LINE_BREAKERS, ' ').slice(0, 80);
-const oneLine = (v) => typeof v === 'string' && v.trim() !== '' && v.length <= NAME_MAX && v.search(LINE_BREAKERS) < 0;
+const shown = (v: unknown): string => JSON.stringify(v ?? null).replace(LINE_BREAKERS, ' ').slice(0, 80);
+const oneLine = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= NAME_MAX && v.search(LINE_BREAKERS) < 0;
 
 /**
  * Problems with the `azure` block a config needs when tracker.type or codeHost.type is azure; `codeHost` says whether
  * the repository is needed too. Never throws for a JSON value.
  */
-export function azureConfigProblems(cfg, { codeHost = false } = {}) {
+export function azureConfigProblems(cfg: unknown, { codeHost = false }: { codeHost?: boolean } = {}): string[] {
   const azure = isPlain(cfg) ? cfg.azure : undefined;
   if (!isPlain(azure)) return ['azure must be an object with organization and project when tracker.type or codeHost.type is azure.'];
-  const problems = [];
-  let url = null;
+  const problems: string[] = [];
+  let url: URL | null = null;
   try { url = typeof azure.organization === 'string' ? new URL(azure.organization) : null; } catch { url = null; }
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     // A URL that carries a user or password is not echoed: it may hold a credential.
@@ -50,25 +66,25 @@ export function azureConfigProblems(cfg, { codeHost = false } = {}) {
 }
 
 /** A WIQL string literal: single-quoted, with single quotes doubled. */
-export const wiqlString = (s) => `'${String(s).replace(/'/g, "''")}'`;
+export const wiqlString = (s: unknown): string => `'${String(s).replace(/'/g, "''")}'`;
 
 /**
  * The WIQL the tracker sends: `ready` (open work items tagged with the label), `open` (every open work item) and
  * `source(key, state)` (work items whose description holds the key's words; the caller checks the exact line).
  * `closed` is the list of state names in a closed category, read from the project's work item types.
  */
-export function azureQueries(label, closed) {
+export function azureQueries(label: string, closed: readonly string[]): AzureQueries {
   const base = 'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project';
   const notClosed = closed.length ? ` AND [System.State] NOT IN (${closed.map(wiqlString).join(', ')})` : '';
   return {
     ready: `${base} AND [System.Tags] CONTAINS ${wiqlString(label)}${notClosed} ORDER BY [System.Id] ASC`,
     open: `${base}${notClosed} ORDER BY [System.Id] ASC`,
     mine: `${base} AND [System.AssignedTo] = @me${notClosed} ORDER BY [System.Id] ASC`,
-    source: (key, state) => `${base} AND [System.Description] CONTAINS WORDS ${wiqlString(key)}${state === 'open' ? notClosed : ''} ORDER BY [System.Id] ASC`,
+    source: (key: string, state: string): string => `${base} AND [System.Description] CONTAINS WORDS ${wiqlString(key)}${state === 'open' ? notClosed : ''} ORDER BY [System.Id] ASC`,
   };
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const HTML_START = /^\s*<(div|p|br|ul|ol|li|h[1-6]|span|table|pre|b|i|u|strong|em|a|img|blockquote|code)\b/i;
 
 /**
@@ -76,7 +92,7 @@ const HTML_START = /^\s*<(div|p|br|ul|ol|li|h[1-6]|span|table|pre|b|i|u|strong|e
  * multilineFieldsFormat says) is kept as it is; HTML, as the web editor writes it, loses its tags, keeps one line per
  * block and has its entities decoded. Anything that is not a string is ''.
  */
-export function azureText(value, format = null) {
+export function azureText(value: unknown, format: unknown = null): string {
   if (typeof value !== 'string') return '';
   const markdown = typeof format === 'string' ? format.toLowerCase() === 'markdown' : !HTML_START.test(value);
   if (markdown) return value.replace(/\r\n/g, '\n').trimEnd();
@@ -85,8 +101,8 @@ export function azureText(value, format = null) {
     .replace(/<\/(p|div|li|h[1-6]|pre|blockquote|tr)>/gi, '\n')
     .replace(/<li\b[^>]*>/gi, '- ')
     .replace(/<[^>]*>/g, '')
-    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => {
-      if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m: string, e: string): string => {
+      if (e[0] !== '#') return lookup(ENTITIES, e.toLowerCase()) ?? m;
       const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     })
@@ -99,8 +115,8 @@ export function azureText(value, format = null) {
  * The state to move a work item to: the one named (ignoring case), or else the first in `category` (Completed to
  * finish, Proposed to reopen), from the states of its type. `{ name }`, or `{ problem }` naming what there is.
  */
-export function pickAzureState(states, { name, category }) {
-  const list = Array.isArray(states) ? states.filter((s) => isPlain(s) && typeof s.name === 'string') : [];
+export function pickAzureState(states: unknown, { name, category }: { name?: unknown; category?: string }): AzureStatePick {
+  const list: NamedState[] = Array.isArray(states) ? states.filter((s): s is NamedState => isPlain(s) && typeof s.name === 'string') : [];
   const available = list.length ? list.map((s) => JSON.stringify(s.name)).join(', ') : 'none';
   if (typeof name === 'string') {
     const hit = list.find((s) => s.name === name) ?? list.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -116,11 +132,11 @@ const CHECK_POLICY = /^(build|status)$/i;
 const POLICY_RUNNING = ['queued', 'running'];
 
 /** A blocking policy evaluation as one rollup entry: approved is green, queued or running is running, anything else red. */
-function policyCheck(e) {
-  const type = e.configuration?.type?.displayName;
-  const name = String(e.context?.buildDefinitionName ?? e.configuration?.settings?.displayName ?? type ?? 'a policy').slice(0, 100);
+function policyCheck(e: Record<string, unknown>): RollupCheck {
+  const type = dig(e, 'configuration', 'type', 'displayName');
+  const name = String(dig(e, 'context', 'buildDefinitionName') ?? dig(e, 'configuration', 'settings', 'displayName') ?? type ?? 'a policy').slice(0, 100);
   if (e.status === 'approved') return { name, status: 'COMPLETED', conclusion: 'SUCCESS' };
-  if (POLICY_RUNNING.includes(e.status) && CHECK_POLICY.test(String(type ?? ''))) return { name, status: 'IN_PROGRESS' };
+  if (typeof e.status === 'string' && POLICY_RUNNING.includes(e.status) && CHECK_POLICY.test(String(type ?? ''))) return { name, status: 'IN_PROGRESS' };
   return { name, status: 'COMPLETED', conclusion: String(e.status ?? 'unknown').toUpperCase() };
 }
 
@@ -130,28 +146,29 @@ function policyCheck(e) {
  * policy not yet met is a required review, a reviewer's reject vote is changes requested, and the rest (builds, status
  * checks, comment and work item rules) are checks that pass once approved. A status it does not know blocks.
  */
-export function azurePullView(pr, evaluations) {
+export function azurePullView(pr: unknown, evaluations: unknown): PullView | null {
   if (!isPlain(pr)) return null;
-  const state = { active: 'OPEN', completed: 'MERGED', abandoned: 'CLOSED' }[pr.status] ?? '';
-  const blocking = (Array.isArray(evaluations) ? evaluations : [])
-    .filter((e) => isPlain(e) && e.configuration?.isBlocking === true && e.configuration?.isEnabled !== false && e.status !== 'notApplicable');
-  const reviews = blocking.filter((e) => REVIEW_POLICY.test(String(e.configuration?.type?.displayName ?? '')));
+  const state = lookup({ active: 'OPEN', completed: 'MERGED', abandoned: 'CLOSED' }, pr.status) ?? '';
+  const blocking: Record<string, unknown>[] = (Array.isArray(evaluations) ? evaluations : [])
+    .filter((e): e is Record<string, unknown> => isPlain(e) && dig(e, 'configuration', 'isBlocking') === true && dig(e, 'configuration', 'isEnabled') !== false && e.status !== 'notApplicable');
+  const reviews = blocking.filter((e) => REVIEW_POLICY.test(String(dig(e, 'configuration', 'type', 'displayName') ?? '')));
   const checks = blocking.filter((e) => !reviews.includes(e)).map(policyCheck);
   const rejected = Array.isArray(pr.reviewers) && pr.reviewers.some((r) => isPlain(r) && r.vote === -10);
   let reviewDecision = '';
   if (rejected) reviewDecision = 'CHANGES_REQUESTED';
   else if (reviews.some((e) => e.status !== 'approved')) reviewDecision = 'REVIEW_REQUIRED';
   const conflict = pr.mergeStatus === 'conflicts';
+  const commit = dig(pr, 'lastMergeSourceCommit', 'commitId');
   const unmet = reviewDecision !== '' || checks.some((c) => c.conclusion !== 'SUCCESS');
   let status = 'BLOCKED';
   if (pr.isDraft === true) status = 'DRAFT';
   else if (conflict) status = 'DIRTY';
   else if (unmet) status = 'BLOCKED';
   else if (pr.mergeStatus === 'succeeded') status = 'CLEAN';
-  else if (['queued', 'notSet', undefined].includes(pr.mergeStatus)) status = 'UNKNOWN';
+  else if (pr.mergeStatus === 'queued' || pr.mergeStatus === 'notSet' || pr.mergeStatus === undefined) status = 'UNKNOWN';
   return {
     state,
-    headRefOid: typeof pr.lastMergeSourceCommit?.commitId === 'string' ? pr.lastMergeSourceCommit.commitId : null,
+    headRefOid: typeof commit === 'string' ? commit : null,
     mergeable: conflict ? 'CONFLICTING' : 'MERGEABLE',
     mergeStateStatus: status,
     reviewDecision,

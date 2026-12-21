@@ -6,7 +6,7 @@
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
-import { languageOf as tableLanguage, uncheckedLines } from './languages.mjs';
+import { languageOf as tableLanguage, uncheckedLines } from './languages.mts';
 import { isPlain, matchesAny } from './paths.mts';
 import { stringList } from './spec-checks.mjs';
 

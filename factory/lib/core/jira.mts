@@ -3,6 +3,43 @@
 // reading of Atlassian Document Format (ADF), the rich-text JSON Jira Cloud's REST v3 returns for a description.
 import { LINE_BREAKERS } from './base.mts';
 import { isPlain } from './paths.mts';
+import { isWhole } from './values.mts';
+
+/** A node of an Atlassian Document Format document as Jira sent it: read field by field, nothing assumed. */
+type AdfIn = Record<string, unknown>;
+
+/** A mark on an ADF text node the factory writes. */
+type AdfMark = { type: 'code' | 'strong' } | { type: 'link'; attrs: { href: string } };
+
+/** A node of an ADF document the factory writes. */
+export interface AdfNode {
+  type: string;
+  text?: string;
+  marks?: AdfMark[];
+  attrs?: Record<string, string | number>;
+  content?: AdfNode[];
+}
+
+/** An ADF document the factory writes. */
+export interface AdfDoc {
+  type: 'doc';
+  version: 1;
+  content: AdfNode[];
+}
+
+/** The JQL the Jira tracker sends. */
+export interface JiraQueries {
+  ready: string;
+  open: string;
+  mine: string;
+  source: (key: string, state: string) => string;
+}
+
+/** What was picked from a list Jira offered, or why nothing could be. */
+export type JiraPick = { id: string; name: string } | { problem: string };
+
+/** One entry of a list Jira offered whose name could be read. */
+type Named = Record<string, unknown> & { name: string };
 
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]*$/;
 // A Jira Cloud account id: 24 hex characters, or a numeric prefix, a colon and a UUID (712020:...).
@@ -19,12 +56,12 @@ const ORDER_BY = /\border\s+by\b/i;
  * workflow transitions to reopen a ticket and to finish it ({ reopen?, done? }, pickTransition); issueType and
  * subtaskType name the issue types new tickets are filed as (pickIssueType). [] when usable.
  */
-export function jiraConfigProblems(tracker) {
+export function jiraConfigProblems(tracker: unknown): string[] {
   const jira = isPlain(tracker) ? tracker.jira : undefined;
   if (!isPlain(jira)) return ['tracker.jira must be an object with baseUrl and project when tracker.type is jira.'];
-  const problems = [];
-  const shown = (v) => JSON.stringify(v ?? null).replace(LINE_BREAKERS, ' ').slice(0, 80);
-  let url = null;
+  const problems: string[] = [];
+  const shown = (v: unknown): string => JSON.stringify(v ?? null).replace(LINE_BREAKERS, ' ').slice(0, 80);
+  let url: URL | null = null;
   try { url = typeof jira.baseUrl === 'string' ? new URL(jira.baseUrl) : null; } catch { url = null; }
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     // A URL that carries a user or password is not echoed: it may hold a credential.
@@ -60,7 +97,7 @@ export function jiraConfigProblems(tracker) {
 }
 
 /** A JQL string literal: double-quoted, with backslashes and double quotes escaped. */
-export const jqlString = (s) => `"${String(s).replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+export const jqlString = (s: unknown): string => `"${String(s).replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 
 const SOURCE_STATES = new Map([['open', ' AND statusCategory != Done'], ['closed', ' AND statusCategory = Done'], ['all', '']]);
 
@@ -68,7 +105,7 @@ const SOURCE_STATES = new Map([['open', ' AND statusCategory != Done'], ['closed
  * The JQL the adapter sends, for a checked `tracker.jira` and the factory label. Open means a status outside the Done
  * category. Tickets come oldest key first, so the queue reads them in a stable order.
  */
-export function jiraQueries({ project, jql = null }, label) {
+export function jiraQueries({ project, jql = null }: { project: string; jql?: string | null }, label: string): JiraQueries {
   const scope = `project = ${jqlString(project)}`;
   const filter = jql ? `(${jql})` : `${scope} AND labels = ${jqlString(label)}`;
   return {
@@ -76,7 +113,7 @@ export function jiraQueries({ project, jql = null }, label) {
     open: `${scope} AND statusCategory != Done ORDER BY key ASC`,
     mine: `${scope} AND assignee = currentUser() AND statusCategory != Done ORDER BY key ASC`,
     // Jira's text search matches words, not lines, so the adapter keeps only tickets whose body holds the exact line.
-    source: (key, state) => `${scope} AND text ~ ${jqlString(`"Factory-Source: ${key}"`)}${SOURCE_STATES.get(state) ?? ''} ORDER BY key ASC`,
+    source: (key: string, state: string): string => `${scope} AND text ~ ${jqlString(`"Factory-Source: ${key}"`)}${SOURCE_STATES.get(state) ?? ''} ORDER BY key ASC`,
   };
 }
 
@@ -89,7 +126,7 @@ const ADF_DEPTH = 64;
  * Server's REST v2 returns wiki text), anything else as ''. Enough for a ticket's words and a `Factory-Source:` line to
  * survive; other marks, such as links, are dropped. Never throws: nesting past 64 levels is cut off.
  */
-export function adfToText(doc) {
+export function adfToText(doc: unknown): string {
   if (typeof doc === 'string') return doc;
   try {
     return isPlain(doc) ? block(doc, 0).trim() : '';
@@ -100,19 +137,27 @@ export function adfToText(doc) {
 
 // Inline code and bold come back in markdown, so a comment the factory posted (markdownToAdf) reads as it was written,
 // and its own `**Factory** (job `id`)` prefix is recognised. Other marks are dropped.
-function marked(node) {
-  const marks = Array.isArray(node.marks) ? node.marks.filter(isPlain).map((m) => m.type) : [];
-  if (marks.includes('code')) return `\`${node.text}\``;
-  return marks.includes('strong') ? `**${node.text}**` : node.text;
+function marked(node: AdfIn, text: string): string {
+  const marks: unknown[] = Array.isArray(node.marks) ? node.marks.filter(isPlain).map((m) => m.type) : [];
+  if (marks.includes('code')) return `\`${text}\``;
+  return marks.includes('strong') ? `**${text}**` : text;
 }
 
-const kids = (node) => (Array.isArray(node.content) ? node.content.filter(isPlain) : []);
-const attr = (node, key) => (isPlain(node.attrs) && typeof node.attrs[key] === 'string' ? node.attrs[key] : '');
+const kids = (node: AdfIn): AdfIn[] => (Array.isArray(node.content) ? node.content.filter(isPlain) : []);
+const attr = (node: AdfIn, key: string): string => {
+  const value = isPlain(node.attrs) ? node.attrs[key] : undefined;
+  return typeof value === 'string' ? value : '';
+};
+/** A whole-number attribute of a node, or null. */
+const wholeAttr = (node: AdfIn, key: string): number | null => {
+  const value = isPlain(node.attrs) ? node.attrs[key] : undefined;
+  return isWhole(value) ? value : null;
+};
 
-function inline(node, depth) {
+function inline(node: AdfIn, depth: number): string {
   if (depth > ADF_DEPTH) return '';
   switch (node.type) {
-    case 'text': return typeof node.text === 'string' ? marked(node) : '';
+    case 'text': return typeof node.text === 'string' ? marked(node, node.text) : '';
     case 'hardBreak': return '\n';
     case 'mention': case 'status': return attr(node, 'text');
     case 'emoji': return attr(node, 'text') || attr(node, 'shortName');
@@ -122,20 +167,20 @@ function inline(node, depth) {
   }
 }
 
-const blocks = (node, depth, sep = '\n\n') => kids(node).map((k) => block(k, depth + 1)).filter((s) => s !== '').join(sep);
-const indent = (text, first, rest) => text.split('\n').map((l, i) => (i === 0 ? first : rest) + l).join('\n');
+const blocks = (node: AdfIn, depth: number, sep = '\n\n'): string => kids(node).map((k) => block(k, depth + 1)).filter((s) => s !== '').join(sep);
+const indent = (text: string, first: string, rest: string): string => text.split('\n').map((l, i) => (i === 0 ? first : rest) + l).join('\n');
 
-function block(node, depth) {
+function block(node: AdfIn, depth: number): string {
   if (depth > ADF_DEPTH) return '';
   switch (node.type) {
     case 'paragraph': return inline(node, depth);
     case 'heading': {
-      const level = isPlain(node.attrs) && Number.isInteger(node.attrs.level) ? Math.min(Math.max(node.attrs.level, 1), 6) : 1;
+      const level = Math.min(Math.max(wholeAttr(node, 'level') ?? 1, 1), 6);
       return `${'#'.repeat(level)} ${inline(node, depth)}`;
     }
     case 'bulletList': return kids(node).map((k) => indent(blocks(k, depth + 1, '\n'), '- ', '  ')).join('\n');
     case 'orderedList': {
-      const start = isPlain(node.attrs) && Number.isInteger(node.attrs.order) ? node.attrs.order : 1;
+      const start = wholeAttr(node, 'order') ?? 1;
       return kids(node).map((k, i) => indent(blocks(k, depth + 1, '\n'), `${start + i}. `, '   ')).join('\n');
     }
     case 'blockquote': return indent(blocks(node, depth), '> ', '> ');
@@ -143,7 +188,7 @@ function block(node, depth) {
     case 'rule': return '---';
     case 'table': return kids(node).map((row) => `| ${kids(row).map((cell) => blocks(cell, depth + 2, ' ').replace(/\n/g, ' ')).join(' | ')} |`).join('\n');
     case 'media': case 'mediaSingle': case 'mediaGroup': return '';
-    default: return kids(node).some((k) => ['text', 'hardBreak', 'mention', 'emoji', 'inlineCard', 'date', 'status'].includes(k.type)) ? inline(node, depth) : blocks(node, depth);
+    default: return kids(node).some((k) => typeof k.type === 'string' && ['text', 'hardBreak', 'mention', 'emoji', 'inlineCard', 'date', 'status'].includes(k.type)) ? inline(node, depth) : blocks(node, depth);
   }
 }
 
@@ -154,7 +199,7 @@ function block(node, depth) {
  * azure.trusted (compared ignoring case, as Azure prints GUIDs either way). On any other tracker, when tracker.trusted holds the comment's role
  * (GitHub's author association). Never throws.
  */
-export function trustedComment(comment, cfg) {
+export function trustedComment(comment: unknown, cfg: unknown): boolean {
   if (!isPlain(comment) || !isPlain(cfg) || !isPlain(cfg.tracker)) return false;
   if (cfg.tracker.type === 'jira') {
     const list = isPlain(cfg.tracker.jira) ? cfg.tracker.jira.trusted : undefined;
@@ -162,7 +207,8 @@ export function trustedComment(comment, cfg) {
   }
   if (cfg.tracker.type === 'azure') {
     const list = isPlain(cfg.azure) ? cfg.azure.trusted : undefined;
-    return Array.isArray(list) && typeof comment.author === 'string' && list.some((id) => typeof id === 'string' && id.toLowerCase() === comment.author.toLowerCase());
+    const author = comment.author;
+    return Array.isArray(list) && typeof author === 'string' && list.some((id) => typeof id === 'string' && id.toLowerCase() === author.toLowerCase());
   }
   return Array.isArray(cfg.tracker.trusted) && typeof comment.role === 'string' && cfg.tracker.trusted.includes(comment.role);
 }
@@ -170,16 +216,17 @@ export function trustedComment(comment, cfg) {
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
 
 /** One line of markdown as ADF text nodes: `code`, **strong** and [text](https link) marked, the rest plain. */
-function inlineNodes(line) {
-  const out = [];
+function inlineNodes(line: string): AdfNode[] {
+  const out: AdfNode[] = [];
   let at = 0;
   for (const m of line.matchAll(INLINE)) {
     if (m.index > at) out.push({ type: 'text', text: line.slice(at, m.index) });
     if (m[1]) out.push({ type: 'text', text: m[1].slice(1, -1), marks: [{ type: 'code' }] });
     else if (m[2]) out.push({ type: 'text', text: m[2].slice(2, -2), marks: [{ type: 'strong' }] });
     else {
-      const [, text, href] = /^\[([^\]]+)\]\((.+)\)$/.exec(m[3]);
-      out.push({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] });
+      // INLINE's third alternative matched, so this pattern, which is looser, matches too.
+      const link = /^\[([^\]]+)\]\((.+)\)$/.exec(m[3] ?? '');
+      out.push({ type: 'text', text: link?.[1] ?? '', marks: [{ type: 'link', attrs: { href: link?.[2] ?? '' } }] });
     }
     at = m.index + m[0].length;
   }
@@ -188,7 +235,7 @@ function inlineNodes(line) {
 }
 
 /** Lines of one paragraph as ADF inline content, a hard break between lines. */
-const paragraphOf = (lines) => ({ type: 'paragraph', content: lines.flatMap((l, i) => [...(i ? [{ type: 'hardBreak' }] : []), ...inlineNodes(l)]) });
+const paragraphOf = (lines: readonly string[]): AdfNode => ({ type: 'paragraph', content: lines.flatMap((l, i): AdfNode[] => [...(i ? [{ type: 'hardBreak' }] : []), ...inlineNodes(l)]) });
 
 const BULLET = /^[-*] (.*)$/;
 const NUMBERED = /^(\d+)\. (.*)$/;
@@ -199,18 +246,20 @@ const HEADING = /^(#{1,6}) (.*)$/;
  * headings, bullet and numbered lists, quotes, fenced code blocks and rules, with inline code, bold and https links
  * marked. Anything else is kept as plain text. An empty body gives one empty paragraph. Never throws for a string.
  */
-export function markdownToAdf(markdown) {
+export function markdownToAdf(markdown: unknown): AdfDoc {
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
-  const content = [];
-  let para = [];
-  const flush = () => { if (para.length) content.push(paragraphOf(para)); para = []; };
+  // The line at `at`, or '' past the end; every loop below stops at the end first.
+  const lineAt = (at: number): string => lines[at] ?? '';
+  const content: AdfNode[] = [];
+  let para: string[] = [];
+  const flush = (): void => { if (para.length) content.push(paragraphOf(para)); para = []; };
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lineAt(i);
     const fence = /^```(\S*)\s*$/.exec(line);
     if (fence) {
       flush();
-      const code = [];
-      for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) code.push(lines[i]);
+      const code: string[] = [];
+      for (i++; i < lines.length && !/^```\s*$/.test(lineAt(i)); i++) code.push(lineAt(i));
       content.push({ type: 'codeBlock', ...(fence[1] ? { attrs: { language: fence[1] } } : {}), content: code.length ? [{ type: 'text', text: code.join('\n') }] : [] });
       continue;
     }
@@ -219,19 +268,19 @@ export function markdownToAdf(markdown) {
     if (list) {
       flush();
       const re = list === 'bulletList' ? BULLET : NUMBERED;
-      const items = [];
-      for (; i < lines.length && re.test(lines[i]); i++) items.push({ type: 'listItem', content: [paragraphOf([re.exec(lines[i]).at(-1)])] });
+      const items: AdfNode[] = [];
+      for (; i < lines.length && re.test(lineAt(i)); i++) items.push({ type: 'listItem', content: [paragraphOf([re.exec(lineAt(i))?.at(-1) ?? ''])] });
       i--;
-      content.push({ type: list, ...(list === 'orderedList' ? { attrs: { order: Number(NUMBERED.exec(line)[1]) } } : {}), content: items });
+      content.push({ type: list, ...(list === 'orderedList' ? { attrs: { order: Number(NUMBERED.exec(line)?.[1]) } } : {}), content: items });
       continue;
     }
     const heading = HEADING.exec(line);
-    if (heading) { flush(); content.push({ type: 'heading', attrs: { level: heading[1].length }, content: inlineNodes(heading[2]) }); continue; }
+    if (heading) { flush(); content.push({ type: 'heading', attrs: { level: (heading[1] ?? '').length }, content: inlineNodes(heading[2] ?? '') }); continue; }
     if (/^---+\s*$/.test(line)) { flush(); content.push({ type: 'rule' }); continue; }
     if (line.startsWith('> ')) {
       flush();
-      const quoted = [];
-      for (; i < lines.length && lines[i].startsWith('> '); i++) quoted.push(lines[i].slice(2));
+      const quoted: string[] = [];
+      for (; i < lines.length && lineAt(i).startsWith('> '); i++) quoted.push(lineAt(i).slice(2));
       i--;
       content.push({ type: 'blockquote', content: [paragraphOf(quoted)] });
       continue;
@@ -249,15 +298,15 @@ export function markdownToAdf(markdown) {
  * first that leads to a status in the Done category when `toDone`, else the first that leads outside it. Returns
  * { id, name }, or { problem } naming what was wanted and every transition available. Never throws.
  */
-export function pickTransition(available, { name = null, toDone = false } = {}) {
-  const list = (Array.isArray(available) ? available : []).filter((t) => isPlain(t) && (typeof t.id === 'string' || Number.isInteger(t.id)) && typeof t.name === 'string');
+export function pickTransition(available: unknown, { name = null, toDone = false }: { name?: unknown; toDone?: boolean } = {}): JiraPick {
+  const list: Named[] = (Array.isArray(available) ? available : []).filter((t): t is Named => isPlain(t) && (typeof t.id === 'string' || isWhole(t.id)) && typeof t.name === 'string');
   const names = list.length ? list.map((t) => JSON.stringify(t.name)).join(', ') : 'none';
   const wanted = typeof name === 'string' && name.trim() ? name.trim() : null;
-  let hit;
+  let hit: Named | undefined;
   if (wanted) {
     hit = list.find((t) => t.name.trim() === wanted) ?? list.find((t) => t.name.trim().toLowerCase() === wanted.toLowerCase());
   } else {
-    const category = (t) => (isPlain(t.to) && isPlain(t.to.statusCategory) ? t.to.statusCategory.key : null);
+    const category = (t: Named): unknown => (isPlain(t.to) && isPlain(t.to.statusCategory) ? t.to.statusCategory.key : null);
     hit = list.find((t) => (category(t) === 'done') === toDone && category(t) !== null);
   }
   if (hit) return { id: String(hit.id), name: hit.name };
@@ -272,12 +321,12 @@ export function pickTransition(available, { name = null, toDone = false } = {}) 
  * plain ticket's Task when the project has one, else its first type that is not a sub-task. Returns { id, name } or
  * { problem } naming what was wanted and the types available. Never throws.
  */
-export function pickIssueType(types, { name = null, subtask = false } = {}) {
-  const list = (Array.isArray(types) ? types : []).filter((t) => isPlain(t) && typeof t.id === 'string' && typeof t.name === 'string' && (t.subtask === true) === subtask);
+export function pickIssueType(types: unknown, { name = null, subtask = false }: { name?: unknown; subtask?: boolean } = {}): JiraPick {
+  const list: (Named & { id: string })[] = (Array.isArray(types) ? types : []).filter((t): t is Named & { id: string } => isPlain(t) && typeof t.id === 'string' && typeof t.name === 'string' && (t.subtask === true) === subtask);
   const wanted = typeof name === 'string' && name.trim() ? name.trim().toLowerCase() : null;
   const hit = wanted ? list.find((t) => t.name.trim().toLowerCase() === wanted) : (subtask ? list[0] : list.find((t) => t.name === 'Task') ?? list[0]);
   if (hit) return { id: hit.id, name: hit.name };
   const kind = subtask ? 'sub-task type' : 'issue type';
   const names = list.length ? list.map((t) => JSON.stringify(t.name)).join(', ') : 'none';
-  return { problem: `The Jira project has no ${kind}${wanted ? ` named ${JSON.stringify(name.trim())}` : ''} (available: ${names}).` };
+  return { problem: `The Jira project has no ${kind}${typeof name === 'string' && wanted ? ` named ${JSON.stringify(name.trim())}` : ''} (available: ${names}).` };
 }

@@ -5,7 +5,7 @@
 import { DEFAULT_CONFIG } from './config.mjs';
 import { parseDiff } from './gate.mjs';
 import { globToRegExp, isPlain } from './paths.mts';
-import { languageOf, languageTestGlobs } from './languages.mjs';
+import { languageOf, languageTestGlobs } from './languages.mts';
 import { stringList } from './spec-checks.mjs';
 
 export const DUPLICATION_MODES = ['off', 'flag', 'block'];

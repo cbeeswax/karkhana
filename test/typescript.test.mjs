@@ -32,11 +32,47 @@ const TYPED = ALL.filter((p) => p.endsWith('.mts'));
 
 // The modules converted so far, in the order they were converted. A module leaves this list only by being deleted
 // or moved: going back to `.mjs` fails the test.
-const CONVERTED = ['factory/lib/core/base.mts', 'factory/lib/core/paths.mts'];
+const CONVERTED = [
+  'factory/lib/core/base.mts',
+  'factory/lib/core/paths.mts',
+  // #521: the modules with no untyped dependency, and the two small files they share.
+  'factory/lib/core/types.mts',
+  'factory/lib/core/values.mts',
+  'factory/lib/core/serve.mts',
+  'factory/lib/core/languages.mts',
+  'factory/lib/core/team.mts',
+  'factory/lib/core/gitlab.mts',
+  'factory/lib/core/records.mts',
+  'factory/lib/core/azure.mts',
+  'factory/lib/core/jira.mts',
+];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
   assert.deepEqual(TYPED, [...CONVERTED].sort(), 'add a newly converted module to CONVERTED');
   for (const p of CONVERTED) assert.equal(existsSync(join(root, p.replace(/\.mts$/, '.mjs'))), false, `${p} also exists as .mjs`);
+});
+
+// Comments and string or template text are blanked, so a rule about code does not read prose.
+const codeOnly = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, ' ');
+
+test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {
+  // A value from outside the factory comes in as `unknown` and is narrowed by a check. `any`, a cast and `!` each
+  // switch the checker off for that value, which is how an untyped corner comes back.
+  const found = [];
+  for (const file of TYPED) {
+    const code = codeOnly(readFileSync(join(root, file), 'utf8'));
+    for (const [what, re] of [['any', /(?<![\w$.])any(?![\w$])/g], ['a cast', /\bas\s+(?!const\b)[A-Za-z_{(\[]/g], ['a non-null !', /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/g]]) {
+      for (const m of code.matchAll(re)) found.push(`${file}: ${what} at offset ${m.index}`);
+    }
+  }
+  assert.deepEqual(found, []);
+  // The rule itself: each pattern finds its own case and leaves the allowed forms alone.
+  assert.match(codeOnly('const x: any = 1;'), /(?<![\w$.])any(?![\w$])/);
+  assert.doesNotMatch(codeOnly("const many = 'any'; // any"), /(?<![\w$.])any(?![\w$])/);
+  assert.match(codeOnly('const y = x as Foo;'), /\bas\s+(?!const\b)[A-Za-z_{(\[]/);
+  assert.doesNotMatch(codeOnly('const z = [1] as const;'), /\bas\s+(?!const\b)[A-Za-z_{(\[]/);
+  assert.match(codeOnly('return list[0]!.name;'), /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/);
+  assert.doesNotMatch(codeOnly('if (a !== b && !c) return a != b;'), /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/);
 });
 
 test('typed modules: files are .mts, never .ts, so they are ES modules whatever package.json a project has (#515)', () => {
@@ -90,7 +126,10 @@ test('the type check is strict and emits nothing, and package.json asks for a No
   // Type stripping is on by default from Node 22.18.0. https://nodejs.org/docs/latest-v22.x/api/typescript.html
   assert.equal(pkg.engines.node, '>=22.18.0');
   assert.equal(pkg.dependencies, undefined, 'the factory has no runtime dependencies');
-  assert.deepEqual(Object.keys(pkg.devDependencies), ['typescript'], 'typescript is the only dev dependency');
+  // Both are used by the type check only: nothing the factory runs imports a package.
+  assert.deepEqual(Object.keys(pkg.devDependencies), ['@types/node', 'typescript'], 'the type checker and Node\'s own types are the only dev dependencies');
+  assert.match(pkg.devDependencies['@types/node'], /^\^22\./, 'Node\'s types match the oldest Node the factory runs on, so a newer API fails the type check');
+  assert.deepEqual(o.types, ['node']);
   assert.equal(pkg.scripts.typecheck, 'tsc -p .');
 });
 

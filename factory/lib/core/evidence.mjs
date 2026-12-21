@@ -6,7 +6,7 @@
 // readTestResults (results.mjs).
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mjs';
-import { languageTestGlobs } from './languages.mjs';
+import { languageTestGlobs } from './languages.mts';
 import { globMatcher, isPlain } from './paths.mts';
 import { documentCitations } from './spec-checks.mjs';
 import {

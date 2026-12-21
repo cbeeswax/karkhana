@@ -6,7 +6,7 @@
 // and records which mutants no test caught. Code makes the mutants, so the check costs test runs, not tokens.
 import { DEFAULT_CONFIG, RISKS } from './config.mjs';
 import { parseDiff, regressionPlan } from './gate.mjs';
-import { languageOf } from './languages.mjs';
+import { languageOf } from './languages.mts';
 import { LINE_BREAKERS } from './base.mts';
 import { globMatcher, isPlain } from './paths.mts';
 
