@@ -9,7 +9,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const SOURCE_DIRS = ['factory/bin', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'test'];
+const SOURCE_DIRS = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'test'];
 const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs']);
 
 /** Every `.mjs` and `.mts` file under `dir`, as paths relative to the repository root with forward slashes. */

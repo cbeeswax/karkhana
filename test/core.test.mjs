@@ -2987,7 +2987,7 @@ test('regexLintProblems reports flagged literals, and allowlist entries that are
 test('regex literals in core.mjs and job.mjs avoid two backtracking shapes (lesson L30)', () => {
   const coverage = {
     'factory/lib/core.mjs': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
-    'factory/bin/job.mjs': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
+    'factory/cli/job.mjs': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
   const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mjs' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
   for (const { path, text } of files) {
@@ -6729,7 +6729,7 @@ test('listProblems: missing, repeated, extra and empty lists, compared as exact 
 // One name per line, so two jobs that add different names touch different lines and git merges them.
 test('import lists and probes arrays have one name per line (AC10)', () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const files = ['factory/bin', 'factory/lib', 'factory/dashboard', 'test', 'bench', 'evals']
+  const files = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'test', 'bench', 'evals']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.mjs')).map((e) => `${dir}/${e.name}`))
     .concat('install.mjs');
@@ -6746,13 +6746,13 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   const required = [
     'bench/adapter.mjs ../factory/lib/core.mjs',
     'evals/eval.mjs ../factory/lib/core.mjs',
-    'factory/bin/collect.mjs ../lib/env.mjs',
-    'factory/bin/job.mjs ../lib/core.mjs',
-    'factory/bin/job.mjs ../lib/env.mjs',
-    'factory/bin/skills.mjs ../lib/core.mjs',
-    'factory/bin/skills.mjs ../lib/env.mjs',
-    'factory/dashboard/server.mjs ../lib/core.mjs',
-    'factory/dashboard/server.mjs ../lib/env.mjs',
+    'factory/cli/collect.mjs ../lib/env.mjs',
+    'factory/cli/job.mjs ../lib/core.mjs',
+    'factory/cli/job.mjs ../lib/env.mjs',
+    'factory/cli/skills.mjs ../lib/core.mjs',
+    'factory/cli/skills.mjs ../lib/env.mjs',
+    'factory/dashboard/app.mjs ../lib/core.mjs',
+    'factory/dashboard/app.mjs ../lib/env.mjs',
     'factory/lib/env.mjs ./core.mjs',
     'test/bench.test.mjs ../factory/lib/core.mjs',
     'test/core.test.mjs ../factory/lib/core.mjs',
@@ -13200,7 +13200,7 @@ test('computeStats adds sloppyWork, the per-stage sloppy-work rate, beside its o
 });
 
 test('job.mjs touches sloppyWork only in create, recordSloppy and refuseSloppy, so nothing from it is posted (AC16)', () => {
-  const lines = readFileSync(new URL('../factory/bin/job.mjs', import.meta.url), 'utf8').split(/\r?\n/);
+  const lines = readFileSync(new URL('../factory/cli/job.mjs', import.meta.url), 'utf8').split(/\r?\n/);
   const body = (name) => {
     const start = lines.findIndex((l) => l.startsWith(`function ${name}(`));
     assert.ok(start >= 0, name);
@@ -13378,7 +13378,7 @@ function interfaceSinkProblems(source) {
   return { sinks, problems };
 }
 
-const JOB_SOURCE = () => readFileSync(new URL('../factory/bin/job.mjs', import.meta.url), 'utf8');
+const JOB_SOURCE = () => readFileSync(new URL('../factory/cli/job.mjs', import.meta.url), 'utf8');
 
 test('every body job.mjs posts to the host is a direct hostText call (#218 AC8)', () => {
   assert.deepEqual(bodySinkProblems(JOB_SOURCE()), { sinks: 0, problems: [] });
@@ -19601,7 +19601,7 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
 test('the comments, the builder instructions and the docs describe the attribution check (#105 AC22 to AC25)', () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const has = (p, ...texts) => { const t = read(p); for (const x of texts) assert.ok(t.includes(x), `${p}: ${x}`); };
-  has('factory/bin/job.mjs',
+  has('factory/cli/job.mjs',
     ' * It also checks the commits the job added for this job\'s trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.',
     '/** Merges exactly the pinned head (job.lastGate.head), with mergeMessage as the landed commit\'s body (none for the rebase method), and records it only once the host or git says it merged. */',
     '  // A base that moved since the build is merged first, unless a commit the job added fails the attribution check, so the checks and the reviewers see what will merge.',
@@ -20893,7 +20893,7 @@ test('only env.mjs and github.mjs call gh or ghTry or name GH_ENABLED, and job.m
   const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
   assert.deepEqual(offending, []);
   for (const file of allowed) assert.ok(files.includes(file), file);
-  for (const file of ['factory/bin/job.mjs', 'factory/bin/collect.mjs']) {
+  for (const file of ['factory/cli/job.mjs', 'factory/cli/collect.mjs']) {
     const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => m[1].split(',').map((n) => n.trim()));
     assert.deepEqual(imported.filter((n) => ['gh', 'ghTry', 'GH_ENABLED'].includes(n)), [], file);
   }
@@ -22798,7 +22798,7 @@ test('ci: each CI template runs one service pass as a fixed instance, one at a t
     assert.ok(!text.includes('\r'), `${name} keeps LF line ends`);
   }
   assert.ok(read('github-actions.yml').includes("(github.event_name != 'issue_comment' || startsWith(github.event.comment.body, '/factory'))"));
-  assert.ok(readFileSync(new URL('../install.mjs', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
+  assert.ok(readFileSync(new URL('../factory/cli/install.mjs', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
 });
 
 test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse requeues to resume, and a release ends them by stage (#139)', () => {

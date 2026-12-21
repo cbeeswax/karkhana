@@ -1169,7 +1169,7 @@ test('baseBranchOf: the setting wins without asking, a failing host is no answer
 });
 
 test('the two copies of baseBranch are gone: job.mjs and release.mjs both take baseBranchOf (#445 AC10)', () => {
-  for (const file of ['../factory/bin/job.mjs', '../factory/bin/release.mjs']) {
+  for (const file of ['../factory/cli/job.mjs', '../factory/cli/release.mjs']) {
     const lines = readFileSync(new URL(file, import.meta.url), 'utf8').split(/\r?\n/);
     assert.ok(!lines.some((l) => l.startsWith('function baseBranch(')), `${file} declares baseBranch`);
     assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mjs';$/.test(l)), `${file} imports baseBranchOf`);

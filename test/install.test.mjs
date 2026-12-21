@@ -279,7 +279,7 @@ test('a new install of a Django project gets the Django preset, and a plain Pyth
 });
 
 test('install.mjs says why a new project may start with a regression command (#117 AC22)', () => {
-  const text = readFileSync(installer, 'utf8').split(/\r?\n/);
+  const text = readFileSync(join(root, 'factory', 'cli', 'install.mjs'), 'utf8').split(/\r?\n/);
   assert.ok(text.includes('  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)'));
 });
 
