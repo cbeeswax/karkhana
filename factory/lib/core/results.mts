@@ -26,18 +26,20 @@ export type TestCounts = Record<TestStatus, number>;
 /** Where per-test results were read from. */
 export type TestSource = 'node-tap' | 'node-spec' | 'junit' | 'trx' | 'go-json';
 
-/**
- * What readTestResults gives: the tests read and where from, or, when nothing could be read, the reason. The reason
- * is one of the ones readTestResults names, or the caller's own `problem`, passed through as given.
- */
+/** Why no per-test results could be read. */
+export type UnreadReason = 'config-invalid' | 'too-many' | 'too-large' | 'no-report' | 'stale-report' | 'report-unreadable' | 'output-unreadable';
+
+/** What readTestResults gives: the tests read and where from, or, when nothing could be read, the reason. */
 export type TestResults =
   | { source: TestSource; tests: TestResult[]; counts: TestCounts; reason: null }
-  | { source: null; tests: null; counts: null; reason: unknown };
+  | { source: null; tests: null; counts: null; reason: UnreadReason };
 
 /** The `results` setting of one check, read: its paths, or what is wrong with it. */
 export type ResultsSetting = { paths: string[] } | { error: string };
 
 const STATUSES = ['pass', 'fail', 'skip'] as const;
+// The problems a caller may report when the report files could not be read at all.
+const PROBLEMS = ['config-invalid', 'too-many', 'too-large'] as const;
 
 /** The most tests one check's results may hold; a run with more is treated as unreadable rather than cut short. */
 export const MAX_TESTS = 100_000;
@@ -401,12 +403,13 @@ function countTests(tests: readonly TestResult[]): TestCounts {
  * Never throws.
  */
 export function readTestResults(input: unknown): TestResults {
-  const none = (reason: unknown): TestResults => ({ source: null, tests: null, counts: null, reason });
+  const none = (reason: UnreadReason): TestResults => ({ source: null, tests: null, counts: null, reason });
   try {
     const given: Record<string, unknown> = isPlain(input) ? input : {};
     const { out = '', reports = [], configured = false, stale = 0, problem = null } = given;
     if (configured) {
-      if (problem) return none(problem);
+      // The files could not be read at all: one of the three named problems, and anything else as an unreadable report.
+      if (problem) return none(isOneOf(PROBLEMS, problem) ? problem : 'report-unreadable');
       const files = Array.isArray(reports) ? reports.filter((r): r is Record<string, unknown> & { text: string } => isPlain(r) && typeof r.text === 'string') : [];
       // Number(stale) > 0 is how `stale > 0` compares any value with a number.
       if (!files.length) return none(Number(stale) > 0 ? 'stale-report' : 'no-report');
@@ -443,19 +446,6 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'report-unreadable': 'a report file under the check\'s `results` setting is not readable JUnit XML',
 });
 
-// The results renderTestResults is given come back from job state, so they are read as any value would be: these two
-// do what `value[key]` does in JavaScript, whatever the value and the key.
-
-// A value as a property key: a symbol stays one, anything else is made a string.
-const keyOf = (v: unknown): PropertyKey => (typeof v === 'symbol' ? v : String(v));
-
-// `value[key]`: a TypeError for null or undefined, else the property found on the value or its prototypes.
-function prop(value: unknown, key: PropertyKey): unknown {
-  if (value === null || value === undefined) throw new TypeError(`Cannot read property '${String(key)}' of ${String(value)}`);
-  const found: unknown = Reflect.get(Object(value), key);
-  return found;
-}
-
 /**
  * The per-test results line under one check in the gate file, or null when there is nothing to say.
  * Requires: results is what readTestResults returned for the check; configured is true when the check has a
@@ -467,15 +457,15 @@ function prop(value: unknown, key: PropertyKey): unknown {
 export function renderTestResults(results: unknown, configured: unknown): string | null {
   if (!isPlain(results)) return null;
   if (results.tests) {
-    const counts = results.counts;
-    const pass = prop(counts, 'pass');
-    const fail = prop(counts, 'fail');
-    const skip = prop(counts, 'skip');
-    const n = prop(results.tests, 'length');
-    return `  Per-test results: ${n} test${n === 1 ? '' : 's'} read from ${prop(SOURCE_NAMES, keyOf(results.source))}: ${pass} passed, ${fail} failed, ${skip} skipped.`;
+    // The results come back from job state: anything that is not what readTestResults gives renders nothing.
+    const { tests, counts } = results;
+    const from = lookup(SOURCE_NAMES, results.source);
+    if (!Array.isArray(tests) || !isPlain(counts) || from === undefined) return null;
+    const n = tests.length;
+    return `  Per-test results: ${n} test${n === 1 ? '' : 's'} read from ${from}: ${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped.`;
   }
   if (!configured) return null;
-  const why = lookup(REASONS, keyOf(results.reason));
+  const why = lookup(REASONS, results.reason);
   if (why === undefined) return null;
   return `  WARNING: per-test results unavailable: ${why}. Not blocking.`;
 }

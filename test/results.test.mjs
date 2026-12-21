@@ -294,3 +294,20 @@ test('runChecks reads the .trx files a check writes under its results folder, as
     assert.deepEqual(r.perTest.tests.map((t) => `${t.classname} ${t.name} ${t.status}`), ['A.B C pass']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('readTestResults: a problem that is not one of the three named ones reads as an unreadable report (#532)', () => {
+  for (const problem of ['too-many', 'too-large', 'config-invalid']) assert.equal(readTestResults({ configured: true, problem }).reason, problem);
+  for (const problem of [42, 'nonsense', 'toString', ['too-many'], { a: 1 }, true]) {
+    assert.deepEqual(readTestResults({ configured: true, problem }), { source: null, tests: null, counts: null, reason: 'report-unreadable' }, JSON.stringify(problem));
+  }
+  for (const problem of [null, undefined, '', 0, false]) assert.equal(readTestResults({ configured: true, problem }).reason, 'no-report', JSON.stringify(problem));
+});
+
+test('renderTestResults: stored results that are not what readTestResults gives render nothing, and never throw (#532)', () => {
+  const good = { source: 'junit', tests: [{ name: 'a', path: ['a'], status: 'pass' }], counts: { pass: 1, fail: 0, skip: 0 }, reason: null };
+  assert.equal(renderTestResults(good, true), '  Per-test results: 1 test read from JUnit XML: 1 passed, 0 failed, 0 skipped.');
+  for (const bad of [{ ...good, counts: null }, { ...good, counts: undefined }, { ...good, counts: 'x' }, { ...good, tests: 'abc' }, { ...good, tests: { length: 3 } }, { ...good, source: 'toString' }, { ...good, source: 7 }]) {
+    assert.equal(renderTestResults(bad, true), null, JSON.stringify(bad));
+  }
+  assert.equal(renderTestResults({ source: null, tests: null, counts: null, reason: 'toString' }, true), null);
+});

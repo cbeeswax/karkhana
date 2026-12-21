@@ -7,7 +7,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { compareTicketIds } from './tickets.mts';
 import type { TicketId } from './tickets.mts';
-import { isObject, isOneOf, isPlain, isWhole, wholeIn } from './values.mts';
+import { isObject, isOneOf, isPlain, isWhole, lookup, wholeIn } from './values.mts';
 
 export const COORDINATOR_DEFAULTS = { port: 8090, host: '127.0.0.1', leaseSeconds: 300, refreshSeconds: 60, recheckMinutes: 30 };
 const TERMINAL_STAGES = ['merged', 'rejected', 'split'];
@@ -175,11 +175,14 @@ export function permissionsFromEnv(env: unknown): WorkerPermissions | null {
   return stages || models ? { ...(stages ? { stages } : {}), ...(models ? { models } : {}) } : null;
 }
 
-/** A coordinator state read from disk, or a fresh one: `{ tickets: { <id>: entry }, nextLease }`. */
+/**
+ * A coordinator state read from disk, or a fresh one: `{ tickets: { <id>: entry }, nextLease }`. A stored entry that is
+ * not an object, or is not filed under its id as text, is dropped (#534).
+ */
 export function coordinatorState(value: unknown): CoordinatorState {
   const stored = isObject(value) ? value : {};
   const given = stored.tickets;
-  const tickets = isPlain(given) ? Object.fromEntries(Object.entries(given).filter((e): e is [string, Record<string, unknown>] => isPlain(e[1]))) : {};
+  const tickets = isPlain(given) ? Object.fromEntries(Object.entries(given).filter((e): e is [string, Record<string, unknown>] => isPlain(e[1]) && String(e[1].id) === e[0])) : {};
   const nextLease = stored.nextLease;
   return { tickets, nextLease: isWhole(nextLease) && nextLease > 0 ? nextLease : 1 };
 }
@@ -191,7 +194,7 @@ const copy = (state: CoordinatorState): CoordinatorState => ({ tickets: Object.f
  * it is there; a state file that files one under another key fails here, as the property write on undefined did.
  */
 function entry(state: CoordinatorState, id: unknown): CoordinatorTicket {
-  const t = state.tickets[String(id)];
+  const t = lookup(state.tickets, String(id));
   if (t === undefined) throw new TypeError(`the coordinator state has no ticket under ${String(id)}`);
   return t;
 }
@@ -208,8 +211,10 @@ export function refreshQueue(state: CoordinatorState, readyTickets: readonly unk
   const given = readyTickets.map((t): { id: unknown; labels: unknown[] } => (isPlain(t) ? { id: t.id, labels: Array.isArray(t.labels) ? [...t.labels] : [] } : { id: t, labels: [] }));
   const ready = new Set(given.map((t) => String(t.id)));
   for (const { id, labels } of given) {
-    const known = next.tickets[String(id)];
-    if (!known) next.tickets[String(id)] = { id, state: 'queued', since: now, jobId: null, worker: null, lease: null, until: null, labels };
+    // Own entries only, and defined rather than assigned: an id of `constructor` must not find the prototype's member,
+    // and `__proto__` must not set the prototype (#534).
+    const known = lookup(next.tickets, String(id));
+    if (!known) Object.defineProperty(next.tickets, String(id), { value: { id, state: 'queued', since: now, jobId: null, worker: null, lease: null, until: null, labels }, enumerable: true, writable: true, configurable: true });
     else known.labels = labels;
   }
   for (const [id, t] of Object.entries(next.tickets)) if (t.state === 'queued' && !ready.has(id)) delete next.tickets[id];

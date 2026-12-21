@@ -54,6 +54,9 @@ const CONVERTED = [
   'factory/lib/core/profile.mts',
   'factory/lib/core/release.mts',
   'factory/lib/core/tickets.mts',
+  // #532
+  'factory/lib/core/coordinator.mts',
+  'factory/lib/core/results.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
