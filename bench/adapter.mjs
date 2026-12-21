@@ -96,6 +96,7 @@ import {
   stackPreset,
   strictnessFindings,
   summarizeTestOutput,
+  testImpactFiles,
   unbackedRunClaims,
   validatePrDescription,
   waitingLessonsFor,
@@ -165,7 +166,7 @@ export function evaluate(fixture, cfg = BENCH_CONFIG) {
     cfg = stackConfig(fixture.stack, cfg);
     // A fixture's `slop` is the project's own slop config, over the bench's.
     const scanCfg = fixture.slop === undefined ? cfg : mergeConfig(cfg, { slop: fixture.slop });
-    const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files });
+    const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files, testsThatChange: typeof fixture.spec === 'string' ? testImpactFiles(fixture.spec) : null });
     for (const f of scan.findings) signals.push({ probe: 'gate', outcome: isFlag(f) ? 'flag' : 'block', rule: f.rule });
     // Function contracts (#446): the gate reads the changed files' text, so only a fixture with blobs can be judged.
     if (fixture.blobs !== null && typeof fixture.blobs === 'object') {

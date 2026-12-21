@@ -357,6 +357,7 @@ export {
   specSizeConfigProblems,
   specSizeLimits,
   specTestPaths,
+  testImpactFiles,
   touchedSections,
   unbackedRunClaims,
 } from './core/spec-checks.mjs';

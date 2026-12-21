@@ -289,6 +289,7 @@ import {
   summarizeUsage,
   teamConfigProblems,
   teamRows,
+  testImpactFiles,
   ticketId,
   ticketRef,
   transcriptContext,
@@ -2132,7 +2133,10 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const gated = git(['rev-parse', 'HEAD'], wt);
 
   const { diff, nameStatus, tracked } = branchView(job);
-  const deps = { tracked, manifests: manifestTexts(wt, nameStatus) };
+  // The test files the spec lets the build change (#486); null without a spec, which leaves unlisted-test-edit silent.
+  const specFile = join(jobDir(job.id), 'spec.md');
+  const testsThatChange = existsSync(specFile) ? testImpactFiles(readFileSync(specFile, 'utf8')) : null;
+  const deps = { tracked, manifests: manifestTexts(wt, nameStatus), testsThatChange };
   const scan = scanDiff(diff, nameStatus, cfg, deps);
   if (scan.blocking) problems.push('The slop and secrets scan found blocking problems (listed below). Fix the cause; do not suppress checks, skip tests, or commit credentials.');
   // The job's own rules: `checks` and `slop` from the branch's config, on top of main's (jobRules).

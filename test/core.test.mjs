@@ -416,6 +416,7 @@ import {
   suspectJobs,
   teamConfigProblems,
   teamRows,
+  testImpactFiles,
   ticketAllowed,
   touchedSections,
   unarchiveLesson,
@@ -23259,4 +23260,41 @@ test('renderBrief: team guidelines point each role brief at its own file and the
     for (const [file, b] of Object.entries(renderBriefs(job, [], DEFAULT_CONFIG, [], null, null, false, false, false, none))) assert.doesNotMatch(b, /Team guidelines/, `${file} ${JSON.stringify(none)}`);
   }
   assert.equal(renderBrief(job, [], DEFAULT_CONFIG, [], 'spec'), renderBrief(job, [], DEFAULT_CONFIG, [], 'spec', null, null, false, false, false, []));
+});
+
+// ---------------------------------------------------------------- unlisted test edits (#486)
+
+const TI_SPEC = ['# Spec', '', '## Tests that change', '', '| Name | Where | Change |', '|---|---|---|',
+  '| `parse` | `test/a.test.js:12` | expects 3 |', '| `total` | `./bench/cases/x.mjs` | new row |', '| `CHECKS` | none | `grep -rn CHECKS test` |',
+  '| `f` | `test/a.test.js:30-40` | twice |', '', '```', '| `g` | `test/fenced.test.js` | x |', '```', '<!-- `test/commented.test.js` -->', '',
+  '## Docs that change', '', '`test/later.test.js`', ''].join('\n');
+const tiDiff = (path, removed, added) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1,2 +1,2 @@', ...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`), ''].join('\n');
+const tiRules = (diff, listed, ns = '') => scanDiff(diff, ns, DEFAULT_CONFIG, { testsThatChange: listed }).findings.map((f) => [f.rule, f.file, f.severity, f.blocking]);
+
+test('testImpactFiles: the paths the Tests that change section names, without line suffixes, once each; [] otherwise', () => {
+  assert.deepEqual(testImpactFiles(TI_SPEC), ['test/a.test.js', 'bench/cases/x.mjs']);
+  for (const junk of [null, undefined, 3, '', '# Spec\n\n## Plan\n\n`test/a.test.js`\n', { toString: () => TI_SPEC }]) assert.deepEqual(testImpactFiles(junk), [], String(junk));
+});
+
+test('unlisted-test-edit: an assertion line lost from an existing test file the spec does not list is one flag for the reviewers', () => {
+  const edit = tiDiff('test/b.test.js', ["  assert.equal(parse('1'), 2);", "  expect(f()).toBe(1);"], ["  assert.equal(parse('1'), 3);", "  expect(f()).toBe(2);"]);
+  assert.deepEqual(tiRules(edit, ['test/a.test.js']), [['unlisted-test-edit', 'test/b.test.js', 'flag', false]]);
+  const [finding] = scanDiff(edit, '', DEFAULT_CONFIG, { testsThatChange: [] }).findings;
+  assert.equal(finding.detail, "2 assertion lines edited or removed in a test file the spec's ## Tests that change section does not list");
+  assert.equal(finding.line, 1);
+  // Listed, by its own path: nothing.
+  assert.deepEqual(tiRules(edit, ['test/b.test.js']), []);
+  // No spec to read: the rule is silent.
+  assert.deepEqual(tiRules(edit, null), []);
+  assert.deepEqual(scanDiff(edit, '', DEFAULT_CONFIG, {}).findings, []);
+});
+
+test('unlisted-test-edit: added tests, new files, comment lines, non-test files and files already flagged as losing assertions are left alone', () => {
+  assert.deepEqual(tiRules(tiDiff('test/b.test.js', [], ["test('two', () => assert.equal(f(2), 4));"]), []), []);
+  const created = tiDiff('test/new.test.js', [], ["  assert.equal(f(), 1);"]).replace('--- a/test/new.test.js', 'new file mode 100644\n--- /dev/null');
+  assert.deepEqual(tiRules(created, []), []);
+  assert.deepEqual(tiRules(tiDiff('test/b.test.js', ['  // assert.equal(old(), 1);'], ['  // assert.equal(old(), 2);']), []), []);
+  assert.deepEqual(tiRules(tiDiff('src/b.js', ["  assert.equal(x, 1);"], ["  assert.equal(x, 2);"]), []), []);
+  // Two assertions removed and none added: assertions-removed already flags it, so no second flag.
+  assert.deepEqual(tiRules(tiDiff('test/b.test.js', ['  assert.ok(a);', '  assert.ok(b);'], []), []), [['assertions-removed', 'test/b.test.js', 'flag', false]]);
 });

@@ -1904,6 +1904,22 @@ export function missingFreshTestNames(spec, files = []) {
   return { problems };
 }
 
+/**
+ * The files a spec's first "## Tests that change" section names (#486): each code span in it, outside code blocks and
+ * HTML comments, that reads as a relative file path (a slash or a dot, no spaces), with a trailing `:line` or
+ * `:from-to` dropped, each once, in order. [] for anything but a string, or a spec without the section.
+ */
+export function testImpactFiles(spec) {
+  if (typeof spec !== 'string') return [];
+  const lines = commentedLines(fenced(spec.normalize('NFKC').replace(INVISIBLE, ''), true)).map((l) => (l.commented ? { ...l, inFence: true } : l));
+  const body = sectionLines(lines, 'Tests that change');
+  if (!body) return [];
+  const paths = body.filter((l) => !l.inFence).flatMap((l) => codeSpans(l.line))
+    .map((span) => span.body.trim().replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, ''))
+    .filter((p) => p && !/\s/.test(p) && /[/.]/.test(p));
+  return [...new Set(paths)];
+}
+
 /** The test files a spec names (`test/...` paths ending in .mjs, .js, .cjs or .ts), each once, in order. */
 export function specTestPaths(spec) {
   if (typeof spec !== 'string') return [];

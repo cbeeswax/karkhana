@@ -680,7 +680,7 @@ checkSlopScopes(SUPPRESSION_RULES);
 
 /** Every rule name scanDiff can emit, and `threshold-lowered`, kept for a built-in flag (#22). slop.rules may not reuse one. */
 export const BUILTIN_RULES = Object.freeze([...new Set([...SECRET_RULES, ...SUPPRESSION_RULES].map(([name]) => name)),
-  'oversized-new-file', 'test-cases-removed', 'assertions-removed', 'swallowed-error', 'snapshot-without-test', 'added-dependency',
+  'oversized-new-file', 'test-cases-removed', 'assertions-removed', 'unlisted-test-edit', 'swallowed-error', 'snapshot-without-test', 'added-dependency',
   'dependency-without-lockfile', 'deleted-test-file', 'merge-leftover-file', 'diff-too-large', 'threshold-lowered', 'invalid-slop-rule']);
 export const MAX_SLOP_RULES = 50;
 const RULE_KEYS = ['name', 'pattern', 'paths', 'message', 'severity'];
@@ -980,6 +980,21 @@ function testWeakening(f, s) {
   return [];
 }
 
+/**
+ * At most one flag for a test file that existed at the base, lost at least one assertion line (edited or removed; a
+ * comment line does not count), and is not among `listed`, the files the spec's "## Tests that change" section names
+ * (#486). An agent that cannot make the code meet a test can change what the test expects instead (ImpossibleBench,
+ * arXiv 2510.20270); the spec says which expectations may change. `listed` null (no spec to read) checks nothing.
+ */
+function unlistedTestEdit(f, s, listed) {
+  if (!Array.isArray(listed) || f.isNew || isProse(f.path) || !matchesAny(f.path, s.testPaths)) return [];
+  if (listed.includes(f.path) || listed.includes(plainPath(f.path))) return [];
+  const edited = f.removed.filter((l) => ASSERTION.test(l.text) && !COMMENT_LINE.test(l.text)).length;
+  if (!edited) return [];
+  const detail = `${edited} assertion line${edited === 1 ? '' : 's'} edited or removed in a test file the spec's ## Tests that change section does not list`;
+  return [slopFinding({ rule: 'unlisted-test-edit', file: f.path, line: f.removed.find((l) => ASSERTION.test(l.text) && !COMMENT_LINE.test(l.text)).n, detail, severity: 'flag' }, s.mode)];
+}
+
 /** One flag per added line that swallows an error. A two-line body must be the very next added line. */
 function swallowedErrors(f, s) {
   if (isProse(f.path)) return [];
@@ -1061,6 +1076,8 @@ export function diffCeiling(slop) {
  * `opts.tracked` (the tracked paths) and `opts.manifests` ({ path: gated text } of changed manifests) feed the
  * dependency rules; without `tracked` the lockfile rule is silent. `slop.rules` adds a project's own rules: each runs
  * on the added lines of the files it admits, and each entry it refuses is a blocking `invalid-slop-rule`, listed first.
+ * `opts.testsThatChange` (testImpactFiles of the job's spec) turns on the `unlisted-test-edit` flag (#486); without it
+ * that rule is silent.
  */
 export function scanDiff(diff, nameStatus = '', cfg = DEFAULT_CONFIG, opts = {}) {
   const s = cfg.slop;
@@ -1102,7 +1119,9 @@ export function scanDiff(diff, nameStatus = '', cfg = DEFAULT_CONFIG, opts = {})
     if (f.isNew && f.added.length > s.maxNewFileLines && !matchesAny(f.path, s.testPaths)) {
       findings.push(slopFinding({ rule: 'oversized-new-file', file: f.path, detail: `${f.added.length} lines (limit ${s.maxNewFileLines})` }, s.mode));
     }
-    findings.push(...testWeakening(f, s), ...swallowedErrors(f, s));
+    // A file testWeakening already flags gets no second flag for the same lost assertions.
+    const weakened = testWeakening(f, s);
+    findings.push(...weakened, ...(weakened.length ? [] : unlistedTestEdit(f, s, ownValue(opts, 'testsThatChange') ?? null)), ...swallowedErrors(f, s));
     const kind = !test && manifestKind(path);
     if (!kind) continue;
     const deps = addedDependencies(f, ownValue(manifests, path));

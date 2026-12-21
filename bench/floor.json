@@ -12,6 +12,7 @@
     "criterion-tests": { "detected": 7 },
     "custom-reviewer": { "detected": 3 },
     "debris": { "detected": 2 },
+    "edited-expectation": { "detected": 3 },
     "design-trigger": { "detected": 3 },
     "fast-lane": { "detected": 5 },
     "front-page": { "detected": 4 },
