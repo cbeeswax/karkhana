@@ -228,7 +228,7 @@ export {
   acceptancePlan,
   acceptanceWanted,
   decideAcceptance,
-} from './core/acceptance.mjs';
+} from './core/acceptance.mts';
 export {
   MUTATION_MAX,
   MUTATION_MODES,
