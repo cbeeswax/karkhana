@@ -22608,7 +22608,7 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   assert.ok(how.some((l) => l.startsWith('To run the queue with no chat window, start the headless orchestrator: `node factory/bin/run.mjs`') && l.includes('(on Windows, Ctrl+C always stops it at once)')));
   assert.ok(how.some((l) => l.startsWith('To keep it running unattended') && l.endsWith(' or a scheduled `node factory/bin/run.mjs`.')));
   const config = lines('docs/configuration.md');
-  const at = config.findIndex((l) => l.startsWith('| `growth.minExcess` |'));
+  const at = config.findIndex((l) => l.startsWith('| `growth.budget` |'));
   assert.deepEqual(config.slice(at + 1, at + 6).map((l) => l.split(' | ')[0]), ['| `runner.adapter`', '| `runner.command`', '| `runner.permissionMode`', '| `runner.timeoutMinutes`', '| `runner.maxBudgetUsd`']);
   assert.ok(lines('README.md').includes('The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).'));
   assert.ok(lines('docs/production.md').some((l) => l.includes('The orchestrator is your agent session, the headless orchestrator, or the service (`serve.mjs`, in a container or CI), and the job files live on that machine')));
