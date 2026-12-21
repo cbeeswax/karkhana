@@ -4,13 +4,41 @@
 // indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mts';
+import type { CheckMode } from './config-types.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { parseDiff } from './diff.mts';
-import { languageOf as tableLanguage, uncheckedLines } from './languages.mts';
-import { isPlain, matchesAny } from './paths.mts';
-import { stringList } from './values.mts';
+import { languageOf, uncheckedLines } from './languages.mts';
+import { matchesAny } from './paths.mts';
+import { isOneOf, isPlain, stringList } from './values.mts';
 
-const MODES = ['off', 'flag', 'block'];
+/** A language the check has rules for. */
+export type StrictLanguage = (typeof ORDER)[number];
+/** The rule a strict-compiler finding names. */
+export type StrictRule = 'strict-settings-missing' | 'strict-settings-off' | 'strict-settings-unverified' | 'strict-checker-not-run';
+
+/** One strict-compiler finding: a gate finding at line 1 of a settings file, a source or the checks. */
+export interface StrictFinding {
+  kind: 'strict';
+  rule: StrictRule;
+  file: string;
+  line: 1;
+  detail: string;
+  severity: 'block' | 'warn';
+  blocking: boolean;
+}
+
+/** What strictnessFindings returns. `unchecked` maps a language id to the changed paths the check did not judge. */
+export interface StrictnessResult {
+  mode: CheckMode;
+  findings: StrictFinding[];
+  languages: StrictLanguage[];
+  unchecked: Record<string, string[]>;
+}
+
+/** A build file rule: a test on the uncommented text of the build files, and what to do when it fails. */
+type BuildRule = readonly [(text: string) => boolean, string];
+
+const MODES: readonly CheckMode[] = ['off', 'flag', 'block'];
 const TS_FILE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 const PY_CONFIGS = ['pyproject.toml', 'mypy.ini', '.mypy.ini', 'setup.cfg', 'pyrightconfig.json'];
@@ -18,10 +46,10 @@ const PY_CONFIGS = ['pyproject.toml', 'mypy.ini', '.mypy.ini', 'setup.cfg', 'pyr
 const TS_OPTIONS = ['strict', 'noUncheckedIndexedAccess', 'noImplicitReturns', 'noFallthroughCasesInSwitch'];
 // The checks `strict` turns on; setting one of them to false after it turns the most important part back off.
 const TS_STRICT_FAMILY = ['strictNullChecks', 'noImplicitAny', 'strictFunctionTypes', 'strictBindCallApply', 'strictPropertyInitialization', 'noImplicitThis', 'useUnknownInCatchVariables', 'alwaysStrict', 'strictBuiltinIteratorReturn'];
-const CS_PROPERTIES = [['Nullable', 'enable'], ['CheckForOverflowUnderflow', 'true'], ['TreatWarningsAsErrors', 'true']];
+const CS_PROPERTIES = [['Nullable', 'enable'], ['CheckForOverflowUnderflow', 'true'], ['TreatWarningsAsErrors', 'true']] as const;
 // A check command that runs each language's checker. A `build` script is not enough for TypeScript: many bundlers skip types.
 const TS_CHECKER = /(?<![\w-])(?:tsc|vue-tsc|tsgo|typecheck|type-check|check-types)(?![\w-])/;
-const CHECKERS = {
+const CHECKERS: Record<StrictLanguage, RegExp> = {
   typescript: TS_CHECKER,
   javascript: TS_CHECKER,
   csharp: /(?<![\w-])(?:dotnet\s+(?:build|test|msbuild)|msbuild)(?![\w-])/i,
@@ -38,22 +66,25 @@ const CHECKERS = {
   swift: /(?<![\w-])(?:swift\s+(?:build|test)|xcodebuild)(?![\w-])/,
 };
 // The order findings and the section name languages in.
-const ORDER = ['typescript', 'javascript', 'csharp', 'python', 'java', 'go', 'ruby', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift'];
+const ORDER = ['typescript', 'javascript', 'csharp', 'python', 'java', 'go', 'ruby', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift'] as const;
 const KOTLIN_BUILDS = ['build.gradle', 'build.gradle.kts', 'pom.xml'];
 const SCALA_BUILDS = ['build.sbt', 'build.sc', 'pom.xml', 'build.gradle', 'build.gradle.kts'];
 const PHP_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon', 'psalm.xml', 'psalm.xml.dist'];
 const C_BUILDS = ['CMakeLists.txt', 'Makefile', 'makefile', 'GNUmakefile', 'meson.build'];
+// The languages whose settings are build files found at or above a changed file.
+const BUILD_LANGUAGES = ['java', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift'] as const;
+type BuildLanguage = (typeof BUILD_LANGUAGES)[number];
 // Each language's settings files at or above a changed file; Swift's Xcode settings are found wherever they are tracked.
-const BUILDS = { java: ['pom.xml', 'build.gradle', 'build.gradle.kts'], kotlin: KOTLIN_BUILDS, scala: SCALA_BUILDS, rust: ['Cargo.toml'], php: PHP_CONFIGS, c: C_BUILDS, cpp: C_BUILDS, swift: ['Package.swift'] };
+const BUILDS: Record<BuildLanguage, string[]> = { java: ['pom.xml', 'build.gradle', 'build.gradle.kts'], kotlin: KOTLIN_BUILDS, scala: SCALA_BUILDS, rust: ['Cargo.toml'], php: PHP_CONFIGS, c: C_BUILDS, cpp: C_BUILDS, swift: ['Package.swift'] };
 const JAVA_BUILDS = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
 // C and C++: every warning on and warnings as errors, in GCC/Clang, MSVC, CMake or Meson spelling.
-const C_RULES = [
+const C_RULES: BuildRule[] = [
   [(x) => (/-Wall(?![\w-])/.test(x) && /-Wextra(?![\w-])/.test(x)) || /\/W4(?![\w-])/.test(x) || /warning_level\s*=\s*['"]?(?:3|everything)/.test(x), 'turn on -Wall and -Wextra (or /W4, or warning_level=3 in Meson)'],
   [(x) => /-Werror(?![\w=-])/.test(x) || /\/WX(?![\w-])/.test(x) || /COMPILE_WARNING_AS_ERROR\s+ON\b/.test(x) || /werror\s*=\s*true\b/.test(x), 'treat warnings as errors (-Werror, /WX, COMPILE_WARNING_AS_ERROR ON, or werror=true)'],
 ];
 const RUBY_CONFIGS = ['sorbet/config', 'Steepfile'];
-const NAMES = { typescript: 'TypeScript', javascript: 'JavaScript', csharp: 'C#', python: 'Python', java: 'Java', go: 'Go', ruby: 'Ruby', kotlin: 'Kotlin', scala: 'Scala', rust: 'Rust', php: 'PHP', c: 'C', cpp: 'C++', swift: 'Swift' };
-const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', javascript: 'tsc or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright', java: 'mvn or gradle compiling the code', go: 'go vet, staticcheck or golangci-lint', ruby: 'srb tc or steep check', kotlin: 'mvn or gradle compiling the code', scala: 'sbt, mill, mvn or gradle compiling the code', rust: 'cargo clippy with -D warnings', php: 'phpstan or psalm', c: 'cmake --build, make, ninja, meson or the compiler', cpp: 'cmake --build, make, ninja, meson or the compiler', swift: 'swift build, swift test or xcodebuild' };
+const NAMES: Record<StrictLanguage, string> = { typescript: 'TypeScript', javascript: 'JavaScript', csharp: 'C#', python: 'Python', java: 'Java', go: 'Go', ruby: 'Ruby', kotlin: 'Kotlin', scala: 'Scala', rust: 'Rust', php: 'PHP', c: 'C', cpp: 'C++', swift: 'Swift' };
+const CHECKER_NAMES: Record<StrictLanguage, string> = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', javascript: 'tsc or a typecheck script', csharp: 'dotnet build, dotnet test or msbuild', python: 'mypy or pyright', java: 'mvn or gradle compiling the code', go: 'go vet, staticcheck or golangci-lint', ruby: 'srb tc or steep check', kotlin: 'mvn or gradle compiling the code', scala: 'sbt, mill, mvn or gradle compiling the code', rust: 'cargo clippy with -D warnings', php: 'phpstan or psalm', c: 'cmake --build, make, ninja, meson or the compiler', cpp: 'cmake --build, make, ninja, meson or the compiler', swift: 'swift build, swift test or xcodebuild' };
 
 /**
  * The project's strict-compiler mode.
@@ -61,9 +92,9 @@ const CHECKER_NAMES = { typescript: 'tsc, vue-tsc, tsgo or a typecheck script', 
  * Ensures: returns cfg.strictCompiler when it is exactly 'off', 'flag' or 'block', and 'block' otherwise, so a typo never
  *   turns the check off.
  */
-export function strictCompilerMode(cfg) {
+export function strictCompilerMode(cfg: unknown): CheckMode {
   const value = isPlain(cfg) ? cfg.strictCompiler : undefined;
-  return MODES.includes(value) ? value : 'block';
+  return isOneOf(MODES, value) ? value : 'block';
 }
 
 /**
@@ -71,17 +102,17 @@ export function strictCompilerMode(cfg) {
  * Requires: nothing; any JSON value is read.
  * Ensures: returns [] for a missing key or one of the three modes, else one problem naming the value as JSON on one line.
  */
-export function strictCompilerConfigProblems(cfg) {
+export function strictCompilerConfigProblems(cfg: unknown): string[] {
   const value = isPlain(cfg) ? cfg.strictCompiler : undefined;
-  if (value === undefined || MODES.includes(value)) return [];
+  if (value === undefined || isOneOf(MODES, value)) return [];
   return [`strictCompiler must be one of: ${MODES.join(', ')} (it is ${JSON.stringify(value).replace(LINE_BREAKERS, ' ')}).`];
 }
 
-const configOf = (cfg) => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
-const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+const configOf = (cfg: unknown): Record<string, unknown> => (isPlain(cfg) ? cfg : DEFAULT_CONFIG);
+const dirOf = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const baseOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
 /** The directories from `dir` up to the root, nearest first; the root is ''. */
-function ancestors(dir) {
+function ancestors(dir: string): string[] {
   const out = [dir];
   while (dir) {
     dir = dirOf(dir);
@@ -89,10 +120,10 @@ function ancestors(dir) {
   }
   return out;
 }
-const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+const join = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
 
 /** The language of a source path, or null. */
-function languageOf(path) {
+function strictLanguageOf(path: string): StrictLanguage | null {
   if (TS_FILE.test(path) && !DECLARATION_FILE.test(path)) return 'typescript';
   if (path.endsWith('.cs')) return 'csharp';
   if (path.endsWith('.py') || path.endsWith('.pyi')) return 'python';
@@ -111,16 +142,19 @@ function languageOf(path) {
 }
 
 /** The changed source paths the check judges, by language: files with an added line that no generated or ignored glob takes. */
-function changedSources(diff, cfg, unchecked = {}) {
+function changedSources(diff: unknown, cfg: Record<string, unknown>, unchecked: Record<string, string[]> = {}): Record<StrictLanguage, string[]> {
   const slop = isPlain(cfg.slop) ? cfg.slop : {};
   const excluded = [...stringList(slop.generated), ...stringList(slop.ignorePaths)];
-  const byLanguage = Object.fromEntries(ORDER.map((l) => [l, []]));
+  const byLanguage: Record<StrictLanguage, string[]> = { typescript: [], javascript: [], csharp: [], python: [], java: [], go: [], ruby: [], kotlin: [], scala: [], rust: [], php: [], c: [], cpp: [], swift: [] };
   for (const file of parseDiff(typeof diff === 'string' ? diff : '')) {
     if (file.path.startsWith('"') || !file.added.length || matchesAny(file.path, excluded)) continue;
-    const lang = languageOf(file.path);
-    const row = lang ? null : tableLanguage(file.path);
+    const lang = strictLanguageOf(file.path);
+    const row = lang ? null : languageOf(file.path);
     // A language with a compiler the check has no rule for is reported, never passed in silence.
-    if (row && row.strict === false) (unchecked[row.id] ??= []).includes(file.path) || unchecked[row.id].push(file.path);
+    if (row && row.strict === false) {
+      const paths = (unchecked[row.id] ??= []);
+      if (!paths.includes(file.path)) paths.push(file.path);
+    }
     if (!lang) continue;
     if (!byLanguage[lang].includes(file.path)) byLanguage[lang].push(file.path);
   }
@@ -138,20 +172,20 @@ function changedSources(diff, cfg, unchecked = {}) {
  *   tracked .xcconfig and project.pbxproj when Swift changed.
  *   [] when the mode is off.
  */
-export function strictSettingsPaths(diff, tracked, cfg) {
+export function strictSettingsPaths(diff: unknown, tracked: unknown, cfg: unknown): string[] {
   const config = configOf(cfg);
   if (strictCompilerMode(config) === 'off') return [];
   const files = stringList(tracked);
   const changed = changedSources(diff, config);
-  const want = new Set();
+  const want = new Set<string>();
   const js = changed.javascript.length > 0;
   if (changed.typescript.length || js) for (const p of files) if (/^tsconfig.*\.json$/.test(baseOf(p)) || (js && /^jsconfig.*\.json$/.test(baseOf(p)))) want.add(p);
-  const above = (paths, pick) => {
+  const above = (paths: string[], pick: (base: string) => boolean): void => {
     for (const src of paths) for (const dir of ancestors(dirOf(src))) for (const p of files) if (dirOf(p) === dir && pick(baseOf(p))) want.add(p);
   };
   above(changed.csharp, (b) => b.endsWith('.csproj') || b === 'Directory.Build.props');
   above(changed.python, (b) => PY_CONFIGS.includes(b));
-  for (const lang of ['java', 'kotlin', 'scala', 'rust', 'php', 'c', 'cpp', 'swift']) above(changed[lang], (b) => BUILDS[lang].includes(b));
+  for (const lang of BUILD_LANGUAGES) above(changed[lang], (b) => BUILDS[lang].includes(b));
   // PHP's strict_types is declared in each file.
   for (const src of changed.php) if (files.includes(src)) want.add(src);
   if (changed.swift.length) for (const p of files) if (p.endsWith('.xcconfig') || p.endsWith('.xcodeproj/project.pbxproj')) want.add(p);
@@ -163,7 +197,7 @@ export function strictSettingsPaths(diff, tracked, cfg) {
 }
 
 /** JSON with comments and trailing commas (tsconfig's dialect) as a value, or undefined when it still does not parse. */
-function parseJsonc(text) {
+function parseJsonc(text: string): unknown {
   let out = '';
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i];
@@ -188,9 +222,9 @@ function parseJsonc(text) {
 }
 
 /** Resolves a tsconfig's extends to a tracked path, or null when it names a package or a file the repository does not hold. */
-function extendsPath(from, target, has) {
+function extendsPath(from: string, target: unknown, has: (p: string) => boolean): string | null {
   if (typeof target !== 'string' || !target.startsWith('.')) return null;
-  const parts = [];
+  const parts: string[] = [];
   for (const piece of `${dirOf(from)}/${target}`.split('/')) {
     if (piece === '..') parts.pop();
     else if (piece && piece !== '.') parts.push(piece);
@@ -200,20 +234,28 @@ function extendsPath(from, target, has) {
   return has(`${path}.json`) ? `${path}.json` : null;
 }
 
+/** A tsconfig's options and the extends target the check could not read, or null. */
+interface TsRead {
+  options: Record<string, unknown>;
+  unread: string | null;
+}
+
 /**
  * A tsconfig's options after its relative extends chain: `{ options, unread }`, unread naming an extends target the
  * check could not read (a package, a missing file or one that does not parse), whose options it then does not know.
  */
-function tsOptions(path, files, seen = new Set()) {
-  const has = (p) => typeof files[p] === 'string';
+function tsOptions(path: string, files: Record<string, string>, seen = new Set<string>()): TsRead {
+  const has = (p: string): boolean => typeof files[p] === 'string';
   if (seen.has(path) || seen.size > 8) return { options: {}, unread: path };
   seen.add(path);
-  const json = parseJsonc(files[path]);
+  const text = files[path];
+  // Every caller passes a path it found in files, so text is always there.
+  const json = text === undefined ? undefined : parseJsonc(text);
   if (!isPlain(json)) return { options: {}, unread: path };
   const own = isPlain(json.compilerOptions) ? json.compilerOptions : {};
-  const targets = Array.isArray(json.extends) ? json.extends : json.extends === undefined ? [] : [json.extends];
-  let options = {};
-  let unread = null;
+  const targets: unknown[] = Array.isArray(json.extends) ? json.extends : json.extends === undefined ? [] : [json.extends];
+  let options: Record<string, unknown> = {};
+  let unread: string | null = null;
   for (const t of targets) {
     const p = extendsPath(path, t, has);
     if (!p) {
@@ -228,37 +270,44 @@ function tsOptions(path, files, seen = new Set()) {
 }
 
 /** The nearest tsconfig.json at or above a source's directory, or null. */
-const nearest = (src, has, name) => ancestors(dirOf(src)).map((d) => join(d, name)).find(has) ?? null;
+const nearest = (src: string, has: (p: string) => boolean, name: string): string | null => ancestors(dirOf(src)).map((d) => join(d, name)).find(has) ?? null;
 
 /** The value an MSBuild property last takes across texts read outer to inner, or null when none sets it. */
-function msbuildValue(texts, name) {
-  let value = null;
+function msbuildValue(texts: string[], name: string): string | null {
+  let value: string | null = null;
   const tag = new RegExp(`<${name}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*</${name}>`, 'gi');
-  for (const t of texts) for (const m of t.matchAll(tag)) value = m[1].toLowerCase();
+  for (const t of texts) {
+    for (const m of t.matchAll(tag)) {
+      // The group is not optional, so it is always there.
+      const v = m[1];
+      if (v !== undefined) value = v.toLowerCase();
+    }
+  }
   return value;
 }
 
 /** The sections of an INI or TOML text: section name to its `key = value` pairs, keys and values trimmed, quotes dropped. */
-function sections(text) {
-  const out = {};
+function sections(text: string): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
   let current = '';
+  let section: Record<string, string> | null = null;
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\s[#;].*$/, '').trim();
     const head = line.match(/^\[([^\]]+)\]$/);
     if (head) {
-      current = head[1].trim();
-      out[current] ??= {};
+      current = (head[1] ?? '').trim();
+      section = (out[current] ??= {});
       continue;
     }
     const eq = line.indexOf('=');
-    if (eq > 0 && current) out[current][line.slice(0, eq).trim()] = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    if (eq > 0 && current && section) section[line.slice(0, eq).trim()] = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
   }
   return out;
 }
 
 /** 'strict', 'lax' or 'none' for one Python checker config file. */
-function pythonStrictness(path, text) {
-  const truthy = (v) => /^(?:true|1|yes|on)$/i.test(v ?? '');
+function pythonStrictness(path: string, text: string): 'strict' | 'lax' | 'none' {
+  const truthy = (v: string | undefined): boolean => /^(?:true|1|yes|on)$/i.test(v ?? '');
   if (baseOf(path) === 'pyrightconfig.json') {
     const json = parseJsonc(text);
     return isPlain(json) ? (json.typeCheckingMode === 'strict' ? 'strict' : 'lax') : 'none';
@@ -270,7 +319,7 @@ function pythonStrictness(path, text) {
   return mypy || pyright ? 'lax' : 'none';
 }
 
-const finding = (rule, file, detail, blocking) => ({ kind: 'strict', rule, file, line: 1, detail, severity: blocking ? 'block' : 'warn', blocking });
+const finding = (rule: StrictRule, file: string, detail: string, blocking: boolean): StrictFinding => ({ kind: 'strict', rule, file, line: 1, detail, severity: blocking ? 'block' : 'warn', blocking });
 
 /**
  * The strict-compiler gate check. Pure.
@@ -286,24 +335,26 @@ const finding = (rule, file, detail, blocking) => ({ kind: 'strict', rule, file,
  *   Java, Ruby; Go has no settings), then by path; the checker findings come last. JavaScript is judged only under a
  *   tsconfig.json or jsconfig.json with checkJs on; otherwise its paths are in unchecked.javascript.
  */
-export function strictnessFindings(input) {
+export function strictnessFindings(input: unknown): StrictnessResult {
   const fields = isPlain(input) ? input : {};
   const cfg = configOf(fields.cfg);
   const mode = strictCompilerMode(cfg);
   if (mode === 'off') return { mode, findings: [], languages: [], unchecked: {} };
   const blocking = mode === 'block';
-  const files = {};
+  const files: Record<string, string> = {};
   if (isPlain(fields.files)) for (const [p, t] of Object.entries(fields.files)) if (typeof t === 'string') files[p] = t;
-  const has = (p) => Object.hasOwn(files, p);
-  const commands = (Array.isArray(fields.checks) ? fields.checks : []).filter(isPlain).map((c) => [c.cmd, c.command].find((x) => typeof x === 'string') ?? '');
-  const unchecked = {};
+  const has = (p: string): boolean => Object.hasOwn(files, p);
+  // The text of a path found with has; '' is never read, since every caller checks first.
+  const read = (p: string): string => files[p] ?? '';
+  const commands = (Array.isArray(fields.checks) ? fields.checks : []).filter(isPlain).map((c) => (typeof c.cmd === 'string' ? c.cmd : typeof c.command === 'string' ? c.command : ''));
+  const unchecked: Record<string, string[]> = {};
   const changed = changedSources(fields.diff, cfg, unchecked);
-  const findings = [];
-  const add = (rule, file, detail, block = blocking) => {
+  const findings: StrictFinding[] = [];
+  const add = (rule: StrictRule, file: string, detail: string, block = blocking): void => {
     if (!findings.some((f) => f.rule === rule && f.file === file)) findings.push(finding(rule, file, detail, block));
   };
 
-  const tsFindings = (config, options, unread) => {
+  const tsFindings = (config: string, options: Record<string, unknown>, unread: string | null): void => {
     const off = [...TS_OPTIONS.filter((o) => options[o] !== true), ...TS_STRICT_FAMILY.filter((o) => options[o] === false)];
     if (off.length && unread) add('strict-settings-unverified', config, `extends ${unread}, which the gate cannot read; it does not set ${off.join(', ')} itself`, false);
     else if (off.length) add('strict-settings-off', config, `compilerOptions must set ${off.map((o) => `"${o}": true`).join(', ')}`);
@@ -319,16 +370,16 @@ export function strictnessFindings(input) {
   }
 
   // Plain JavaScript is checked only once the project type-checks it: a tsconfig.json or jsconfig.json with checkJs on.
-  const judgedJs = [];
+  const judgedJs: string[] = [];
   for (const src of changed.javascript) {
     const config = ancestors(dirOf(src)).flatMap((d) => [join(d, 'tsconfig.json'), join(d, 'jsconfig.json')]).find(has) ?? null;
-    const read = config ? tsOptions(config, files) : null;
-    if (!read || read.options.checkJs !== true) {
+    const tsRead = config ? tsOptions(config, files) : null;
+    if (!config || !tsRead || tsRead.options.checkJs !== true) {
       (unchecked.javascript ??= []).push(src);
       continue;
     }
     judgedJs.push(src);
-    tsFindings(config, read.options, read.unread);
+    tsFindings(config, tsRead.options, tsRead.unread);
   }
 
   for (const src of changed.csharp) {
@@ -342,7 +393,7 @@ export function strictnessFindings(input) {
     // Directory.Build.props applies outer to inner, then the project file itself.
     const props = ancestors(projectDir).reverse().map((d) => join(d, 'Directory.Build.props')).filter(has);
     for (const project of projects) {
-      const texts = [...props, project].map((p) => files[p]);
+      const texts = [...props, project].map(read);
       const off = CS_PROPERTIES.filter(([name, on]) => msbuildValue(texts, name) !== on);
       if (off.length) add('strict-settings-off', project, `set ${off.map(([n, v]) => `<${n}>${v}</${n}>`).join(', ')} in the project or a Directory.Build.props`);
     }
@@ -350,7 +401,7 @@ export function strictnessFindings(input) {
 
   for (const src of changed.python) {
     const configs = ancestors(dirOf(src)).flatMap((d) => PY_CONFIGS.map((n) => join(d, n))).filter(has);
-    const states = configs.map((p) => pythonStrictness(p, files[p]));
+    const states = configs.map((p) => pythonStrictness(p, read(p)));
     if (states.includes('strict')) continue;
     const lax = configs.find((_, i) => states[i] === 'lax');
     if (lax) add('strict-settings-off', lax, 'turn on strict = true under [mypy] or [tool.mypy], or typeCheckingMode = "strict" for pyright');
@@ -359,45 +410,47 @@ export function strictnessFindings(input) {
 
   for (const src of changed.java) {
     const builds = ancestors(dirOf(src)).flatMap((d) => JAVA_BUILDS.map((n) => join(d, n))).filter(has);
-    if (!builds.length) {
+    const first = builds[0];
+    if (first === undefined) {
       add('strict-settings-missing', src, 'no pom.xml or build.gradle at or above this Java file');
       continue;
     }
     // A parent build may hold the flags for its modules, so any build file at or above counts.
-    const text = builds.map((p) => files[p].replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '')).join('\n');
-    const off = [];
+    const text = builds.map((p) => read(p).replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '')).join('\n');
+    const off: string[] = [];
     if (!/-Xlint(?::all)?(?![:\w-])/.test(text)) off.push('-Xlint:all');
     if (!/-Werror(?![\w-])/.test(text) && !/<failOnWarning>\s*true\s*<\/failOnWarning>/i.test(text)) off.push('-Werror');
-    if (off.length) add('strict-settings-off', builds[0], `add ${off.join(' and ')} to the compiler arguments (compilerArgs of maven-compiler-plugin, or options.compilerArgs in Gradle)`);
+    if (off.length) add('strict-settings-off', first, `add ${off.join(' and ')} to the compiler arguments (compilerArgs of maven-compiler-plugin, or options.compilerArgs in Gradle)`);
   }
 
   for (const src of changed.ruby) {
     const steep = ancestors(dirOf(src)).map((d) => join(d, 'Steepfile')).find(has);
     const sorbet = ancestors(dirOf(src)).map((d) => join(d, 'sorbet/config')).find(has);
     if (steep) {
-      if (!/D::Ruby\.(?:strict|all_error)\b/.test(files[steep])) add('strict-settings-off', steep, 'call configure_code_diagnostics(D::Ruby.strict) in each target');
+      if (!/D::Ruby\.(?:strict|all_error)\b/.test(read(steep))) add('strict-settings-off', steep, 'call configure_code_diagnostics(D::Ruby.strict) in each target');
     } else if (sorbet) {
       if (!has(src)) add('strict-settings-unverified', src, 'the gate could not read this file, so its Sorbet sigil is unknown', false);
       else {
-        const sigil = files[src].match(/^#\s*typed:\s*(\w+)/m)?.[1];
+        const sigil = read(src).match(/^#\s*typed:\s*(\w+)/m)?.[1];
         if (sigil !== 'strict' && sigil !== 'strong') add('strict-settings-off', src, `start the file with # typed: strict (its sigil is ${sigil ? `typed: ${sigil}` : 'missing'})`);
       }
     } else add('strict-settings-missing', src, 'no sorbet/config or Steepfile at or above this Ruby file');
   }
 
   /** The texts of a language's build files at or above a source, nearest first, with XML and line comments removed. */
-  const buildsAbove = (src, names) => ancestors(dirOf(src)).flatMap((d) => names.map((n) => join(d, n))).filter(has);
-  const uncommented = (p) => files[p].replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*(?:\/\/|#).*$/gm, '');
-  const judgeBuilds = (lang, missing, rules, settingsOf = (src) => buildsAbove(src, BUILDS[lang])) => {
+  const buildsAbove = (src: string, names: string[]): string[] => ancestors(dirOf(src)).flatMap((d) => names.map((n) => join(d, n))).filter(has);
+  const uncommented = (p: string): string => read(p).replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*(?:\/\/|#).*$/gm, '');
+  const judgeBuilds = (lang: BuildLanguage, missing: string, rules: BuildRule[], settingsOf = (src: string): string[] => buildsAbove(src, BUILDS[lang])): void => {
     for (const src of changed[lang]) {
       const paths = settingsOf(src);
-      if (!paths.length) {
+      const first = paths[0];
+      if (first === undefined) {
         add('strict-settings-missing', src, missing);
         continue;
       }
       const text = paths.map(uncommented).join('\n');
       const off = rules.filter(([test]) => !test(text)).map(([, need]) => need);
-      if (off.length) add('strict-settings-off', paths[0], off.join('; '));
+      if (off.length) add('strict-settings-off', first, off.join('; '));
     }
   };
   judgeBuilds('kotlin', 'no build.gradle or pom.xml at or above this Kotlin file', [[(x) => /allWarningsAsErrors\b[^\n]*\btrue\b|-Werror(?![\w-])/.test(x), 'set allWarningsAsErrors = true in the Kotlin compilerOptions (or pass -Werror)']]);
@@ -411,7 +464,7 @@ export function strictnessFindings(input) {
   ], (src) => [...buildsAbove(src, BUILDS.swift), ...Object.keys(files).filter((p) => p.endsWith('.xcconfig') || p.endsWith('.xcodeproj/project.pbxproj')).sort()]);
   for (const src of changed.php) {
     if (!has(src)) add('strict-settings-unverified', src, 'the gate could not read this file, so whether it declares strict_types is unknown', false);
-    else if (!/^\s*(?:<\?php\s+)?declare\s*\(\s*strict_types\s*=\s*1\s*\)/m.test(files[src])) add('strict-settings-off', src, 'declare(strict_types=1); after <?php, so scalar types are not silently converted');
+    else if (!/^\s*(?:<\?php\s+)?declare\s*\(\s*strict_types\s*=\s*1\s*\)/m.test(read(src))) add('strict-settings-off', src, 'declare(strict_types=1); after <?php, so scalar types are not silently converted');
   }
   judgeBuilds('php', 'no phpstan.neon or psalm.xml at or above this PHP file', [[(x) => /^\s*level:\s*(?:max|9|10)\b/m.test(x) || /errorLevel\s*=\s*["']1["']/.test(x), 'run PHPStan at level: max (or 9) or Psalm at errorLevel="1"']]);
 
@@ -428,9 +481,10 @@ export function strictnessFindings(input) {
  * Ensures: returns '' unless result.mode is flag or block and result.languages or result.unchecked names a language; every
  *   line is one line. Each unchecked language gets a line saying its files were not checked.
  */
-export function renderStrictness(result) {
+export function renderStrictness(result: unknown): string {
   if (!isPlain(result) || (result.mode !== 'flag' && result.mode !== 'block')) return '';
-  const languages = ORDER.filter((l) => stringList(result.languages).includes(l));
+  const resultLanguages = stringList(result.languages);
+  const languages = ORDER.filter((l) => resultLanguages.includes(l));
   const notes = isPlain(result.unchecked) ? result.unchecked : {};
   const js = stringList(notes.javascript);
   const unchecked = [
@@ -438,7 +492,7 @@ export function renderStrictness(result) {
     ...uncheckedLines({ ...notes, javascript: [] }, 'no strict-compiler rule for this language yet'),
   ];
   if (!languages.length && !unchecked.length) return '';
-  const oneLine = (s) => s.replace(LINE_BREAKERS, ' ');
+  const oneLine = (s: string): string => s.replace(LINE_BREAKERS, ' ');
   const rows = (Array.isArray(result.findings) ? result.findings : []).filter(isPlain)
     .map((f) => oneLine(`- ${f.blocking === true ? 'BLOCKING' : 'warning'} \`${f.rule}\` in ${f.file}: ${f.detail}`));
   const lines = ['## Compiler strictness', ''];

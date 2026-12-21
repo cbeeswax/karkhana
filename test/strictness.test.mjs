@@ -1,4 +1,4 @@
-// Technical safety: strict compiler settings (factory/lib/core/strictness.mjs), and the contract rules that ask for a
+// Technical safety: strict compiler settings (factory/lib/core/strictness.mts), and the contract rules that ask for a
 // Requires line on a function that takes parameters and a test that names a new contracted function.
 import test from 'node:test';
 import assert from 'node:assert/strict';

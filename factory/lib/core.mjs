@@ -37,7 +37,7 @@ export {
   strictCompilerMode,
   strictSettingsPaths,
   strictnessFindings,
-} from './core/strictness.mjs';
+} from './core/strictness.mts';
 export {
   DUPLICATION_LIMITS,
   DUPLICATION_MODES,
