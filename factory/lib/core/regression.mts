@@ -1,9 +1,11 @@
-// The regression check's plan: which test files a bug job's branch touches, and the command that runs them. Apart
-// from the gate so the checks that reuse the plan (acceptance, mutation) do not need the gate.
+// The regression check's plan: which test files a bug job's branch touches, and the command that runs them; and its
+// result test by test. Apart from the gate so the checks that reuse the plan (acceptance, mutation) do not need the gate.
 import { DEFAULT_CONFIG } from './config.mts';
 import { globMatcher, unquoteGitPath } from './paths.mts';
 import { resultsSetting } from './results.mts';
 import { isObject, isPlain } from './values.mts';
+import { LINE_BREAKERS } from './base.mts';
+import type { TestResult } from './results.mts';
 
 /** What the plan decided. */
 export type RegressionRule = 'not-bug' | 'not-configured' | 'config-invalid' | 'no-test' | 'unsafe-path' | 'run';
@@ -72,4 +74,77 @@ export function regressionPlan(input: unknown, cfg: unknown = DEFAULT_CONFIG): R
   } catch {
     return plan('config-invalid');
   }
+}
+
+/** One run's per-test results as regressionByTest reads them (readTestResults' result). */
+export interface RegressionRun {
+  tests?: readonly TestResult[] | null;
+}
+
+/** The regression command's two runs, and the two checkouts' folders. */
+export interface RegressionRuns {
+  branch?: RegressionRun | null;
+  base?: RegressionRun | null;
+  roots?: readonly unknown[];
+}
+
+/** Which tests reproduce the bug, when both runs gave per-test results. */
+export type RegressionByTest = { judged: false } | { judged: true; reproduced: string[]; missing: string[] };
+
+// ---------------------------------------------------------------- the regression check, test by test
+
+// A test's key across two checkouts: its suite path and name, with each checkout's own folder taken out of the path
+// (older node --test names a file's tests after the file's absolute path).
+function testKey(t: TestResult, roots: readonly string[]): string {
+  const strip = (p: unknown): string => {
+    let s = String(p).replaceAll('\\', '/');
+    for (const root of roots) {
+      const r = root.replaceAll('\\', '/').replace(/\/$/, '');
+      if (r && s.toLowerCase().startsWith(`${r.toLowerCase()}/`)) s = s.slice(r.length + 1);
+    }
+    return s;
+  };
+  return [...t.path.map(strip), t.name].join(' > ');
+}
+
+const MAX_NAMED = 10;
+
+/**
+ * Which tests reproduce the bug: those that pass on the branch and fail on the base code.
+ * Requires: input is `{ branch, base, roots }`: branch and base the per-test results of the regression command's two
+ * runs (readTestResults), roots the two checkouts' folders.
+ * Ensures: returns `{ judged: false }` unless both runs gave per-test results; otherwise `{ judged: true, reproduced,
+ * missing }`, `reproduced` the keys (suite path and name) of the tests that passed on the branch and failed on the
+ * base, `missing` those that passed on the branch and are not among the base's results at all, each sorted.
+ */
+export function regressionByTest(input: RegressionRuns | null | undefined): RegressionByTest {
+  const runs: RegressionRuns = isPlain(input) ? input : {};
+  const { branch, base, roots = [] } = runs;
+  const branchTests = branch?.tests;
+  const baseTests = base?.tests;
+  if (!Array.isArray(branchTests) || !Array.isArray(baseTests)) return { judged: false };
+  const folders = (Array.isArray(roots) ? roots : []).filter((r): r is string => typeof r === 'string' && r !== '');
+  const onBase = new Map<string, unknown>();
+  for (const t of baseTests) {
+    const key = testKey(t, folders);
+    if (onBase.get(key) !== 'fail') onBase.set(key, t.status);
+  }
+  const reproduced = new Set<string>();
+  const missing = new Set<string>();
+  for (const t of branchTests.filter((x) => x.status === 'pass')) {
+    const key = testKey(t, folders);
+    if (onBase.get(key) === 'fail') reproduced.add(key);
+    else if (!onBase.has(key)) missing.add(key);
+  }
+  return { judged: true, reproduced: [...reproduced].sort(), missing: [...missing].sort() };
+}
+
+/**
+ * The names of a list of tests for one line of the gate file: each quoted, at most ten, then how many more.
+ * Requires: keys is a list of strings.
+ * Ensures: returns the quoted names joined by commas, with `and N more` when there are over ten.
+ */
+export function namedTests(keys: readonly unknown[]): string {
+  const shown = keys.slice(0, MAX_NAMED).map((k) => `"${String(k).replace(LINE_BREAKERS, ' ')}"`).join(', ');
+  return keys.length > MAX_NAMED ? `${shown} and ${keys.length - MAX_NAMED} more` : shown;
 }

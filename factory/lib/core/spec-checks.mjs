@@ -5,18 +5,11 @@ import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import {
-  NEW_PROBE,
-  probeKey,
-  sectionTable,
-} from './context.mjs';
-import {
-  SETEXT,
-  blankCode,
-  parseGrill,
-} from './grill.mjs';
 import { at, own, readable, stringList, under } from './values.mts';
-import { CRITERION_ITEM, INDENTED, INVISIBLE, LIST_ITEM, RUN_HEADING, TOKEN_RUN, fenced, isHeading, letters, normalise, sectionLines, spanRanges, specCriteria, specSections, tokens } from './markdown.mts';
+import { CRITERION_ITEM, INDENTED, INVISIBLE, LIST_ITEM, RUN_HEADING, SETEXT, TOKEN_RUN, fenced, isHeading, letters, normalise, sectionLines, spanRanges, specCriteria, specSections, tokens } from './markdown.mts';
+import { CITATION_LIMITS, documentCitations } from './citations.mts';
+import { NEW_PROBE, TABLE_SEPARATOR, commentedLines, probeKey, sectionTable, tableCells } from './tables.mts';
+import { parseGrill } from './grill-file.mts';
 
 // ---------------------------------------------------------------- boundary probes (lesson L10)
 
@@ -222,125 +215,6 @@ export function unbackedRunClaims(arg) {
     });
     const backed = (u) => u.fence || RUN_EVIDENCE.some((re) => re.test(u.lines.join('\n')));
     return units.flatMap((u) => (u.claims.length && !backed(u) ? u.claims : []));
-  } catch {
-    return [];
-  }
-}
-
-// ---------------------------------------------------------------- citations a review or build note makes (#244)
-
-/** What job.mjs reads to judge one document's citations: at most `blobs` files, each at most `bytes` long. */
-export const CITATION_LIMITS = Object.freeze({ blobs: 20, bytes: 1048576 });
-
-// A finding's location line (REVIEW_CONTRACT.md), shaped as REPEATS_LINE; [\s\S] because a lone CR stays inside its line.
-export const WHERE_LINE = /^[ \t]*(?:[-*][ \t]+)?(?:\*\*Where:\*\*|\*\*Where\*\*:|Where:)([\s\S]*)$/i;
-// An optional ./, segments joined by /, then an optional :line or :from-to. A segment holds neither / nor :, so no two
-// quantifiers compete for a character.
-const CITATION = /^(\.\/)?([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)(?::(\d{1,9})(?:-(\d{1,9}))?)?$/;
-const CITED_EXTENSION = /^[A-Za-z][A-Za-z0-9]*$/;
-const LEAD_MARKS = '(["\'*';
-const TRAIL_MARKS = ')]},.;:"\'*';
-// A build note's quoted test names straight after a cited file: ("a"), ("a", "b" and "c"), straight or curly quotes.
-const TEST_NAMES = / ?\((["“][^"“”]{1,200}["”](?:(?:, and |, | and )["“][^"“”]{1,200}["”])*)\)/y;
-const TEST_NAME = /["“]([^"“”]{1,200})["”]/g;
-
-/** A candidate's citation, `{ path, from?, to? }`, or null: a repository path with a folder (or ./) and a file extension. */
-export function citationPath(candidate) {
-  const m = CITATION.exec(candidate.replaceAll('\\', '/'));
-  if (!m) return null;
-  const path = m[2];
-  const segments = path.split('/');
-  const last = segments.at(-1);
-  const dot = last.lastIndexOf('.');
-  if ((!m[1] && segments.length < 2) || segments.some((s) => s === '.' || s === '..') || dot < 0 || !CITED_EXTENSION.test(last.slice(dot + 1))) return null;
-  const lower = path.toLowerCase();
-  if (lower.startsWith('factory/jobs/') || lower.startsWith('.factory/')) return null;
-  if (m[3] === undefined) return { path };
-  const from = Number.parseInt(m[3], 10);
-  return { path, from, to: m[4] === undefined ? from : Number.parseInt(m[4], 10) };
-}
-
-/** A bare word without the brackets, quotes and emphasis around it, found by scanning in from each end. */
-function stripMarks(word) {
-  let from = 0;
-  let to = word.length;
-  while (from < to && LEAD_MARKS.includes(word[from])) from++;
-  while (to > from && TRAIL_MARKS.includes(word[to - 1])) to--;
-  return word.slice(from, to);
-}
-
-/** The citations in a piece of text, left to right: whole code spans, and the words between them cut at whitespace. */
-export function textCitations(text) {
-  const found = [];
-  const words = (from, to) => {
-    for (const word of text.slice(from, to).split(/\s+/)) {
-      const c = word && citationPath(stripMarks(word));
-      if (c) found.push(c);
-    }
-  };
-  let from = 0;
-  for (const s of spanRanges(text)) {
-    words(from, s.at);
-    const c = citationPath(s.body.trim());
-    if (c) found.push(c);
-    from = s.end;
-  }
-  words(from, text.length);
-  return found;
-}
-
-/** The lines of a document's first `## <name>` section, each with `n`, its 1-based number in the whole text. */
-const numberedSection = (lines, name) => sectionLines(lines.map((l, i) => ({ ...l, n: i + 1 })), name) || [];
-
-/** A review's citations: the `Where:` lines below a `### ` finding heading in its first `## Findings` section. */
-function reviewCitations(text) {
-  const found = [];
-  let finding = false;
-  for (const { line, inFence, n } of numberedSection(fenced(text), 'Findings')) {
-    if (inFence) continue;
-    if (line.startsWith('### ')) finding = true;
-    const m = finding ? WHERE_LINE.exec(line) : null;
-    if (m) for (const c of textCitations(m[1])) found.push({ line: n, claim: 'path', ...c });
-  }
-  return found;
-}
-
-/** A build note's claims: each `## What changed` list item's lead span, and the quoted test names after an Acceptance criteria citation. */
-function noteCitations(text) {
-  const lines = fenced(text, true);
-  const found = [];
-  for (const { line, inFence, n } of numberedSection(lines, 'What changed')) {
-    const item = inFence ? null : LIST_ITEM.exec(line);
-    const lead = item && spanRanges(line)[0];
-    const c = lead && /^[ \t*]*$/.test(line.slice(item[0].length, lead.at)) && citationPath(lead.body.trim());
-    if (c) found.push({ line: n, claim: 'change', path: c.path });
-  }
-  for (const { line, inFence, n } of numberedSection(lines, 'Acceptance criteria')) {
-    if (inFence) continue;
-    for (const s of spanRanges(line)) {
-      const c = citationPath(s.body.trim());
-      if (!c) continue;
-      TEST_NAMES.lastIndex = s.end;
-      const m = TEST_NAMES.exec(line);
-      if (m) for (const [, test] of m[1].matchAll(TEST_NAME)) found.push({ line: n, claim: 'test', path: c.path, test });
-    }
-  }
-  return found;
-}
-
-/**
- * The citations a document makes, in line order and left to right. `document` 'review' gives `{ line, claim: 'path',
- * path, from?, to? }` for each path on a finding's `Where:` line; 'build-note' gives `{ line, claim: 'change', path }`
- * for each `## What changed` list item that starts with a cited path, and `{ line, claim: 'test', path, test }` for each
- * quoted name after an Acceptance criteria citation. `line` is 1-based. Linear in the text; never throws; [] on odd arguments.
- */
-export function documentCitations(arg) {
-  try {
-    if (!isPlain(arg)) return [];
-    const { document, text } = arg;
-    if (typeof text !== 'string') return [];
-    if (document === 'review') return reviewCitations(text);
-    return document === 'build-note' ? noteCitations(text) : [];
   } catch {
     return [];
   }
@@ -782,28 +656,6 @@ export const EXPECTED = /^(?:pass|hold)(?: \(.*\))?$/i;
 // A text placeholder named as a count (n, n2, count, num, total, or ending in _n, _count, _num, _total) must be typed <name:n>.
 const COUNT_NAME = /^(?:n\d*|count|num|total)$|_(?:n|count|num|total)$/;
 const FORMAT = 'See "Boundary probes" in .claude/agents/factory-spec.md.';
-
-// A three-cell table's separator line, alignment colons allowed.
-export const TABLE_SEPARATOR = /^(?:\|\s*:?-+:?\s*){3}\|?\s*$/;
-
-export const tableCells = (line) => {
-  const cells = line.trim().split(/(?<!\\)\|/).slice(1);
-  if (/(?<!\\)\|\s*$/.test(line) && cells.length) cells.pop();
-  return cells.map((c) => c.trim().replace(/\\\|/g, '|'));
-};
-
-/**
- * Sets `commented` on each line outside a fence that an HTML comment covers: one is open at its start, or
- * `<!--` occurs on it. A comment runs from `<!--` to the next `-->`; markers inside inline code do nothing.
- */
-export function commentedLines(lines) {
-  let open = false;
-  for (const l of lines) {
-    l.commented = open && !l.inFence;
-    if (!l.inFence) for (const m of blankCode(l.line).matchAll(/<!--|-->/g)) if (m[0] === '<!--') open = l.commented = true; else open = false;
-  }
-  return lines;
-}
 
 /** The `| Probe | Input | Expected |` table in a section's lines: its three-cell rows, and what could not be read. A commented line reads as fenced. */
 export function probeTable(all) {

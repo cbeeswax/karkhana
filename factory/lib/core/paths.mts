@@ -118,3 +118,6 @@ export function changedPaths(nameStatus: unknown): string[] {
   const paths = nameStatus.split('\n').flatMap((row) => row.replace(/\r$/, '').split('\t').slice(1)).map(unquoteGitPath);
   return [...new Set(paths.filter(Boolean))];
 }
+
+// A parsed diff path as the file system names it: parseDiff keeps a git-quoted path quoted, with its b/ prefix inside.
+export const plainPath = (p: string): string => (p.startsWith('"') ? unquoteGitPath(p).replace(/^b\//, '') : p);

@@ -4,15 +4,9 @@ import {
   globToRegExp,
   isPlain,
 } from './paths.mts';
-import {
-  TOML_KEY,
-  TOML_TABLE,
-  addedDependencies,
-  lower,
-  pep503,
-} from './gate.mjs';
 import { own, under } from './values.mts';
 import { oneLine } from './markdown.mts';
+import { TOML_KEY, TOML_TABLE, addedDependencies, lower, pep503 } from './manifests.mts';
 
 /** The gems that count as evidence of each tool a Rails project may use, read from Gemfile.lock or else the Gemfile. */
 const RAILS_GEMS = {

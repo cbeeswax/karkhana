@@ -40,6 +40,28 @@ test('the typed core modules import each other in one direction: no cycle', () =
   assert.ok(cycles.some((c) => c.startsWith('config.mts > ') && c.endsWith(' > config.mts')), cycles.join('; '));
 });
 
+test('the whole core, typed and untyped modules alike, has no import cycle (#514, #551)', () => {
+  // So each untyped module can be typed once the modules it imports are.
+  const ALL = readdirSync(dir).filter((n) => /\.m[jt]s$/.test(n)).sort();
+  const graph = new Map(ALL.map((name) => [name, runtimeImports(name)]));
+  const cycles = [];
+  const done = new Set();
+  const visit = (name, path) => {
+    if (path.includes(name)) { cycles.push([...path.slice(path.indexOf(name)), name].join(' > ')); return; }
+    if (done.has(name)) return;
+    for (const dep of graph.get(name) ?? []) visit(dep, [...path, name]);
+    done.add(name);
+  };
+  for (const name of ALL) visit(name, []);
+  assert.deepEqual(cycles, []);
+  assert.ok([...graph.values()].some((deps) => deps.length), 'the check reads the imports');
+  // The check itself finds a cycle when there is one.
+  graph.set('values.mts', ['config.mts']);
+  done.clear();
+  visit('config.mts', []);
+  assert.ok(cycles.some((c) => c.startsWith('config.mts > ') && c.endsWith(' > config.mts')), cycles.join('; '));
+});
+
 test('config.mts depends on leaf modules only, and types-only files hold no code Node would run', () => {
   assert.deepEqual(runtimeImports('config.mts').sort(), ['azure.mts', 'base.mts', 'jira.mts', 'values.mts']);
   assert.deepEqual(runtimeImports('values.mts'), [], 'values.mts imports nothing, so any module may use it');

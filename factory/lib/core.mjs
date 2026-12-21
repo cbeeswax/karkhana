@@ -64,9 +64,7 @@ export {
   evidenceConfigProblems,
   evidenceMode,
   evidenceRecord,
-  namedTests,
   quotedTestStatus,
-  regressionByTest,
   renderCriterionEvidence,
   renderEvidenceSummary,
 } from './core/evidence.mjs';
@@ -118,8 +116,6 @@ export {
   jobOnlyFindings,
   jobRules,
   missingSkills,
-  needsPlanReview,
-  planReviewAhead,
   renderReroute,
   reviewerAgent,
   reviewerYield,
@@ -170,7 +166,6 @@ export {
   SLOW_FACTOR,
   TRAILER_JOB,
   TRAILER_STAGE,
-  addedDependencies,
   benchFailure,
   checkLogNames,
   checkPace,
@@ -183,7 +178,6 @@ export {
   conflictRegions,
   decideAttribution,
   decideGateFailure,
-  decideLoopStall,
   decidePanel,
   decideRegressionTest,
   decideReviewRanges,
@@ -192,7 +186,6 @@ export {
   formatDuration,
   headAndTail,
   isBlocking,
-  isDependencyManifest,
   isFlag,
   lastReviewed,
   mergeMessage,
@@ -202,22 +195,22 @@ export {
   renderCheckOutput,
   renderCheckPace,
   renderFindings,
-  renderLoopStall,
   renderResolvedConflicts,
   renderStall,
   resolveHeadline,
   resolveImportList,
   reusableCheckRun,
-  reviewRange,
-  roundReviewers,
   scanDiff,
   slopFinding,
-  summarizeTestOutput,
   withTrailers,
 } from './core/gate.mjs';
 export { parseDiff } from './core/diff.mts';
 export { blankRoots, scanSecrets } from './core/secrets.mts';
-export { regressionPlan } from './core/regression.mts';
+export {
+  namedTests,
+  regressionByTest,
+  regressionPlan,
+} from './core/regression.mts';
 export {
   ACCEPTANCE_MAX_FILES,
   ACCEPTANCE_MODES,
@@ -353,7 +346,6 @@ export {
   validatePrDescription,
 } from './core/text.mjs';
 export {
-  CITATION_LIMITS,
   LENS_QUESTIONS,
   RUNNER_WORDS,
   RUN_EVIDENCE,
@@ -361,7 +353,6 @@ export {
   citationBlobPaths,
   contradictedCitations,
   decideReworkScope,
-  documentCitations,
   exportedNames,
   ioTraceSteps,
   knownGapsPath,
@@ -462,11 +453,8 @@ export {
   decideSpecScope,
   earlierGapAnswers,
   earlierGrillItems,
-  grillFormatProblems,
-  grillItemId,
   missingLessonRows,
   missingSectionsChecked,
-  parseGrill,
   renderBuilderGaps,
   renderEvidence,
   restatedSettledItems,
@@ -678,3 +666,27 @@ export {
   autoAnswerCount,
 } from './core/history.mts';
 export { specCriteria } from './core/markdown.mts';
+export { summarizeTestOutput } from './core/test-output.mts';
+export {
+  decideLoopStall,
+  renderLoopStall,
+  reviewRange,
+  roundReviewers,
+} from './core/review-loop.mts';
+export {
+  addedDependencies,
+  isDependencyManifest,
+} from './core/manifests.mts';
+export {
+  CITATION_LIMITS,
+  documentCitations,
+} from './core/citations.mts';
+export {
+  grillFormatProblems,
+  grillItemId,
+  parseGrill,
+} from './core/grill-file.mts';
+export {
+  needsPlanReview,
+  planReviewAhead,
+} from './core/plan-review.mts';

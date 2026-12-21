@@ -52,3 +52,14 @@ test('itemEvidence: cited paths once each, the by-hand how when it is long enoug
   assert.deepEqual(itemEvidence([{ text: 'verified by hand: ok' }]), { cites: [], how: null, shortHow: true, notMet: false });
   assert.deepEqual(itemEvidence([]), { cites: [], how: null, shortHow: false, notMet: false });
 });
+
+test('blankCode and SETEXT: code spans blanked in place, and a setext underline (#551)', async () => {
+  const { blankCode, SETEXT } = await import('../factory/lib/core/markdown.mts');
+  assert.equal(blankCode('a `<!--` b'), 'a        b');
+  assert.equal(blankCode('``x ` y`` z'), `${' '.repeat(9)} z`);
+  assert.equal(blankCode('`open only'), '`open only', 'a run that opens no span is kept');
+  assert.equal(blankCode('`a\nb` c'), '`a\nb` c', 'a span does not run past a line terminator');
+  assert.equal(blankCode(''), '');
+  for (const l of ['===', '  ---', '-', '---  ']) assert.ok(SETEXT.test(l), l);
+  for (const l of ['    ---', '=-', 'text', '']) assert.ok(!SETEXT.test(l), l);
+});

@@ -77,7 +77,7 @@ export function fenced(text: unknown, anyIndent = false): FencedLines {
 export const isHeading = (l: FencedLine, name: string): boolean => !l.inFence && new RegExp(`^## ${name}\\s*$`, 'i').test(l.line);
 
 /** The lines of the first `## <name>` heading outside a fence, up to the next `#` or `##` heading outside one. Null when absent. */
-export function sectionLines(lines: readonly FencedLine[], name: string): FencedLine[] | null {
+export function sectionLines<L extends FencedLine>(lines: readonly L[], name: string): L[] | null {
   const start = lines.findIndex((l) => isHeading(l, name));
   if (start < 0) return null;
   const rest = lines.slice(start + 1);
@@ -265,3 +265,44 @@ export function itemEvidence(items: readonly { text: string }[]): ItemEvidence {
   }
   return { cites, how, shortHow, notMet: items.some((i) => /^not met/i.test(afterId(i.text))) };
 }
+
+// Line terminators, as blankCode looks for one inside a code span.
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
+/**
+ * Inline code spans become spaces of the same length, so a quoted label or marker is none and positions stay put.
+ * A span pairs a backtick run with the next run of its length, unless a line terminator comes before the body's last
+ * character; a run that opens no span is kept and the next run is tried. Linear in the line's length: each run's
+ * partner comes from one backward pass, and the line is searched for terminators at most once.
+ */
+export function blankCode(line: string): string {
+  const runs = [...line.matchAll(/`+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length }));
+  const partner: (number | undefined)[] = [];
+  const latest = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i];
+    if (!run) continue;
+    const length = run.end - run.at;
+    partner[i] = latest.get(length);
+    latest.set(length, i);
+  }
+  let out = '';
+  let kept = 0;
+  let terminator = -1;
+  for (let i = 0; i < runs.length;) {
+    const [open, c] = [runs[i], partner[i]];
+    if (!open) break;
+    if (c !== undefined && terminator < open.end) {
+      LINE_TERMINATOR.lastIndex = open.end;
+      terminator = LINE_TERMINATOR.test(line) ? LINE_TERMINATOR.lastIndex - 1 : Infinity;
+    }
+    const close = c === undefined ? undefined : runs[c];
+    if (c === undefined || !close || close.at > terminator + 1) { i++; continue; }
+    out += line.slice(kept, open.at) + ' '.repeat(close.end - open.at);
+    kept = close.end;
+    i = c + 1;
+  }
+  return out + line.slice(kept);
+}
+
+/** A setext heading's underline: a run of `=` or of `-`, indented at most three spaces. */
+export const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;

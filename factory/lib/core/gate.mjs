@@ -11,15 +11,17 @@ import {
   globToRegExp,
   isPlain,
   matchesAny,
+  plainPath,
   unquoteGitPath,
 } from './paths.mts';
-import { namedTests, regressionByTest } from './evidence.mjs';
-import { OPTIONAL_COUNTS, optionalCounts, readTestResults, renderTestResults, resultsSetting } from './results.mts';
-import { at, filled, own, readable } from './values.mts';
-import { letters, normalise, oneLine } from './markdown.mts';
+import { optionalCounts, readTestResults, renderTestResults, resultsSetting } from './results.mts';
+import { at, own, readable } from './values.mts';
+import { letters, oneLine } from './markdown.mts';
 import { parseDiff } from './diff.mts';
 import { PLACEHOLDER, SECRET_RULES, blankRoots, scanSecrets } from './secrets.mts';
-import { SNAPSHOT_PATHS, regressionPlan } from './regression.mts';
+import { SNAPSHOT_PATHS, namedTests, regressionByTest, regressionPlan } from './regression.mts';
+import { fullPassingRun, summarizeTestOutput } from './test-output.mts';
+import { COMMENT_LINE, MANIFESTS, addedDependencies, manifestKind } from './manifests.mts';
 
 // ---------------------------------------------------------------- commit attribution
 
@@ -462,14 +464,6 @@ export function renderResolvedConflicts(files) {
   return `## Base conflicts the gate resolved\n\n${lines.join('\n')}`;
 }
 
-/** The reviewers for one round: the round's recorded panel, or the job's full planned panel when none was recorded. */
-export function roundReviewers(job, round = job.round) {
-  const panel = job.panels?.[round];
-  if (!panel) return job.reviewers;
-  const kept = job.reviewers.filter((r) => (panel.reviewers || []).includes(r.name));
-  return kept.length ? kept : job.reviewers;
-}
-
 // A hunk is inside when its old lines fit in one region. A pure insertion comes after line oldStart, so it is
 // inside only between the marker lines: never directly before the opening marker or after the closing one.
 const hunkInside = ({ oldStart, oldLines }, regions) => regions.some(([start, end]) => (oldLines === 0
@@ -566,14 +560,6 @@ export function decideReviewRanges(input) {
   };
   for (const name of Object.keys(last)) out[name] = decide(last[name]);
   return out;
-}
-
-/** The commit range `from..to` a reviewer reads from a recorded ranges map, or null for the whole diff. */
-export function reviewRange(ranges, name) {
-  if (typeof name !== 'string' || !hasOwnKey(ranges, name)) return null;
-  const r = ranges[name];
-  const sha = (x) => typeof x === 'string' && SHA.test(x);
-  return r !== null && typeof r === 'object' && r.rule === 'delta' && sha(r.from) && sha(r.to) && r.from !== r.to ? `${r.from}..${r.to}` : null;
 }
 
 
@@ -716,7 +702,6 @@ export function compileSlopRules(rules) {
 // A test case opens (JS, Python, Go, Rust); an assertion is made; a line is a comment (`#[` is a Rust attribute).
 const TEST_CASE_OPENER = /^\s*(?:(?:it|test)\(|(?:async\s+)?def\s+test_\w*\s*\(|func\s+Test\w*\s*\(|#\[(?:tokio::)?test\b)/;
 const ASSERTION = /^\s*assert\s|(?<![\w$])assert(?:[._]\w+|[A-Z]\w*)?!?\(|(?<![\w.$])expect\(/;
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#(?!\[))/;
 // An error swallowed: an empty catch on one line or over two adjacent added lines, or a Python except whose body is
 // only pass. A catch method (`.catch(`) and a body holding a comment are left alone on purpose.
 const EMPTY_CATCH = /(?<![\w.$])catch\s*(?:\([^()]*\)\s*)?\{\s*\}/;
@@ -731,133 +716,6 @@ const LEFTOVER_FILE = /\.(?:orig|rej|bak)$/i;
 // config can widen it. .mdx (JSX) and .txt (CMakeLists.txt) stay code. Git-quoted paths are decoded first.
 const PROSE_PATH = /\.(?:md|markdown|rst|adoc)$/i;
 const isProse = (path) => PROSE_PATH.test(unquoteGitPath(path));
-// A parsed diff path as the file system names it: parseDiff keeps a git-quoted path quoted, with its b/ prefix inside.
-const plainPath = (p) => (p.startsWith('"') ? unquoteGitPath(p).replace(/^b\//, '') : p);
-
-// Dependency manifests, one row per kind. `file` matches the basename. `lockfiles` in the order a finding names them;
-// `weakLocks` satisfy the lockfile rule when changed but never fire it; `ownDirOnly` never looks in a parent directory.
-// `step(state, line)` gives [next state, name, counts]; a null state reports nothing. `entries` give a name in group 1
-// (read on removed lines to cancel a bump or a move); `local` lines are collected, never walked. Every regex is anchored
-// at line start, and each joins SCAN_PATTERNS through `patterns`.
-const NPM_SECTION = /^\s*"(dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:\s*\{\s*$/;
-const NPM_ENTRY = /^\s*"([^"\\\s]+)"\s*:\s*"[^"\\]*"\s*(?:,\s*)?$/;
-const NPM_BRACE = /[{}]/;
-export const TOML_TABLE = /^\s*\[/;
-export const TOML_KEY = /^\s*(\w[\w-]*)(?:\.\w+)?\s*=/;
-const CARGO_TABLE = /^\s*\[\s*(?:target\.(?:"[^"]*"|'[^']*'|[\w-]+)\.)?(?:dev-|build-)?dependencies(?:\.([\w-]+))?\s*\]/;
-const GO_REQUIRE = /^\s*require\s+([^\s()]+)\s+v\d\S*/;
-const GO_REQUIRE_BLOCK = /^\s*require\s*\(\s*(?:\/\/.*)?$/;
-const GO_CLOSE = /^\s*\)/;
-const GO_ENTRY = /^\s*([^\s()]+)\s+v\d\S*/;
-const GO_LOCAL_REPLACE = /^\s*(?:replace\s+)?([^\s()]+)\s+(?:v\S*\s+)?=>\s*\.{0,2}[\\/]/;
-const REQUIREMENTS_FILE = /^requirements[^/]*\.txt$/;
-const REQUIREMENT = /^\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\]\s*)?(?:[<>=!~;@#]|$)/;
-const PY_PROJECT = /^\s*\[\s*project\s*\]/;
-const PY_EXTRAS = /^\s*\[\s*project\.optional-dependencies\s*\]/;
-const POETRY_TABLE = /^\s*\[\s*tool\.poetry\.(?:dependencies|dev-dependencies|group\.[\w-]+\.dependencies)\s*\]/;
-const PY_DEPS_ARRAY = /^\s*dependencies\s*=\s*\[\s*(?:#.*)?$/;
-const PY_EXTRA_ARRAY = /^\s*[\w-]+\s*=\s*\[\s*(?:#.*)?$/;
-const PY_ARRAY_ENTRY = /^\s*["']([A-Za-z0-9][\w.-]*)/;
-const PY_ARRAY_CLOSE = /^\s*\]/;
-export const lower = (name) => name.toLowerCase();
-export const pep503 = (name) => name.toLowerCase().replace(/[-_.]+/g, '-');
-const MANIFESTS = Object.freeze([
-  {
-    file: 'package.json', lockfiles: ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'],
-    weakLocks: ['yarn.lock'], compare: lower, entries: [NPM_ENTRY], patterns: { NPM_SECTION, NPM_ENTRY, NPM_BRACE },
-    step(st, t) {
-      const h = t.match(NPM_SECTION);
-      if (h) return [{ peer: h[1] === 'peerDependencies' }];
-      const e = st && t.match(NPM_ENTRY);
-      if (e) return [st, e[1], !st.peer];
-      return [st && NPM_BRACE.test(t) ? null : st];
-    },
-  },
-  {
-    file: 'Cargo.toml', lockfiles: ['Cargo.lock'], compare: lower, entries: [CARGO_TABLE, TOML_KEY], patterns: { TOML_TABLE, CARGO_TABLE, TOML_KEY },
-    step(st, t) {
-      if (!TOML_TABLE.test(t)) return [st, st && t.match(TOML_KEY)?.[1], true];
-      const h = t.match(CARGO_TABLE);
-      return h?.[1] ? [null, h[1], true] : [h ? 'table' : null];
-    },
-  },
-  {
-    file: 'go.mod', lockfiles: ['go.sum'], ownDirOnly: true, compare: lower, entries: [GO_REQUIRE, GO_ENTRY], local: GO_LOCAL_REPLACE,
-    patterns: { GO_REQUIRE, GO_REQUIRE_BLOCK, GO_CLOSE, GO_ENTRY, GO_LOCAL_REPLACE },
-    step(st, t) {
-      const r = t.match(GO_REQUIRE);
-      if (r) return [st, r[1], true];
-      if (GO_REQUIRE_BLOCK.test(t)) return ['block'];
-      if (GO_CLOSE.test(t)) return [null];
-      return [st, st && t.match(GO_ENTRY)?.[1], true];
-    },
-  },
-  {
-    file: REQUIREMENTS_FILE, lockfiles: [], start: 'entries', compare: pep503, entries: [REQUIREMENT], patterns: { REQUIREMENTS_FILE, REQUIREMENT },
-    step: (st, t) => [st, t.match(REQUIREMENT)?.[1], true],
-  },
-  {
-    file: 'pyproject.toml', lockfiles: ['poetry.lock', 'uv.lock', 'pdm.lock'], compare: pep503, entries: [PY_ARRAY_ENTRY, TOML_KEY],
-    patterns: { TOML_TABLE, PY_PROJECT, PY_EXTRAS, POETRY_TABLE, PY_DEPS_ARRAY, PY_EXTRA_ARRAY, PY_ARRAY_ENTRY, PY_ARRAY_CLOSE, TOML_KEY },
-    step(st, t) {
-      if (TOML_TABLE.test(t)) return [PY_PROJECT.test(t) ? 'project' : PY_EXTRAS.test(t) ? 'extras' : POETRY_TABLE.test(t) ? 'poetry' : null];
-      if (st === 'project' ? PY_DEPS_ARRAY.test(t) : st === 'extras' && PY_EXTRA_ARRAY.test(t)) return [{ parent: st }];
-      if (st?.parent) return PY_ARRAY_CLOSE.test(t) ? [st.parent] : [st, t.match(PY_ARRAY_ENTRY)?.[1], true];
-      const k = st === 'poetry' && t.match(TOML_KEY);
-      return [st, k && k[1] !== 'python' ? k[1] : undefined, true];
-    },
-  },
-].map((k) => Object.freeze({ weakLocks: [], ownDirOnly: false, start: null, local: null, ...k })));
-
-const manifestKind = (path) => {
-  const base = plainPath(String(path)).split('/').pop();
-  return MANIFESTS.find((k) => (typeof k.file === 'string' ? k.file === base : k.file.test(base)));
-};
-
-/** Whether a path is a dependency manifest the gate reads, by basename. */
-export const isDependencyManifest = (path) => Boolean(manifestKind(path));
-
-/**
- * The dependencies one parsed diff file adds, [{ name, line, counts }] in line order, each name once. `text`, the file's
- * full new text, lets a section header far above a hunk be seen; when it is missing or disagrees with the diff, each
- * run of adjacent context and added lines is walked from an unknown state instead. A name also on a removed line is a
- * bump or a move, never reported. `counts` is false for a name that cannot need a lockfile change (npm
- * peerDependencies only, a go module replaced by a local path).
- */
-export function addedDependencies(file, text) {
-  const kind = manifestKind(file.path);
-  if (!kind) return [];
-  const added = new Set(file.added.map((l) => l.n));
-  const lines = typeof text === 'string' ? text.split(/\r?\n/) : null;
-  const segments = [];
-  if (lines && file.added.every((a) => lines[a.n - 1] === a.text)) segments.push(lines.map((t, i) => ({ n: i + 1, text: t })));
-  else {
-    let prev = NaN;
-    for (const l of [...file.context, ...file.added].sort((a, b) => a.n - b.n)) {
-      if (l.n !== prev + 1) segments.push([]);
-      segments.at(-1).push(l);
-      prev = l.n;
-    }
-  }
-  const removed = new Set(file.removed.flatMap((l) => kind.entries.map((re) => l.text.match(re)?.[1]).filter(Boolean).map(kind.compare)));
-  const local = new Set();
-  const found = new Map();
-  for (const segment of segments) {
-    let st = kind.start;
-    for (const { n, text: t } of segment) {
-      if (COMMENT_LINE.test(t)) continue;
-      const r = kind.local && t.match(kind.local);
-      if (r) { local.add(kind.compare(r[1])); continue; }
-      const [next, name, counts] = kind.step(st, t);
-      st = next;
-      const key = name && added.has(n) && kind.compare(name);
-      if (!key || removed.has(key)) continue;
-      if (found.has(key)) found.get(key).counts ||= counts;
-      else found.set(key, { name, line: n, counts });
-    }
-  }
-  return [...found.values()].map((d) => ({ ...d, counts: d.counts && !local.has(kind.compare(d.name)) }));
-}
 
 /**
  * Every regex scanDiff runs on diff text or paths, for the hostile-input test (lesson L28). Table rows are included by
@@ -1086,107 +944,8 @@ export function formatDuration(ms) {
 }
 
 // ---------------------------------------------------------------- the gate's record of a check
-// A reviewer may trust this record instead of re-running the suite, so the parser is an allowlist:
-// anything it does not recognise exactly gives null (no counts) or `failing: null` (no names).
-
-const SUMMARY_LINE = /^(# |ℹ )(tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) (\d+(?:\.\d+)?)$/;
-const SPEC_FAILURE = /^✖ (.+) \(\d+(?:\.\d+)?ms\)$/;
-const TAP_FAILURE = /^( *)not ok \d+ - (.*)$/;
-
-// The one summary block holding tests, pass and fail, as a Map; null when there is not exactly one.
-function summaryBlock(lines) {
-  const blocks = [];
-  let current = null;
-  for (const line of lines) {
-    const m = SUMMARY_LINE.exec(line);
-    if (!m || (m[2] !== 'duration_ms' && m[3].includes('.'))) { current = null; continue; }
-    if (!current || current.prefix !== m[1]) blocks.push(current = { prefix: m[1], entries: [] });
-    current.entries.push([m[2], Number(m[3])]);
-  }
-  const complete = blocks.filter((b) => ['tests', 'pass', 'fail'].every((k) => b.entries.some(([key]) => key === k)));
-  if (complete.length !== 1) return null;
-  const counts = new Map(complete[0].entries);
-  return counts.size === complete[0].entries.length ? { prefix: complete[0].prefix, counts } : null;
-}
-
-// A TAP test name: `\#` and `\\` unescaped; an unescaped `#` starts a directive. Returns { name, directive } or null.
-function tapName(raw) {
-  let name = '';
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === '\\' && (raw[i + 1] === '#' || raw[i + 1] === '\\')) name += raw[++i];
-    else if (raw[i] === '#') return { name: name.trimEnd(), directive: raw.slice(i + 1).trim() };
-    else name += raw[i];
-  }
-  return { name, directive: null };
-}
-
-function tapFailures(lines) {
-  const names = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = TAP_FAILURE.exec(lines[i]);
-    if (!m) continue;
-    const { name, directive } = tapName(m[2]);
-    if (directive !== null) {
-      if (/^(TODO|SKIP)\b/i.test(directive)) continue;
-      return null; // a directive this parser does not know: the names cannot be trusted
-    }
-    let excluded = false;
-    for (let j = i + 1; j < lines.length && /^ */.exec(lines[j])[0].length > m[1].length; j++) {
-      if (/^ *failureType: '(subtestsFailed|cancelledByParent)'$/.test(lines[j])) excluded = true;
-    }
-    if (!excluded) names.push(name);
-  }
-  return names;
-}
-
-function specFailures(lines) {
-  const start = lines.indexOf('✖ failing tests:');
-  if (start === -1 || lines.indexOf('✖ failing tests:', start + 1) !== -1) return null;
-  const names = [];
-  for (const line of lines.slice(start + 1)) {
-    const m = SPEC_FAILURE.exec(line);
-    if (m) names.push(m[1]);
-  }
-  return names;
-}
-
-/**
- * The node --test summary in a check's output (spec or TAP reporter):
- * `{ format, tests, pass, fail, cancelled?, skipped?, todo?, failing }`, or null when the output holds no single,
- * complete summary. `failing` lists the failing tests' names only when they can be read exactly, else null.
- */
-export function summarizeTestOutput(text) {
-  try {
-    if (typeof text !== 'string') return null;
-    const lines = normalise(text).replace(/\x1b\[[0-9;]*m/g, '').split('\n');
-    const block = summaryBlock(lines);
-    if (!block) return null;
-    const { counts } = block;
-    const format = block.prefix === '# ' ? 'node-tap' : 'node-spec';
-    const result = { format, tests: counts.get('tests'), pass: counts.get('pass'), fail: counts.get('fail') };
-    for (const k of OPTIONAL_COUNTS) if (counts.has(k)) result[k] = counts.get(k);
-    if (result.cancelled > 0) result.failing = null;
-    else if (result.fail === 0) result.failing = [];
-    else {
-      const names = format === 'node-tap' ? tapFailures(lines) : specFailures(lines);
-      result.failing = names && names.length === result.fail ? names : null;
-    }
-    return result;
-  } catch {
-    return null;
-  }
-}
-
 const MAX_NAMES = 20;
 const MAX_NAME_LENGTH = 200;
-
-// A reviewer may rely on these counts only when at least one test passed and every test that ran is accounted
-// for as passed, skipped or todo (node counts them separately), with nothing failed or cancelled.
-export function fullPassingRun(s) {
-  const counts = [s.tests, s.pass, s.fail, ...OPTIONAL_COUNTS.map((k) => s[k] || 0)];
-  return counts.every(Number.isSafeInteger) && s.fail === 0 && !s.cancelled && s.pass >= 1
-    && s.pass + (s.skipped || 0) + (s.todo || 0) === s.tests;
-}
 
 /**
  * The gate file's scan sections, each present only when it has rows: the main scan, the job's own scan (`job`), then
@@ -1474,66 +1233,5 @@ export function renderStall(parts, file) {
   };
   const more = list.length > 3 ? `; and ${list.length - 3} more` : '';
   return `The gate failed the same way twice in a row, so the build is not converging: ${list.slice(0, 3).map(shape).join('; ')}${more}. See ${file}.`;
-}
-
-/*
- * The stall brake for the spec-check and review loops. A LoopRecord is one failed round, with no prose in it:
- * { round, checked (16-hex spec hash or reviewed commit; null = unknown),
- *   substance? (spec loop only: 16-hex specSubstance of the spec checked; null when it cannot be read; absent on review
- *   records and on records written before #246), failure (16-hex probe hash; '' = none),
- *   repeated (code-made labels: the ids of earlier spec check items marked not closed in the `## Earlier gaps` table,
- *   or the review findings a reviewer marked `Repeats: yes`), failed? (review loop: reviewers) }.
- */
-
-/**
- * Does `current` repeat the last record in `previous`? `repeated`: an earlier spec check item is not closed, or a
- * reviewer marked a finding as not fixed;
- * `unchanged`: the same spec or commit was checked again;
- * `reworded`: a different spec with the same substance (specSubstance) and the same Boundary-probe result (failure), so
- * only its wording changed; `same-failure`: the same exact probe failure.
- * No last record never stalls. Pure; never throws.
- */
-export function decideLoopStall(previous, current) {
-  const last = Array.isArray(previous) ? previous.at(-1) : undefined;
-  if (!isPlain(last) || !isPlain(current)) return { stall: false, rules: [] };
-  const rules = [];
-  if (Array.isArray(current.repeated) && current.repeated.some(filled)) rules.push('repeated');
-  if (filled(current.checked) && current.checked === last.checked) rules.push('unchanged');
-  const reworded = filled(current.substance) && current.substance === last.substance
-    && filled(current.checked) && filled(last.checked) && current.checked !== last.checked
-    && typeof current.failure === 'string' && current.failure === last.failure;
-  if (reworded) rules.push('reworded');
-  if (filled(current.failure) && current.failure === last.failure) rules.push('same-failure');
-  return { stall: rules.length > 0, rules };
-}
-
-/** `a`, `a and b`, `a, b and c`; past five, the first five and `and <k> more`. */
-function labelList(labels) {
-  if (labels.length > 5) return `${labels.slice(0, 5).join(', ')} and ${labels.length - 5} more`;
-  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels.join('');
-}
-
-/**
- * The block reason for a spec (`loop` 'spec') or review stall. It is posted on the public issue, so it holds only round
- * numbers, rule clauses, code-made labels, a short commit and plain file names; never agent text or a path. Never throws.
- */
-export function renderLoopStall(loop, current, last, rules, files) {
-  const review = loop === 'review';
-  const round = (r) => (Number.isSafeInteger(r?.round) ? r.round : '?');
-  const [c, l] = [round(current), round(last)];
-  const labels = (Array.isArray(current?.repeated) ? current.repeated : []).filter(filled).map((s) => s.replace(LINE_BREAKERS, ' '));
-  const commit = typeof current?.checked === 'string' && /^[0-9a-f]{7,64}$/i.test(current.checked) ? current.checked.slice(0, 7) : 'unknown';
-  const clauses = {
-    repeated: labels.length ? `${labelList(labels)} ${labels.length > 1 ? 'are' : 'is'} ${review ? 'marked as not fixed' : 'not closed'}` : '',
-    unchanged: review ? `the reviewers saw the same commit (${commit}) as in round ${l}` : `spec.md did not change since round ${l}`,
-    reworded: review ? '' : `spec.md changed only in wording since round ${l}`,
-    'same-failure': `the Boundary probes fail the same way as in round ${l}`,
-  };
-  const said = (Array.isArray(rules) ? rules : []).filter((r) => Object.hasOwn(clauses, r)).map((r) => clauses[r]).filter(Boolean);
-  const names = (Array.isArray(files) ? files : []).filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+$/.test(f));
-  const lead = review
-    ? `Review round ${c} failed the same way as round ${l}, so the rework is not converging: `
-    : `The spec check in round ${c} found the same problems as round ${l}, so the spec is not converging: `;
-  return `${lead}${said.join('; ')}.${names.length ? ` See ${names.join(', ')}.` : ''}`;
 }
 

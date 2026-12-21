@@ -76,6 +76,15 @@ const CONVERTED = [
   'factory/lib/core/pricing.mts',
   'factory/lib/core/recurrence.mts',
   'factory/lib/core/spend.mts',
+  // #551: the helper groups that held the last import cycle in the core.
+  'factory/lib/core/citations.mts',
+  'factory/lib/core/grill-file.mts',
+  'factory/lib/core/manifests.mts',
+  'factory/lib/core/plan-review.mts',
+  'factory/lib/core/review-loop.mts',
+  'factory/lib/core/spec-scope.mts',
+  'factory/lib/core/tables.mts',
+  'factory/lib/core/test-output.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

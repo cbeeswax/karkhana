@@ -11,10 +11,6 @@ import {
 } from './config.mts';
 import { isPlain } from './paths.mts';
 import { afterReviews } from './review.mjs';
-import {
-  reviewRange,
-  roundReviewers,
-} from './gate.mjs';
 import { blankRoots } from './secrets.mts';
 import {
   CUSTOM_REVIEWER_AGENT,
@@ -31,6 +27,7 @@ import {
   retroReason,
 } from './spend.mts';
 import { own } from './values.mts';
+import { reviewRange, roundReviewers } from './review-loop.mts';
 
 export const fmtTokens = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 

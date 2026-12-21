@@ -8,8 +8,9 @@ import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { languageTestGlobs } from './languages.mts';
 import { globMatcher, isPlain } from './paths.mts';
-import { documentCitations } from './spec-checks.mjs';
 import { CRITERION_ITEM, INDENTED, LIST_ITEM, fenced, itemEvidence, noteItems, sectionLines } from './markdown.mts';
+import { namedTests } from './regression.mts';
+import { documentCitations } from './citations.mts';
 
 const MODES = Object.freeze(['off', 'flag', 'block']);
 
@@ -224,61 +225,6 @@ export function renderCriterionEvidence(result) {
     ? (result.mode === 'block' ? 'These block the gate (evidence: block):' : 'Warnings, not blocking (evidence: flag):')
     : '';
   return ['## Acceptance criteria tests', '', lead, '', table.join('\n'), ...(how ? ['', how, '', result.findings.map((f) => `- ${f.message}`).join('\n')] : [])].join('\n');
-}
-
-// ---------------------------------------------------------------- the regression check, test by test
-
-// A test's key across two checkouts: its suite path and name, with each checkout's own folder taken out of the path
-// (older node --test names a file's tests after the file's absolute path).
-function testKey(t, roots) {
-  const strip = (p) => {
-    let s = String(p).replaceAll('\\', '/');
-    for (const root of roots) {
-      const r = root.replaceAll('\\', '/').replace(/\/$/, '');
-      if (r && s.toLowerCase().startsWith(`${r.toLowerCase()}/`)) s = s.slice(r.length + 1);
-    }
-    return s;
-  };
-  return [...t.path.map(strip), t.name].join(' > ');
-}
-
-const MAX_NAMED = 10;
-
-/**
- * Which tests reproduce the bug: those that pass on the branch and fail on the base code.
- * Requires: input is `{ branch, base, roots }`: branch and base the per-test results of the regression command's two
- * runs (readTestResults), roots the two checkouts' folders.
- * Ensures: returns `{ judged: false }` unless both runs gave per-test results; otherwise `{ judged: true, reproduced,
- * missing }`, `reproduced` the keys (suite path and name) of the tests that passed on the branch and failed on the
- * base, `missing` those that passed on the branch and are not among the base's results at all, each sorted.
- */
-export function regressionByTest(input) {
-  const { branch, base, roots = [] } = isPlain(input) ? input : {};
-  if (!Array.isArray(branch?.tests) || !Array.isArray(base?.tests)) return { judged: false };
-  const folders = (Array.isArray(roots) ? roots : []).filter((r) => typeof r === 'string' && r);
-  const onBase = new Map();
-  for (const t of base.tests) {
-    const key = testKey(t, folders);
-    if (onBase.get(key) !== 'fail') onBase.set(key, t.status);
-  }
-  const reproduced = new Set();
-  const missing = new Set();
-  for (const t of branch.tests.filter((x) => x.status === 'pass')) {
-    const key = testKey(t, folders);
-    if (onBase.get(key) === 'fail') reproduced.add(key);
-    else if (!onBase.has(key)) missing.add(key);
-  }
-  return { judged: true, reproduced: [...reproduced].sort(), missing: [...missing].sort() };
-}
-
-/**
- * The names of a list of tests for one line of the gate file: each quoted, at most ten, then how many more.
- * Requires: keys is a list of strings.
- * Ensures: returns the quoted names joined by commas, with `and N more` when there are over ten.
- */
-export function namedTests(keys) {
-  const shown = keys.slice(0, MAX_NAMED).map((k) => `"${String(k).replace(LINE_BREAKERS, ' ')}"`).join(', ');
-  return keys.length > MAX_NAMED ? `${shown} and ${keys.length - MAX_NAMED} more` : shown;
 }
 
 // ---------------------------------------------------------------- the evidence record of one gate round

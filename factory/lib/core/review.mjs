@@ -5,15 +5,11 @@ import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import {
-  decideLoopStall,
-  renderLoopStall,
-  roundReviewers,
-} from './gate.mjs';
 import { sizeBudgetReason } from './spend.mts';
 import { at, filled, readable, under } from './values.mts';
 import { hashFraction } from './base.mts';
 import { cleanText } from './markdown.mts';
+import { decideLoopStall, renderLoopStall, roundReviewers } from './review-loop.mts';
 
 /**
  * How many of the job's rounds count against each cap. A round opened by a base conflict at merge time counts

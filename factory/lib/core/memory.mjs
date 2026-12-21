@@ -13,14 +13,11 @@ import {
   charterGlobs,
   isPlain,
 } from './paths.mts';
-import {
-  SCOPE_ERROR,
-  SCOPE_RULES,
-  grillItemId,
-} from './grill.mjs';
 import { ascendingUnique, at, countable, filled, isCount, own, timeOf, under } from './values.mts';
 import { fenced, inlineCode } from './markdown.mts';
 import { finishedAtOf } from './history.mts';
+import { grillItemId } from './grill-file.mts';
+import { SCOPE_ERROR, SCOPE_RULES } from './spec-scope.mts';
 
 // ---------------------------------------------------------------- memory
 

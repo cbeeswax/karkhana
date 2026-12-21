@@ -15,7 +15,6 @@ import {
 import {
   decideFastLane,
   decideYieldSkips,
-  needsPlanReview,
   route,
   surfacesFromPaths,
 } from './routing.mjs';
@@ -26,6 +25,7 @@ import {
   pathsIn,
 } from './tickets.mts';
 import { at, own } from './values.mts';
+import { needsPlanReview } from './plan-review.mts';
 
 // ---------------------------------------------------------------- planning a job
 

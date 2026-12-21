@@ -13,16 +13,13 @@ import {
   matchesAny,
   slopValue,
 } from './paths.mts';
-import {
-  decideLoopStall,
-  fullPassingRun,
-  renderLoopStall,
-  summarizeTestOutput,
-} from './gate.mjs';
 import { autoAnswerHeld } from './grill.mjs';
 import { optionalCounts, resultsSetting } from './results.mts';
 import { at, filled, own, readable } from './values.mts';
 import { CRITERION_ITEM, INDENTED, RUN_HEADING, SPEC_HEADING, cleanText, fenced, headingText, spanRanges, specSections, tokens } from './markdown.mts';
+import { fullPassingRun, summarizeTestOutput } from './test-output.mts';
+import { decideLoopStall, renderLoopStall } from './review-loop.mts';
+import { planReviewAhead } from './plan-review.mts';
 
 // The keys a check may have: name and cmd always, baselineMs and results when set.
 const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results']);
@@ -452,24 +449,6 @@ export function renderReroute(added) {
   const back = returned.length ? [`Sent back to design: the plan did not cover ${returned.map((s) => `${s.name} (${paths(s.paths.filter((p) => typeof p === 'string'))})`).join(', ')}.`
     + ' The design, the spec and a human plan review come before the job builds again; the code built so far stays on the branch.'] : [];
   return [...surfaces.map((s) => `Surface added: ${s.name} (${paths(s.paths)}).`), ...lane, ...why, ...bySize, ...back].join('\n');
-}
-
-/**
- * Do the config and the job's rating ask for a human to approve the plan before any code is written? planJob also asks
- * for one when a design trigger fires, unless planReview is 'never'. It also adds one for an escalated recurrence
- * (decideRecurrence), whatever planReview says.
- */
-export function needsPlanReview({ risk, pain }, cfg = DEFAULT_CONFIG) {
-  if (cfg.planReview === 'always') return true;
-  if (cfg.planReview === 'never') return false;
-  return pain === 'high' || risk === 'high';
-}
-
-/**
- * Is a human plan review still ahead of this job: its plan (from intake or a pre-scoped ticket) has one, or the gate's return to design set one (job.planReview), or the config now asks for one, and nobody has approved the plan yet? A later config change can add a plan review but never cancel a planned one.
- */
-export function planReviewAhead(job, cfg = DEFAULT_CONFIG) {
-  return (job.planReview || needsPlanReview(job, cfg)) && !job.planApproved;
 }
 
 const BEFORE_CODE = 'because a human reviews the plan before the job builds';

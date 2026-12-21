@@ -14,19 +14,17 @@ import {
   EXPECTED,
   FILE_RUN,
   SOURCE_EXTENSIONS,
-  TABLE_SEPARATOR,
-  commentedLines,
   ioTraceSteps,
   parseBoundaryProbes,
   probe,
   probeTable,
   ruleAnchors,
   spanBodies,
-  tableCells,
   trimDots,
 } from './spec-checks.mjs';
 import { at, byCodeUnit, own, readTime, readable, stringList } from './values.mts';
 import { INVISIBLE, TOKEN_RUN, citedPath, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
+import { NEW_PROBE, commentedLines, probeKey } from './tables.mts';
 
 // ---------------------------------------------------------------- context pack (#282)
 
@@ -844,11 +842,6 @@ export function jobAtlasNote(result) {
   }
 }
 
-/** A probe Input as compared: NFKC, no invisible or control characters, backticks or emphasis marks, one space, lower case. */
-export const probeKey = (s) => s.normalize('NFKC').replace(INVISIBLE, '').replace(/[`*_~\p{Cc}]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
-// A key that holds a letter or digit and is not a bare <placeholder> or TBD.
-export const NEW_PROBE = /^(?!(?:<[^<>]*>|tbd)\.?$).*[\p{L}\p{N}]/u;
-
 /** Does grill-N.md or build-N.md (`text`, named `file`) add a probe row the spec's table does not have? */
 export function missingProbesBeyond({ spec, text, file, diff = '' } = {}, cfg = DEFAULT_CONFIG) {
   const anchors = ruleAnchors({ spec, diff }, cfg);
@@ -862,38 +855,6 @@ export function missingProbesBeyond({ spec, text, file, diff = '' } = {}, cfg = 
 }
 
 export const LESSON_RESULTS = ['met', 'gap', 'not applicable'];
-
-/**
- * The first three-cell table under the first `## <section>` heading: `{ state, line, rows }`. `rows` groups the rows
- * by the first cell as compared (probeKey), keys in the order of their first row; each row is `{ cells, line, at }`,
- * `at` its place in the table. `header` is the header's cells, lower case, joined by `|`. Only the first run of pipe
- * lines outside a fence or an HTML comment is read, and no row at all unless `state` is 'ok':
- * 'no-section' (no heading outside a fence or comment), 'no-table' (no pipe line in the section), 'header' (the first
- * pipe line, which `line` holds trimmed, is not that header), 'separator' (the next line is not a three-cell separator).
- */
-export function sectionTable(text, section, header) {
-  const lines = commentedLines(fenced(text.normalize('NFKC').replace(INVISIBLE, ''), true)).map((l) => (l.commented ? { ...l, inFence: true } : l));
-  const body = sectionLines(lines, section);
-  const rows = new Map();
-  const result = (state, line = null) => ({ state, line, rows });
-  if (!body) return result('no-section');
-  const isRow = (l) => l && !l.inFence && l.line.startsWith('|');
-  const start = body.findIndex(isRow);
-  if (start < 0) return result('no-table');
-  if (tableCells(body[start].line).join('|').toLowerCase() !== header) return result('header', body[start].line.trim());
-  if (!isRow(body[start + 1]) || !TABLE_SEPARATOR.test(body[start + 1].line)) return result('separator');
-  let at = 0;
-  for (const l of body.slice(start + 2)) {
-    if (!isRow(l)) break;
-    const cells = tableCells(l.line);
-    const key = probeKey(cells[0] ?? '');
-    if (!rows.has(key)) rows.set(key, []);
-    rows.get(key).push({ cells, line: l.line.trim(), at: at++ });
-  }
-  return result('ok');
-}
-
-export const sectionTableRows = (text, section, header) => sectionTable(text, section, header).rows;
 
 // ---------------------------------------------------------------- gardener (#113)
 

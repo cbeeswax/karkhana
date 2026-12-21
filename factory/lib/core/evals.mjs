@@ -7,22 +7,17 @@ import {
 } from './gate.mjs';
 import { scanSecrets } from './secrets.mts';
 import {
-  citationPath,
-  textCitations,
-} from './spec-checks.mjs';
-import {
   personalData,
 } from './context.mjs';
 import {
-  GRILL_TITLE,
   checkReview,
-  grillFormatProblems,
   headingVerdict,
-  parseGrill,
   reviewFindingDetails,
 } from './grill.mjs';
 import { at, byCodeUnit, own, ownField, readable } from './values.mts';
 import { fenced, oneLine } from './markdown.mts';
+import { citationPath, textCitations } from './citations.mts';
+import { GRILL_TITLE, grillFormatProblems, parseGrill } from './grill-file.mts';
 
 // ---------------------------------------------------------------- the agent eval set (#158)
 
