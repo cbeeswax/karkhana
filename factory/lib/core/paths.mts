@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { DEFAULT_CONFIG } from './config.mts';
-import { isPlain } from './values.mts';
+import { isCount, isPlain } from './values.mts';
 
 // Untyped modules still import isPlain from here; typed ones take it from values.mts.
 export { isPlain };
@@ -83,7 +83,6 @@ export function frontPageFiles(paths: unknown, cfg: GlobsConfig | null | undefin
   return rootGlobFiles(paths, frontPageGlobs(cfg));
 }
 
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** Is `v` a value slop setting `key` can take? */
 export function slopValue(key: string, v: unknown): boolean {

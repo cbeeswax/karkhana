@@ -7,27 +7,15 @@ import {
 } from './paths.mts';
 import { planReviewAhead } from './routing.mjs';
 import {
-  readable,
-  under,
-} from './review.mjs';
-import { own } from './spend.mjs';
-import {
   ascendingUnique,
-  countable,
   listedEarlierItems,
 } from './memory.mjs';
 import {
-  INDENTED,
-  LIST_ITEM,
-  fenced,
   itemEvidence,
-  letters,
   noteItems,
-  sectionLines,
   specCriteria,
 } from './text.mjs';
 import {
-  INVISIBLE,
   TABLE_REASONS,
   WHERE_LINE,
   namesSomething,
@@ -36,19 +24,19 @@ import {
   ruleAnchors,
   specSectionDiff,
   textCitations,
-  tokens,
   tokensOf,
   touchedSections,
 } from './spec-checks.mjs';
 import {
   LESSON_RESULTS,
   NEW_PROBE,
-  at,
   missingProbesBeyond,
   probeKey,
   sectionTable,
   sectionTableRows,
 } from './context.mjs';
+import { at, countable, own, readable, timeOf, under } from './values.mts';
+import { INDENTED, INVISIBLE, LIST_ITEM, fenced, letters, sectionLines, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- spec check files: lessons and sections
 
@@ -706,7 +694,6 @@ export function restatedSettledItems(arg) {
 export const SCOPE_RULES = ['no-snapshot', 'unreadable', 'empty-spec', 'unclosed-fence', 'duplicate-heading', 'unchanged', 'over-threshold', 'config', 'design-changed', 'human-feedback', 'error'];
 export const SCOPE_ERROR = 'The factory could not work out what changed.';
 const HUMAN_FEEDBACK_KINDS = ['human-answer', 'human-correction'];
-export const timeOf = (at) => (typeof at === 'string' ? Date.parse(at) : NaN);
 
 /**
  * Whether a human gave feedback since the previous spec check began: 'gave', 'unknown' when the history or the

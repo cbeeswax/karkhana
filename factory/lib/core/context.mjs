@@ -1,38 +1,26 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import { posix } from 'node:path';
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, sha256 } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import {
   globMatcher,
   isPlain,
   matchesAny,
 } from './paths.mts';
-import { readable } from './review.mjs';
 import { readTime } from './host.mjs';
 import {
   scanSecrets,
-  sha256,
 } from './gate.mjs';
 import {
-  byCodeUnit,
-  own,
-} from './spend.mjs';
-import { inlineCode } from './memory.mjs';
-import {
   citedPath,
-  fenced,
-  normalise,
-  sectionLines,
 } from './text.mjs';
 import {
   BODY_GOES_ON,
   DECLARED,
   EXPECTED,
   FILE_RUN,
-  INVISIBLE,
   SOURCE_EXTENSIONS,
   TABLE_SEPARATOR,
-  TOKEN_RUN,
   commentedLines,
   ioTraceSteps,
   parseBoundaryProbes,
@@ -40,11 +28,11 @@ import {
   probeTable,
   ruleAnchors,
   spanBodies,
-  stringList,
   tableCells,
-  tokens,
   trimDots,
 } from './spec-checks.mjs';
+import { at, byCodeUnit, own, readable, stringList } from './values.mts';
+import { INVISIBLE, TOKEN_RUN, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- context pack (#282)
 
@@ -152,7 +140,6 @@ function bodyEnd(lines, index) {
 // A pack line: its text, where a secret on it came from (null: the pack's own line), and the uncut line it was cut from.
 const packLine = (text, origin = null, uncut = null) => ({ text, origin, uncut });
 const copied = (line, origin) => packLine(cutLine(line), origin, line.length > LINE_MAX ? line : null);
-export const at = (path, index) => ({ path, line: index + 1 });
 
 function definitionEntry(c, def, lines, more) {
   const head = at(def.path, def.index);

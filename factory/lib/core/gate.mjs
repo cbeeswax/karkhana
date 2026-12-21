@@ -1,7 +1,6 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { createHash } from 'node:crypto';
 import { PatternError, compilePattern } from '../linear-match.mjs';
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, sha256 } from './base.mts';
 import {
   DEFAULT_CONFIG,
   STAGES,
@@ -20,14 +19,9 @@ import {
 } from './routing.mjs';
 import { namedTests, regressionByTest } from './evidence.mjs';
 import { readTestResults, renderTestResults, resultsSetting } from './results.mjs';
-import { readable } from './review.mjs';
 import { SHA } from './host.mjs';
-import { own } from './spend.mjs';
-import {
-  letters,
-  normalise,
-} from './text.mjs';
-import { at } from './context.mjs';
+import { at, filled, own, readable } from './values.mts';
+import { letters, normalise } from './markdown.mts';
 
 // ---------------------------------------------------------------- commit attribution
 
@@ -1401,7 +1395,6 @@ export function renderCheckOutput({ cmd, out }, log) {
   return `### Output of \`${cmd}\`\n\n\`\`\`\n${headAndTail(out)}\n\`\`\`\n\nFull output, ${count} ${count === 1 ? 'line' : 'lines'}: \`${log}\`. It is in the job folder, which is not committed: read it, but never copy its path into anything that leaves this machine (build note, pr.md, comments, lessons).`;
 }
 
-export const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** `text` with each root (longest first; as given, all-`/` and all-`\`; any case) replaced by `<root>`. */
@@ -1616,7 +1609,6 @@ export function renderStall(parts, file) {
  *   repeated (code-made labels: the ids of earlier spec check items marked not closed in the `## Earlier gaps` table,
  *   or the review findings a reviewer marked `Repeats: yes`), failed? (review loop: reviewers) }.
  */
-export const filled = (v) => typeof v === 'string' && v !== '';
 
 /**
  * Does `current` repeat the last record in `previous`? `repeated`: an earlier spec check item is not closed, or a

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, sha256 } from './base.mts';
 import {
   DEFAULT_CONFIG,
   RISKS,
@@ -14,35 +14,26 @@ import {
   slopValue,
 } from './paths.mts';
 import {
-  readable,
   sampled,
 } from './review.mjs';
 import {
   OPTIONAL_COUNTS,
   decideLoopStall,
-  filled,
   fullPassingRun,
   renderLoopStall,
-  sha256,
   summarizeTestOutput,
 } from './gate.mjs';
-import { own } from './spend.mjs';
-import {
-  CRITERION_ITEM,
-  INDENTED,
-  fenced,
-} from './text.mjs';
 import {
   RUN_HEADING,
   SPEC_HEADING,
   headingText,
   spanRanges,
   specSections,
-  tokens,
 } from './spec-checks.mjs';
-import { at } from './context.mjs';
 import { autoAnswerHeld } from './grill.mjs';
 import { resultsSetting } from './results.mjs';
+import { at, filled, own, readable } from './values.mts';
+import { CRITERION_ITEM, INDENTED, fenced, tokens } from './markdown.mts';
 
 // The keys a check may have: name and cmd always, baselineMs and results when set.
 const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results']);

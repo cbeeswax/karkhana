@@ -8,12 +8,11 @@ import {
 import { cleanText } from './routing.mjs';
 import {
   decideLoopStall,
-  filled,
   renderLoopStall,
   roundReviewers,
 } from './gate.mjs';
-import { at } from './context.mjs';
 import { sizeBudgetReason } from './spend.mjs';
+import { at, filled, readable, under } from './values.mts';
 
 /**
  * How many of the job's rounds count against each cap. A round opened by a base conflict at merge time counts
@@ -29,10 +28,6 @@ export function roundsUsed(job) {
   if (!Number.isInteger(base) || base < 0 || base > round - 1) return unreadable;
   return { review: round - base, base };
 }
-
-export const readable = (used, cap) => Number.isInteger(used) && Number.isInteger(cap);
-/** Is there a round left under this cap? An unreadable count or cap says no, so the job goes to a human. */
-export const under = (used, cap) => readable(used, cap) && used < cap;
 
 /** Once every reviewer in the round has reported: where does the job go? */
 export function afterReviews(job, cfg = DEFAULT_CONFIG) {

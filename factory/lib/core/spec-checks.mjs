@@ -5,30 +5,16 @@ import {
   isPlain,
   matchesAny,
 } from './paths.mts';
-import {
-  readable,
-  under,
-} from './review.mjs';
 import { SHA } from './host.mjs';
 import { lower } from './gate.mjs';
 import {
   changedLines,
-  own,
 } from './spend.mjs';
 import {
-  CRITERION_ITEM,
-  INDENTED,
-  LIST_ITEM,
-  fenced,
-  isHeading,
-  letters,
-  normalise,
-  sectionLines,
   specCriteria,
 } from './text.mjs';
 import {
   NEW_PROBE,
-  at,
   probeKey,
   sectionTable,
 } from './context.mjs';
@@ -37,6 +23,8 @@ import {
   blankCode,
   parseGrill,
 } from './grill.mjs';
+import { at, own, readable, stringList, under } from './values.mts';
+import { CRITERION_ITEM, INDENTED, INVISIBLE, LIST_ITEM, TOKEN_RUN, fenced, isHeading, letters, normalise, sectionLines, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- boundary probes (lesson L10)
 
@@ -690,7 +678,6 @@ export function touchedSections(diff, current) {
   }
 }
 
-export const stringList = (list) => (Array.isArray(list) ? list.filter((a) => typeof a === 'string' && a) : []);
 const anchorList = (cfg) => stringList(cfg?.probes?.anchors);
 const traceAnchorList = (cfg) => stringList(cfg?.probes?.traceAnchors);
 const testAnchorList = (cfg) => stringList(cfg?.probes?.testAnchors);
@@ -709,8 +696,6 @@ function anchorHits(text, anchors, offset = 0) {
 }
 
 const addHits = (found, hits) => hits.sort((x, y) => x[0] - y[0]).forEach(([, a]) => found.add(a));
-
-export const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 function specAnchors(spec, anchors) {
   const found = new Set();
@@ -780,7 +765,6 @@ export function callerSourcePaths(files, cfg = DEFAULT_CONFIG) {
 }
 
 // A maximal run of identifier characters; one that starts with a digit is not a name.
-export const TOKEN_RUN = /[A-Za-z0-9_$]+/g;
 // A Plan file name run: identifier characters, `.` and `-`; anything else, `/` and `\` included, is a boundary.
 export const FILE_RUN = /[\w$.-]+/g;
 // A column-0 declaration head: optional export, default and async, then `function` and a name, or const, let or var, a name and `=`.
@@ -797,9 +781,6 @@ export function trimDots(run) {
   while (end > 0 && run[end - 1] === '.') end--;
   return run.slice(0, end);
 }
-
-/** `[position, token]` for each identifier token of `text`. */
-export const tokens = (text) => [...text.matchAll(TOKEN_RUN)].filter((m) => !/^\d/.test(m[0])).map((m) => [m.index, m[0]]);
 
 /** The first `## Plan` section's names, in first-seen order, and its file names, read as specAnchors reads a spec. */
 function planNames(spec) {

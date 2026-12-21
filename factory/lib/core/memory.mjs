@@ -1,9 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import {
   isTicketId,
-  ticketRef,
 } from './tickets.mjs';
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, sha256, ticketRef } from './base.mts';
 import {
   DEFAULT_CONFIG,
   LESSON_AGENTS,
@@ -14,23 +13,16 @@ import {
   charterGlobs,
   isPlain,
 } from './paths.mts';
-import { under } from './review.mjs';
-import {
-  filled,
-  sha256,
-} from './gate.mjs';
 import {
   finishedAtOf,
-  own,
 } from './spend.mjs';
-import { fenced } from './text.mjs';
-import { at } from './context.mjs';
 import {
   SCOPE_ERROR,
   SCOPE_RULES,
   grillItemId,
-  timeOf,
 } from './grill.mjs';
+import { at, countable, filled, isCount, own, timeOf, under } from './values.mts';
+import { fenced, inlineCode } from './markdown.mts';
 
 // ---------------------------------------------------------------- memory
 
@@ -628,8 +620,6 @@ export function waitingLines(waiting, specCheck, cfg) {
   return ['## Lessons waiting for a check', '', `These mistakes have happened ${promoteAt(cfg)} or more times, and the check that would catch them has not landed yet. ${sentence}`, '', ...waiting.map(line), ''];
 }
 
-// A spec round or an item's position: a safe integer from 1.
-export const countable = (v) => Number.isSafeInteger(v) && v >= 1;
 export const ascendingUnique = (list) => [...new Set(list)].sort((a, b) => a - b);
 
 /**
@@ -669,15 +659,6 @@ export function earlierLines(earlier) {
   }
 }
 
-/** Text as inline code: line breakers made spaces, inside a backtick run longer than any in it, padded when it starts or ends with one. */
-export function inlineCode(text) {
-  const s = text.replace(LINE_BREAKERS, ' ');
-  const fence = '`'.repeat((s.match(/`+/g) || []).reduce((n, run) => Math.max(n, run.length), 0) + 1);
-  const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';
-  return `${fence}${pad}${s}${pad}${fence}`;
-}
-
-export const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
 const CHANGE_STATUSES = ['added', 'removed', 'changed'];
 
 /** decideSpecScope's result when it has the shape that function gives, or null. May throw on a hostile getter. */

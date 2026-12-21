@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG, contractsMode } from './config.mts';
 import { parseDiff } from './gate.mjs';
 import { isPlain, matchesAny } from './paths.mts';
 import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mts';
-import { stringList } from './spec-checks.mjs';
+import { stringList } from './values.mts';
 // The same extensions as gate.mjs's PROSE_PATH: a tag in prose is an example, not a claim.
 const PROSE = /\.(?:md|markdown|rst|adoc)$/i;
 const LABELS = ['Requires', 'Ensures', 'Throws'];

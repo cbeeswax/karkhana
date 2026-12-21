@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { parseDiff } from './gate.mjs';
 import { languageOf as tableLanguage, uncheckedLines } from './languages.mts';
 import { isPlain, matchesAny } from './paths.mts';
-import { stringList } from './spec-checks.mjs';
+import { stringList } from './values.mts';
 
 const MODES = ['off', 'flag', 'block'];
 const TS_FILE = /\.(?:ts|tsx|mts|cts)$/;

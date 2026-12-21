@@ -48,6 +48,8 @@ const CONVERTED = [
   // #523: the config, out of the import cycle, and its type.
   'factory/lib/core/config-types.mts',
   'factory/lib/core/config.mts',
+  // #525: the markdown-reading helpers every area shares.
+  'factory/lib/core/markdown.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

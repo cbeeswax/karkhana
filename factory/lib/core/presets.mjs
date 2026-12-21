@@ -5,7 +5,6 @@ import {
   globToRegExp,
   isPlain,
 } from './paths.mts';
-import { under } from './review.mjs';
 import {
   TOML_KEY,
   TOML_TABLE,
@@ -13,7 +12,7 @@ import {
   lower,
   pep503,
 } from './gate.mjs';
-import { own } from './spend.mjs';
+import { own, under } from './values.mts';
 
 /** The gems that count as evidence of each tool a Rails project may use, read from Gemfile.lock or else the Gemfile. */
 const RAILS_GEMS = {

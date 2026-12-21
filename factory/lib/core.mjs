@@ -2,6 +2,7 @@
 // This file is the only way in: callers import from here, and it re-exports each public name by name.
 export {
   LINE_BREAKERS,
+  ticketRef,
 } from './core/base.mts';
 export {
   ADAPTER_NAMES,
@@ -386,7 +387,6 @@ export {
   missingTestImpact,
   missingTestPlan,
   missingToolProbes,
-  unansweredToolProbes,
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,
@@ -399,6 +399,7 @@ export {
   testImpactFiles,
   toolProbeNames,
   touchedSections,
+  unansweredToolProbes,
   unbackedRunClaims,
 } from './core/spec-checks.mjs';
 export {
@@ -625,7 +626,6 @@ export {
   pullTitle,
   sharedPaths,
   ticketId,
-  ticketRef,
   validateTickets,
 } from './core/tickets.mjs';
 export {

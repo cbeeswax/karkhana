@@ -6,7 +6,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { parseDiff } from './gate.mjs';
 import { globToRegExp, isPlain } from './paths.mts';
 import { languageOf, languageTestGlobs } from './languages.mts';
-import { stringList } from './spec-checks.mjs';
+import { stringList } from './values.mts';
 
 export const DUPLICATION_MODES = ['off', 'flag', 'block'];
 // What the gate reads: at most this many files, each at most this many bytes. A repository past them is read in part,

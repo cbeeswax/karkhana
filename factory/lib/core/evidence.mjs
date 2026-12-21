@@ -10,14 +10,10 @@ import { languageTestGlobs } from './languages.mts';
 import { globMatcher, isPlain } from './paths.mts';
 import { documentCitations } from './spec-checks.mjs';
 import {
-  CRITERION_ITEM,
-  INDENTED,
-  LIST_ITEM,
-  fenced,
   itemEvidence,
   noteItems,
-  sectionLines,
 } from './text.mjs';
+import { CRITERION_ITEM, INDENTED, LIST_ITEM, fenced, sectionLines } from './markdown.mts';
 
 const MODES = Object.freeze(['off', 'flag', 'block']);
 

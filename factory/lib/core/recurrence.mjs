@@ -4,11 +4,9 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
 import { changedPaths } from './routing.mjs';
 import {
-  own,
   trimSpaceTab,
 } from './spend.mjs';
-import { countable } from './memory.mjs';
-import { at } from './context.mjs';
+import { at, countable, own } from './values.mts';
 
 // ---------------------------------------------------------------- recurring bugs (#112)
 

@@ -3,23 +3,18 @@ import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { oneLine } from './presets.mjs';
 import { isPlain } from './paths.mts';
-import { readable } from './review.mjs';
 import {
   attempt,
   scanSecrets,
 } from './gate.mjs';
 import {
-  byCodeUnit,
-  own,
   ownField,
 } from './spend.mjs';
-import { fenced } from './text.mjs';
 import {
   citationPath,
   textCitations,
 } from './spec-checks.mjs';
 import {
-  at,
   personalData,
 } from './context.mjs';
 import {
@@ -30,6 +25,8 @@ import {
   parseGrill,
   reviewFindingDetails,
 } from './grill.mjs';
+import { at, byCodeUnit, own, readable } from './values.mts';
+import { fenced } from './markdown.mts';
 
 // ---------------------------------------------------------------- the agent eval set (#158)
 

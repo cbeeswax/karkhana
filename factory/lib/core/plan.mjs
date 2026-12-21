@@ -1,9 +1,8 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
 import {
   isTicketId,
-  ticketRef,
 } from './tickets.mjs';
-import { LINE_BREAKERS } from './base.mts';
+import { LINE_BREAKERS, ticketRef } from './base.mts';
 import {
   DEFAULT_CONFIG,
   SURFACES,
@@ -20,14 +19,13 @@ import {
   route,
   surfacesFromPaths,
 } from './routing.mjs';
-import { own } from './spend.mjs';
 import { decideRecurrence } from './recurrence.mjs';
 import { acceptanceWanted } from './acceptance.mjs';
-import { at } from './context.mjs';
 import {
   classificationProblems,
   pathsIn,
 } from './tickets.mjs';
+import { at, own } from './values.mts';
 
 // ---------------------------------------------------------------- planning a job
 

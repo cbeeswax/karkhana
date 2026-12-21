@@ -1,5 +1,4 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { ticketRef } from './tickets.mjs';
 import {
   BRIEF_ROLES,
   DEFAULT_CONFIG,
@@ -8,8 +7,6 @@ import {
   contractsMode,
 } from './config.mts';
 import { isPlain } from './paths.mts';
-import { readable } from './review.mjs';
-import { own } from './spend.mjs';
 import {
   RECURRENCE_PATHS_SHOWN,
   recurrencePaths,
@@ -24,11 +21,8 @@ import {
   NOTE_ROLES,
   PROFILE_POINTER,
   charterLines,
-  countable,
   earlierLines,
-  inlineCode,
   isArchived,
-  isCount,
   lessonLines,
   lessonsToPromote,
   promotionOf,
@@ -43,8 +37,9 @@ import {
   codeSpans,
   specLenses,
 } from './spec-checks.mjs';
-import { at } from './context.mjs';
-import { timeOf } from './grill.mjs';
+import { at, countable, isCount, own, readable, timeOf } from './values.mts';
+import { ticketRef } from './base.mts';
+import { CRITERION_ITEM, INDENTED, LIST_ITEM, fenced, inlineCode, isHeading, letters, normalise, sectionLines } from './markdown.mts';
 
 // ---------------------------------------------------------------- what people and agents see of a recurrence (#112)
 
@@ -779,48 +774,7 @@ export function relativeLinks(text) {
 
 // ---------------------------------------------------------------- evidence: build notes and reviews
 
-export const normalise = (text) => String(text ?? '').replace(/^﻿/, '').replace(/\r\n/g, '\n');
-
-/**
- * Each line, with whether it is inside a fenced code block (opening and closing lines included).
- * A fence closes by CommonMark's rule: the same character, at least as long as the opener, nothing after it.
- * `anyIndent` lets a fence open at any indentation, as it may inside a build-note item.
- * The array's `unclosed` property says whether a fence is still open after the last line.
- */
-export function fenced(text, anyIndent = false) {
-  const opener = anyIndent ? /^[ \t]*(`{3,}|~{3,})/ : /^ {0,3}(`{3,}|~{3,})/;
-  let open = null;
-  const lines = normalise(text).split('\n').map((line) => {
-    if (open) {
-      const close = line.match(/^[ \t]*(`{3,}|~{3,}) *$/);
-      if (close && close[1][0] === open[0] && close[1].length >= open.length) open = null;
-      return { line, inFence: true, opens: false };
-    }
-    const m = line.match(opener);
-    if (m) open = m[1];
-    return { line, inFence: Boolean(m), opens: Boolean(m) };
-  });
-  lines.unclosed = Boolean(open);
-  return lines;
-}
-
-/** The lines of the first `## <name>` heading outside a fence, up to the next `#` or `##` heading outside one. Null when absent. */
-export const isHeading = (l, name) => !l.inFence && new RegExp(`^## ${name}\\s*$`, 'i').test(l.line);
-
-export function sectionLines(lines, name) {
-  const start = lines.findIndex((l) => isHeading(l, name));
-  if (start < 0) return null;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => !l.inFence && /^#{1,2} /.test(l.line));
-  return end < 0 ? rest : rest.slice(0, end);
-}
-
-// A column-0 list item that starts with a criterion id, after an optional checkbox and bold marker.
-export const CRITERION_ITEM = /^(?:[-*]|\d+\.) +(?:\[[ xX]\] *)?(?:\*\*)?(AC\d+[a-z]?)(?![A-Za-z0-9])/i;
-export const LIST_ITEM = /^(?:[-*]|\d+\.) /;
-export const INDENTED = /^(?: {2,}|\t)/;
 const afterId = (text) => text.replace(/^[\s:.*-]+/, '');
-export const letters = (text) => (text.match(/[A-Za-z]/g) || []).length;
 
 /** The spec's criteria, in order: id to the first line of its text. */
 export function specCriteria(spec) {

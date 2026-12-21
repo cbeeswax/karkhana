@@ -4,9 +4,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { isPlain } from './paths.mts';
 import {
   newSkipReason,
-  readable,
   roundsUsed,
-  under,
 } from './review.mjs';
 import {
   MECHANICAL_KINDS,
@@ -14,8 +12,8 @@ import {
 } from './gate.mjs';
 import {
   NOTES_LOCK_MAX_MS,
-  at,
 } from './context.mjs';
+import { at, readable, under } from './values.mts';
 
 export const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */

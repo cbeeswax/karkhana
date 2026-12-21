@@ -9,21 +9,14 @@ import {
 } from './paths.mts';
 import { sampled } from './review.mjs';
 import {
-  countable,
-  isCount,
   norm,
   within,
 } from './memory.mjs';
 import {
-  fenced,
-  sectionLines,
-} from './text.mjs';
-import { tokens } from './spec-checks.mjs';
-import { at } from './context.mjs';
-import {
   autoAnswerCount,
-  timeOf,
 } from './grill.mjs';
+import { at, byCodeUnit, countable, isCount, own, timeOf } from './values.mts';
+import { fenced, sectionLines, tokens } from './markdown.mts';
 
 // ---------------------------------------------------------------- sloppy work
 
@@ -291,14 +284,6 @@ const CLI_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/;
 const BRIEF_HASH = /^[0-9a-f]{64}$/;
 const fits = (shape, v) => typeof v === 'string' && shape.test(v);
 export const ownField = (holder, key) => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);
-
-// Keys of usage buckets are free text (a stage, a model id), so an entry is created only when the
-// object has no own key of that name, and defined rather than assigned: `constructor` must not find
-// the prototype's member, and `__proto__` must not set the prototype.
-export function own(obj, key, init) {
-  if (!Object.hasOwn(obj, key)) Object.defineProperty(obj, key, { value: init(), writable: true, enumerable: true, configurable: true });
-  return obj[key];
-}
 
 /**
  * Reads token usage out of a harness transcript (one JSON object per line). Only assistant lines
@@ -868,8 +853,6 @@ export function changedLines(job) {
 export const OVERSPEND = Object.freeze({ factor: 1.5, minGroup: 5, bandEdges: Object.freeze([300, 800]) });
 /** The kinds of cause explainSpend lists for an overspent job, in the order it lists them. */
 export const OVERSPEND_CAUSES = Object.freeze(['stage', 'spec-rounds', 'rework-rounds', 'gate-failures', 'fresh-passes', 'sloppy-work', 'brief-size', 'input']);
-
-export const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // [low, high] when `edges` is an array of exactly two finite numbers in ascending order, else null. Never throws.
 function bandEdgesOf(edges) {

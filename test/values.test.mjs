@@ -6,7 +6,7 @@ import {
   azureText,
   gitlabPullView,
 } from '../factory/lib/core.mjs';
-import { dig, isWhole, lookup, wholeIn } from '../factory/lib/core/values.mts';
+import { at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, own, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
 
 test('wholeIn and isWhole: whole numbers only, and wholeIn keeps both ends', () => {
   for (const v of [1, 720, 5]) assert.equal(wholeIn(v, 1, 720), true, String(v));
@@ -41,4 +41,35 @@ test('a name every object inherits is never read as a table entry: HTML entities
   assert.equal(gitlabPullView({ state: 'opened' }).state, 'OPEN');
   assert.equal(azurePullView({ status: 'active' }, []).state, 'OPEN');
   assert.equal(gitlabPullView({ state: 'opened', detailed_merge_status: 'constructor' }).reviewDecision, '');
+});
+
+test('own: an entry is made once, under any name, and never reaches what every object inherits', () => {
+  const buckets = {};
+  let made = 0;
+  const init = () => { made++; return { n: 0 }; };
+  own(buckets, 'build', init).n += 2;
+  own(buckets, 'build', init).n += 3;
+  assert.deepEqual([buckets.build, made], [{ n: 5 }, 1]);
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const entry = own(buckets, key, init);
+    assert.deepEqual(entry, { n: 0 }, key);
+    assert.equal(Object.hasOwn(buckets, key), true, key);
+    assert.equal(own(buckets, key, init), entry, `${key} is found again`);
+  }
+  assert.equal(Object.getPrototypeOf(buckets), Object.prototype, '__proto__ is a key here, not the prototype');
+  assert.deepEqual(Object.keys(buckets), ['build', 'constructor', 'toString', '__proto__', 'hasOwnProperty'], 'entries are enumerable, in the order made');
+});
+
+test('the small readers: counts, caps, lists, times and places', () => {
+  assert.deepEqual([readable(1, 3), readable(1.5, 3), readable('1', 3), readable(1, null)], [true, false, false, false]);
+  assert.deepEqual([under(2, 3), under(3, 3), under('2', 3), under(2, undefined), under(2, 2.5)], [true, false, false, false, false]);
+  assert.deepEqual([1, 0, -1, 1.5, '1', null, 2 ** 53].map(countable), [true, false, false, false, false, false, false]);
+  assert.deepEqual([0, 1, -1, 0.5, '0', undefined].map(isCount), [true, true, false, false, false, false]);
+  assert.deepEqual(['x', '', 0, null, ['x']].map(filled), [true, false, false, false, false]);
+  assert.deepEqual(stringList(['a', '', 3, null, 'b', ['c']]), ['a', 'b']);
+  for (const v of [null, undefined, 'a', { 0: 'a' }, 7]) assert.deepEqual(stringList(v), [], String(v));
+  assert.equal(timeOf('2026-12-21T00:00:00Z'), Date.UTC(2026, 11, 21));
+  for (const v of ['not a time', 1766275200000, null, undefined, {}]) assert.ok(Number.isNaN(timeOf(v)), String(v));
+  assert.deepEqual(at('a/b.mjs', 0), { path: 'a/b.mjs', line: 1 });
+  assert.deepEqual(['b', 'a', 'B', 'ä', 'a'].sort(byCodeUnit), ['B', 'a', 'a', 'b', 'ä']);
 });

@@ -6,11 +6,9 @@ import {
   TYPES,
 } from './config.mts';
 import { isPlain } from './paths.mts';
-import {
-  fenced,
-  sectionLines,
-} from './text.mjs';
-import { at } from './context.mjs';
+import { at } from './values.mts';
+import { ticketRef } from './base.mts';
+import { fenced, sectionLines } from './markdown.mts';
 
 // ---------------------------------------------------------------- tickets, dependencies and the tracker
 
@@ -38,9 +36,6 @@ export function ticketId(value) {
   }
   return value.startsWith('#') ? null : (TICKET_KEY.test(s) ? s : null);
 }
-
-/** How an id is written in text: `#12` for a number, `PROJ-123` as it is for a key. */
-export const ticketRef = (id) => (typeof id === 'number' ? `#${id}` : String(id));
 
 /**
  * The order of ticket ids in the queue: numbers first, ascending as before; then keys by project, then by number, so
