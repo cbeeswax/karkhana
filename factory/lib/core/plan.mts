@@ -10,7 +10,6 @@ import {
 import {
   frontPageFiles,
   globToRegExp,
-  isPlain,
 } from './paths.mts';
 import {
   decideFastLane,
@@ -24,32 +23,50 @@ import {
   classificationProblems,
   pathsIn,
 } from './tickets.mts';
-import { at, own } from './values.mts';
+import { isOneOf, isPlain } from './values.mts';
 import { needsPlanReview } from './plan-review.mts';
+import type { Config, JobType, Playbook, Risk, Surface } from './config-types.mts';
+import type { Recurrence } from './recurrence.mts';
+import type { Reviewer, YieldSkips } from './routing.mts';
 
 // ---------------------------------------------------------------- planning a job
 
-const DESIGN_TRIGGER_LISTS = ['paths', 'surfaces', 'keywords'];
+const DESIGN_TRIGGER_LISTS = ['paths', 'surfaces', 'keywords'] as const;
+
+/** One of the designTriggers lists. */
+type DesignTriggerList = typeof DESIGN_TRIGGER_LISTS[number];
 
 /** A keyword's or a text's words: its lower-cased maximal runs of Unicode letters and digits; every other character separates. */
-const triggerWords = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const triggerWords = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** Is `x` a usable entry of the designTriggers list `key`? */
-function designTriggerEntry(key, x) {
+function designTriggerEntry(key: DesignTriggerList, x: unknown): x is string {
   if (typeof x !== 'string' || !x) return false;
-  if (key === 'surfaces') return SURFACES.includes(x);
+  if (key === 'surfaces') return isOneOf(SURFACES, x);
   if (key === 'keywords') return triggerWords(x).length > 0;
   return true;
 }
 
 /** The effective designTriggers lists: each as given when every entry is usable ([] turns it off), else its default. */
-function designTriggerLists(raw) {
-  const lists = {};
-  for (const key of DESIGN_TRIGGER_LISTS) {
+function designTriggerLists(raw: unknown): Record<DesignTriggerList, readonly string[]> {
+  const pick = (key: DesignTriggerList): readonly string[] => {
     const list = isPlain(raw) ? raw[key] : undefined;
-    lists[key] = Array.isArray(list) && list.every((x) => designTriggerEntry(key, x)) ? list : DEFAULT_CONFIG.designTriggers[key];
-  }
-  return lists;
+    return Array.isArray(list) && list.every((x) => designTriggerEntry(key, x)) ? list : DEFAULT_CONFIG.designTriggers[key];
+  };
+  return { paths: pick('paths'), surfaces: pick('surfaces'), keywords: pick('keywords') };
+}
+
+/** One design trigger that fired: what kind, the configured entry, and what matched it. */
+export interface DesignTrigger {
+  kind: 'path' | 'surface' | 'keyword';
+  match: string;
+  by: string;
+}
+
+/** Whether any design trigger fired, and which. */
+export interface DesignTriggers {
+  fired: boolean;
+  triggers: DesignTrigger[];
 }
 
 /**
@@ -58,18 +75,20 @@ function designTriggerLists(raw) {
  * phrase whose words appear in a row in its issue `text`. Gives `{ fired, triggers }`, paths then surfaces then keywords,
  * each in config order and each configured string once. Never throws: anything it cannot read fires nothing.
  */
-export function decideDesignTriggers(input, cfg = DEFAULT_CONFIG) {
+export function decideDesignTriggers(input: unknown, cfg: unknown = DEFAULT_CONFIG): DesignTriggers {
   try {
     const plain = isPlain(input);
     const rawSurfaces = plain ? input.surfaces : undefined;
     const rawFiles = plain ? input.files : undefined;
     const rawText = plain ? input.text : undefined;
-    const surfaces = Array.isArray(rawSurfaces) ? rawSurfaces.filter((x) => typeof x === 'string') : [];
-    const files = Array.isArray(rawFiles) ? rawFiles.filter((f) => typeof f === 'string' && f) : [];
+    const givenSurfaces: readonly unknown[] = Array.isArray(rawSurfaces) ? rawSurfaces : [];
+    const givenFiles: readonly unknown[] = Array.isArray(rawFiles) ? rawFiles : [];
+    const surfaces = givenSurfaces.filter((x): x is string => typeof x === 'string');
+    const files = givenFiles.filter((f): f is string => typeof f === 'string' && f !== '');
     const text = typeof rawText === 'string' ? rawText : '';
     const lists = designTriggerLists(isPlain(cfg) ? cfg.designTriggers : undefined);
     const sp = isPlain(cfg) ? cfg.surfacePaths : undefined;
-    const triggers = [];
+    const triggers: DesignTrigger[] = [];
     for (const glob of new Set(lists.paths)) {
       const re = globToRegExp(glob, { ignoreCase: true });
       const by = files.find((f) => re.test(f.replace(/\\/g, '/')));
@@ -91,12 +110,13 @@ export function decideDesignTriggers(input, cfg = DEFAULT_CONFIG) {
 }
 
 /** The design triggers that fired, as one line: `path <match> (<by>)`, `surface <match> (<by>)`, `keyword "<match>"`. '' when none is readable. Never throws. */
-export function designTriggerText(triggers) {
+export function designTriggerText(triggers: unknown): string {
   try {
     if (!Array.isArray(triggers)) return '';
-    const flat = (s) => s.replace(LINE_BREAKERS, ' ');
-    const parts = [];
-    for (const t of triggers) {
+    const listed: readonly unknown[] = triggers;
+    const flat = (s: string): string => s.replace(LINE_BREAKERS, ' ');
+    const parts: string[] = [];
+    for (const t of listed) {
       if (!isPlain(t)) continue;
       const { kind, match, by } = t;
       if (typeof match !== 'string' || !match) continue;
@@ -107,6 +127,34 @@ export function designTriggerText(triggers) {
   } catch {
     return '';
   }
+}
+
+/** What planJob reads: a classification, the job's expected files and issue text, its recurrence, and the reviewers to leave out. */
+export interface PlanInput {
+  type?: unknown;
+  risk?: unknown;
+  pain?: unknown;
+  surfaces?: readonly unknown[];
+  files?: readonly unknown[];
+  text?: unknown;
+  recurrence?: unknown;
+  skip?: readonly string[];
+}
+
+/** A job's whole plan, as planJob decides it. */
+export interface JobPlan {
+  design: boolean;
+  specCheck: boolean;
+  lane: boolean;
+  planReview: boolean;
+  acceptance: boolean;
+  reviewers: Reviewer[];
+  autoMerge: boolean;
+  approach: string;
+  skills: Record<string, string[]>;
+  stages: string[];
+  designTriggers: DesignTrigger[];
+  frontPage: string[];
 }
 
 /**
@@ -123,8 +171,10 @@ export function designTriggerText(triggers) {
  * adds one) and keeps its one reviewer. `skip` names reviewers to leave out of route's list (decideYieldSkips, #485).
  * `acceptance` (acceptanceWanted, #488) adds the acceptance tests stage between the accepted spec and the build.
  */
-export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null, skip = [] }, cfg = DEFAULT_CONFIG) {
-  const pb = cfg.playbooks[type] || cfg.playbooks.feature;
+export function planJob({ type, risk, pain, surfaces = [], files = [], text = '', recurrence = null, skip = [] }: PlanInput, cfg: Config = DEFAULT_CONFIG): JobPlan {
+  // Read as a property lookup, as it always was: a type that names no playbook gets the feature one.
+  const playbooks: Readonly<Record<string, Playbook | undefined>> = cfg.playbooks;
+  const pb = (typeof type === 'string' ? playbooks[type] : undefined) || cfg.playbooks.feature;
   const lane = decideFastLane({ type, risk, pain, surfaces }, cfg).lane;
   const escalated = isPlain(recurrence) && recurrence.escalated === true;
   const { fired, triggers: designTriggers } = decideDesignTriggers({ surfaces, files, text }, cfg);
@@ -138,6 +188,46 @@ export function planJob({ type, risk, pain, surfaces = [], files = [], text = ''
   return { design, specCheck, lane, planReview, acceptance, reviewers, autoMerge: pb.autoMerge !== false, approach: pb.approach, skills: pb.skills || {}, stages, designTriggers, frontPage };
 }
 
+/** A valid classification: what intake or a decompose ticket rates a job as. */
+export interface Classification {
+  type: JobType;
+  risk: Risk;
+  pain: 'low' | 'high';
+  surfaces: Surface[];
+}
+
+/** The plan as job.json stores it: optional parts only when they are non-empty. */
+export interface StoredPlan {
+  design: boolean;
+  specCheck: boolean;
+  autoMerge: boolean;
+  approach: string;
+  skills: Record<string, string[]>;
+  stages: string[];
+  frontPage?: string[];
+  designTriggers?: DesignTrigger[];
+  acceptance?: true;
+}
+
+/** The job fields an accepted classification assigns, in the order intake writes them. */
+export interface AcceptedFields {
+  type: JobType;
+  risk: Risk;
+  pain: 'low' | 'high';
+  surfaces: Surface[];
+  reviewers: Reviewer[];
+  planReview: boolean;
+  plan: StoredPlan;
+  recurrence?: Recurrence;
+  reviewerYield?: YieldSkips;
+}
+
+/** What an accepted classification assigns a job: its fields and the stage it moves to. */
+export interface AcceptedPlan {
+  stage: 'design' | 'spec';
+  fields: AcceptedFields;
+}
+
 /**
  * What an accepted classification assigns a job: the job fields, in the order commands.intake has always written them,
  * and the stage it moves to. Used by intake's accept and by a pre-scoped ticket's child. Assumes a valid classification.
@@ -148,9 +238,9 @@ export function planJob({ type, risk, pain, surfaces = [], files = [], text = ''
  * With a history, reviewers that caught almost nothing on this project are left out (decideYieldSkips, #485), and
  * `reviewerYield: { skipped, audited }` is stored last when either is non-empty.
  */
-export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], text = '', history = null) {
+export function acceptedPlan(classification: Classification, cfg: Config = DEFAULT_CONFIG, files: readonly unknown[] = [], text: unknown = '', history: unknown = null): AcceptedPlan {
   const { type, risk, pain, surfaces } = classification;
-  let recurrence = null;
+  let recurrence: Recurrence | null = null;
   if (isPlain(history)) {
     const self = isPlain(history.self) ? history.self : {};
     const subject = { id: self.id ?? null, issue: self.issue ?? null, sourceKey: self.sourceKey ?? null, type, files };
@@ -174,6 +264,57 @@ export function acceptedPlan(classification, cfg = DEFAULT_CONFIG, files = [], t
 
 const PLAN_FAILED = 'No plan could be made from this classification with the current config.';
 
+/** Why a ticket's child runs intake after all. */
+export type IntakeRule = 'no-classification' | 'invalid-classification' | 'plan-failed' | 'no-parent' | 'ambiguous-parent' | 'already-run' | 'lookup-failed';
+
+/** A child that runs intake: the rule, and the problems when the rule has any. */
+export interface IntakeFallback {
+  skip: false;
+  rule: IntakeRule;
+  problems?: string[];
+}
+
+/** A ticket's child that skips intake: the stage it starts at and the fields acceptedPlan assigns, marked as decompose's. */
+export interface TicketIntakeSkip {
+  skip: true;
+  stage: 'design' | 'spec';
+  fields: AcceptedFields & { classifiedBy: 'decompose' };
+}
+
+/** Whether a split's child skips intake. */
+export type TicketIntake = TicketIntakeSkip | IntakeFallback;
+
+/** A tracker child that skips intake, with the split job that records it, its ticket key and the classification it recorded. */
+export interface TrackerChildSkip extends TicketIntakeSkip {
+  parent: { id: unknown; title: unknown; issue: unknown };
+  key: string;
+  classification: Classification;
+}
+
+/** Whether a tracker issue's job skips intake. */
+export type TrackerChildIntake = TrackerChildSkip | IntakeFallback;
+
+/** decideTicketIntake's decision, with the classification it planned from when the child skips intake. */
+type PlannedIntake = { decision: TicketIntakeSkip; classification: Classification } | { decision: IntakeFallback; classification: null };
+
+/** decideTicketIntake's decision, and the classification it planned from when the child skips intake. */
+function ticketIntake(ticket: unknown, cfg: Config, history: unknown): PlannedIntake {
+  try {
+    if (!isPlain(ticket) || !Object.hasOwn(ticket, 'classification') || ticket.classification === undefined) return { decision: { skip: false, rule: 'no-classification' }, classification: null };
+    const rated = ticket.classification;
+    let problems: string[] = [];
+    const valid = (v: unknown): v is Classification => (problems = classificationProblems(v)).length === 0;
+    if (!valid(rated)) return { decision: { skip: false, rule: 'invalid-classification', problems }, classification: null };
+    const { title, body } = ticket;
+    const text = [title, body].filter((s) => typeof s === 'string').join('\n');
+    const { stage, fields } = acceptedPlan(rated, cfg, typeof body === 'string' ? pathsIn(body) : [], text, history);
+    const stages = fields.plan.stages.filter((s, i) => !(i === 0 && s === 'intake'));
+    return { decision: { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages }, classifiedBy: 'decompose' } }, classification: rated };
+  } catch {
+    return { decision: { skip: false, rule: 'plan-failed', problems: [PLAN_FAILED] }, classification: null };
+  }
+}
+
 /**
  * Does a split's child skip intake? (A local child's ticket is passed in directly; a tracker child's is found by decideTrackerChildIntake.)
  * Only when its ticket carries its own, valid `classification`: the child is
@@ -183,19 +324,8 @@ const PLAN_FAILED = 'No plan could be made from this classification with the cur
  * ticket naming a front-page file gets the spec check. Its text, for the design triggers (decideDesignTriggers), is its `title` and `body`, joined by a line feed.
  * history is passed to acceptedPlan. Never throws.
  */
-export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null) {
-  try {
-    if (!isPlain(ticket) || !Object.hasOwn(ticket, 'classification') || ticket.classification === undefined) return { skip: false, rule: 'no-classification' };
-    const problems = classificationProblems(ticket.classification);
-    if (problems.length) return { skip: false, rule: 'invalid-classification', problems };
-    const { title, body } = ticket;
-    const text = [title, body].filter((s) => typeof s === 'string').join('\n');
-    const { stage, fields } = acceptedPlan(ticket.classification, cfg, typeof body === 'string' ? pathsIn(body) : [], text, history);
-    const stages = fields.plan.stages.filter((s, i) => !(i === 0 && s === 'intake'));
-    return { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages }, classifiedBy: 'decompose' } };
-  } catch {
-    return { skip: false, rule: 'plan-failed', problems: [PLAN_FAILED] };
-  }
+export function decideTicketIntake(ticket: unknown, cfg: Config = DEFAULT_CONFIG, history: unknown = null): TicketIntake {
+  return ticketIntake(ticket, cfg, history).decision;
 }
 
 /**
@@ -207,28 +337,33 @@ export function decideTicketIntake(ticket, cfg = DEFAULT_CONFIG, history = null)
  * surfaces can fire a design trigger. history (whose self.sourceKey is the body's Factory-Source key, sourceKeyOf) is
  * passed to acceptedPlan. Never throws.
  */
-export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, history = null) {
+export function decideTrackerChildIntake(issue: unknown, jobs: unknown, cfg: Config = DEFAULT_CONFIG, history: unknown = null): TrackerChildIntake {
   try {
     if (!isTicketId(issue) || !Array.isArray(jobs)) return { skip: false, rule: 'no-parent' };
-    const plain = jobs.filter(isPlain);
-    const claims = [];
+    const listed: readonly unknown[] = jobs;
+    const plain = listed.filter(isPlain);
+    const claims: { job: Record<string, unknown>; key: string }[] = [];
     for (const job of plain) {
-      if (job.stage !== 'split' || job.issue === issue || !Object.hasOwn(job, 'children') || !isPlain(job.children)) continue;
-      for (const key of Object.keys(job.children)) if (job.children[key] === issue) claims.push({ job, key });
+      const children = job.children;
+      if (job.stage !== 'split' || job.issue === issue || !Object.hasOwn(job, 'children') || !isPlain(children)) continue;
+      for (const key of Object.keys(children)) if (children[key] === issue) claims.push({ job, key });
     }
-    if (!claims.length) return { skip: false, rule: 'no-parent' };
+    const [claim] = claims;
+    if (!claim) return { skip: false, rule: 'no-parent' };
     if (claims.length > 1) {
       const named = claims.map(({ job, key }) => `job ${job.id} ticket "${key}"`).join(', ');
       return { skip: false, rule: 'ambiguous-parent', problems: [`Issue ${ticketRef(issue)} is recorded as a child by more than one split: ${named}.`] };
     }
     const ran = plain.find((job) => job.issue === issue);
     if (ran) return { skip: false, rule: 'already-run', problems: [`Issue ${ticketRef(issue)} already ran as job ${ran.id} (stage ${ran.stage}), so it goes through intake again.`] };
-    const [{ job, key }] = claims;
-    const rated = Object.hasOwn(job, 'childClassifications') && isPlain(job.childClassifications) && Object.hasOwn(job.childClassifications, key) ? job.childClassifications[key] : undefined;
+    const { job, key } = claim;
+    const recorded = job.childClassifications;
+    const rated = Object.hasOwn(job, 'childClassifications') && isPlain(recorded) && Object.hasOwn(recorded, key) ? recorded[key] : undefined;
     if (rated === undefined) return { skip: false, rule: 'no-classification', problems: [`Job ${job.id} recorded no classification for ticket "${key}".`] };
-    const decided = decideTicketIntake({ classification: rated }, cfg, history);
-    if (!decided.skip) return decided;
-    return { skip: true, stage: decided.stage, fields: decided.fields, parent: { id: job.id, title: job.title, issue: job.issue }, key, classification: rated };
+    const planned = ticketIntake({ classification: rated }, cfg, history);
+    if (planned.classification === null) return planned.decision;
+    const { decision: decided, classification } = planned;
+    return { skip: true, stage: decided.stage, fields: decided.fields, parent: { id: job.id, title: job.title, issue: job.issue }, key, classification };
   } catch {
     return { skip: false, rule: 'lookup-failed', problems: ['The split jobs could not be read, so the issue goes through intake.'] };
   }
@@ -239,14 +374,15 @@ export function decideTrackerChildIntake(issue, jobs, cfg = DEFAULT_CONFIG, hist
  * facts: { title, key, parentId, parentTitle, classification, parentIssue, issue }; with issue, the text names a tracker child and warns that its issue may have been edited.
  * Each value is written as one line of text.
  */
-export function renderPrescopedIntake(facts) {
+export function renderPrescopedIntake(facts: unknown): string {
   const f = isPlain(facts) ? facts : {};
   const c = isPlain(f.classification) ? f.classification : {};
-  const text = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
-  const surfaces = Array.isArray(c.surfaces) ? c.surfaces.map(text).join(', ') : text(c.surfaces);
+  const text = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const listed = c.surfaces;
+  const surfaces = Array.isArray(listed) ? listed.map(text).join(', ') : text(listed);
   const [key, parentId, issue, parentIssue] = [text(f.key), text(f.parentId), text(f.issue), text(f.parentIssue)];
   // An id is written as ticketRef writes it (#12, PROJ-123); any other value as # and its text, as before.
-  const ref = (v, shown) => (isTicketId(v) ? ticketRef(v) : `#${shown}`);
+  const ref = (v: unknown, shown: string): string => (isTicketId(v) ? ticketRef(v) : `#${shown}`);
   const provenance = "Its type, risk, pain and surfaces came from that job's decompose ticket, recorded in the parent's job.json. No intake agent checked this request against the code: treat issue.md as the request, not as verified findings, and check its claims yourself.";
   const filedFrom = parentIssue ? `, filed from issue ${ref(f.parentIssue, parentIssue)}` : '';
   const summary = issue
@@ -273,4 +409,3 @@ export function renderPrescopedIntake(facts) {
     '',
   ].join('\n');
 }
-

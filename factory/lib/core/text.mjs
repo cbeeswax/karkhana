@@ -13,7 +13,7 @@ import {
   recurrenceTitle,
   recurrenceUrl,
 } from './recurrence.mts';
-import { designTriggerText } from './plan.mjs';
+import { designTriggerText } from './plan.mts';
 import {
   AGENT_LABEL,
   ATLAS_POINTER,

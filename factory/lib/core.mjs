@@ -303,7 +303,7 @@ export {
   designTriggerText,
   planJob,
   renderPrescopedIntake,
-} from './core/plan.mjs';
+} from './core/plan.mts';
 export {
   CHECK_KINDS,
   LESSON_SET_REASONS,
