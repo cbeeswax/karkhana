@@ -330,7 +330,7 @@ export {
   suggestCheckKind,
   unarchiveLesson,
   waitingLessonsFor,
-} from './core/memory.mjs';
+} from './core/memory.mts';
 export {
   PR_SECTIONS,
   archivedDay,

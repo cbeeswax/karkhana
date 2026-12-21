@@ -13745,7 +13745,7 @@ test('retroReason: names the mistakes and the sloppy work by kind, stage and cou
     assert.deepEqual(retroBatch(), batchOf([], 0, 10, 15, false));
     assert.deepEqual(retroBatch(names(3).map(P), { get memory() { throw new Error('x'); } }, true), batchOf(names(3), 3, 10, 15, true));
     assert.deepEqual(retroBatch({ get length() { throw new Error('x'); } }, cfgOf(1), true), batchOf([], 0, 1, 15, false));
-    assert.match(retroBatch.toString(), /^function retroBatch\(jobs, cfg = DEFAULT_CONFIG, force = false\) \{/);
+    assert.match(retroBatch.toString(), /^function retroBatch\(jobs\s*, cfg\s*= DEFAULT_CONFIG, force\s*= false\)\s*\{/);
   });
 
   test('retroBatch: a sampled clean job counts toward the batch (#268 AC3)', () => {
@@ -13794,7 +13794,7 @@ test('retroReason: names the mistakes and the sloppy work by kind, stage and cou
     }
     assert.deepEqual(lessonsToRefresh([L1], [null, 7, 'a']).map((l) => l.id), ['L1']);
     assert.deepEqual(lessonsToRefresh([L1, { ...L6, jobs: 'a' }], ['a']).map((l) => l.id), ['L1']);
-    assert.match(lessonsToRefresh.toString(), /^function lessonsToRefresh\(lessons, jobIds, cfg = DEFAULT_CONFIG\) \{/);
+    assert.match(lessonsToRefresh.toString(), /^function lessonsToRefresh\(lessons\s*, jobIds\s*, cfg\s*= DEFAULT_CONFIG\)\s*\{/);
   });
 
   test('retroBatch: is a rule anchor, right after promotionOf (#268 AC6)', () => {
