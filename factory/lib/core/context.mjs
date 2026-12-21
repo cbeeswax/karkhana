@@ -21,7 +21,7 @@ import {
   ruleAnchors,
   spanBodies,
   trimDots,
-} from './spec-checks.mjs';
+} from './spec-checks.mts';
 import { at, byCodeUnit, own, readTime, readable, stringList } from './values.mts';
 import { INVISIBLE, TOKEN_RUN, citedPath, fenced, inlineCode, normalise, sectionLines, tokens } from './markdown.mts';
 import { NEW_PROBE, commentedLines, probeKey } from './tables.mts';

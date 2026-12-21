@@ -1,5 +1,5 @@
 // The spec size budget (#471): every later stage reads spec.md whole, so its size is paid again by the spec check, the
-// builder and each reviewer. Over budget is recorded; over the ceiling is refused (factory/lib/core/spec-checks.mjs).
+// builder and each reviewer. Over budget is recorded; over the ceiling is refused (factory/lib/core/spec-checks.mts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

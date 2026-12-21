@@ -17,7 +17,7 @@ import {
   specSectionDiff,
   tokensOf,
   touchedSections,
-} from './spec-checks.mjs';
+} from './spec-checks.mts';
 import {
   LESSON_RESULTS,
   missingProbesBeyond,
