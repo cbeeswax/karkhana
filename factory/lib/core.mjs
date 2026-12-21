@@ -87,7 +87,7 @@ export {
   presetNextStep,
   stackPreset,
   stackReads,
-} from './core/presets.mjs';
+} from './core/presets.mts';
 export {
   changedPaths,
   charterFiles,
