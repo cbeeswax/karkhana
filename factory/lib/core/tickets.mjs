@@ -4,7 +4,7 @@ import {
   SURFACES,
   TERMINAL,
   TYPES,
-} from './config.mjs';
+} from './config.mts';
 import { isPlain } from './paths.mts';
 import {
   fenced,

@@ -3,9 +3,8 @@
 // of a work item's HTML, the workflow state it moves a work item to, and a pull request with its policy evaluations
 // turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host.
 import { LINE_BREAKERS } from './base.mts';
-import { isPlain } from './paths.mts';
 import type { PullView, RollupCheck } from './types.mts';
-import { dig, lookup } from './values.mts';
+import { dig, isPlain, lookup } from './values.mts';
 
 /** The WIQL the Azure DevOps tracker sends. */
 export interface AzureQueries {

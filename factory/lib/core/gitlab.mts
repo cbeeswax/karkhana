@@ -3,9 +3,8 @@
 // into the view decideHostMerge reads (GitHub's field names), a project member's access level turned into the
 // role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge
 // rules, the comment trust rule and the learning filter stay the same on either host.
-import { isPlain } from './paths.mts';
 import type { PullView, RollupCheck } from './types.mts';
-import { isWhole, lookup } from './values.mts';
+import { isPlain, isWhole, lookup } from './values.mts';
 
 /** Who wrote a note, in GitHub's words. */
 export interface NoteAuthor {

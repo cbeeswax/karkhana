@@ -9,7 +9,7 @@ import {
   LESSON_AGENTS,
   SURFACES,
   TYPES,
-} from './config.mjs';
+} from './config.mts';
 import {
   charterGlobs,
   isPlain,

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { DEFAULT_CONFIG } from './config.mjs';
+import { DEFAULT_CONFIG } from './config.mts';
 import {
   charterFiles,
   isPlain,

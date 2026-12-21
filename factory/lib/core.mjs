@@ -23,7 +23,7 @@ export {
   reviewerFamilyProblems,
   runnerChoice,
   stageRun,
-} from './core/config.mjs';
+} from './core/config.mts';
 export {
   contractFindings,
   contractSourcePaths,

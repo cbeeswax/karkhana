@@ -7,7 +7,7 @@ import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   SURFACES,
-} from './config.mjs';
+} from './config.mts';
 import {
   frontPageFiles,
   globToRegExp,

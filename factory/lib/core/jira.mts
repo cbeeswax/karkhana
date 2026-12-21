@@ -2,8 +2,7 @@
 // The pure side of the Jira tracker adapter (factory/lib/jira.mjs): its config check, the JQL it sends, and the
 // reading of Atlassian Document Format (ADF), the rich-text JSON Jira Cloud's REST v3 returns for a description.
 import { LINE_BREAKERS } from './base.mts';
-import { isPlain } from './paths.mts';
-import { isWhole } from './values.mts';
+import { isPlain, isWhole } from './values.mts';
 
 /** A node of an Atlassian Document Format document as Jira sent it: read field by field, nothing assumed. */
 type AdfIn = Record<string, unknown>;

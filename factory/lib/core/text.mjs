@@ -6,7 +6,7 @@ import {
   LESSON_AGENTS,
   SURFACES,
   contractsMode,
-} from './config.mjs';
+} from './config.mts';
 import { isPlain } from './paths.mts';
 import { readable } from './review.mjs';
 import { own } from './spend.mjs';

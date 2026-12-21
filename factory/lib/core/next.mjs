@@ -8,7 +8,7 @@ import {
   RISKS,
   SURFACES,
   TYPES,
-} from './config.mjs';
+} from './config.mts';
 import { isPlain } from './paths.mts';
 import { afterReviews } from './review.mjs';
 import {

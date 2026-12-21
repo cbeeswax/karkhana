@@ -4,7 +4,7 @@
 // export lines at column 0, C# public declarations and Python top-level definitions, each by line shape with no parser,
 // so a shape it does not know is never a declaration: misreading only drops a check. Other languages are reported as not checked.
 import { LINE_BREAKERS } from './base.mts';
-import { DEFAULT_CONFIG, contractsMode } from './config.mjs';
+import { DEFAULT_CONFIG, contractsMode } from './config.mts';
 import { parseDiff } from './gate.mjs';
 import { isPlain, matchesAny } from './paths.mts';
 import { languageOf, languageTestGlobs, uncheckedLines } from './languages.mts';

@@ -6,7 +6,7 @@ import {
   SURFACES,
   TYPES,
   mergeConfig,
-} from './config.mjs';
+} from './config.mts';
 import {
   charterGlobs,
   isPlain,

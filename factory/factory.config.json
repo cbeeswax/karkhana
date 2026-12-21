@@ -52,14 +52,14 @@
       {
         "name": "error-text-shown",
         "pattern": "(?:comment|FileSync|\\.push)\\(.*\\be(?:rr)?\\.(?:message|stderr)",
-        "paths": ["factory/**/*.mjs", "evals/**/*.mjs", "bench/**/*.mjs"],
+        "paths": ["factory/**/*.mjs", "factory/**/*.mts", "evals/**/*.mjs", "bench/**/*.mjs"],
         "message": "Error text from git or a child process, posted or stored here, can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).",
         "severity": "flag"
       },
       {
         "name": "map-lookup-by-variable",
         "pattern": "\\b[A-Z][A-Z0-9_]{2,}\\[[a-z][A-Za-z0-9_]*\\]",
-        "paths": ["factory/**/*.mjs", "factory/dashboard/**"],
+        "paths": ["factory/**/*.mjs", "factory/**/*.mts", "factory/dashboard/**"],
         "message": "A constant map indexed by a variable key. If the key comes from job.json, a CLI flag or a label, check Object.hasOwn(MAP, key) first so constructor, toString or __proto__ do not hit an inherited member (lesson L7).",
         "severity": "flag"
       },

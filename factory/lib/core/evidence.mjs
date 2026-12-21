@@ -5,7 +5,7 @@
 // builder instructions ask: `test/split.test.mjs` ("splits evenly (#12 AC1)"). The per-test results come from
 // readTestResults (results.mjs).
 import { LINE_BREAKERS } from './base.mts';
-import { DEFAULT_CONFIG } from './config.mjs';
+import { DEFAULT_CONFIG } from './config.mts';
 import { languageTestGlobs } from './languages.mts';
 import { globMatcher, isPlain } from './paths.mts';
 import { documentCitations } from './spec-checks.mjs';

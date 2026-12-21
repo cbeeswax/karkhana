@@ -1,0 +1,57 @@
+// The shape of the module graph (#514, #523): rules the typed core keeps, checked on the files themselves.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { isOneOf } from '../factory/lib/core/values.mts';
+
+const dir = fileURLToPath(new URL('../factory/lib/core/', import.meta.url));
+const TYPED = readdirSync(dir).filter((n) => n.endsWith('.mts')).sort();
+// Imports Node loads: `import type` lines are erased before the file runs, so they tie no module to another.
+const IMPORT = /^(?:import\s+(?!type\b)[^'"\n]*?from\s+|export\s+(?!type\b)[^'"\n]*?from\s+|\}\s*from\s+)'\.\/([\w-]+\.m[jt]s)'/gm;
+const runtimeImports = (name) => [...new Set([...readFileSync(dir + name, 'utf8').matchAll(IMPORT)].map((m) => m[1]))];
+// A multi-line `import type { ... } from` ends in a `} from` line the pattern cannot tell from a value import, so the
+// typed core writes type imports on one line; this holds it to that.
+const multiLineTypeImport = (name) => /^import\s+type\s*\{[^}\n]*\n/m.test(readFileSync(dir + name, 'utf8'));
+
+test('a typed core module imports only typed modules', () => {
+  // An untyped import brings its values in unchecked, and is how a typed module joins the cycle the untyped ones form.
+  const untyped = TYPED.flatMap((name) => runtimeImports(name).filter((dep) => dep.endsWith('.mjs')).map((dep) => `${name} imports ${dep}`));
+  assert.deepEqual(untyped, []);
+  assert.deepEqual(TYPED.filter(multiLineTypeImport), [], 'type imports are written on one line');
+});
+
+test('the typed core modules import each other in one direction: no cycle', () => {
+  const graph = new Map(TYPED.map((name) => [name, runtimeImports(name)]));
+  const cycles = [];
+  const done = new Set();
+  const visit = (name, path) => {
+    if (path.includes(name)) { cycles.push([...path.slice(path.indexOf(name)), name].join(' > ')); return; }
+    if (done.has(name)) return;
+    for (const dep of graph.get(name) ?? []) visit(dep, [...path, name]);
+    done.add(name);
+  };
+  for (const name of TYPED) visit(name, []);
+  assert.deepEqual(cycles, []);
+  // The check itself finds a cycle when there is one.
+  graph.set('values.mts', ['config.mts']);
+  done.clear();
+  visit('config.mts', []);
+  assert.ok(cycles.some((c) => c.startsWith('config.mts > ') && c.endsWith(' > config.mts')), cycles.join('; '));
+});
+
+test('config.mts depends on leaf modules only, and types-only files hold no code Node would run', () => {
+  assert.deepEqual(runtimeImports('config.mts').sort(), ['azure.mts', 'base.mts', 'jira.mts', 'values.mts']);
+  assert.deepEqual(runtimeImports('values.mts'), [], 'values.mts imports nothing, so any module may use it');
+  for (const name of ['types.mts', 'config-types.mts']) {
+    const code = readFileSync(dir + name, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    assert.doesNotMatch(code, /^(?:export\s+)?(?:const|let|var|function|class)\b/m, `${name} declares a value`);
+    assert.deepEqual(runtimeImports(name), [], `${name} imports a value`);
+  }
+});
+
+test('isOneOf: a string in the list, and nothing else', () => {
+  const modes = ['off', 'public', 'all'];
+  for (const v of modes) assert.equal(isOneOf(modes, v), true, v);
+  for (const v of ['OFF', '', 'toString', ['off'], 0, null, undefined, {}]) assert.equal(isOneOf(modes, v), false, String(v));
+});

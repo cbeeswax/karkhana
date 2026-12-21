@@ -5,7 +5,7 @@ import { LINE_BREAKERS } from './base.mts';
 import {
   DEFAULT_CONFIG,
   STAGES,
-} from './config.mjs';
+} from './config.mts';
 import { oneLine } from './presets.mjs';
 import {
   globMatcher,

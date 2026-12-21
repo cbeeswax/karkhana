@@ -494,7 +494,7 @@ import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from '.
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 // core.mjs re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
-const CORE_FILES = ['factory/lib/core.mjs', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => f.endsWith('.mjs')).sort().map((f) => `factory/lib/core/${f}`)];
+const CORE_FILES = ['factory/lib/core.mjs', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => /\.m[jt]s$/.test(f)).sort().map((f) => `factory/lib/core/${f}`)];
 const coreSources = () => CORE_FILES.map((path) => ({ path, text: readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') }));
 const coreSource = () => coreSources().map((s) => s.text).join('\n');
 
@@ -6731,7 +6731,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const files = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'test', 'bench', 'evals']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith('.mjs')).map((e) => `${dir}/${e.name}`))
+      .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`))
     .concat('install.mjs');
   const checked = [];
   for (const file of files) {
@@ -20888,7 +20888,7 @@ test('only env.mjs and github.mjs call gh or ghTry or name GH_ENABLED, and job.m
   const allowed = ['factory/lib/env.mjs', 'factory/lib/github.mjs'];
   const files = ['factory/bin', 'factory/lib', 'factory/dashboard']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith('.mjs')).map((e) => `${dir}/${e.name}`));
+      .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`));
   const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
   assert.deepEqual(offending, []);
@@ -22376,8 +22376,9 @@ test('the runner rules never throw for a JSON value and destructure no parameter
   for (const v of [null, true, 7, 'x', [], [null], {}, { kind: 'refused' }]) {
     for (const [fn, args] of pinned) assert.doesNotThrow(() => fn(...args.map(() => v)), `${fn.name}(${JSON.stringify(v)})`);
   }
-  const source = readFileSync(new URL('../factory/lib/core/next.mjs', import.meta.url), 'utf8') + readFileSync(new URL('../factory/lib/core/config.mjs', import.meta.url), 'utf8');
-  for (const [fn] of pinned) assert.match(source, new RegExp(`export function ${fn.name}\\([a-z, ]*\\) \\{`, 'i'), fn.name);
+  const source = readFileSync(new URL('../factory/lib/core/next.mjs', import.meta.url), 'utf8') + readFileSync(new URL('../factory/lib/core/config.mts', import.meta.url), 'utf8');
+  // Plain parameter names, each with an optional type that is itself no object or list pattern.
+  for (const [fn] of pinned) assert.match(source, new RegExp(`export function ${fn.name}\\((?:[a-z]+(?:: [a-z |]+)?(?:, )?)*\\)[^\\n]*\\{$`, 'im'), fn.name);
 });
 
 test('allowedRunnerCommand holds every boundary probe (#120 AC11)', () => {
@@ -23089,7 +23090,7 @@ test('every top-level config key the factory reads is known to the settings chec
       const p = join(dir, f.name);
       if (f.isDirectory()) walk(p);
       // skills.mjs calls the skills section cfg.
-      else if (f.name.endsWith('.mjs') && f.name !== 'skills.mjs') for (const m of readFileSync(p, 'utf8').matchAll(/(?<![.\w])cfg\??\.([a-zA-Z]+)/g)) if (!known.has(m[1])) unknown.add(`${m[1]} (${f.name})`);
+      else if (/\.m[jt]s$/.test(f.name) && f.name !== 'skills.mjs') for (const m of readFileSync(p, 'utf8').matchAll(/(?<![.\w])cfg\??\.([a-zA-Z]+)/g)) if (!known.has(m[1])) unknown.add(`${m[1]} (${f.name})`);
     }
   };
   walk(fileURLToPath(new URL('../factory', import.meta.url)));

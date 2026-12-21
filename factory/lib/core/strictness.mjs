@@ -4,7 +4,7 @@
 // indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mts';
-import { DEFAULT_CONFIG } from './config.mjs';
+import { DEFAULT_CONFIG } from './config.mts';
 import { parseDiff } from './gate.mjs';
 import { languageOf as tableLanguage, uncheckedLines } from './languages.mts';
 import { isPlain, matchesAny } from './paths.mts';

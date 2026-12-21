@@ -1,5 +1,9 @@
 // Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
-import { DEFAULT_CONFIG } from './config.mjs';
+import { DEFAULT_CONFIG } from './config.mts';
+import { isPlain } from './values.mts';
+
+// Untyped modules still import isPlain from here; typed ones take it from values.mts.
+export { isPlain };
 
 /** Options for matching a glob. */
 export interface GlobOptions {
@@ -79,8 +83,6 @@ export function frontPageFiles(paths: unknown, cfg: GlobsConfig | null | undefin
   return rootGlobFiles(paths, frontPageGlobs(cfg));
 }
 
-/** Is `x` a plain object (not null, not an array)? Narrows it to a record of unknown values. */
-export const isPlain = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** Is `v` a value slop setting `key` can take? */

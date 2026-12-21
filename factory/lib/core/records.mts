@@ -2,7 +2,7 @@
 // Job records (E1.1): when a job reaches a decision (merged, rejected, split, needs a human), its stage files are
 // published under jobs/<id>/ on an orphan records branch, so a teammate who did not run the job can read every stage
 // file from its pull request. This module decides what a record holds; job.mjs writes and pushes it.
-import { isPlain } from './paths.mts';
+import { isPlain } from './values.mts';
 import type { HistoryEntry, Job, SecretScan } from './types.mts';
 
 /** A job that may be missing: job.json could not be read. */

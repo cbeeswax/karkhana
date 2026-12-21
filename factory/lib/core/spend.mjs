@@ -2,7 +2,7 @@
 import {
   DEFAULT_CONFIG,
   TERMINAL,
-} from './config.mjs';
+} from './config.mts';
 import {
   globMatcher,
   isPlain,
