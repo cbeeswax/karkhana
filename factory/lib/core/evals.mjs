@@ -5,8 +5,8 @@ import { oneLine } from './presets.mjs';
 import { isPlain } from './paths.mts';
 import {
   attempt,
-  scanSecrets,
 } from './gate.mjs';
+import { scanSecrets } from './secrets.mts';
 import {
   ownField,
 } from './spend.mjs';

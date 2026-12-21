@@ -12,10 +12,10 @@ import {
 import { isPlain } from './paths.mts';
 import { afterReviews } from './review.mjs';
 import {
-  blankRoots,
   reviewRange,
   roundReviewers,
 } from './gate.mjs';
+import { blankRoots } from './secrets.mts';
 import {
   CUSTOM_REVIEWER_AGENT,
   reviewerAgent,

@@ -94,3 +94,20 @@ export function slopValue(key: string, v: unknown): boolean {
   return Array.isArray(v) && v.every((x) => typeof x === 'string');
 }
 
+/** Undo git's quoting of a path column ("src/\303\251.css" under core.quotePath): escapes and octal UTF-8 bytes. */
+export function unquoteGitPath(col: string): string {
+  if (col.length < 2 || !col.startsWith('"') || !col.endsWith('"')) return col;
+  const ESCAPES: Readonly<Record<string, number>> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  const encoder = new TextEncoder();
+  const bytes: number[] = [];
+  for (const [, esc, ch] of col.slice(1, -1).matchAll(/\\([0-7]{1,3}|.)|(.)/gsu)) {
+    if (ch !== undefined) bytes.push(...encoder.encode(ch));
+    else if (esc === undefined) continue;
+    else if (/^[0-7]/.test(esc)) bytes.push(parseInt(esc, 8) & 0xff);
+    else {
+      const code = Object.hasOwn(ESCAPES, esc) ? ESCAPES[esc] : undefined;
+      bytes.push(...(code === undefined ? encoder.encode(`\\${esc}`) : [code]));
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}

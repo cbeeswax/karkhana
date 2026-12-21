@@ -172,7 +172,6 @@ export {
   TRAILER_STAGE,
   addedDependencies,
   benchFailure,
-  blankRoots,
   checkLogNames,
   checkPace,
   checkSlopScopes,
@@ -198,7 +197,6 @@ export {
   lastReviewed,
   mergeMessage,
   needsRegeneration,
-  regressionPlan,
   renderAttribution,
   renderCheck,
   renderCheckOutput,
@@ -213,12 +211,13 @@ export {
   reviewRange,
   roundReviewers,
   scanDiff,
-  scanSecrets,
   slopFinding,
   summarizeTestOutput,
   withTrailers,
 } from './core/gate.mjs';
 export { parseDiff } from './core/diff.mts';
+export { blankRoots, scanSecrets } from './core/secrets.mts';
+export { regressionPlan } from './core/regression.mts';
 export {
   ACCEPTANCE_MAX_FILES,
   ACCEPTANCE_MODES,

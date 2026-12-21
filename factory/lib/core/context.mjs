@@ -8,9 +8,7 @@ import {
   matchesAny,
 } from './paths.mts';
 import { readTime } from './host.mjs';
-import {
-  scanSecrets,
-} from './gate.mjs';
+import { scanSecrets } from './secrets.mts';
 import {
   citedPath,
 } from './text.mjs';

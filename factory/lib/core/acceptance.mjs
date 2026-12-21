@@ -7,7 +7,7 @@
 // away again. The builder may read them: they are independent because someone else wrote them from the spec, and the
 // gate runs the copy whose hash it recorded, so editing them changes nothing.
 import { DEFAULT_CONFIG, RISKS } from './config.mts';
-import { regressionPlan } from './gate.mjs';
+import { regressionPlan } from './regression.mts';
 import { LINE_BREAKERS } from './base.mts';
 import { isPlain } from './paths.mts';
 

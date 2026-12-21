@@ -11,11 +11,11 @@ import {
   globToRegExp,
   isPlain,
   matchesAny,
+  unquoteGitPath,
 } from './paths.mts';
 import {
   changedPaths,
   optionalCounts,
-  unquoteGitPath,
 } from './routing.mjs';
 import { namedTests, regressionByTest } from './evidence.mjs';
 import { readTestResults, renderTestResults, resultsSetting } from './results.mts';
@@ -23,6 +23,8 @@ import { SHA } from './host.mjs';
 import { at, filled, own, readable } from './values.mts';
 import { letters, normalise } from './markdown.mts';
 import { parseDiff } from './diff.mts';
+import { PLACEHOLDER, SECRET_RULES, blankRoots, scanSecrets } from './secrets.mts';
+import { SNAPSHOT_PATHS, regressionPlan } from './regression.mts';
 
 // ---------------------------------------------------------------- commit attribution
 
@@ -579,34 +581,8 @@ export function reviewRange(ranges, name) {
   return r !== null && typeof r === 'object' && r.rule === 'delta' && sha(r.from) && sha(r.to) && r.from !== r.to ? `${r.from}..${r.to}` : null;
 }
 
-const PLACEHOLDER = /example|changeme|change_me|placeholder|your[-_ ]?|xxxx|\*\*\*\*|<[^>]+>|\$\{|process\.env|os\.environ|dummy|redacted|test[-_]?(key|secret|token|password)/i;
 
-const SECRET_RULES = [
-  ['aws-access-key', /\bAKIA[0-9A-Z]{16}\b/],
-  ['private-key', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY/],
-  ['github-token', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b/],
-  ['anthropic-key', /\bsk-ant-[A-Za-z0-9_-]{20,}/],
-  ['openai-key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/],
-  ['slack-token', /\bxox[baprs]-[A-Za-z0-9-]{10,}/],
-  ['google-api-key', /\bAIza[0-9A-Za-z_-]{35}\b/],
-  ['stripe-live-key', /\b[sr]k_live_[A-Za-z0-9]{16,}/],
-  ['generic-credential', /(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["']?\s*[:=]\s*["'][^"'\s]{12,}["']/i],
-];
 
-/** Finds likely secrets. Never returns the secret itself, only the rule and line number. */
-export function scanSecrets(text) {
-  const hits = [];
-  String(text || '').split(/\r?\n/).forEach((line, i) => {
-    for (const [rule, re] of SECRET_RULES) {
-      const m = line.match(re);
-      if (!m) continue;
-      if (rule === 'generic-credential' && PLACEHOLDER.test(m[0])) continue;
-      hits.push({ rule, line: i + 1 });
-      break;
-    }
-  });
-  return hits;
-}
 
 // CI pipeline files, and scripts and git hook files, matched case-insensitively. Constants, not config keys, like
 // SNAPSHOT_PATHS: adding a key later is additive, removing one breaks configs.
@@ -755,8 +731,6 @@ const BARE_EXCEPT = /^\s*except(?:\s+(?:Exception|BaseException)(?:\s+as\s+\w+)?
 const PASS_ONLY = /^\s*pass\s*$/;
 // Merge and editor leftovers: a file the diff adds under one of these names is debris.
 const LEFTOVER_FILE = /\.(?:orig|rej|bak)$/i;
-// Snapshot files. A constant, not a config key: adding a key later is additive, removing one breaks configs.
-const SNAPSHOT_PATHS = ['**/*.snap', '**/__snapshots__/**'];
 
 // Prose by extension only, never by directory: a .js file under docs/ is code. A constant, not a config key, so no
 // config can widen it. .mdx (JSX) and .txt (CMakeLists.txt) stay code. Git-quoted paths are decoded first.
@@ -1355,17 +1329,7 @@ export function renderCheckOutput({ cmd, out }, log) {
   return `### Output of \`${cmd}\`\n\n\`\`\`\n${headAndTail(out)}\n\`\`\`\n\nFull output, ${count} ${count === 1 ? 'line' : 'lines'}: \`${log}\`. It is in the job folder, which is not committed: read it, but never copy its path into anything that leaves this machine (build note, pr.md, comments, lessons).`;
 }
 
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** `text` with each root (longest first; as given, all-`/` and all-`\`; any case) replaced by `<root>`. */
-export function blankRoots(text, roots) {
-  const list = (Array.isArray(roots) ? roots : []).filter((r) => typeof r === 'string' && r.length >= 2).sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const r of list) {
-    for (const form of new Set([r, r.replaceAll('\\', '/'), r.replaceAll('/', '\\')])) out = out.replace(new RegExp(escapeRegExp(form), 'gi'), '<root>');
-  }
-  return out;
-}
 
 /** 12 hex of a check's output with the noise that differs between identical runs removed: paths, positions, timings, ids, order. */
 function outputFingerprint(out, roots) {
@@ -1436,52 +1400,9 @@ export function decideGateFailure({ failures, previous, signature }, cfg = DEFAU
   return { next: 'build', rule: 'retry' };
 }
 
-// The regression check's rules that fail the gate, and one `/`-separated part of a path it may pass to a shell.
+// The regression check's rules that fail the gate.
 const REGRESSION_FAILURES = ['no-test', 'unsafe-path', 'fails-on-branch', 'passes-on-base'];
-const SAFE_PART = /^(?!-)(?!\.\.?$)[A-Za-z0-9._-]+$/;
 
-/**
- * The regression check's plan for a job: `{ rule, files, cmd }`. `input` is `{ type, nameStatus }` (the branch's
- * `git diff --name-status`); `cfg` is main's config. For a bug job with a valid `regression` entry it picks the test
- * files the branch adds, modifies, or renames or copies to (`regression.paths`, else `slop.testPaths`, minus
- * `slop.generated` and snapshots), sorted once each, and gives `run` with `regression.cmd` holding them in place of
- * `{files}`; otherwise `not-bug`, `not-configured`, `config-invalid`, `no-test` or `unsafe-path`. Never throws.
- */
-export function regressionPlan(input, cfg = DEFAULT_CONFIG) {
-  const plan = (rule, files = [], cmd = null, mode = null) => ({ rule, files, cmd, ...(mode && { mode }) });
-  try {
-    if (!isPlain(input) || input.type !== 'bug') return plan('not-bug');
-    const r = cfg?.regression;
-    if (r === undefined || r === null || (isPlain(r) && (r.cmd === undefined || r.cmd === null))) return plan('not-configured');
-    // A command with {files} runs only the regression test files; one without runs the whole suite (dotnet test, mvn
-    // test, go test ./...), which cannot be given files, on the base code with the branch's test files laid over it.
-    if (!isPlain(r) || typeof r.cmd !== 'string' || !r.cmd.trim() || r.cmd.split('{files}').length > 2) return plan('config-invalid');
-    const suite = !r.cmd.includes('{files}');
-    const pathsSet = r.paths !== undefined && r.paths !== null;
-    if (pathsSet && !(Array.isArray(r.paths) && r.paths.length && r.paths.every((g) => typeof g === 'string' && g))) return plan('config-invalid');
-    if (resultsSetting(r.results).error) return plan('config-invalid');
-    const slop = isPlain(cfg.slop) ? cfg.slop : {};
-    const globs = (v) => (Array.isArray(v) ? v.filter((g) => typeof g === 'string') : []);
-    const isTest = globMatcher(pathsSet ? r.paths : globs(slop.testPaths));
-    const isSkipped = globMatcher([...globs(slop.generated), ...SNAPSHOT_PATHS]);
-    const picked = new Set();
-    const text = typeof input.nameStatus === 'string' ? input.nameStatus : '';
-    for (const line of text.split('\n')) {
-      const fields = (line.endsWith('\r') ? line.slice(0, -1) : line).split('\t');
-      const status = fields[0].charAt(0);
-      const field = status === 'A' || status === 'M' ? fields[1] : status === 'R' || status === 'C' ? fields[2] : undefined;
-      const path = field === undefined ? '' : unquoteGitPath(field);
-      if (path && isTest(path) && !isSkipped(path)) picked.add(path);
-    }
-    const files = [...picked].sort();
-    if (!files.length) return plan('no-test');
-    const unsafe = files.filter((p) => !p.split('/').every((part) => SAFE_PART.test(part)));
-    if (unsafe.length) return plan('unsafe-path', unsafe);
-    return suite ? plan('run', files, r.cmd, 'suite') : plan('run', files, r.cmd.split('{files}').join(files.join(' ')), 'files');
-  } catch {
-    return plan('config-invalid');
-  }
-}
 
 /**
  * The regression check's verdict on `regressionPlan`'s `plan` and the two runs: `branch` is `{ code, out }` or null,

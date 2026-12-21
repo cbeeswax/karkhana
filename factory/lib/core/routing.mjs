@@ -12,6 +12,7 @@ import {
   isPlain,
   matchesAny,
   slopValue,
+  unquoteGitPath,
 } from './paths.mts';
 import {
   sampled,
@@ -355,19 +356,6 @@ export function route({ risk, surfaces = [], type = 'feature', pain = 'low' }, c
   return [...new Set(names)].map((name) => ({ name, model }));
 }
 
-/** Undo git's quoting of a path column ("src/\303\251.css" under core.quotePath): escapes and octal UTF-8 bytes. */
-export function unquoteGitPath(col) {
-  if (col.length < 2 || !col.startsWith('"') || !col.endsWith('"')) return col;
-  const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
-  const encoder = new TextEncoder();
-  const bytes = [];
-  for (const [, esc, ch] of col.slice(1, -1).matchAll(/\\([0-7]{1,3}|.)|(.)/gsu)) {
-    if (ch !== undefined) bytes.push(...encoder.encode(ch));
-    else if (/^[0-7]/.test(esc)) bytes.push(parseInt(esc, 8) & 0xff);
-    else bytes.push(...(Object.hasOwn(ESCAPES, esc) ? [ESCAPES[esc]] : encoder.encode(`\\${esc}`)));
-  }
-  return new TextDecoder().decode(new Uint8Array(bytes));
-}
 
 /** Every path in `git diff --name-status` output (a rename gives the old path and the new), first-seen order, once each. */
 export function changedPaths(nameStatus) {

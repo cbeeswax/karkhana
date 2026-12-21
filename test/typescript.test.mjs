@@ -63,6 +63,9 @@ const CONVERTED = [
   'factory/lib/core/diff.mts',
   'factory/lib/core/duplication.mts',
   'factory/lib/core/strictness.mts',
+  // #540
+  'factory/lib/core/regression.mts',
+  'factory/lib/core/secrets.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
