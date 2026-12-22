@@ -113,6 +113,9 @@ const server = createServer((req, res) => {
     if (req.method !== 'POST') return send(404, { error: 'not found' });
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return send(400, { error: 'the body must be JSON' }); }
+    if ((path === '/heartbeat' || path === '/release') && (body === null || typeof body !== 'object' || Array.isArray(body))) {
+      return send(409, { error: 'the body must be a JSON object' });
+    }
     const now = Date.now();
     if (path === '/lease') {
       lapse(now);
