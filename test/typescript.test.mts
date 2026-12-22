@@ -8,15 +8,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const SOURCE_DIRS = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'evals', 'test'];
 const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs']);
 
 /** Every `.mjs` and `.mts` file under `dir`, as paths relative to the repository root with forward slashes. */
-function sources(dir) {
-  const out = [];
-  const walk = (abs) => {
+function sources(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (abs: string): void => {
     for (const name of readdirSync(abs).sort()) {
       const path = join(abs, name);
       if (statSync(path).isDirectory()) {
@@ -310,6 +311,7 @@ const CONVERTED = [
   'test/values.test.mts',
   'test/watchdog.test.mts',
   'test/tools/mermaid-oracle.mts',
+  'test/typescript.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
@@ -320,21 +322,21 @@ test('typed modules: the converted list is exact, and none has an untyped twin (
 // Node's own type stripper says which text is type syntax: it blanks exactly that and leaves the rest as it was. So
 // prose inside a string, a template or a regular expression is never taken for code (#556: text.mts prints sentences
 // with the word `as` in them), and the rule needs no type checker installed.
-const commentFree = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, ' ');
+const commentFree = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, ' ');
 
 /** Each `any`, cast (but `as const`) and non-null `!` in TypeScript source `text`, as `<what> at line <n>`. */
-function uncheckedSpots(text) {
+function uncheckedSpots(text: string): string[] {
   const stripped = stripTypeScriptTypes(text);
   assert.equal(stripped.length, text.length, 'the stripper keeps every position');
   // The erased runs, each joined to the next across white space: `as Foo` is one run, not two.
-  const runs = [];
-  let run = null;
+  const runs: { start: number; text: string }[] = [];
+  let run: { start: number; text: string } | null = null;
   for (let i = 0; i < text.length; i++) {
     if (text[i] !== stripped[i]) { run ??= { start: i, text: '' }; run.text += text.slice(run.start + run.text.length, i + 1); continue; }
-    if (run && !/\s/.test(text[i])) { runs.push(run); run = null; }
+    if (run && !/\s/.test(text.charAt(i))) { runs.push(run); run = null; }
   }
   if (run) runs.push(run);
-  const found = [];
+  const found: string[] = [];
   // The other cast, `<Foo>x`, is one Node refuses to strip, so a file with it does not load at all.
   for (const { start, text: erased } of runs) {
     const line = text.slice(0, start).split('\n').length;
@@ -347,8 +349,9 @@ function uncheckedSpots(text) {
 }
 
 // Every .mjs file of the factory's own code that stays JavaScript, with the reason. Each is a launcher: what a person or
-// a hook runs, so it must load on a Node too old for TypeScript and say so in one line (#519). Tests stay .mjs, and
-// factory/jobs and evals/cases hold job and case data, not code.
+// a hook runs, so it must load on a Node too old for TypeScript and say so in one line (#519). Nothing under test/ stays
+// JavaScript: the tests and the tools in test/tools are typed too (#566). factory/jobs, evals/cases and test/fixtures
+// hold job, case and fixture data, not code.
 const STAYS_JAVASCRIPT = [
   // The Node version check each launcher imports, written for old Nodes: no imports, no newer syntax.
   'factory/bin/node-version.mjs',
@@ -372,9 +375,16 @@ const STAYS_JAVASCRIPT = [
   'install.mjs',
 ];
 
+// TEMPORARY (#566): the job tests, test/job.test.mjs and its shards test/job-shard-<k>.test.mjs, are being typed in
+// another change. Remove this allowance when they arrive as .mts.
+const TEMPORARY_JOB_TESTS = /^test\/job(?:-shard-[1-9]\d*)?\.test\.mjs$/;
+
+/** True when `path` may stay a .mjs file: it is listed in STAYS_JAVASCRIPT, or it is one of the job tests for now. */
+const staysJavaScript = (path: string): boolean => STAYS_JAVASCRIPT.includes(path) || TEMPORARY_JOB_TESTS.test(path);
+
 test('the .mjs files that stay JavaScript are listed with their reason, and any other .mjs file fails (#562)', () => {
-  const found = [];
-  const walk = (rel, skip) => {
+  const found: string[] = [];
+  const walk = (rel: string, skip: string[]): void => {
     for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
       const path = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) { if (rel && !skip.includes(path)) walk(path, skip); } else if (entry.name.endsWith('.mjs')) found.push(path);
@@ -385,11 +395,12 @@ test('the .mjs files that stay JavaScript are listed with their reason, and any 
   walk('scripts', []);
   walk('evals', ['evals/cases']);
   walk('bench', []);
-  const unlisted = found.filter((p) => !STAYS_JAVASCRIPT.includes(p));
+  walk('test', ['test/fixtures']);
+  const unlisted = found.filter((p) => !staysJavaScript(p));
   assert.deepEqual(unlisted, [], 'type each of these as .mts, or list it in STAYS_JAVASCRIPT with the reason it must stay JavaScript');
   assert.deepEqual(STAYS_JAVASCRIPT.filter((p) => !found.includes(p)), [], 'a listed file is gone: take it off the list');
-  // The rule itself: a typed program's leftover .mjs twin and a new script are caught; the listed files are not.
-  assert.equal(['factory/cli/job.mjs', 'factory/cli/collect.mjs', 'bench/cases/x.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs'].some((p) => STAYS_JAVASCRIPT.includes(p)), false);
+  // The rule itself: a typed program's leftover .mjs twin and a new script or test are caught; the listed files are not.
+  assert.equal(['factory/cli/job.mjs', 'factory/cli/collect.mjs', 'bench/cases/x.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs', 'test/new.test.mjs', 'test/tools/x.mjs'].some((p) => staysJavaScript(p)), false);
 });
 
 test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {
@@ -413,8 +424,8 @@ test('typed modules: files are .mts, never .ts, so they are ES modules whatever 
   // Node reads a .ts file's module system from the nearest package.json; the factory is copied into projects that
   // have none, or a CommonJS one. https://nodejs.org/docs/latest-v22.x/api/typescript.html#determining-module-system
   const wrong = SOURCE_DIRS.flatMap((dir) => {
-    const found = [];
-    const walk = (abs) => {
+    const found: string[] = [];
+    const walk = (abs: string): void => {
       for (const name of readdirSync(abs)) {
         const path = join(abs, name);
         if (statSync(path).isDirectory()) { if (!SKIP_DIRS.has(name)) walk(path); } else if (/\.(?:ts|cts|tsx)$/.test(name) && !name.endsWith('.d.ts')) found.push(relative(root, path));
@@ -431,12 +442,14 @@ test('typed modules: every relative import names a file that exists, with its re
   // Statements that start a line: `import ... from '...'`, `} from '...'`, `export ... from '...'` and a bare `import '...'`.
   // Import lines quoted inside a test's fixture text do not start a line, so they are not read.
   const SPEC = /^(?:import\s[^'"\n]*?from\s+|import\s+|export\s[^'"\n]*?from\s+|\}\s*from\s+)(['"])(\.{1,2}\/[^'"\n]+)\1/gm;
-  const missing = [];
+  const missing: string[] = [];
   for (const file of ALL) {
     const text = readFileSync(join(root, file), 'utf8');
     for (const m of text.matchAll(SPEC)) {
-      const target = join(root, dirname(file), m[2]);
-      if (/\.m[jt]s$/.test(m[2]) && !existsSync(target)) missing.push(`${file}: ${m[2]}`);
+      const spec = m[2];
+      if (spec === undefined) continue;
+      const target = join(root, dirname(file), spec);
+      if (/\.m[jt]s$/.test(spec) && !existsSync(target)) missing.push(`${file}: ${spec}`);
     }
   }
   assert.deepEqual(missing, []);
@@ -451,20 +464,25 @@ test('typed modules: only syntax Node can strip, and type imports say so', () =>
 });
 
 test('the type check is strict and emits nothing, and package.json asks for a Node that strips types', () => {
-  const { compilerOptions: o } = JSON.parse(readFileSync(join(root, 'tsconfig.json'), 'utf8'));
+  const tsconfig: unknown = JSON.parse(readFileSync(join(root, 'tsconfig.json'), 'utf8'));
+  const o = dig(tsconfig, 'compilerOptions');
   for (const key of ['noEmit', 'strict', 'noUncheckedIndexedAccess', 'erasableSyntaxOnly', 'verbatimModuleSyntax', 'allowImportingTsExtensions', 'allowJs']) {
-    assert.equal(o[key], true, `tsconfig.json compilerOptions.${key}`);
+    assert.equal(dig(o, key), true, `tsconfig.json compilerOptions.${key}`);
   }
-  assert.equal(o.module, 'nodenext');
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.equal(dig(o, 'module'), 'nodenext');
+  const pkg: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   // Type stripping is on by default from Node 22.18.0. https://nodejs.org/docs/latest-v22.x/api/typescript.html
-  assert.equal(pkg.engines.node, '>=22.18.0');
-  assert.equal(pkg.dependencies, undefined, 'the factory has no runtime dependencies');
+  assert.equal(dig(pkg, 'engines', 'node'), '>=22.18.0');
+  assert.equal(dig(pkg, 'dependencies'), undefined, 'the factory has no runtime dependencies');
   // Both are used by the type check only: nothing the factory runs imports a package.
-  assert.deepEqual(Object.keys(pkg.devDependencies), ['@types/node', 'typescript'], 'the type checker and Node\'s own types are the only dev dependencies');
-  assert.match(pkg.devDependencies['@types/node'], /^\^22\./, 'Node\'s types match the oldest Node the factory runs on, so a newer API fails the type check');
-  assert.deepEqual(o.types, ['node']);
-  assert.equal(pkg.scripts.typecheck, 'tsc -p .');
+  const devDependencies = dig(pkg, 'devDependencies');
+  assert.ok(isPlain(devDependencies), 'package.json has devDependencies');
+  assert.deepEqual(Object.keys(devDependencies), ['@types/node', 'typescript'], 'the type checker and Node\'s own types are the only dev dependencies');
+  const nodeTypes = devDependencies['@types/node'];
+  assert.ok(typeof nodeTypes === 'string', 'package.json names a version of @types/node');
+  assert.match(nodeTypes, /^\^22\./, 'Node\'s types match the oldest Node the factory runs on, so a newer API fails the type check');
+  assert.deepEqual(dig(o, 'types'), ['node']);
+  assert.equal(dig(pkg, 'scripts', 'typecheck'), 'tsc -p .');
 });
 
 const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
