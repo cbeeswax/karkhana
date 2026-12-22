@@ -224,6 +224,7 @@ const CONVERTED = [
   'factory/lib/core/commands/feedback.mts',
   'factory/lib/core/commands/index.mts',
   'factory/lib/core/commands/team.mts',
+  'factory/lib/core/commands/review.mts',
   'factory/lib/core/next/cli.mts',
   'factory/lib/core/next/commands.mts',
   'factory/lib/core/next/index.mts',
@@ -626,6 +627,7 @@ const CONVERTED = [
   // #588: decisions apart from effects.
   'test/core-commands-feedback.test.mts',
   'test/core-commands-team.test.mts',
+  'test/core-commands-review.test.mts',
   'test/job-effects.test.mts',
 ];
 

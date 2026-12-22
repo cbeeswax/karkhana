@@ -422,6 +422,21 @@ export function jobFileExists(id: string, name: string): boolean {
   return existsSync(join(jobDir(id), name));
 }
 
+/** The path of `name` in the job's folder. */
+export function jobFilePath(id: string, name: string): string {
+  return join(jobDir(id), name);
+}
+
+/** The text of `name` in the job's folder, read as UTF-8; a missing or unreadable file throws. */
+export function readJobFile(id: string, name: string): string {
+  return readFileSync(join(jobDir(id), name), 'utf8');
+}
+
+/** Removes `name` from the job's folder; a file that cannot be removed throws. */
+export function removeJobFile(id: string, name: string): void {
+  unlinkSync(join(jobDir(id), name));
+}
+
 export function jobFiles(id: string): string[] {
   const dir = jobDir(id);
   if (!existsSync(dir)) return [];

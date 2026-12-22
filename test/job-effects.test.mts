@@ -39,7 +39,6 @@ const STILL_DIRECT = [
   'prose.mts',
   'queue.mts',
   'records.mts',
-  'review.mts',
   'session.mts',
   'shared-jobs.mts',
   'spec-rounds.mts',
