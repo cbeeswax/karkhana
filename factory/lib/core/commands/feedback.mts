@@ -59,7 +59,6 @@ export type SpecRoundStep =
 /** What follows a recorded feedback file: a report on a job that keeps going, the `--to` refusal, or a resume. */
 export type FeedbackFollowUp =
   | { readonly kind: 'report'; readonly message: string }
-  | Refusal
   | {
     readonly kind: 'resume';
     readonly changes: ResumeChanges;
@@ -79,8 +78,8 @@ export type FeedbackDecision =
 export interface FeedbackInput {
   readonly text: string;
   readonly to: FlagInput;
-  /** How many feedback-*.md files the job folder already holds. */
-  readonly earlierFeedback: number;
+  /** The number this feedback is filed under: nextFeedbackNumber of the job folder's files. */
+  readonly feedbackNumber: number;
   /** Whether grill-<specRound>.md exists in the job folder. */
   readonly grillFileExists: boolean;
   readonly cfg: Config;
@@ -90,6 +89,12 @@ export interface FeedbackInput {
 
 const terminal = (stage: string): boolean => isOneOf(TERMINAL, stage);
 
+/** The number the next feedback file takes: one past the highest `feedback-<n>.md` among `names`, so a gap overwrites nothing. */
+export function nextFeedbackNumber(names: readonly string[]): number {
+  const numbers = names.flatMap((name) => { const m = /^feedback-(\d+)\.md$/.exec(name); return m?.[1] === undefined ? [] : [Number(m[1])]; });
+  return Math.max(0, ...numbers) + 1;
+}
+
 /** The stage feedback resumes into when no --to names one: the one before the stage the job was blocked in. */
 function defaultResume(prev: string | null | undefined): string | null | undefined {
   return prev === 'approve' || prev === 'review' || prev === 'gate' ? 'build' : prev === 'grill' ? 'spec' : prev;
@@ -98,15 +103,24 @@ function defaultResume(prev: string | null | undefined): string | null | undefin
 /**
  * Decides what the human's feedback does to a job: refused without text or on a finished job; otherwise it is kept
  * as feedback-<n>.md and, unless the job waits for a pick, charged as a mistake; a job not in needs-human then only
- * reports it, and a blocked one resumes into --to (or the stage before the one it was blocked in), refused when that
- * stage cannot be resumed into.
+ * reports it, and a blocked one resumes into --to (or the stage before the one it was blocked in). A blocked job with
+ * no stage it can resume into is refused before anything is written.
  */
 export function decideFeedback(job: CommandJob, input: FeedbackInput): FeedbackDecision {
   const text = input.text.trim();
   if (!text) return { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' };
   if (terminal(job.stage)) return { kind: 'refuse', message: `Job ${job.id} is already ${job.stage}.` };
-  const n = input.earlierFeedback + 1;
+  const n = input.feedbackNumber;
   const name = `feedback-${n}.md`;
+  // Where a blocked job resumes is settled before anything is written, so a refused feedback leaves no file (#591).
+  const prev = job.prevStage;
+  const asked = input.to || defaultResume(prev);
+  const to = isOneOf(RESUME_STAGES, asked) ? asked : null;
+  if (job.stage === 'needs-human' && to === null) {
+    const use = 'Use --to intake, design, spec, acceptance or build.';
+    if (input.to) return { kind: 'refuse', message: `Cannot resume into "${asked}". ${use}` };
+    return { kind: 'refuse', message: prev ? `Job ${job.id} was stopped in "${prev}", which feedback cannot resume. ${use}` : `Job ${job.id} records no stage to resume into. ${use}` };
+  }
   const file = { name, content: `# Human feedback ${n}\n\nGiven while the job was in: ${job.stage}${job.blockedReason ? ` (${job.blockedReason})` : ''}\n\n${text}` };
   // Guidance on a pick waiting to start corrects nothing the factory did, so it is no mistake.
   const mistake: MistakeRecord | null = job.waitingFor === 'pick' ? null : {
@@ -115,10 +129,7 @@ export function decideFeedback(job: CommandJob, input: FeedbackInput): FeedbackD
     detail: text,
   };
   const record = (then: FeedbackFollowUp): FeedbackDecision => ({ kind: 'record', file, mistake, then });
-  if (job.stage !== 'needs-human') return record({ kind: 'report', message: `Feedback recorded as ${name}.` });
-  const prev = job.prevStage;
-  const to = input.to || defaultResume(prev);
-  if (!isOneOf(RESUME_STAGES, to)) return record({ kind: 'refuse', message: `Cannot resume into "${to}". Use --to intake, design, spec, acceptance or build.` });
+  if (job.stage !== 'needs-human' || to === null) return record({ kind: 'report', message: `Feedback recorded as ${name}.` });
   const changes: ResumeChanges = {
     // Feedback on a job stopped at its cap resumes it with a fresh cap, so it does not stop again at once.
     ...(job.waitingFor === 'budget' ? { budgetGrants: [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, input.cfg, input.now)] } : {}),

@@ -6,6 +6,7 @@ import {
   countedSpecRounds,
   decideSpecScope,
   earlierGrillItems,
+  nextFeedbackNumber,
   waivedNote,
 } from '../../lib/core.mts';
 import {
@@ -60,7 +61,7 @@ export function scopeFor(job: JobRecord): SpecScope | null {
  * `waived` listed for the spec's decisions table. Returns n.
  */
 export function acceptRecommendations(job: JobRecord, by: string, waived?: readonly string[] | null): number {
-  const n = jobFiles(job.id).filter((f) => f.startsWith('feedback-')).length + 1;
+  const n = nextFeedbackNumber(jobFiles(job.id));
   const grill = 'grill-' + job.specRound + '.md';
   writeJobFile(job, 'feedback-' + n + '.md', by === 'human'
     ? '# Human feedback ' + n + '\n\nThe human accepted every recommended answer in ' + grill + '. Write them into the spec as decisions.'

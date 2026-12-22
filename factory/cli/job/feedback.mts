@@ -5,6 +5,7 @@ import {
   decideBlock,
   decideFeedback,
   decideReject,
+  nextFeedbackNumber,
 } from '../../lib/core.mts';
 import {
   gitTry,
@@ -26,7 +27,7 @@ export const feedbackCommand: (args: Args) => void = ({ _, flags }) => {
   const decision = decideFeedback(job, {
     text: _.slice(1).join(' '),
     to: flags.to,
-    earlierFeedback: jobFiles(job.id).filter((f) => f.startsWith('feedback-')).length,
+    feedbackNumber: nextFeedbackNumber(jobFiles(job.id)),
     grillFileExists: jobFileExists(job.id, `grill-${job.specRound}.md`),
     cfg,
     now: Date.now(),
@@ -36,7 +37,6 @@ export const feedbackCommand: (args: Args) => void = ({ _, flags }) => {
   if (decision.mistake) recordMistake(job, decision.mistake.stage, decision.mistake.kind, decision.mistake.detail);
   const then = decision.then;
   if (then.kind === 'report') return report(job, then.message);
-  if (then.kind === 'refuse') fail(then.message);
   Object.assign(job, then.changes);
   if (then.specRound.kind === 'raise') {
     if (then.specRound.settle) settleSpecRound(job, then.specRound.settle);

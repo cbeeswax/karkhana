@@ -620,6 +620,8 @@ const CONVERTED = [
   'test/core-gate-bench.test.mts',
   // #582: the job program's files import in one direction.
   'test/job-modules.test.mts',
+  // #591: the feedback command, end to end.
+  'test/job-feedback.test.mts',
   // #588: decisions apart from effects.
   'test/core-commands-feedback.test.mts',
   'test/job-effects.test.mts',

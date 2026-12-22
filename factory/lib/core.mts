@@ -694,4 +694,5 @@ export {
   decideBlock,
   decideFeedback,
   decideReject,
+  nextFeedbackNumber,
 } from './core/commands/index.mts';

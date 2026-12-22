@@ -8,6 +8,7 @@ import {
   decideBlock,
   decideFeedback,
   decideReject,
+  nextFeedbackNumber,
 } from '../factory/lib/core.mts';
 import type { CommandJob, FeedbackDecision, FeedbackFollowUp, FeedbackInput, RejectInput } from '../factory/lib/core/commands/index.mts';
 
@@ -23,7 +24,7 @@ const blocked = (prevStage: string | null, more: Record<string, unknown> = {}): 
   job('needs-human', { prevStage, blockedReason: 'stuck', waitingFor: null, ...more });
 
 const input = (more: Partial<FeedbackInput> = {}): FeedbackInput =>
-  ({ text: 'fix the thing', to: undefined, earlierFeedback: 1, grillFileExists: false, cfg, now: NOW, ...more });
+  ({ text: 'fix the thing', to: undefined, feedbackNumber: 2, grillFileExists: false, cfg, now: NOW, ...more });
 
 /** decideFeedback, checked not to change the job it was given. */
 function decide(j: CommandJob, i: FeedbackInput = input()): FeedbackDecision {
@@ -36,7 +37,7 @@ function decide(j: CommandJob, i: FeedbackInput = input()): FeedbackDecision {
 /** What follows the recorded feedback; fails when the decision is a refusal. */
 function followUp(d: FeedbackDecision): FeedbackFollowUp {
   assert.equal(d.kind, 'record');
-  return d.kind === 'record' ? d.then : { kind: 'refuse', message: '' };
+  return d.kind === 'record' ? d.then : { kind: 'report', message: '' };
 }
 
 /** The resume of a decision; fails when it is anything else. */
@@ -59,7 +60,7 @@ test('decideFeedback refuses no text and a finished job, before anything is writ
 });
 
 test('decideFeedback on a running job writes the next feedback file, records a correction and only reports (#588)', () => {
-  assert.deepEqual(decide(job('build'), input({ text: '  fix the thing \n', earlierFeedback: 2 })), {
+  assert.deepEqual(decide(job('build'), input({ text: '  fix the thing \n', feedbackNumber: 3 })), {
     kind: 'record',
     file: { name: 'feedback-3.md', content: '# Human feedback 3\n\nGiven while the job was in: build\n\nfix the thing' },
     mistake: { stage: 'build', kind: 'human-correction', detail: 'fix the thing' },
@@ -70,16 +71,16 @@ test('decideFeedback on a running job writes the next feedback file, records a c
 });
 
 test('decideFeedback: the mistake by what the job waits for, charged to the stage it was blocked in (#588)', () => {
-  const mistakeOf = (j: CommandJob) => { const d = decide(j); return d.kind === 'record' ? d.mistake : 'refused'; };
+  const mistakeOf = (j: CommandJob, i?: FeedbackInput) => { const d = decide(j, i); return d.kind === 'record' ? d.mistake : 'refused'; };
   assert.equal(mistakeOf(blocked('intake', { waitingFor: 'pick' })), null, 'a pick waiting to start: no mistake');
   assert.deepEqual(mistakeOf(blocked('grill', { waitingFor: 'answers' })), { stage: 'grill', kind: 'human-answer', detail: 'fix the thing' });
   assert.deepEqual(mistakeOf(blocked('review')), { stage: 'review', kind: 'human-correction', detail: 'fix the thing' });
   assert.deepEqual(mistakeOf(blocked('build', { waitingFor: 'budget' })), { stage: 'build', kind: 'human-correction', detail: 'fix the thing' });
   assert.deepEqual(mistakeOf(job('gate', { waitingFor: 'answers' })), { stage: 'gate', kind: 'human-answer', detail: 'fix the thing' });
-  // prevStage as the job holds it: null, or absent.
-  assert.deepEqual(mistakeOf(blocked(null, { waitingFor: null })), { stage: null, kind: 'human-correction', detail: 'fix the thing' });
+  // prevStage as the job holds it: null, or absent. Such a job resumes only with --to (#591).
+  assert.deepEqual(mistakeOf(blocked(null, { waitingFor: null }), input({ to: 'spec' })), { stage: null, kind: 'human-correction', detail: 'fix the thing' });
   const { prevStage: _, ...noPrev } = blocked('build');
-  assert.deepEqual(mistakeOf(noPrev), { stage: undefined, kind: 'human-correction', detail: 'fix the thing' });
+  assert.deepEqual(mistakeOf(noPrev, input({ to: 'spec' })), { stage: undefined, kind: 'human-correction', detail: 'fix the thing' });
 });
 
 test('decideFeedback: the file names the blocked reason when there is one (#588)', () => {
@@ -106,22 +107,34 @@ test('decideFeedback resumes into the stage before the block, or into --to (#588
   }
 });
 
-test('decideFeedback refuses a stage it cannot resume into, after the file and the mistake (#588)', () => {
-  const cases: [string | null, string | true | undefined, string][] = [
-    ['build', 'gate', 'gate'], ['build', 'review', 'review'], ['build', true, 'true'], ['build', 'Build', 'Build'],
-    // With no --to, a prevStage with no resume stage is refused by name.
-    ['needs-human', undefined, 'needs-human'], [null, undefined, 'null'], ['merged', undefined, 'merged'],
-  ];
-  for (const [prev, to, shown] of cases) {
-    const d = decide(blocked(prev), input({ to }));
-    assert.equal(d.kind, 'record', `${prev} ${String(to)}`);
-    if (d.kind !== 'record') continue;
-    assert.equal(d.file.name, 'feedback-2.md');
-    assert.notEqual(d.mistake, null);
-    assert.deepEqual(d.then, { kind: 'refuse', message: `Cannot resume into "${shown}". Use --to intake, design, spec, acceptance or build.` });
+test('decideFeedback refuses a stage it cannot resume into before anything is written (#591)', () => {
+  const USE = 'Use --to intake, design, spec, acceptance or build.';
+  // A --to that names no resume stage is refused by what was typed.
+  for (const [to, shown] of [['gate', 'gate'], ['review', 'review'], [true, 'true'], ['Build', 'Build']] as const) {
+    assert.deepEqual(decide(blocked('build'), input({ to })), { kind: 'refuse', message: `Cannot resume into "${shown}". ${USE}` }, shown);
+  }
+  // With no --to, a job stopped in a stage feedback cannot resume says so, and never prints "null".
+  for (const prev of ['needs-human', 'merged']) {
+    assert.deepEqual(decide(blocked(prev)), { kind: 'refuse', message: `Job j-1 was stopped in "${prev}", which feedback cannot resume. ${USE}` }, prev);
   }
   const { prevStage: _, ...noPrev } = blocked('build');
-  assert.deepEqual(followUp(decide(noPrev)), { kind: 'refuse', message: 'Cannot resume into "undefined". Use --to intake, design, spec, acceptance or build.' });
+  for (const j of [blocked(null), noPrev]) assert.deepEqual(decide(j), { kind: 'refuse', message: `Job j-1 records no stage to resume into. ${USE}` });
+  // A --to that can be resumed into rescues each of them.
+  for (const j of [blocked(null), blocked('merged')]) assert.equal(resume(decide(j, input({ to: 'spec' }))).to, 'spec');
+});
+
+test('nextFeedbackNumber is one past the highest feedback file, so a gap overwrites nothing (#591)', () => {
+  const rows: [string[], number][] = [
+    [[], 1],
+    [['feedback-1.md'], 2],
+    [['feedback-1.md', 'feedback-2.md'], 3],
+    [['feedback-2.md'], 3],
+    [['feedback-1.md', 'feedback-10.md', 'feedback-9.md'], 11],
+    [['feedback-03.md'], 4],
+    [['brief.md', 'feedback-x.md', 'feedback-.md', 'feedback-2.md.bak', 'xfeedback-7.md', 'feedback-4-old.md'], 1],
+    [['feedback-0.md'], 1],
+  ];
+  for (const [names, expected] of rows) assert.equal(nextFeedbackNumber(names), expected, names.join(' '));
 });
 
 test('decideFeedback: a job waiting on its budget gets a fresh grant on resume, after the ones it has (#588)', () => {
