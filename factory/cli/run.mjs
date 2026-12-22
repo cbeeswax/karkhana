@@ -15,7 +15,7 @@ import {
   ROOT,
   loadConfig,
 } from '../lib/env.mts';
-import { openAdapter } from '../lib/adapters.mjs';
+import { openAdapter } from '../lib/adapters.mts';
 import { runFactory } from '../lib/runner.mjs';
 
 const USAGE = 'Usage: node factory/bin/run.mjs [--watch | <job id> | <issue number>]';

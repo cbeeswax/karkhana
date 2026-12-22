@@ -467,7 +467,7 @@ import {
   workerAuth,
   yieldConfigProblems,
 } from '../factory/lib/core.mts';
-import { openAdapter } from '../factory/lib/adapters.mjs';
+import { openAdapter } from '../factory/lib/adapters.mts';
 import {
   CASE_G,
   CASE_R,
@@ -22597,7 +22597,7 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   const lines = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split(/\r?\n/);
   const design = lines('factory/DESIGN.md');
   assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mjs`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mts`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
-  assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mjs`) and never continues, in a git worktree')));
+  assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mts`) and never continues, in a git worktree')));
   const gaps = design.slice(design.indexOf('- **The orchestrator is a service only where `serve.mjs` runs.** Elsewhere triggers are polled when someone runs `/factory run` or `node factory/bin/run.mjs` (or a schedule does), not received as events. Under `serve.mjs` a signed webhook brings the next pass forward, but the event itself is not read: any event means "look now", at most one pass a minute, and each pass reads the whole queue. Its `/health` answers anyone who can reach the port, and with `serve.dashboardPort` the dashboard, which shows every job\'s files, listens on the same host: put both behind the network\'s own access control.'));
   assert.deepEqual(gaps.slice(0, 14).map((l) => l.slice(0, l.indexOf('**', 4) + 2)), ['- **The orchestrator is a service only where `serve.mjs` runs.**', '- **A chat session can still advance a job the headless orchestrator is working on.**',
     '- **The headless orchestrator knows an outage only by its words.**', '- **A headless agent run is capped by time, not money.**', '- **A hard-killed headless run can leave agents running.**',
@@ -22615,7 +22615,7 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   assert.deepEqual(config.slice(at + 1, at + 6).map((l) => l.split(' | ')[0]), ['| `runner.adapter`', '| `runner.command`', '| `runner.permissionMode`', '| `runner.timeoutMinutes`', '| `runner.maxBudgetUsd`']);
   assert.ok(lines('README.md').includes('The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).'));
   assert.ok(lines('docs/production.md').some((l) => l.includes('The orchestrator is your agent session, the headless orchestrator, or the service (`serve.mjs`, in a container or CI), and the job files live on that machine')));
-  for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mjs`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mts`.'), doc);
+  for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mts`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mts`.'), doc);
 });
 
 test('release: versions, bumps, the jobs a release took, and its notes (#142)', () => {

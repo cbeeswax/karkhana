@@ -108,6 +108,7 @@ const CONVERTED = [
   'factory/lib/env.mts',
   'factory/lib/rest-request.mts',
   'factory/lib/checks.mts',
+  'factory/lib/adapters.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

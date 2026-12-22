@@ -48,7 +48,7 @@ import {
   withFailure,
 } from '../factory/lib/core.mts';
 import { readCommitted, staleProblems } from '../bench/bench.mjs';
-import { openAdapter } from '../factory/lib/adapters.mjs';
+import { openAdapter } from '../factory/lib/adapters.mts';
 import {
   alive,
   shWithin,

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openAdapter } from '../factory/lib/adapters.mjs';
+import { openAdapter } from '../factory/lib/adapters.mts';
 import {
   ADAPTER_NAMES,
   agentInstructions,
