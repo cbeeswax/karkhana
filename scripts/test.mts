@@ -1,4 +1,4 @@
-// `npm test`: runs every top-level test/*.test.mjs file through one `node --test` call. Naming each file works on
+// `npm test`: runs every top-level test/*.test.mjs and test/*.test.mts file through one `node --test` call. Naming each file works on
 // every supported Node: Node 22 to 24 load a directory argument as a module, and naming files needs no glob support.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // Plain ASCII only: Node 21+ reads glob characters such as [ ] * ? in a file argument as a pattern.
-const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$/;
+const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.test\.m[jt]s$/;
 
 /**
  * How many test files run at once: half the logical CPUs, at least one. `node --test` uses all but one by default, and
@@ -36,14 +36,14 @@ function run(args: readonly string[]): number {
     console.error(`Cannot read test/: ${typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined}.`);
     return 1;
   }
-  const candidates = entries.filter((name) => name.toLowerCase().endsWith('.test.mjs')).sort();
+  const candidates = entries.filter((name) => /\.test\.m[jt]s$/.test(name.toLowerCase())).sort();
   const invalid = candidates.filter((name) => !VALID_NAME.test(name) || !isFile(join(root, 'test', name)));
   for (const name of invalid) {
-    console.error(`Cannot run test/${name}: a test file must be a file whose name holds only ASCII letters, digits, '.', '_' and '-', starts with a letter or digit, and ends in .test.mjs.`);
+    console.error(`Cannot run test/${name}: a test file must be a file whose name holds only ASCII letters, digits, '.', '_' and '-', starts with a letter or digit, and ends in .test.mjs or .test.mts.`);
   }
   if (invalid.length) return 1;
   if (!candidates.length) {
-    console.error('No test files: test/ holds no *.test.mjs file.');
+    console.error('No test files: test/ holds no *.test.mjs or *.test.mts file.');
     return 1;
   }
   // One call, so the output holds one summary for the gate to read; forward slashes, which Node never reads as escapes.

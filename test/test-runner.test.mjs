@@ -56,7 +56,7 @@ test('npm test and the gate both run the runner script, with no directory or glo
   const config = JSON.parse(readFileSync(join(REPO, 'factory', 'factory.config.json'), 'utf8'));
   assert.equal(pkg.scripts.test, 'node scripts/test.mts');
   assert.deepEqual(config.checks, [{ name: 'test', cmd: 'npm test', baselineMs: 370000 }]);
-  assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs'] });
+  assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs', 'test/*.test.mts'] });
 });
 
 test('runs every top-level *.test.mjs file and no helper, from any working directory', () => {
@@ -67,6 +67,13 @@ test('runs every top-level *.test.mjs file and no helper, from any working direc
   const summary = summarizeTestOutput(r.stdout);
   assert.notEqual(summary, null, r.stdout);
   assert.equal(summary.fail, 0);
+});
+
+test('a typed test file, *.test.mts, runs beside the *.test.mjs files, and a typed helper does not (#566)', () => {
+  const r = runIn({ 'alpha.test.mjs': passing('alpha-marker'), 'typed.test.mts': passing('typed-marker'), 'helper.mts': HELPER });
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes('alpha-marker') && r.stdout.includes('typed-marker'), r.stdout);
+  assert.ok(!(r.stdout + r.stderr).includes('helper-marker'), r.stdout);
 });
 
 test('a new test file is picked up without editing any list', () => {
@@ -86,7 +93,7 @@ test('a failing test makes the runner exit 1 with the failure in the summary', (
 test('a test folder with no test file exits 1 without starting node --test', () => {
   const r = runIn({ 'hostile-inputs.mjs': HELPER });
   assert.equal(r.code, 1);
-  assert.ok(r.stderr.includes('No test files: test/ holds no *.test.mjs file.'), r.stderr);
+  assert.ok(r.stderr.includes('No test files: test/ holds no *.test.mjs or *.test.mts file.'), r.stderr);
   assert.equal(summarizeTestOutput(r.stdout), null);
 });
 

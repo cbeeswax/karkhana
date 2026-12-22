@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const SHARD = /^job-shard-\d+\.test\.mjs$/;
+const SHARD = /^job-shard-\d+\.test\.m[jt]s$/;
 
 // Returns the exit code. Errors are printed here and the code is set, never process.exit(), so stderr is flushed.
 function run(files: readonly string[]): number {
@@ -15,7 +15,7 @@ function run(files: readonly string[]): number {
     console.error('No test files given.');
     return 1;
   }
-  const shards = files.includes('test/job.test.mjs')
+  const shards = files.some((file) => file === 'test/job.test.mjs' || file === 'test/job.test.mts')
     ? readdirSync(join(root, 'test')).filter((name) => SHARD.test(name)).sort().map((name) => `test/${name}`).filter((file) => !files.includes(file))
     : [];
   const child = spawnSync(process.execPath, ['--test', ...files, ...shards], { cwd: root, stdio: 'inherit' });
