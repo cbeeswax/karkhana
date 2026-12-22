@@ -16,7 +16,7 @@ import {
   loadConfig,
 } from '../lib/env.mts';
 import { openAdapter } from '../lib/adapters.mts';
-import { runFactory } from '../lib/runner.mts';
+import { runFactory } from '../lib/runner/index.mts';
 
 const USAGE = 'Usage: node factory/bin/run.mjs [--watch | <job id> | <issue number>]';
 const WATCH_MS = 10 * 60_000;

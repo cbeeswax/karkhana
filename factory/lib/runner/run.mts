@@ -2,7 +2,7 @@
 // job's next step from `job.mjs next --json`, starts every agent as a fresh CLI process through a CLI adapter, records
 // its usage, runs the follow-up job.mjs command, and stops when every job is merged, rejected, split or waiting for a
 // person. The decisions it follows are pure functions in core.mts (core/next.mts); this file only runs processes.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -31,146 +31,24 @@ import {
   transientCliError,
   usageArgs,
   withFailure,
-} from './core.mts';
-import type { AdapterName, RunnerConfig } from './core/config-types.mts';
-import type { RunnerStop, StepBase } from './core/next/index.mts';
-import { dig, isPlain } from './core/values.mts';
-import type { AgentOutcome, HarnessAdapter, Invocation } from './adapters.mts';
+} from '../core.mts';
+import type { RunnerStop } from '../core/next.mts';
+import { dig, isPlain } from '../core/values.mts';
+import type { AgentOutcome, HarnessAdapter, Invocation } from '../adapters.mts';
 import {
   alive,
   readRunnerLock,
   readRunnerStateText,
-} from './env.mts';
-
-/** What runFactory is given. `signal` stops the run gently, `force` at once; `openAdapter` opens a stage's other CLI. */
-export interface RunOptions {
-  root: string;
-  jobScript: string;
-  runner: RunnerConfig;
-  adapter: HarnessAdapter;
-  openAdapter?: (name: AdapterName, options: { command: string | null }) => HarnessAdapter;
-  only?: string | null;
-  issue?: string | number | null;
-  env?: NodeJS.ProcessEnv;
-  signal?: AbortSignal;
-  force?: AbortSignal;
-  versionTimeoutMs?: number;
-  outageUnitMs?: number;
-}
-
-/** A job the run left where it is: done, waiting for a person, or at a step this worker may not take. */
-export interface EndedJob {
-  job: string;
-  stage: unknown;
-  waitingFor: unknown;
-  reason: string | null;
-}
-
-/** A job the run blocked, and why. */
-export interface BlockedJob {
-  job: string;
-  reason: string;
-}
-
-/** What runFactory resolves with: the jobs it ended and blocked, why it stopped (null when the queue ran dry), and its log. */
-export interface RunResult {
-  ended: EndedJob[];
-  blocked: BlockedJob[];
-  stopped: RunnerStop | null;
-  log: string | null;
-}
-
-/** A process that ran: its exit code or the signal that ended it, its output, and whether its time ran out. */
-interface ProcessRun {
-  code: number | null;
-  signal: NodeJS.Signals | null;
-  stdout: string;
-  stderr: string;
-  timedOut: boolean;
-  ms: number;
-}
-
-/** A process that could not start: the spawn error's code, else its message. */
-interface SpawnFailure {
-  failed: true;
-  error: unknown;
-}
-
-type Ran = ProcessRun | SpawnFailure;
-
-/** Which kind of process a child is: an agent's CLI, or a job.mjs call. */
-type ChildKind = 'cli' | 'job';
-
-/** What a runProcess call starts. */
-interface ProcessSpec {
-  file: string;
-  args: string[];
-  stdin?: string;
-  timeoutMs?: number;
-  kind: ChildKind;
-}
-
-/** One task of an agents step as the runner runs it: the task's fields, with the step's stage, round and spec round. */
-interface RunTask extends Record<string, unknown> {
-  agent: string;
-  model: string;
-  prompt: string;
-  stage: unknown;
-  round: unknown;
-  specRound: unknown;
-}
-
-/** Why one run of a task or a command failed, as failureText reads it. */
-type Failure =
-  | { kind: 'timeout'; minutes: number | undefined }
-  | { kind: 'agent-error'; detail: string | null }
-  | { kind: 'no-result'; problem: string }
-  | { kind: 'bad-result'; problem: string }
-  | { kind: 'refused'; command: unknown; error: string | null; code: number | null }
-  | { kind: 'same-step'; command: unknown }
-  | { kind: 'no-tasks' };
+} from '../env.mts';
+import type { BlockedJob, EndedJob, RunOptions, RunResult } from './types.mts';
+import { codeOf, errorLine, jsonObject, killTree, scriptDetail } from './process.mts';
+import type { ChildKind, ProcessRun, ProcessSpec, Ran } from './process.mts';
+import { stepKey, taskOf } from './tasks.mts';
+import type { Failure } from './tasks.mts';
 
 const SELF = 'node factory/bin/job.mjs';
 const OUTPUT_CAP = 16 * 1024 * 1024;
 const MERGE_WAIT_MS = 60_000;
-
-/** Ends `pid` and every process it started, at once. Failures are ignored: the tree may already be gone. */
-function killTree(pid: number | undefined): void {
-  if (pid === undefined) return;
-  try {
-    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    else process.kill(-pid, 'SIGKILL');
-  } catch { /* already gone */ }
-}
-
-/** One JSON object from a command's stdout, or null. */
-function jsonObject(text: string): Record<string, unknown> | null {
-  try { const v: unknown = JSON.parse(text); return isPlain(v) ? v : null; } catch { return null; }
-}
-
-/** The first line of `text` that starts with ERROR:, or null. */
-const errorLine = (text: string): string | null => text.split(/\r?\n/).find((l) => l.startsWith('ERROR:')) ?? null;
-
-/** What a job.mjs call that exited non-zero says: its ERROR: line, else its first non-blank stderr line, else its exit. */
-const scriptDetail = (name: unknown, r: ProcessRun): string => errorLine(r.stderr) ?? r.stderr.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? `${String(name)} exited ${String(r.code)}`;
-
-/** An error's code when it is a string, else 'unknown'. */
-const codeOf = (e: unknown): string => { const code = dig(e, 'code'); return typeof code === 'string' ? code : 'unknown'; };
-
-/** A step's stage, round and spec round, as failureKey reads them; a field of another type reads as missing. */
-const stepKey = (s: Record<string, unknown>): Pick<StepBase, 'stage' | 'round' | 'specRound'> => ({
-  stage: typeof s.stage === 'string' ? s.stage : undefined,
-  round: typeof s.round === 'number' ? s.round : undefined,
-  specRound: typeof s.specRound === 'number' ? s.specRound : undefined,
-});
-
-/** One task of a step, with the step's stage, round and spec round; null when the task lacks a text agent, model or prompt. */
-function taskOf(step: Record<string, unknown>, task: unknown): RunTask | null {
-  if (!isPlain(task)) return null;
-  const { agent, model, prompt } = task;
-  if (typeof agent !== 'string' || typeof model !== 'string' || typeof prompt !== 'string') return null;
-  return { ...task, agent, model, prompt, stage: step.stage, round: step.round, specRound: step.specRound };
-}
 
 /**
  * Runs the whole queue, or one job (`only`) or one issue (`issue`), and resolves with `{ ended, blocked, stopped, log }`.

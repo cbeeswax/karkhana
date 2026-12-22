@@ -57,8 +57,8 @@ import {
   alive,
   shWithin,
 } from '../factory/lib/env.mts';
-import { runFactory as runFactoryTyped } from '../factory/lib/runner.mts';
-import type { RunOptions, RunResult } from '../factory/lib/runner.mts';
+import { runFactory as runFactoryTyped } from '../factory/lib/runner/index.mts';
+import type { RunOptions, RunResult } from '../factory/lib/runner/index.mts';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mts';
 import { runInProcess } from './run-in-process.mts';
 import type { InProcessOptions, InProcessResult } from './run-in-process.mts';
