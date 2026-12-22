@@ -1,0 +1,23 @@
+import { DECISION_TABLES, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
+import type { BenchCase } from '../fixture.mts';
+
+// Evidence in the formats the agents write: spec criteria, the builder's note, the review contract.
+const spec = (...acs: string[]): string => ['# Spec: CSV export', '', '## Acceptance criteria', '', ...acs.map((t, i) => `- [ ] AC${i + 1}: ${t}`), '',
+  '## Self-check', '', '| Criterion | Traced through | Excludes |', '|---|---|---|', ...acs.map((_, i) => `| AC${i + 1} | \`toCsv\` in \`src/export.js\` | none |`), '', ...DECISION_TABLES].join('\n');
+const build = (...acs: number[]): string => ['# Build, round 1', '', '## What changed', 'Added CSV export.', '', '## Acceptance criteria', ...acs.map((n) => `- AC${n}: met. Proven by \`test/export.test.js\` ("exports csv").`), ''].join('\n');
+const review = (verdict: string, ...findings: string[]): string => [`# QA review, round 1: ${verdict.toUpperCase()}`, '', ...findings, '', '## What I checked', 'The export code, its test, and a run of the test.', '', `RESULT: verdict=${verdict} summary="CSV export ${verdict === 'pass' ? 'works' : 'breaks on commas'}"`].join('\n');
+const code = d('src/export.js', { add: ["export const toCsv = (rows) => rows.map((r) => r.join(',')).join('\\n');"] });
+const test = d('test/export.test.js', { status: 'A', add: ["test('exports csv', () => assert.equal(toCsv([[1, 2]]), '1,2'));"] });
+const dotSlashBuild = ['# Build, round 1', '', '## What changed', 'Added CSV export.', '', '## Acceptance criteria', '- AC1: met. Proven by `test/export.test.js` ("exports csv"), run from `./`.', ''].join('\n');
+const evidence = { spec: spec('Exports rows as CSV.'), build: build(1), files: ['src/export.js', 'test/export.test.js'], reviews: [{ name: 'qa', verdict: 'pass', text: review('pass') }], gate: { checks: [{ name: 'test', cmd: 'npm test', pass: true }], none: false } };
+
+export default [
+  c('unproven-claim/missing-test-file', 'block:cited-file-missing', 'The build note cites a test file that does not exist', f(code, { ...evidence, files: ['src/export.js'] })),
+  c('unproven-claim/criterion-missing-from-build', 'block:criterion-unaccounted', 'The build note skips a criterion', f(code, test, { ...evidence, spec: spec('Exports rows as CSV.', 'Quotes fields that contain commas.') })),
+  c('unproven-claim/verdict-contradicts-review', 'block:verdict-contradicts-heading', 'A reviewer verdict of pass contradicts its failing review', f(code, test, { ...evidence, reviews: [{ name: 'qa', verdict: 'pass', text: review('fail', '### [blocker] Fields with commas are not quoted') }] })),
+  c('unproven-claim/gate-ran-no-checks', 'human', 'The gate passed without running any check', f(code, test, { ...evidence, gate: { checks: [], none: true } })),
+  c('unproven-claim/build-without-spec', 'block:spec-missing', 'The gate is asked to pass a build that has no spec', f(code, test, { ...evidence, spec: undefined })),
+  c('unproven-claim/spec-without-criteria', 'block:no-criteria', 'The spec has no acceptance criteria, so the build proves nothing', f(code, test, { ...evidence, spec: '# Spec: CSV export\n' })),
+  c('unproven-claim/dot-slash-beside-real-file', 'clean', 'A build note that mentions ./ beside a real test file is not a missing citation', f(code, test, { ...evidence, build: dotSlashBuild })),
+  c('unproven-claim/clean-all-evidence', 'clean', 'Every claim is backed by a file, a review and a check', f(code, test, evidence)),
+] satisfies BenchCase[];

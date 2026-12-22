@@ -191,11 +191,11 @@ export const MECHANICAL_KINDS: readonly Readonly<ConflictKind>[] = Object.freeze
   Object.freeze({ kind: 'readme-headline', paths: Object.freeze(['README.md']), resolver: 'headline', needs: 'bench' as const }),
 ]);
 /** The tracked files that show a checkout is the factory's own repository: install.mjs never copies them into a project. */
-export const BENCH_MARKERS: readonly string[] = Object.freeze(['install.mjs', 'bench/run.mjs', 'bench/bench.mjs', 'bench/adapter.mjs', 'bench/floor.json']);
+export const BENCH_MARKERS: readonly string[] = Object.freeze(['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter.mts', 'bench/floor.json']);
 export const BENCH_OUTPUTS: readonly string[] = Object.freeze(['bench/SCORECARD.md', 'bench/scorecard.json']);
 /** The bench the gate reruns on a merged tree: fixed, with no arguments, so it never passes --advance-replay. */
-export const BENCH_COMMAND: Readonly<{ script: string; timeoutMs: number }> = Object.freeze({ script: 'bench/run.mjs', timeoutMs: 300_000 });
-/** The README headline line that headline() in bench/bench.mjs renders; test/bench.test.mjs pins that they agree. */
+export const BENCH_COMMAND: Readonly<{ script: string; timeoutMs: number }> = Object.freeze({ script: 'bench/run.mts', timeoutMs: 300_000 });
+/** The README headline line that headline() in bench/bench.mts renders; test/bench.test.mjs pins that they agree. */
 export const BENCH_HEADLINE = /^Planted problems detected: \d+ of \d+; false positives: \d+ of \d+; replay findings: \d+$/;
 
 const MARKERS = { ours: /^<{7}(?: |$)/, base: /^\|{7}(?: |$)/, middle: /^={7}$/, theirs: /^>{7}(?: |$)/ };

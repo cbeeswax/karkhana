@@ -15,10 +15,10 @@ import {
   scanDiff,
   scanSecrets,
 } from '../factory/lib/core.mts';
-import { EVAL_FIXTURES, credential, declarations, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mjs';
-import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mjs';
-import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mjs';
-import { buildScorecard, compareToFloor, loadCases, measureCosts, readCommitted, renderFloor, renderJson, replayHistory, runBench, scoreCase, staleProblems, validateCases } from '../bench/bench.mjs';
+import { EVAL_FIXTURES, credential, declarations, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mts';
+import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mts';
+import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mts';
+import { buildScorecard, compareToFloor, loadCases, measureCosts, readCommitted, renderFloor, renderJson, replayHistory, runBench, scoreCase, staleProblems, validateCases } from '../bench/bench.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const committed = readCommitted(root);
@@ -38,7 +38,7 @@ test('credentials and patterns are only real once assembled', () => {
   for (const kind of ['aws', 'github', 'private-key', 'generic']) assert.equal(scanSecrets(credential(kind)).length, 1, kind);
   const rules = (kind) => scanDiff(fileDiff('src/x.js', { add: [pattern(kind)] }).diff, '', DEFAULT_CONFIG).findings.map((f) => f.rule);
   assert.deepEqual(['ts-ignore', 'it-skip', 'lint-disable', 'empty-catch'].map(rules), [['type-suppression'], ['skipped-test'], ['lint-suppression'], ['swallowed-error']]);
-  const sources = [...readdirSync(join(root, 'bench'), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => join('bench', f)), join('test', 'bench.test.mjs')];
+  const sources = [...readdirSync(join(root, 'bench'), { recursive: true }).filter((f) => f.endsWith('.mts')).map((f) => join('bench', f)), join('test', 'bench.test.mjs')];
   const findings = sources.flatMap((f) => scanDiff(fileDiff(f.replace(/\\/g, '/'), { status: 'A', add: readFileSync(join(root, f), 'utf8').split(/\r?\n/) }).diff, '', DEFAULT_CONFIG).findings);
   assert.deepEqual(findings.filter((f) => f.kind === 'secret' || ['lint-suppression', 'type-suppression', 'skipped-test', 'focused-test', 'swallowed-error'].includes(f.rule)), []);
 });
@@ -793,7 +793,7 @@ test('.gitattributes pins exactly the generated files to LF, with no catch-all l
   const rules = readFileSync(join(root, '.gitattributes'), 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
   assert.deepEqual(rules, [...pinned.map((p) => `${p} text eol=lf`), 'evals/RESULTS.md text eol=lf', 'evals/runs/*.json text eol=lf', 'evals/cases/** -text', 'factory/docker/** text eol=lf', 'factory/ci/** text eol=lf']);
   const lf = [...pinned.slice(0, 4), '.github/agents/factory-builder.agent.md'];
-  const plain = ['README.md', 'bench/bench.mjs'];
+  const plain = ['README.md', 'bench/bench.mts'];
   const eol = execFileSync('git', ['check-attr', 'eol', '--', ...lf, ...plain], { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
   assert.deepEqual(eol, [...lf.map((p) => `${p}: eol: lf`), ...plain.map((p) => `${p}: eol: unspecified`)]);
 });

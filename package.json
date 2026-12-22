@@ -15,7 +15,7 @@
   "scripts": {
     "test": "node scripts/test.mjs",
     "typecheck": "tsc -p .",
-    "bench": "node bench/run.mjs",
+    "bench": "node bench/run.mts",
     "eval": "node evals/eval.mjs",
     "dashboard": "node factory/dashboard/server.mjs",
     "queue": "node factory/bin/job.mjs queue",
