@@ -61,14 +61,14 @@ import {
 } from '../factory/lib/core.mts';
 import { CAP_SHAPES, CATASTROPHIC, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mts';
 import {
-  A,
-  B,
-  BASE,
+  A as SHARED_A,
+  B as SHARED_B,
+  BASE as SHARED_BASE,
   BC,
   BOM,
   BS,
-  C,
-  CLOSE,
+  C as SHARED_C,
+  CLOSE as SHARED_CLOSE,
   COE,
   CR,
   F,
@@ -77,9 +77,9 @@ import {
   HEX,
   LF,
   MAX,
-  MID,
+  MID as SHARED_MID,
   NV,
-  OPEN,
+  OPEN as SHARED_OPEN,
   REASON,
   RED,
   REGULAR,
@@ -146,6 +146,37 @@ import {
   withRules,
   without,
 } from './core-shared.mts';
+import type { PathLine, ReasonCode } from './core-shared.mts';
+import { untyped } from './untyped.mts';
+import { dig, isPlain, lookup } from '../factory/lib/core/values.mts';
+import type { Config, SlopRule } from '../factory/lib/core/config-types.mts';
+import type { CheckView, ConflictKind, Finding, GateFailureDecision, PanelDecision, RegressionVerdict, Regeneration, RenderedFile, ResolvedFile, ReviewRange } from '../factory/lib/core/gate.mts';
+import type { GateBaseDecision } from '../factory/lib/core/host.mts';
+import type { Job } from '../factory/lib/core/types.mts';
+
+// core-shared.mts destructures these from arrays, so its types have them possibly undefined: each is narrowed once here.
+const defined = (s: string | undefined): string => {
+  assert.ok(s !== undefined);
+  return s;
+};
+const [A, B, C] = [defined(SHARED_A), defined(SHARED_B), defined(SHARED_C)];
+const [OPEN, MID, BASE, CLOSE] = [defined(SHARED_OPEN), defined(SHARED_MID), defined(SHARED_BASE), defined(SHARED_CLOSE)];
+
+// mergeConfig gives unknown; every merge here starts from a whole config, so the result is one.
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+const merged = (base: Config, over: unknown): Config => {
+  const c = mergeConfig(base, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+};
+
+// The first mechanical kind, the core import list, which resolveImportList takes.
+const hasModule = (k: Readonly<ConflictKind>): k is Readonly<ConflictKind> & { module: string } => typeof k.module === 'string';
+const IMPORT_KIND: Readonly<ConflictKind> & { module: string } = (() => {
+  const [first] = MECHANICAL_KINDS;
+  assert.ok(first && hasModule(first), 'MECHANICAL_KINDS starts with a kind that names its module');
+  return first;
+})();
 
 
 test('conflict regions: one per block, marker lines included', () => {
@@ -174,20 +205,20 @@ test('gate base: the mechanical kinds are three frozen kinds, and the resolvers 
 
 test('gate base: an import list resolves to the sorted union of both sides, whichever side is ours', () => {
   const block = { start: 3, end: 8, statement: 1, ours: ['beta'], theirs: ['charlie'], resolved: BC };
-  assert.deepEqual(resolveImportList(F(), MECHANICAL_KINDS[0]), { ok: true, text: RESOLVED_F, blocks: [block] });
-  const swapped = resolveImportList(F({ ours: ['  charlie,'], theirs: ['  beta,'] }), MECHANICAL_KINDS[0]);
+  assert.deepEqual(resolveImportList(F(), IMPORT_KIND), { ok: true, text: RESOLVED_F, blocks: [block] });
+  const swapped = resolveImportList(F({ ours: ['  charlie,'], theirs: ['  beta,'] }), IMPORT_KIND);
   assert.deepEqual(swapped, { ok: true, text: RESOLVED_F, blocks: [{ ...block, ours: ['charlie'], theirs: ['beta'] }] });
   const g = { start: 1, end: 7, statement: 1, ours: ['two'], theirs: ['three'], resolved: ['one', 'three', 'two'] };
   const gText = `${G_LINE('one, three, two')}\n\nrun(one);\n`;
-  assert.deepEqual(resolveImportList(G_TEXT(), MECHANICAL_KINDS[0]), { ok: true, text: gText, blocks: [g] });
-  assert.deepEqual(resolveImportList(G_TEXT(G_LINE('one, three'), undefined, G_LINE('one, two')), MECHANICAL_KINDS[0]), { ok: true, text: gText, blocks: [{ ...g, ours: ['three'], theirs: ['two'] }] });
-  assert.deepEqual(resolveImportList(crlf(F()), MECHANICAL_KINDS[0]), { ok: true, text: crlf(RESOLVED_F), blocks: [block] });
-  assert.deepEqual(resolveImportList(lineOf(F(), 4, '  beta,\r'), MECHANICAL_KINDS[0]), { ok: false, reason: REASON.I1 });
+  assert.deepEqual(resolveImportList(G_TEXT(), IMPORT_KIND), { ok: true, text: gText, blocks: [g] });
+  assert.deepEqual(resolveImportList(G_TEXT(G_LINE('one, three'), undefined, G_LINE('one, two')), IMPORT_KIND), { ok: true, text: gText, blocks: [{ ...g, ours: ['three'], theirs: ['two'] }] });
+  assert.deepEqual(resolveImportList(crlf(F()), IMPORT_KIND), { ok: true, text: crlf(RESOLVED_F), blocks: [block] });
+  assert.deepEqual(resolveImportList(lineOf(F(), 4, '  beta,\r'), IMPORT_KIND), { ok: false, reason: REASON.I1 });
 });
 
 test('gate base: the classifier never throws, and reads a malformed kind list as no kind', () => {
   assert.deepEqual(classifyBaseConflict('app.mjs'), { mechanical: false, files: [], refused: [] });
-  const reasons = (list, kinds) => classifyBaseConflict(list, kinds).refused.map((r) => r.reason);
+  const reasons = (list: unknown, kinds?: unknown): string[] => classifyBaseConflict(list, kinds).refused.map((r) => r.reason);
   assert.deepEqual(reasons([null]), [REASON.F0]);
   assert.deepEqual(reasons([{ path: 7 }]), [REASON.F0]);
   assert.deepEqual(reasons([{ path: 'a.mjs', stages: null, text: 'x' }]), [REASON.F1]);
@@ -197,48 +228,56 @@ test('gate base: the classifier never throws, and reads a malformed kind list as
     assert.deepEqual(classifyBaseConflict([fact()], kinds), { mechanical: false, files: [], refused: refusedF4 }, JSON.stringify(kinds));
     assert.deepEqual(gateAt([fact()], kinds), { next: 'build', rule: 'gate-base-conflict', refused: refusedF4 });
   }
-  const { text, blocks } = resolveImportList(F(), MECHANICAL_KINDS[0]);
+  const resolvedF = resolveImportList(F(), IMPORT_KIND);
+  assert.ok(resolvedF.ok);
+  const { text, blocks } = resolvedF;
   assert.deepEqual(classifyBaseConflict([fact()]), { mechanical: true, files: [{ path: 'app.mjs', kind: 'core-import-list', how: 'text', text, blocks }], refused: [] });
 });
 
 test('gate base: the gate file lists each resolved block, and the review contract explains the section', () => {
   const { files } = classifyBaseConflict([fact()]);
-  const section = renderResolvedConflicts(files);
+  // The classifier's records are refused by renderResolvedConflicts' type, which wants headline records completed.
+  const section = untyped(renderResolvedConflicts, files);
+  assert.ok(typeof section === 'string');
   assert.equal(section, '## Base conflicts the gate resolved\n\n- `app.mjs`, lines 3-8 (core-import-list, the import at line 1): the branch added `beta`; the base added `charlie`; resolved to `beta`, `charlie`.');
   const odd = [{ path: 'a`b.mjs', kind: 'k', blocks: [{ start: 1, end: 7, statement: 1, ours: [], theirs: ['c`d'], resolved: ['c`d'] }] }];
-  assert.equal(renderResolvedConflicts(odd).split('\n')[2], '- `ab.mjs`, lines 1-7 (k, the import at line 1): the branch added nothing; the base added `cd`; resolved to `cd`.');
+  const oddText = untyped(renderResolvedConflicts, odd);
+  assert.ok(typeof oddText === 'string');
+  assert.equal(oddText.split('\n')[2], '- `ab.mjs`, lines 1-7 (k, the import at line 1): the branch added nothing; the base added `cd`; resolved to `cd`.');
   const contract = readFileSync(new URL('../factory/REVIEW_CONTRACT.md', import.meta.url), 'utf8');
   assert.ok(contract.includes('A `## Base conflicts the gate resolved` section lists the base conflicts the gate resolved itself when it merged the base (import lists it joined, and the bench files and README headline lines it regenerated from the merged code): the merged lines are in your diff like any other change, and the section needs no answer.'));
   assert.ok(section.startsWith('## Base conflicts the gate resolved\n'));
 });
 
 // Job 193: the bench kinds. HF is a README conflict only in the benchmark headline, JF one in bench/scorecard.json.
-const HL = (d, p) => `Planted problems detected: ${d} of ${p}; false positives: 0 of 2; replay findings: 0`;
+const HL = (d: number | string, p: number | string): string => `Planted problems detected: ${d} of ${p}; false positives: 0 of 2; replay findings: 0`;
 const MARKS = ['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter.mts', 'bench/floor.json'];
 const [SCM, SCJ] = ['bench/SCORECARD.md', 'bench/scorecard.json'];
 const OUTS = [SCM, SCJ];
 const H_TEXT = `${['# demo', '', ...diff3([HL(3, 4)], [HL(1, 2)], [HL(2, 3)]), '', 'more'].join('\n')}\n`;
-const HF = (text = H_TEXT, over = {}) => ({ path: 'README.md', stages: REGULAR, text, ...over });
-const hd = (n, line) => HF(lineOf(H_TEXT, n, line));
-const JF = (over = {}) => ({ path: SCJ, stages: REGULAR, text: `${diff3(['{"n": 3}'], ['{"n": 1}'], ['{"n": 2}']).join('\n')}\n`, ...over });
+const HF = (text: string = H_TEXT, over: Record<string, unknown> = {}): Record<string, unknown> => ({ path: 'README.md', stages: REGULAR, text, ...over });
+const hd = (n: number, line: string | string[] | null): Record<string, unknown> => HF(lineOf(H_TEXT, n, line));
+const JF = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ path: SCJ, stages: REGULAR, text: `${diff3(['{"n": 3}'], ['{"n": 1}'], ['{"n": 2}']).join('\n')}\n`, ...over });
 const SC = `# Factory scorecard\n\n${HL(4, 5)}\n\n| Measure | Value |\n`;
 const H_BLOCK = { start: 3, end: 9, ours: HL(3, 4), base: HL(1, 2), theirs: HL(2, 3) };
 const AC6_CHANGED = ['README.md', SCJ, SCM];
 const AC7 = { readme: `# demo\n\n${HL(2, 3)}\n\nmore\n`, changed: [SCJ, SCM] };
 const N9 = '9'.repeat(1000);
 const NINES = `Planted problems detected: ${N9} of ${N9}; false positives: ${N9} of ${N9}; replay findings: ${N9}`;
-const C4 = (p) => `the bench did not write ${p}`;
-const C6 = (p) => `the bench changed a file it does not generate: ${p}`;
+const C4 = (p: string): string => `the bench did not write ${p}`;
+const C6 = (p: string): string => `the bench changed a file it does not generate: ${p}`;
 const NO_BENCH = Symbol('no bench key');
-const benchAt = (conflicted, bench = MARKS, kinds = MECHANICAL_KINDS) => decideGateBase({ baseInHead: false, dirty: false, ahead: 1, merge: 'conflict', conflicted, ...(bench === NO_BENCH ? {} : { bench }) }, kinds);
-const resOf = (list) => classifyBaseConflict(list, MECHANICAL_KINDS, { bench: MARKS });
-const regen = (over = {}, list = [HF(), JF()]) => completeRegeneration(list === null ? null : resOf(list), over === null ? null : { scorecard: SC, readme: H_TEXT, outputs: OUTS, changed: AC6_CHANGED, ...over });
-const kindX = (over) => [{ kind: 'x', paths: [SCJ], resolver: 'regenerate', ...over }];
-const JS = { files: [[SCJ, 'regenerate']] };
-const MIXED = [['app.mjs', 'text'], ['README.md', 'headline'], [SCJ, 'regenerate']];
+const benchAt = (conflicted: unknown, bench: unknown = MARKS, kinds: unknown = MECHANICAL_KINDS): GateBaseDecision => decideGateBase({ baseInHead: false, dirty: false, ahead: 1, merge: 'conflict', conflicted, ...(bench === NO_BENCH ? {} : { bench }) }, kinds);
+const resOf = (list: unknown): unknown => classifyBaseConflict(list, MECHANICAL_KINDS, { bench: MARKS });
+const regen = (over: Record<string, unknown> | null = {}, list: unknown[] | null = [HF(), JF()]): Regeneration => completeRegeneration(list === null ? null : resOf(list), over === null ? null : { scorecard: SC, readme: H_TEXT, outputs: OUTS, changed: AC6_CHANGED, ...over });
+const kindX = (over?: Record<string, unknown>): Record<string, unknown>[] => [{ kind: 'x', paths: [SCJ], resolver: 'regenerate', ...over }];
+const JS: BenchExpected = { files: [[SCJ, 'regenerate']] };
+const MIXED: [[string, string], [string, string], [string, string]] = [['app.mjs', 'text'], ['README.md', 'headline'], [SCJ, 'regenerate']];
 
 // [probe, conflicted, expected, bench, kinds]: reason ids hold; an object passes (files as [path, how], block count, first base).
-const BENCH_GATE_PROBES = [
+// What a bench probe expects: the reason ids of the refused files, or what the resolution holds.
+type BenchExpected = ReasonCode[] | { files?: [string, string][]; blocks?: number; base?: null };
+const BENCH_GATE_PROBES: [string, unknown[], BenchExpected, unknown?, unknown?][] = [
   ['S1 missing', [JF()], ['F4'], []],
   ['S1 twice', [JF()], JS, [...MARKS, 'install.mjs']],
   ['S1 stray', [JF()], ['F4'], MARKS.map((m) => (m === 'bench/run.mts' ? `${m} ` : m))],
@@ -322,10 +361,12 @@ const BENCH_GATE_PROBES = [
   ['detected sides equal', [hd(4, HL(2, 3))], {}],
 ];
 
-const regenView = (r) => ({ headline: r.headline, writes: r.writes, stage: r.stage, rewritten: r.files.find((f) => f.how === 'headline')?.rewritten, conflicted: r.files.filter((f) => f.how === 'regenerate').map((f) => f.conflicted) });
-const AC7_WRITES = [{ path: 'README.md', text: `# demo\n\n${HL(4, 5)}\n\nmore\n` }];
+const regenView = (r: Extract<Regeneration, { ok: true }>): Record<string, unknown> => ({ headline: r.headline, writes: r.writes, stage: r.stage, rewritten: r.files.find((f) => f.how === 'headline')?.rewritten, conflicted: r.files.filter((f) => f.how === 'regenerate').map((f) => f.conflicted) });
+// The blocks of a resolved file, or none for a file without blocks.
+const blocksOf = (f: ResolvedFile | undefined): unknown[] => (f && 'blocks' in f ? f.blocks : []);
+const AC7_WRITES: [{ path: string; text: string }] = [{ path: 'README.md', text: `# demo\n\n${HL(4, 5)}\n\nmore\n` }];
 // [probe, facts over AC6's (null: no facts), expected, resolution's files (null: no resolution)]: a string holds, an object passes.
-const BENCH_REGEN_PROBES = [
+const BENCH_REGEN_PROBES: [string, Record<string, unknown> | null, string | Record<string, unknown>, (unknown[] | null)?][] = [
   ['S8 missing', { changed: [] }, {}],
   ['S8 twice', { changed: [...AC6_CHANGED, SCJ] }, {}],
   ['S8 stray', { changed: [...AC6_CHANGED, 'bench/floor.json'] }, C6('bench/floor.json')],
@@ -378,20 +419,23 @@ test('gate base: the boundary probes of the bench kinds, at the classifier and a
   for (const [probe, conflicted, expected, bench, kinds] of BENCH_GATE_PROBES) {
     const d = benchAt(conflicted, bench, kinds);
     if (Array.isArray(expected)) {
-      assert.deepEqual([d.next, d.rule], ['build', 'gate-base-conflict'], probe);
-      assert.deepEqual(d.refused.map((r) => r.reason), expected.map((id) => REASON[id]), probe);
+      assert.deepEqual([d.next, dig(d, 'rule')], ['build', 'gate-base-conflict'], probe);
+      assert.ok(d.next === 'build');
+      assert.deepEqual(d.refused?.map((r) => r.reason), expected.map((id) => REASON[id]), probe);
       continue;
     }
-    assert.deepEqual([d.next, d.rule], ['resolve', 'gate-base-mechanical'], `${probe}: ${JSON.stringify(d.refused)}`);
+    assert.deepEqual([d.next, dig(d, 'rule')], ['resolve', 'gate-base-mechanical'], `${probe}: ${JSON.stringify(dig(d, 'refused'))}`);
+    assert.ok(d.next === 'resolve');
     assert.deepEqual(d.resolution.files.map((f) => [f.path, f.how]), expected.files ?? [['README.md', 'headline']], probe);
-    if (expected.blocks) assert.equal(d.resolution.files[0].blocks.length, expected.blocks, probe);
-    if ('base' in expected) assert.equal(d.resolution.files[0].blocks[0].base, expected.base, probe);
+    if (expected.blocks) assert.equal(blocksOf(d.resolution.files[0]).length, expected.blocks, probe);
+    if ('base' in expected) assert.equal(dig(blocksOf(d.resolution.files[0])[0], 'base'), expected.base, probe);
   }
   for (const [probe, over, expected, list] of BENCH_REGEN_PROBES) {
     const r = regen(over, list);
-    if (typeof expected === 'string') assert.deepEqual(r, { ok: false, reason: REASON[expected] ?? expected }, probe);
+    if (typeof expected === 'string') assert.deepEqual(r, { ok: false, reason: lookup(REASON, expected) ?? expected }, probe);
     else {
-      assert.equal(r.ok, true, `${probe}: ${r.reason}`);
+      assert.equal(r.ok, true, `${probe}: ${dig(r, 'reason')}`);
+      assert.ok(r.ok);
       for (const [k, v] of Object.entries(expected)) assert.deepEqual(regenView(r)[k], v, probe);
     }
   }
@@ -416,6 +460,7 @@ test('gate base: a README conflict only in the benchmark headline resolves to it
   assert.deepEqual(resolveHeadline(crlf(H_TEXT)), blocks);
   assert.deepEqual(resolveHeadline(7), { ok: false, reason: REASON.F3 });
   const d = benchAt([fact(), HF(), JF()]);
+  assert.ok(d.next === 'resolve');
   assert.deepEqual([d.next, d.resolution.files.map((f) => [f.path, f.kind, f.how])], ['resolve', [['app.mjs', 'core-import-list', 'text'], ['README.md', 'readme-headline', 'headline'], [SCJ, 'bench-scorecard', 'regenerate']]]);
   assert.equal(needsRegeneration(d.resolution.files), true);
   assert.deepEqual(benchAt([fact(), HF(), JF(), JF({ path: 'src/x.txt' })]), { next: 'build', rule: 'gate-base-conflict', refused: [{ path: 'src/x.txt', reason: REASON.F4 }] });
@@ -425,16 +470,20 @@ test('gate base: a README conflict only in the benchmark headline resolves to it
 
 test('gate base: after the bench ran, the fresh headline replaces the conflicted and the stale lines of README (AC6, AC7, AC8)', () => {
   const readme = { path: 'README.md', kind: 'readme-headline', how: 'headline' };
-  const regenerated = (path, conflicted) => ({ path, kind: 'bench-scorecard', how: 'regenerate', conflicted });
+  const regenerated = (path: string, conflicted: boolean): Record<string, unknown> => ({ path, kind: 'bench-scorecard', how: 'regenerate', conflicted });
   assert.deepEqual(regen(), {
     ok: true, headline: HL(4, 5), writes: AC7_WRITES, stage: AC6_CHANGED,
     files: [{ ...readme, blocks: [H_BLOCK], rewritten: [], headline: HL(4, 5) }, regenerated(SCJ, true), regenerated(SCM, false)],
   });
-  assert.deepEqual(completeRegeneration(resOf([HF(crlf(H_TEXT)), JF()]), { scorecard: crlf(SC), readme: crlf(H_TEXT), outputs: OUTS, changed: AC6_CHANGED }).writes, [{ path: 'README.md', text: crlf(AC7_WRITES[0].text) }]);
+  const crlfRegen = completeRegeneration(resOf([HF(crlf(H_TEXT)), JF()]), { scorecard: crlf(SC), readme: crlf(H_TEXT), outputs: OUTS, changed: AC6_CHANGED });
+  assert.ok(crlfRegen.ok);
+  assert.deepEqual(crlfRegen.writes, [{ path: 'README.md', text: crlf(AC7_WRITES[0].text) }]);
   const stale = regen(AC7, [JF()]);
+  assert.ok(stale.ok);
   assert.deepEqual([stale.writes, stale.stage, stale.files.at(-1)], [AC7_WRITES, [SCJ, SCM, 'README.md'], { ...readme, blocks: [], rewritten: [{ line: 3, was: HL(2, 3) }], headline: HL(4, 5) }]);
   for (const text of [lineOf(AC7.readme, 3, HL(4, 5)), null]) {
     const r = regen({ ...AC7, readme: text }, [JF()]);
+    assert.ok(r.ok);
     assert.deepEqual([r.writes, r.stage.includes('README.md'), r.files.length], [[], false, 2]);
   }
   for (const facts of [null, 'x']) assert.deepEqual(completeRegeneration(resOf([HF(), JF()]), facts), { ok: false, reason: REASON.C2 });
@@ -443,20 +492,29 @@ test('gate base: after the bench ran, the fresh headline replaces the conflicted
 });
 
 test('gate base: the gate file names each regenerated file, each replaced headline block and each stale line (AC9)', () => {
-  const block = (a, b) => `- \`README.md\`, lines ${a}-${b} (readme-headline): the branch had \`${HL(3, 4)}\`; the base had \`${HL(2, 3)}\`; replaced with the regenerated headline \`${HL(4, 5)}\`.`;
-  const regenerated = (path, how) => `- \`${path}\` (bench-scorecard): ${how}; regenerated by \`node bench/run.mts\` on the merged code.`;
-  assert.deepEqual(renderResolvedConflicts(regen().files).split('\n').slice(2), [block(3, 9), regenerated(SCJ, 'conflicted'), regenerated(SCM, 'did not conflict')]);
+  const block = (a: number, b: number): string => `- \`README.md\`, lines ${a}-${b} (readme-headline): the branch had \`${HL(3, 4)}\`; the base had \`${HL(2, 3)}\`; replaced with the regenerated headline \`${HL(4, 5)}\`.`;
+  const regenerated = (path: string, how: string): string => `- \`${path}\` (bench-scorecard): ${how}; regenerated by \`node bench/run.mts\` on the merged code.`;
+  // completeRegeneration's records are plain records to the types, so renderResolvedConflicts is called unchecked.
+  const all = regen();
+  assert.ok(all.ok);
+  const allText = untyped(renderResolvedConflicts, all.files);
+  assert.ok(typeof allText === 'string');
+  assert.deepEqual(allText.split('\n').slice(2), [block(3, 9), regenerated(SCJ, 'conflicted'), regenerated(SCM, 'did not conflict')]);
   const stale = `- \`README.md\`, line 3 (readme-headline): did not conflict; the stale headline \`${HL(2, 3)}\` was replaced with the regenerated headline \`${HL(4, 5)}\`.`;
-  assert.equal(renderResolvedConflicts([regen(AC7, [JF()]).files.at(-1)]).split('\n')[2], stale);
-  const two = { path: 'README.md', kind: 'readme-headline', how: 'headline', blocks: [H_BLOCK, { start: 13, end: 18, ours: HL(3, 4), base: null, theirs: HL(2, 3) }], rewritten: [{ line: 20, was: `x \`y\` ${HL(1, 2)}` }], headline: HL(4, 5) };
+  const staleRegen = regen(AC7, [JF()]);
+  assert.ok(staleRegen.ok);
+  const staleText = untyped(renderResolvedConflicts, [staleRegen.files.at(-1)]);
+  assert.ok(typeof staleText === 'string');
+  assert.equal(staleText.split('\n')[2], stale);
+  const two: RenderedFile = { path: 'README.md', kind: 'readme-headline', how: 'headline', blocks: [H_BLOCK, { start: 13, end: 18, ours: HL(3, 4), base: null, theirs: HL(2, 3) }], rewritten: [{ line: 20, was: `x \`y\` ${HL(1, 2)}` }], headline: HL(4, 5) };
   assert.deepEqual(renderResolvedConflicts([two]).split('\n').slice(2), [block(3, 9), block(13, 18), `- \`README.md\`, line 20 (readme-headline): did not conflict; the stale headline \`x y ${HL(1, 2)}\` was replaced with the regenerated headline \`${HL(4, 5)}\`.`]);
 });
 
 test('gate base: a bench run that fails is named by its exit, its error line, its timeout or its signal, never a stack frame (AC10)', () => {
-  const failed = (s, line) => `regenerating the bench failed (exit ${s})${line === undefined ? '' : `: ${line}`}`;
+  const failed = (s: number, line?: string): string => `regenerating the bench failed (exit ${s})${line === undefined ? '' : `: ${line}`}`;
   const crash = ['file:///w/bench/bench.mjs:12', "SyntaxError: Unexpected token '<' in JSON at position 0", '    at JSON.parse (<anonymous>)', '    at readCommitted (file:///w/bench/bench.mjs:12:3)', '', 'Node.js v26.13.1'].join('\n');
   const tick = '`';
-  const cases = [
+  const cases: [unknown, string][] = [
     [{ status: 1, stdout: 'x\nPlanted problems detected is 1, below the floor of 9\n', stderr: '' }, failed(1, 'Planted problems detected is 1, below the floor of 9')],
     [{ status: 1, stdout: '', stderr: crash }, failed(1, "SyntaxError: Unexpected token '<' in JSON at position 0")],
     [{ status: 1 }, failed(1)],
@@ -471,21 +529,26 @@ test('gate base: a bench run that fails is named by its exit, its error line, it
     [{ code: 'ENOENT' }, 'regenerating the bench could not run (ENOENT)'],
     [{ status: null, signal: 'SIGKILL' }, 'regenerating the bench was stopped by SIGKILL'],
     [{ status: 1, stderr: Buffer.from('Error: x') }, failed(1)],
-    ...[{}, null, undefined, 'x', 7].map((e) => [e, 'regenerating the bench could not run (error)']),
+    ...[{}, null, undefined, 'x', 7].map((e): [unknown, string] => [e, 'regenerating the bench could not run (error)']),
   ];
   for (const [e, expected] of cases) assert.equal(benchFailure(e), expected, JSON.stringify(e));
 });
 
 test('gate base: the bench kinds grow linearly with a hostile headline, README or bench output (AC17)', () => {
+  // Each run: the input it grows, the call it times, and what must hold of the call's result on a large input.
+  const linearRun = <I, O>(make: (n: number) => I, call: (input: I) => O, holds: (out: O) => unknown) => ({
+    holds: (n: number): unknown => holds(call(make(n))),
+    work: (n: number) => { const input = make(n); return (): O => call(input); },
+  });
   const runs = {
-    'long headline': [(n) => [hd(4, HL('1'.repeat(n), 4))], benchAt, (d) => d.next === 'resolve'],
-    'headline junk': [(n) => [hd(4, `Planted problems detected: ${'1'.repeat(n)}`)], benchAt, (d) => d.refused[0].reason === REASON.H4],
-    'stale README': [(n) => ({ ...AC7, readme: `${HL(2, 3)}\n`.repeat(n / 40) }), (f) => regen(f, [JF()]), (r) => r.ok],
-    'error run': [(n) => ({ status: 1, stderr: `${'Error'.repeat(n / 5)} x\n` }), benchFailure, (w) => w.startsWith('regenerating the bench failed (exit 1): ')],
+    'long headline': linearRun((n) => [hd(4, HL('1'.repeat(n), 4))], benchAt, (d) => d.next === 'resolve'),
+    'headline junk': linearRun((n) => [hd(4, `Planted problems detected: ${'1'.repeat(n)}`)], benchAt, (d) => d.next === 'build' && d.refused?.[0]?.reason === REASON.H4),
+    'stale README': linearRun((n) => ({ ...AC7, readme: `${HL(2, 3)}\n`.repeat(n / 40) }), (f) => regen(f, [JF()]), (r) => r.ok),
+    'error run': linearRun((n) => ({ status: 1, stderr: `${'Error'.repeat(n / 5)} x\n` }), benchFailure, (w) => w.startsWith('regenerating the bench failed (exit 1): ')),
   };
-  for (const [label, [make, call, holds]] of Object.entries(runs)) {
-    assert.ok(holds(call(make(100_000))), label);
-    assertLinear(label, (n) => { const input = make(n); return () => call(input); });
+  for (const [label, { holds, work }] of Object.entries(runs)) {
+    assert.ok(holds(100_000), label);
+    assertLinear(label, work);
   }
 });
 
@@ -507,7 +570,7 @@ test('panel: a resolution inside the conflict blocks gets the conflict-only revi
   assert.equal(panel({ reopened: checks, resolution: { conflicted: [], files: [], diff: '', texts: {} } }).rule, 'conflict-only', 'a base-checks round that changed nothing');
   const fix = panel({ reopened: checks, resolution: { conflicted: [], files: ['b.txt'], diff: udiff('b.txt', '@@ -1 +1 @@'), texts: {} } });
   assert.deepEqual([fix.rule, fix.beyond], ['full', ['b.txt']]);
-  const insertion = (after) => panel({ resolution: resolved({ diff: udiff('a.txt', `@@ -${after},0 +3 @@`) }) });
+  const insertion = (after: number): PanelDecision => panel({ resolution: resolved({ diff: udiff('a.txt', `@@ -${after},0 +3 @@`) }) });
   for (const after of [2, 3, 5]) assert.equal(insertion(after).rule, 'conflict-only', `an insertion after line ${after}, between the markers`);
   assert.deepEqual([insertion(1).rule, insertion(1).beyond], ['full', ['a.txt:1']], 'an insertion just before the opening marker');
   assert.deepEqual([insertion(6).rule, insertion(6).beyond], ['full', ['a.txt:6']], 'an insertion just after the closing marker');
@@ -521,22 +584,22 @@ test('panel: a resolution inside the conflict blocks gets the conflict-only revi
 test('afterReviews: a round reads its own panel', () => {
   const reviewers = [{ name: 'code' }, { name: 'qa' }];
   const panels = { 2: { reviewers: ['code'], rule: 'conflict-only' } };
-  const v = (verdict) => ({ verdict });
-  assert.deepEqual(afterReviews({ round: 2, reviewers, panels, verdicts: { 2: {} } }, cfg).pending, ['code']);
-  assert.equal(afterReviews({ round: 2, reviewers, panels, verdicts: { 2: { code: v('pass') } } }, cfg).stage, 'approve');
+  const v = (verdict: string): { verdict: string } => ({ verdict });
+  assert.deepEqual(dig(afterReviews({ round: 2, reviewers, panels, verdicts: { 2: {} } }, cfg), 'pending'), ['code']);
+  assert.equal(dig(afterReviews({ round: 2, reviewers, panels, verdicts: { 2: { code: v('pass') } } }, cfg), 'stage'), 'approve');
   const failed = afterReviews({ round: 2, reviewers, panels, verdicts: { 2: { code: v('fail') } } }, cfg);
-  assert.deepEqual([failed.stage, failed.round, failed.failed], ['build', 3, ['code']]);
+  assert.deepEqual([dig(failed, 'stage'), dig(failed, 'round'), dig(failed, 'failed')], ['build', 3, ['code']]);
   const next = decidePanel({ reopened: { ...reopened, round: 2 }, previous: {}, resolution: resolved() }, { round: 3, reviewers }, cfg);
   assert.deepEqual([next.rule, next.reviewers], ['full', ['code', 'qa']], 'the round after a failed conflict-only review gets the full panel');
 });
-const [A64, B64] = ['a', 'b'].map((ch) => ch.repeat(64));
-const atRound = (key, entry) => ({ [key]: { code: entry } });
-const rangeInput = (over = {}) => ({ reviewers: ['code'], round: 2, gated: B, verdicts: atRound(1, { verdict: 'fail', commit: A }), facts: { [A]: ok }, ...over });
-const codeRange = (over) => decideReviewRanges(rangeInput(over)).code;
+const [A64, B64]: [string, string] = ['a'.repeat(64), 'b'.repeat(64)];
+const atRound = (key: string | number, entry: unknown): Record<string, unknown> => ({ [key]: { code: entry } });
+const rangeInput = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ reviewers: ['code'], round: 2, gated: B, verdicts: atRound(1, { verdict: 'fail', commit: A }), facts: { [A]: ok }, ...over });
+const codeRange = (over: Record<string, unknown>): ReviewRange | undefined => decideReviewRanges(rangeInput(over)).code;
 
 test('decideReviewRanges: each rule and boundary probe', () => {
-  const ownProto = (entry) => { const m = {}; Object.defineProperty(m, '__proto__', { value: entry, enumerable: true }); return m; };
-  const rows = [
+  const ownProto = (entry: unknown): object => { const m = {}; Object.defineProperty(m, '__proto__', { value: entry, enumerable: true }); return m; };
+  const rows: [string, Record<string, unknown>, string][] = [
     ['the defaults (returning reviewer, R1 edge, R2 edge, merges=0)', {}, 'delta'],
     ['first round', { round: 1, verdicts: {} }, 'first-review'],
     ['S1 missing', { gated: undefined }, 'unreadable'],
@@ -589,16 +652,16 @@ test('decideReviewRanges: each rule and boundary probe', () => {
   ];
   for (const [label, over, rule] of rows) {
     const r = codeRange(over);
-    assert.equal(r.rule, rule, label);
+    assert.equal(r?.rule, rule, label);
     const gated = Object.hasOwn(over, 'gated') ? over.gated : B;
-    assert.equal(r.to, typeof gated === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(gated) ? gated : null, label);
-    if (rule !== 'delta') assert.equal(r.from, null, label);
+    assert.equal(r?.to, typeof gated === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(gated) ? gated : null, label);
+    if (rule !== 'delta') assert.equal(r?.from, null, label);
   }
   assert.deepEqual({ ...codeRange({}) }, { from: A, to: B, rule: 'delta' });
-  assert.equal(codeRange({ round: 3, verdicts: { 1: { code: { commit: C } }, 2: { code: { commit: A } } } }).from, A);
-  assert.equal(codeRange({ gated: B64, verdicts: atRound(1, { commit: A64 }), facts: { [A64]: ok } }).from, A64);
+  assert.equal(codeRange({ round: 3, verdicts: { 1: { code: { commit: C } }, 2: { code: { commit: A } } } })?.from, A);
+  assert.equal(codeRange({ gated: B64, verdicts: atRound(1, { commit: A64 }), facts: { [A64]: ok } })?.from, A64);
 
-  const names = (over) => Object.keys(decideReviewRanges(rangeInput(over)));
+  const names = (over: Record<string, unknown>): string[] => Object.keys(decideReviewRanges(rangeInput(over)));
   assert.deepEqual(names({ reviewers: [] }), [], 'S4 missing');
   assert.deepEqual(names({ reviewers: ['code', 'code'] }), ['code'], 'S4 twice');
   assert.deepEqual(names({ reviewers: 'code' }), [], 'S4 stray');
@@ -606,11 +669,15 @@ test('decideReviewRanges: each rule and boundary probe', () => {
   assert.deepEqual(names({ verdicts: { 1: { code: { commit: A }, qa: { commit: A } } } }), ['code'], 'reviewer not on panel');
   const result = decideReviewRanges(rangeInput({ reviewers: ['constructor'], verdicts: {} }));
   assert.equal(Object.getPrototypeOf(result), null);
-  assert.deepEqual({ ...result.constructor }, { from: null, to: B, rule: 'first-review' }, 'reviewer constructor');
-  assert.equal(decideReviewRanges(rangeInput({ reviewers: ['toString'], verdicts: { 1: { toString: { commit: A } } } })).toString.rule, 'delta', 'reviewer toString');
+  // A reviewer named after an Object.prototype member: a key held as a string, so the types read the map's own entry.
+  const constructorKey: string = 'constructor';
+  const toStringKey: string = 'toString';
+  const protoKey: string = '__proto__';
+  assert.deepEqual({ ...result[constructorKey] }, { from: null, to: B, rule: 'first-review' }, 'reviewer constructor');
+  assert.equal(decideReviewRanges(rangeInput({ reviewers: ['toString'], verdicts: { 1: { toString: { commit: A } } } }))[toStringKey]?.rule, 'delta', 'reviewer toString');
   const proto = decideReviewRanges(rangeInput({ reviewers: ['__proto__'], verdicts: { 1: ownProto({ commit: A }) } }));
   assert.ok(Object.hasOwn(proto, '__proto__'));
-  assert.equal(proto.__proto__.rule, 'delta', 'reviewer proto');
+  assert.equal(proto[protoKey]?.rule, 'delta', 'reviewer proto');
 });
 
 test('lastReviewed: newest earlier round, across skipped rounds, null-prototype map', () => {
@@ -643,7 +710,7 @@ test('slop gate: suppressions, skipped tests and secrets block', () => {
   const r = scanDiff([diffOf('src/a.js', [suppress, 'const x = 1;']), diffOf('src/a.test.js', [skip]), diffOf('src/c.js', [`const k = "${fakeAws}";`])].join('\n'), '', cfg);
   assert.deepEqual(r.findings.map((f) => f.rule).sort(), ['aws-access-key', 'lint-suppression', 'skipped-test']);
   assert.equal(r.blocking, true);
-  assert.equal(r.findings.find((f) => f.rule === 'lint-suppression').line, 1);
+  assert.equal(r.findings.find((f) => f.rule === 'lint-suppression')?.line, 1);
 });
 
 test('slop gate: clean diffs pass', () => {
@@ -653,7 +720,7 @@ test('slop gate: clean diffs pass', () => {
 });
 
 test('slop gate: deleted tests, oversized files and oversized diffs', () => {
-  assert.equal(scanDiff('', 'D\tsrc/a.test.js\nD\tsrc/old.js', cfg).findings[0].rule, 'deleted-test-file');
+  assert.equal(scanDiff('', 'D\tsrc/a.test.js\nD\tsrc/old.js', cfg).findings[0]?.rule, 'deleted-test-file');
   const big = Array.from({ length: 600 }, (_, i) => `const v${i} = ${i};`);
   assert.ok(scanDiff(diffOf('src/big.js', big, { isNew: true }), '', cfg).findings.some((f) => f.rule === 'oversized-new-file'));
   const huge = Array.from({ length: 900 }, (_, i) => `line ${i}`);
@@ -662,7 +729,7 @@ test('slop gate: deleted tests, oversized files and oversized diffs', () => {
 });
 
 test('slop gate: warn mode reports without blocking, but secrets always block', () => {
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   const suppress = ['// @ts', '-ignore'].join('');
   assert.equal(scanDiff(diffOf('a.ts', [suppress]), '', warn).blocking, false);
   assert.equal(scanDiff(diffOf('a.ts', [`const k = "${fakeAws}";`]), '', warn).blocking, true);
@@ -703,7 +770,7 @@ test('slop gate: a credential in a README still blocks, even in warn mode', () =
   const line = `The key is ${fakeAws} for now.`;
   const expected = [{ kind: 'secret', rule: 'aws-access-key', file: 'README.md', line: 1, severity: 'block', blocking: true }];
   assert.deepEqual(scanDiff(diffOf('README.md', [line]), '', cfg).findings, expected);
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   assert.equal(scanDiff(diffOf('README.md', [line]), '', warn).blocking, true);
 });
 
@@ -715,7 +782,7 @@ test('slop gate: size rules still apply to prose', () => {
 });
 
 test('slop gate: a git-quoted prose path is decoded before the extension check', () => {
-  const quoted = (ext) => [
+  const quoted = (ext: string): string => [
     `diff --git "a/docs/\\303\\251.${ext}" "b/docs/\\303\\251.${ext}"`,
     `--- "a/docs/\\303\\251.${ext}"`,
     `+++ "b/docs/\\303\\251.${ext}"`,
@@ -749,8 +816,8 @@ test('slop gate: every rule and every secret is a block, blocking exactly as the
     ['diff-too-large', diffOf('README.md', huge), ''],
     ['aws-access-key', diffOf('src/c.js', [`const k = "${fakeAws}";`]), ''],
   ];
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
-  for (const [c, blocks] of [[cfg, true], [warn, false]]) {
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
+  for (const [c, blocks] of [[cfg, true], [warn, false]] as const) {
     for (const [rule, diff, nameStatus] of cases) {
       const r = scanDiff(diff, nameStatus, c);
       const expected = [rule, 'block', rule === 'aws-access-key' ? true : blocks];
@@ -761,7 +828,7 @@ test('slop gate: every rule and every secret is a block, blocking exactly as the
 });
 
 test('slop gate: removed lines of a generated file are not counted', () => {
-  const removedFrom = (path) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1,2 +1,1 @@', '-a', '-b', '+c'].join('\n');
+  const removedFrom = (path: string): string => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1,2 +1,1 @@', '-a', '-b', '+c'].join('\n');
   assert.deepEqual(scanDiff(removedFrom('src/a.js'), '', cfg).stats, { files: 1, added: 1, removed: 2 });
   assert.deepEqual(scanDiff(removedFrom('package-lock.json'), '', cfg).stats, { files: 1, added: 0, removed: 0 });
 });
@@ -836,17 +903,17 @@ test('newer rows: one finding per line, the first matching row wins', () => {
 test('newer rows: a finding is a block with the usual shape, and the ignored and generated paths skip it', () => {
   const finding = { kind: 'slop', rule: 'debugger-statement', file: 'src/a.js', line: 1, severity: 'block', blocking: true };
   assert.deepEqual(scanDiff(diffOf('src/a.js', [`  ${DEBUGGER};`]), '', cfg).findings, [finding]);
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   assert.deepEqual(scanDiff(diffOf('src/a.js', [`  ${DEBUGGER};`]), '', warn).findings, [{ ...finding, blocking: false }]);
-  const vendored = mergeConfig(cfg, { slop: { ignorePaths: ['vendor/**'] } });
+  const vendored = merged(cfg, { slop: { ignorePaths: ['vendor/**'] } });
   const lines = [`  ${DEBUGGER};`, `let y = ${DBG}x);`, EXPECT_ERROR, j('/* istanbul', ' ignore next */'), `${RUST_IGNORE}]`, j('@Suppress', 'Warnings')];
   for (const path of ['vendor/a.js', 'dist/a.js']) assert.deepEqual(slopRules(diffOf(path, lines), vendored), [], path);
 });
 
 test('merge-leftover-file: an added or renamed-in .orig, .rej or .bak file blocks, read from name-status only', () => {
   const [orig, rej, bak] = [j('.or', 'ig'), j('.r', 'ej'), j('.b', 'ak')];
-  const leftover = (file) => [{ kind: 'slop', rule: 'merge-leftover-file', file, severity: 'block', blocking: true }];
-  const blocked = [
+  const leftover = (file: string): unknown[] => [{ kind: 'slop', rule: 'merge-leftover-file', file, severity: 'block', blocking: true }];
+  const blocked: [string, string][] = [
     [`A\tsrc/app.js${orig}`, `src/app.js${orig}`], [`A\tx${rej.toUpperCase()}`, `x${rej.toUpperCase()}`], [`A\ta${bak}`, `a${bak}`],
     [`A\ttest/fixtures/a${rej}`, `test/fixtures/a${rej}`], [`R100\tsrc/a.js\tsrc/a.js${orig}`, `src/a.js${orig}`],
     [`C075\ta.js\tb${bak}`, `b${bak}`], [`A\t"src/\\303\\251${orig}"`, `src/é${orig}`],
@@ -854,7 +921,7 @@ test('merge-leftover-file: an added or renamed-in .orig, .rej or .bak file block
   for (const [row, file] of blocked) assert.deepEqual(scanDiff('', row, cfg).findings, leftover(file), row);
   const clean = [`M\ta${bak}`, `D\ta${orig}`, `T\ta${bak}`, `R100\ta${orig}\ta.js`, `A\tsrc/a${orig}/x.js`, `A\tx${orig}in`, 'A\ttmpl.js', 'A\tscratchpad/a.js', 'A', ''];
   for (const row of clean) assert.deepEqual(scanDiff('', row, cfg).findings, [], row);
-  const vendored = mergeConfig(cfg, { slop: { ignorePaths: ['vendor/**'] } });
+  const vendored = merged(cfg, { slop: { ignorePaths: ['vendor/**'] } });
   assert.deepEqual(scanDiff('', `A\tvendor/a${orig}`, vendored).findings, []);
   assert.deepEqual(scanDiff(diffOf(`src/a.js${orig}`, ['x'], { isNew: true }), '', cfg).findings, [], 'diff text alone is not read');
 });
@@ -876,24 +943,30 @@ test('SCAN_PATTERNS lists every scan regex, frozen, none global or sticky, one p
 });
 
 test('every scan regex runs in linear time on hostile input (lesson L28)', () => {
-  const tailsAt = (size) => [`${' '.repeat(size)}x`, '('.repeat(size), 'a'.repeat(size)];
+  const tailsAt = (size: number): string[] => [`${' '.repeat(size)}x`, '('.repeat(size), 'a'.repeat(size)];
   const tails = { 12_500: tailsAt(12_500), 100_000: tailsAt(100_000) };
+  // Tail k at a size assertLinear runs, read from the table above.
+  const tail = (size: number, k: number): string => {
+    const t = lookup(tails, String(size))?.[k];
+    assert.ok(t !== undefined, `tail ${k} at size ${size}`);
+    return t;
+  };
   for (const { name, re } of SCAN_PATTERNS) {
     for (const keyword of keywordsOf(re)) {
       for (let k = 0; k < tails[100_000].length; k++) {
-        assertLinear(`${name} on ${JSON.stringify(keyword)} and tail ${k}`, (size) => { const line = keyword + tails[size][k]; return () => re.test(line); });
+        assertLinear(`${name} on ${JSON.stringify(keyword)} and tail ${k}`, (size) => { const line = keyword + tail(size, k); return () => re.test(line); });
       }
     }
   }
   for (const { name, re } of SCAN_PATTERNS.filter((p) => p.name.includes('#'))) {
     for (const keyword of keywordsOf(re)) {
       assertLinear(`scanDiff: ${name} on ${JSON.stringify(keyword)}`, (size) => {
-        const diff = diffOf('src/h.js', [`${keyword}${tails[size][0]}`]);
+        const diff = diffOf('src/h.js', [`${keyword}${tail(size, 0)}`]);
         return () => scanDiff(diff, '', cfg);
       });
     }
   }
-  assertLinear('leftover path', (size) => { const nameStatus = `A\t${tails[size][2]}.ori`; return () => scanDiff('', nameStatus, cfg); });
+  assertLinear('leftover path', (size) => { const nameStatus = `A\t${tail(size, 2)}.ori`; return () => scanDiff('', nameStatus, cfg); });
 });
 
 test('checkSlopScopes checks a row severity after its scope: block, flag or none', () => {
@@ -916,7 +989,7 @@ const NI = j('not imple', 'mented');
 const ALLOW = j('allow', '_failure');
 const SKIP_CI = j('[skip', ' ci]');
 // Each [path, line] gives exactly one slop finding of `rule` with `severity`, in fail mode unless `c` says otherwise.
-const finds = (severity, rule, cases, c = cfg) => {
+const finds = (severity: string, rule: string, cases: readonly PathLine[], c: Config = cfg): void => {
   for (const [path, line] of cases) {
     const blocking = severity === 'block' && c.slop.mode === 'fail';
     assert.deepEqual(scanDiff(diffOf(path, [line]), '', c).findings, [{ kind: 'slop', rule, file: path, line: 1, severity, blocking }], `${path}: ${line}`);
@@ -927,7 +1000,7 @@ const STUBS = {
   py: [`    raise ${NIE}`, `raise ${NIE}("subclass must override")`, `raise ${NIE}("${NI}")`, `raise RuntimeError(f"{name} ${NI}")`],
   cs: [`throw new ${NIEX}();`, `public int F() => throw new ${NIEX}();`],
   js: [`  throw new Error('${NI}');`, `throw new Error("toCsv: Not yet implemented.")`, `throw new Error(\`${NI}!\`);`],
-};
+} as const;
 
 test('stub-marker: Rust todo and unimplemented macros block outside tests', () => {
   finds('block', 'stub-marker', on(['src/export.rs'], STUBS.rs));
@@ -937,8 +1010,10 @@ test('stub-marker: Rust todo and unimplemented macros block outside tests', () =
 test('stub-marker: a Python raise of NotImplementedError is a flag, in warn mode too, and wins over the message row', () => {
   const lines = STUBS.py.slice(0, 3);
   finds('flag', 'stub-marker', on(['app/export.py'], lines));
-  finds('flag', 'stub-marker', on(['app/export.py'], lines), mergeConfig(cfg, { slop: { mode: 'warn' } }));
-  assert.equal(scanDiff(diffOf('app/export.py', [lines[0]]), '', cfg).blocking, false);
+  finds('flag', 'stub-marker', on(['app/export.py'], lines), merged(cfg, { slop: { mode: 'warn' } }));
+  const [firstLine] = lines;
+  assert.ok(firstLine !== undefined);
+  assert.equal(scanDiff(diffOf('app/export.py', [firstLine]), '', cfg).blocking, false);
   passes(on(['app/export.py'], [`raise ${NIE}X`, `x = ${NIE}`, 'return NotImplemented']));
 });
 
@@ -1025,7 +1100,7 @@ test('gate-bypass rows run in linear time on CI and script paths, and long paths
       }
     }
   }
-  for (const [label, pathOf] of [['long path', (size) => 'a'.repeat(size)], ['deep path', (size) => `${'a/'.repeat(size / 2)}x.sh`]]) {
+  for (const [label, pathOf] of [['long path', (size) => 'a'.repeat(size)], ['deep path', (size) => `${'a/'.repeat(size / 2)}x.sh`]] satisfies [string, (size: number) => string][]) {
     assertLinear(label, (size) => { const diff = diffOf(pathOf(size), ['x']); return () => scanDiff(diff, '', cfg); });
   }
 });
@@ -1035,12 +1110,13 @@ test('slopFinding decides blocking: a flag never blocks, a block blocks only in 
   assert.deepEqual(Object.keys(slopFinding({ rule: 'r', file: 'a.js' }, 'fail')), ['kind', 'rule', 'file', 'severity', 'blocking']);
   for (const mode of ['fail', 'warn', undefined, 'other']) {
     assert.equal(slopFinding({ rule: 'r', severity: 'flag' }, mode).blocking, false, String(mode));
-    assert.equal(slopFinding({ rule: 'r', severity: 'flag', blocking: true }, mode).blocking, false, String(mode));
+    // A blocking field is not part of the input slopFinding takes, so this call is unchecked.
+    assert.equal(dig(untyped(slopFinding, { rule: 'r', severity: 'flag', blocking: true }, mode), 'blocking'), false, String(mode));
     assert.equal(slopFinding({ rule: 'r', severity: 'block' }, mode).blocking, mode === 'fail', String(mode));
   }
   assert.equal(slopFinding({ rule: 'r', severity: undefined }, 'fail').severity, 'block');
   for (const severity of [null, '', 'Flag', 'warn']) {
-    assert.throws(() => slopFinding({ rule: 'my-rule', severity }, 'fail'), (e) => e instanceof Error && /unknown severity/.test(e.message) && e.message.includes('my-rule'), String(severity));
+    assert.throws(() => slopFinding({ rule: 'my-rule', severity }, 'fail'), (e: unknown) => e instanceof Error && /unknown severity/.test(e.message) && e.message.includes('my-rule'), String(severity));
   }
 });
 
@@ -1053,7 +1129,7 @@ test('renderFindings writes the scan sections, then the flags, leaving out empty
     slopFinding({ rule: 'oversized-new-file', file: 'src/b.js', detail: '612 lines (limit 500)' }, 'warn'),
     slopFinding({ rule: 'some-flag-rule', file: 'test/a.test.js', line: 12, detail: 'detail', severity: 'flag' }, 'fail'),
   ];
-  const job = [
+  const job: [Finding, Finding] = [
     slopFinding({ rule: 'diff-too-large', detail: '900 changed lines (limit 1). Split the work or cut scope.' }, 'fail'),
     slopFinding({ rule: 'some-flag-rule', file: 'test/b.test.js', severity: 'flag' }, 'warn'),
   ];
@@ -1063,11 +1139,13 @@ test('renderFindings writes the scan sections, then the flags, leaving out empty
     [...FLAGS_INTRO, '- `some-flag-rule` in test/a.test.js:12: detail', "- `some-flag-rule` in test/b.test.js (this job's config)"].join('\n'),
   ]);
   assert.deepEqual(renderFindings({ job: [job[1]] }), [[...FLAGS_INTRO, "- `some-flag-rule` in test/b.test.js (this job's config)"].join('\n')]);
-  assert.deepEqual(renderFindings({ main: [{ kind: 'secret', rule: 's', file: 'a', line: 1, blocking: true }] }), ['## Slop and secrets scan\n\n- BLOCKING `s` in a:1']);
+  // A finding without a severity is refused by Finding, so this call is unchecked.
+  assert.deepEqual(untyped(renderFindings, { main: [{ kind: 'secret', rule: 's', file: 'a', line: 1, blocking: true }] }), ['## Slop and secrets scan\n\n- BLOCKING `s` in a:1']);
 });
 
 test('renderFindings files a finding under flags only when the gate does not count it as blocking', () => {
-  const one = (blocking) => renderFindings({ main: [{ kind: 'slop', rule: 'r', severity: 'flag', blocking }] });
+  // A blocking that is not a boolean is refused by Finding, so these calls are unchecked.
+  const one = (blocking: unknown): unknown => untyped(renderFindings, { main: [{ kind: 'slop', rule: 'r', severity: 'flag', blocking }] });
   assert.deepEqual(one(true), ['## Slop and secrets scan\n\n- BLOCKING `r`']);
   assert.deepEqual(one(1), ['## Slop and secrets scan\n\n- BLOCKING `r`']);
   assert.deepEqual(one(0), [[...FLAGS_INTRO, '- `r`'].join('\n')]);
@@ -1093,6 +1171,7 @@ test('a scan of flags only never blocks, never renders as blocking and never fee
 
 test('the flags section starts with the heading the review contract names', () => {
   const [section] = renderFindings({ main: [slopFinding({ rule: 'r', severity: 'flag' }, 'fail')] });
+  assert.ok(section !== undefined);
   assert.ok(section.startsWith('## Flags for reviewers\n'));
 });
 
@@ -1100,7 +1179,7 @@ test('isBlocking reads blocking by truthiness, and isFlag is a flag that does no
   for (const blocking of [true, 1, 'x', {}]) assert.equal(isBlocking({ blocking }), true, String(blocking));
   for (const blocking of [false, 0, '', null, undefined, NaN]) assert.equal(isBlocking({ blocking }), false, String(blocking));
   for (const f of [undefined, null]) assert.equal(isBlocking(f), false);
-  const cases = [
+  const cases: [unknown, boolean][] = [
     [{ severity: 'flag' }, true], [{ severity: 'flag', blocking: 0 }, true], [{ severity: 'flag', blocking: 1 }, false],
     [{ severity: 'flag', blocking: true }, false], [{ severity: 'Flag' }, false], [{ severity: 'block', blocking: false }, false], [null, false],
   ];
@@ -1111,12 +1190,12 @@ test('failureSignature keeps a finding whose blocking is truthy', () => {
   assert.deepEqual(failureSignature({ findings: [{ set: 'main', rule: 'r', blocking: 1 }] }).parts, ['scan main r']);
   assert.deepEqual(failureSignature({ findings: [{ set: 'main', rule: 'r', blocking: 0 }] }).parts, []);
 });
-const flagsOf = (diff, nameStatus = '', c = cfg) => scanDiff(diff, nameStatus, c).findings.filter(isFlag).map((f) => [f.rule, f.detail]);
+const flagsOf = (diff: string, nameStatus: string = '', c: Config = cfg): [string, string | undefined][] => scanDiff(diff, nameStatus, c).findings.filter(isFlag).map((f) => [f.rule, f.detail]);
 const WEAKENING = ['test-cases-removed', 'assertions-removed'];
-const weakening = (diff, nameStatus = '', c = cfg) => flagsOf(diff, nameStatus, c).filter(([rule]) => WEAKENING.includes(rule));
+const weakening = (diff: string, nameStatus: string = '', c: Config = cfg): [string, string | undefined][] => flagsOf(diff, nameStatus, c).filter(([rule]) => WEAKENING.includes(rule));
 // Catch lines are written with @C and assembled here, so no scanner flags this file.
-const withCatch = (line) => line.replace('@C', ['cat', 'ch'].join(''));
-const ignoring = mergeConfig(cfg, { slop: { ignorePaths: [...cfg.slop.ignorePaths, 'test/vendored/**', 'src/vendored/**'] } });
+const withCatch = (line: string): string => line.replace('@C', ['cat', 'ch'].join(''));
+const ignoring = merged(cfg, { slop: { ignorePaths: [...cfg.slop.ignorePaths, 'test/vendored/**', 'src/vendored/**'] } });
 
 test('test weakening: a test file that loses a case or assertions gets one flag with the counts', () => {
   const T = 'test/parse.test.js';
@@ -1124,7 +1203,7 @@ test('test weakening: a test file that loses a case or assertions gets one flag 
   assert.deepEqual(flagsOf(changeOf(T, ['assert.equal(a, 1);', 'assert.equal(b, 2);', 'assert.equal(c, 3);'])), [['assertions-removed', '3 assertions removed, 0 added']]);
   assert.deepEqual(flagsOf(changeOf(T, ['  assert.equal(a, 1);'], ['  // assert.equal(a, 1);'])), [['assertions-removed', '1 assertions removed, 0 added']]);
   assert.deepEqual(flagsOf(changeOf(T, ['  assert.equal(a, 1); // why', 'assert x  # note'])), [['assertions-removed', '2 assertions removed, 0 added']]);
-  assert.equal(scanDiff(changeOf(T, ['assert.equal(a, 1);']), '', cfg).findings[0].line, undefined);
+  assert.equal(scanDiff(changeOf(T, ['assert.equal(a, 1);']), '', cfg).findings[0]?.line, undefined);
 });
 
 test('test weakening: every opener and assertion family counts', () => {
@@ -1159,7 +1238,7 @@ test('test weakening: a file that loses a case and its assertions gets test-case
 });
 
 test('swallowed error: an empty catch or a pass-only except is flagged at its line', () => {
-  const at = (path, lines) => scanDiff(diffOf(path, lines), '', cfg).findings.filter((f) => f.rule === 'swallowed-error').map((f) => [f.line, f.detail]);
+  const at = (path: string, lines: string[]): unknown[] => scanDiff(diffOf(path, lines), '', cfg).findings.filter((f) => f.rule === 'swallowed-error').map((f) => [f.line, f.detail]);
   for (const line of ['} @C (e) {}', '@C {}', '  } @C (err) { }', '@C (IOException e) {}', '} @C (e) {} finally {']) {
     assert.deepEqual(at('src/a.js', ['try {', withCatch(line)]), [[2, 'empty catch block']], line);
   }
@@ -1170,7 +1249,7 @@ test('swallowed error: an empty catch or a pass-only except is flagged at its li
 });
 
 test('swallowed error: near misses give no flag', () => {
-  const swallowed = (diff, c = cfg) => scanDiff(diff, '', c).findings.filter((f) => f.rule === 'swallowed-error');
+  const swallowed = (diff: string, c: Config = cfg): Finding[] => scanDiff(diff, '', c).findings.filter((f) => f.rule === 'swallowed-error');
   const cases = [
     ['p.@C(() => {})'], ['.@C((e) => {})'], ['} @C { /* why */ }'], ['} @C (e) { log(e); }'], ['} @C (e) { // ignore', '}'], ['} @C (e) {', '  log(e);'],
     ['except ValueError:', 'pass'], ['except (A, B): pass'], ['except Exception: pass  # why'], ['except:  # why', 'pass  # why'],
@@ -1190,18 +1269,21 @@ test('swallowed error: a catch followed by a long run of spaces scans in linear 
 });
 
 const SNAP = 'src/__tests__/__snapshots__/a.test.js.snap';
-const snapshotFlags = (diff, nameStatus = '', c = cfg) => flagsOf(diff, nameStatus, c).filter(([rule]) => rule === 'snapshot-without-test');
+const snapshotFlags = (diff: string, nameStatus: string = '', c: Config = cfg): [string, string | undefined][] => flagsOf(diff, nameStatus, c).filter(([rule]) => rule === 'snapshot-without-test');
 
 test('snapshot without test: a snapshot change with no test change gets one flag naming the snapshots', () => {
-  const flag = (...paths) => [['snapshot-without-test', `snapshot files changed with no test file changed: ${paths.join(', ')}`]];
+  const flag = (...paths: string[]): [string, string][] => [['snapshot-without-test', `snapshot files changed with no test file changed: ${paths.join(', ')}`]];
   assert.deepEqual(snapshotFlags(changeOf(SNAP, ['a'], ['b'])), flag(SNAP));
   assert.deepEqual(snapshotFlags(changeOf('a.snap', ['a'], ['b'])), flag('a.snap'));
   assert.deepEqual(snapshotFlags('', 'D\tsrc/__snapshots__/x.snap'), flag('src/__snapshots__/x.snap'));
   assert.deepEqual(snapshotFlags('', 'R100\told/a.snap\tnew/a.snap'), flag('new/a.snap', 'old/a.snap'));
   const seven = Array.from({ length: 7 }, (_, i) => `s/${i}.snap`);
-  const [[, detail]] = snapshotFlags(seven.map((p) => changeOf(p, ['a'], ['b'])).join('\n'));
+  const [first] = snapshotFlags(seven.map((p) => changeOf(p, ['a'], ['b'])).join('\n'));
+  assert.ok(first);
+  const [, detail] = first;
   assert.equal(detail, `snapshot files changed with no test file changed: ${seven.slice(0, 5).join(', ')}, and 2 more`);
   const [finding] = scanDiff(changeOf('a.snap', ['a'], ['b']), '', cfg).findings;
+  assert.ok(finding);
   assert.deepEqual([finding.file, finding.line], [undefined, undefined]);
 });
 
@@ -1221,14 +1303,14 @@ const FLAG_FIXTURES = {
 };
 
 test('every flag rule flags without blocking, in any mode, and keeps its flag beside a block', () => {
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   const block = diffOf('src/b.js', [suppressionLines['lint-suppression']]);
   for (const [rule, diff] of Object.entries(FLAG_FIXTURES)) {
     for (const c of [cfg, warn]) {
       const r = scanDiff(diff, '', c);
       assert.deepEqual(r.findings.map((f) => [f.rule, f.severity, f.blocking]), [[rule, 'flag', false]], `${c.slop.mode}: ${rule}`);
       assert.equal(r.blocking, false);
-      assert.ok(renderFindings({ main: r.findings })[0].startsWith('## Flags for reviewers\n'), rule);
+      assert.ok(renderFindings({ main: r.findings })[0]?.startsWith('## Flags for reviewers\n'), rule);
     }
     const mixed = scanDiff([diff, block].join('\n'), '', cfg);
     assert.equal(mixed.blocking, true, rule);
@@ -1239,7 +1321,7 @@ test('every flag rule flags without blocking, in any mode, and keeps its flag be
 test('scanDiff orders findings: per file the blocks, then test weakening, then swallowed errors; then the whole-diff rules', () => {
   const huge = diffOf('src/huge.js', Array.from({ length: cfg.slop.maxDiffLines }, (_, i) => `line ${i}`));
   const added = [withCatch('@C {}'), suppressionLines['skipped-test'], withCatch('} @C (e) {}'), `const k = "${fakeAws}";`];
-  const rulesOf = (diff, nameStatus) => scanDiff(diff, nameStatus, cfg).findings.map((f) => [f.rule, f.line]);
+  const rulesOf = (diff: string, nameStatus: string): unknown[] => scanDiff(diff, nameStatus, cfg).findings.map((f) => [f.rule, f.line]);
   assert.deepEqual(rulesOf([changeOf('test/a.test.js', ["it('a', () => {"], added), huge].join('\n'), 'D\tsrc/b.test.js'), [
     ['aws-access-key', 4], ['skipped-test', 2], ['test-cases-removed', undefined], ['swallowed-error', 1], ['swallowed-error', 3],
     ['deleted-test-file', undefined], ['diff-too-large', undefined],
@@ -1263,7 +1345,7 @@ test('diffCeiling is slop.diffCeiling when it is a safe integer from 0, else twi
 });
 
 test('diff-too-large flags between the target and the ceiling, and blocks over it (#232)', () => {
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   for (const n of [801, 1600]) {
     for (const c of [cfg, warn]) {
       const { r, size } = sizeFindings(sized(n), c);
@@ -1271,7 +1353,7 @@ test('diff-too-large flags between the target and the ceiling, and blocks over i
       assert.equal(r.blocking, false);
     }
   }
-  for (const [c, blocks] of [[cfg, true], [warn, false]]) {
+  for (const [c, blocks] of [[cfg, true], [warn, false]] as const) {
     const { r, size } = sizeFindings(sized(1601), c);
     assert.deepEqual(size, [{ kind: 'slop', rule: 'diff-too-large', detail: '1601 changed lines, over the ceiling of 1600 (target 800). Split the work or cut scope.', severity: 'block', blocking: blocks }]);
     assert.equal(r.blocking, blocks);
@@ -1281,7 +1363,7 @@ test('diff-too-large flags between the target and the ceiling, and blocks over i
   const intro = 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless.';
   assert.deepEqual(renderFindings({ main: scanDiff(sized(801), '', cfg).findings }), [`## Flags for reviewers\n\n${intro}\n\n- \`diff-too-large\`: ${flagDetail(801)}`]);
   // A ceiling below the target is checked first; one equal to the target is today's hard limit.
-  const sev = (diff, slop) => sizeFindings(diff, mergeConfig(cfg, { slop })).size.map((f) => f.severity);
+  const sev = (diff: string, slop: unknown): string[] => sizeFindings(diff, merged(cfg, { slop })).size.map((f) => f.severity);
   assert.deepEqual(sev(sized(600), { diffCeiling: 500 }), ['block']);
   assert.deepEqual(sev(sized(400), { diffCeiling: 500 }), []);
   assert.deepEqual(sev(sized(801), { diffCeiling: 800 }), ['block']);
@@ -1293,13 +1375,14 @@ test('diff-too-large flags between the target and the ceiling, and blocks over i
   assert.deepEqual(sev(changeOf('src/huge.js', sizeLines(1601)), {}), ['block']);
   assert.deepEqual(sev([sized(450, 'src/a.js'), sized(450, 'src/b.js')].join('\n'), {}), ['flag']);
   // A line break in a hand-written target never reaches the gate file.
-  const [broken] = sizeFindings(sized(801), mergeConfig(cfg, { slop: { maxDiffLines: '800\n' } })).size;
+  const [broken] = sizeFindings(sized(801), merged(cfg, { slop: { maxDiffLines: '800\n' } })).size;
+  assert.ok(broken && broken.detail !== undefined);
   assert.equal(broken.severity, 'flag');
   assert.ok(broken.detail.includes('over the target of 800 (blocks over 1600)') && !/[\r\n]/.test(broken.detail), broken.detail);
 });
 
 test('renderCheck writes one line per check, with counts and failing names', () => {
-  const check = (over) => renderCheck({ cmd: 'node --test test/', pass: true, code: 0, ms: 365000, out: RUN3, ...over });
+  const check = (over?: CheckView): string => renderCheck({ cmd: 'node --test test/', pass: true, code: 0, ms: 365000, out: RUN3, ...over });
   assert.equal(check(), '- PASS `node --test test/` (6m 5s). Exit code 0. Tests: 1 run, 1 passed, 0 failed.');
   assert.equal(check({ pass: false, code: 1, ms: 302000, out: RUN1 }), [
     '- FAIL `node --test test/` (5m 2s). Exit code 1. Tests: 9 run, 3 passed, 4 failed, 1 skipped, 1 todo.',
@@ -1311,14 +1394,15 @@ test('renderCheck writes one line per check, with counts and failing names', () 
 
 test('renderCheck ignores baselineMs (#390)', () => {
   const result = { cmd: 'npm test', pass: true, code: 0, ms: 5000, out: 'ok' };
-  assert.equal(renderCheck({ ...result, baselineMs: 1 }), renderCheck(result));
+  // baselineMs is not a field renderCheck reads, so its type refuses it: the call with it is unchecked.
+  assert.equal(untyped(renderCheck, { ...result, baselineMs: 1 }), renderCheck(result));
 });
 
 test('checkPace reads a check result against its baselineMs, first rule wins (#390)', () => {
   assert.equal(SLOW_FACTOR, 2);
   const none = { state: 'none', baselineMs: null };
   const invalid = { state: 'invalid', baselineMs: null };
-  const at = (state) => ({ state, baselineMs: 600000 });
+  const at = (state: string): { state: string; baselineMs: number } => ({ state, baselineMs: 600000 });
   for (const [input, want] of [
     [null, none], [[null], none], [undefined, none], [{ ms: 5 }, none], [{ ms: 5, baselineMs: null }, none], [{ ms: 5, baselineMs: undefined }, none],
     [{ ms: 5, baselineMs: 0 }, invalid], [{ ms: 5, baselineMs: -1 }, invalid], [{ ms: 5, baselineMs: 1.5 }, invalid], [{ ms: 5, baselineMs: '600000' }, invalid],
@@ -1342,8 +1426,8 @@ test('renderCheckPace lists only slow checks and ignored baselines, under ## Che
 });
 
 test('renderCheck prints the clean counts form only for a full passing run', () => {
-  const summary = (c) => Object.entries(c).map(([k, v]) => `# ${k} ${v}`).join('\n');
-  const check = (c) => renderCheck({ cmd: 'c', pass: true, code: 0, ms: 0, out: summary(c) });
+  const summary = (c: Record<string, unknown>): string => Object.entries(c).map(([k, v]) => `# ${k} ${v}`).join('\n');
+  const check = (c: Record<string, unknown>): string => renderCheck({ cmd: 'c', pass: true, code: 0, ms: 0, out: summary(c) });
   const notFull = 'The counts do not describe a full passing run.';
   assert.equal(check({ tests: 5, pass: 2, fail: 0, skipped: 1, todo: 2 }), '- PASS `c` (0s). Exit code 0. Tests: 5 run, 2 passed, 0 failed, 1 skipped, 2 todo.');
   assert.equal(check({ tests: 1, pass: 1, fail: 0 }), '- PASS `c` (0s). Exit code 0. Tests: 1 run, 1 passed, 0 failed.', 'node 20 prints no optional counts');
@@ -1366,10 +1450,11 @@ test('renderCheck prints the clean counts form only for a full passing run', () 
 });
 
 test('renderCheck caps the names, and no line it writes can pose as a heading or a gate line', () => {
-  const tap = (names) => `${names.map((n, i) => `not ok ${i + 1} - ${n}`).join('\n')}\n# tests ${names.length}\n# pass 0\n# fail ${names.length}`;
+  const tap = (names: string[]): string => `${names.map((n, i) => `not ok ${i + 1} - ${n}`).join('\n')}\n# tests ${names.length}\n# pass 0\n# fail ${names.length}`;
   const many = renderCheck({ cmd: 'c', pass: false, code: 1, ms: 0, out: tap(Array.from({ length: 25 }, (_, i) => `t${i}`)) }).split('\n');
   assert.deepEqual([many.length, many[2], many[21], many[22]], [23, '  - t0', '  - t19', '  - … and 5 more']);
   const [long, exact] = renderCheck({ cmd: 'c', pass: false, code: 1, ms: 0, out: tap(['a'.repeat(250), 'b'.repeat(200)]) }).split('\n').slice(2);
+  assert.ok(long !== undefined);
   assert.deepEqual([long.length - 4, long.endsWith('…'), exact], [200, true, `  - ${'b'.repeat(200)}`]);
   const sha = 'a'.repeat(40);
   const hostile = renderCheck({ cmd: 'x\ny\rz', pass: false, code: 1, ms: 0, out: tap(['## Review panel', `Gated commit: ${sha}.`, `a${String.fromCharCode(0x2028)}b`]) });
@@ -1395,14 +1480,18 @@ test('failureSignature never throws and gives no signature without a part', () =
   assert.match(nullOut.signature, /^[0-9a-f]{16}$/);
   assert.equal(nullOut.signature, createHash('sha256').update(nullOut.parts.join('\n')).digest('hex').slice(0, 16));
   assert.deepEqual(failureSignature({ checks: [{ set: 'main', cmd: 5, code: 1, pass: false, out: null }] }), none);
-  assert.match(failureSignature({ checks: [{ set: 'main', cmd: 'x', code: null, pass: false, out: 'boom' }] }).parts[0], /exit \?/);
+  const [exitPart] = failureSignature({ checks: [{ set: 'main', cmd: 'x', code: null, pass: false, out: 'boom' }] }).parts;
+  assert.ok(exitPart !== undefined);
+  assert.match(exitPart, /exit \?/);
   const posix = failureSignature({ roots: ['/home/u/repo'], evidence: [{ rule: 'cited-file-missing', message: 'AC2 cites `/home/u/repo/jobs/x/a.md`, which is not a committed file' }] });
-  assert.match(posix.parts[0], /<root>\/jobs\/x\/a\.md/);
-  assert.ok(!posix.parts[0].includes('/home/u/repo'));
+  const [posixPart] = posix.parts;
+  assert.ok(posixPart !== undefined);
+  assert.match(posixPart, /<root>\/jobs\/x\/a\.md/);
+  assert.ok(!posix.parts[0]?.includes('/home/u/repo'));
 });
 
 test('failureSignature gives one part per fact that made the gate fail', () => {
-  const parts = (facts) => failureSignature(facts).parts;
+  const parts = (facts: unknown): string[] => failureSignature(facts).parts;
   assert.deepEqual(parts({ dirty: [' M a.txt', '', '?? b.txt'] }), ['dirty:  M a.txt', 'dirty: ?? b.txt']);
   assert.deepEqual(parts({ noCommits: true }), ['no-commits']);
   assert.deepEqual(parts({ conflict: { base: 'abc', files: ['a.txt', 'b.txt'] } }), ['conflict abc: a.txt', 'conflict abc: b.txt']);
@@ -1417,7 +1506,7 @@ test('failureSignature gives one part per fact that made the gate fail', () => {
 });
 
 test('failureSignature fingerprints other output without positions, roots, timings, ids, colour or order', () => {
-  const lint = (root, [p1, p2, p3], { time = '2026-01-02T03:04:05Z', took = '12ms', id = 'a1b2c3d4e5', eol = '\n', drop = false } = {}) => [
+  const lint = (root: string, [p1, p2, p3]: [string, string, string], { time = '2026-01-02T03:04:05Z', took = '12ms', id = 'a1b2c3d4e5', eol = '\n', drop = false }: { time?: string; took?: string; id?: string; eol?: string; drop?: boolean } = {}): string => [
     `${root}/src/x.js:${p1}`, '  3:5  error  Unexpected var  no-var', `${root}/src/y.js:${p2}`, '  10:1  error  Missing semicolon  semi',
     ...(drop ? [] : [`${root}/src/z.js:${p3}`, '  1:1  error  Unused x  no-unused-vars']), `finished at ${time} in ${took} (commit ${id})`,
   ].join(eol);
@@ -1437,20 +1526,20 @@ test('failureSignature fingerprints other output without positions, roots, timin
 });
 
 test('failureSignature reads findings by rule and file, and a conflict by base and files', () => {
-  const finding = (over = {}) => ({ set: 'main', rule: 'debug', file: 'a.js', line: 3, blocking: true, ...over });
+  const finding = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ set: 'main', rule: 'debug', file: 'a.js', line: 3, blocking: true, ...over });
   const one = sig({ findings: [finding()] });
   assert.equal(sig({ findings: [finding({ line: 40 })] }), one);
   assert.notEqual(sig({ findings: [finding({ file: 'b.js' })] }), one);
   assert.notEqual(sig({ findings: [finding({ rule: 'todo' })] }), one);
   assert.equal(sig({ findings: [finding(), finding({ rule: 'todo', blocking: false })] }), one);
   assert.notEqual(sig({ findings: [finding(), finding({ line: 9 })] }), one);
-  const conflict = (base) => sig({ conflict: { base, files: ['a.txt'] } });
+  const conflict = (base: string): string => sig({ conflict: { base, files: ['a.txt'] } });
   assert.equal(conflict('abc'), conflict('abc'));
   assert.notEqual(conflict('abc'), conflict('def'));
 });
 
 test('decideGateFailure stops a repeat of the last failure, then the cap, else retries', () => {
-  const d = (failures, previous, signature) => decideGateFailure({ failures, previous, signature }, DEFAULT_CONFIG);
+  const d = (failures: number, previous: unknown, signature: unknown): GateFailureDecision => decideGateFailure({ failures, previous, signature }, DEFAULT_CONFIG);
   const retry = { next: 'build', rule: 'retry' };
   const stall = { next: 'human', rule: 'stall' };
   assert.deepEqual(d(1, [], 'a'), retry);
@@ -1476,7 +1565,7 @@ test('renderStall names the first three parts of the failure', () => {
   assert.equal(summary.length, 200);
 });
 
-const numbered = (n, prefix = 'L') => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+const numbered = (n: number, prefix: string = 'L'): string[] => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
 
 test('headAndTail keeps 40 head and 80 tail lines by default', () => {
   assert.deepEqual(CHECK_OUTPUT_LINES, { head: 40, tail: 80 });
@@ -1526,12 +1615,12 @@ test('checkLogNames gives one unique, safe file name per failed check', () => {
   assert.equal(names.length, unsafe.length + odd.length);
   for (const n of names) assert.match(n, safe);
   assert.deepEqual(names.slice(3, 6), ['base-3-main-check.log', 'base-3-main-check-2.log', 'base-3-main-check-3.log']);
-  assert.ok(names[8].length - 'base-3-main-.log'.length <= 60);
+  assert.ok((names[8]?.length ?? NaN) - 'base-3-main-.log'.length <= 60);
   for (const bad of [null, undefined, 'x', {}]) assert.deepEqual(checkLogNames('gate-1', bad), []);
 });
 
 test('renderCheckOutput shows the trimmed output and names the full log', () => {
-  const section = (body, count) => ['### Output of `node --test`', '', '```', ...body, '```', '',
+  const section = (body: string[], count: string): string => ['### Output of `node --test`', '', '```', ...body, '```', '',
     `Full output, ${count}: \`x.log\`. It is in the job folder, which is not committed: read it, but never copy its path into anything that leaves this machine (build note, pr.md, comments, lessons).`].join('\n');
   assert.equal(renderCheckOutput({ cmd: 'node --test', out: 'a\nb\nc\n' }, 'x.log'), section(['a', 'b', 'c'], '3 lines'));
   assert.equal(renderCheckOutput({ cmd: 'node --test', out: 'a' }, 'x.log'), section(['a'], '1 line'));
@@ -1540,8 +1629,8 @@ test('renderCheckOutput shows the trimmed output and names the full log', () => 
   const big = renderCheckOutput({ cmd: 'node --test', out: numbered(1000).join('\n') }, 'x.log');
   assert.ok(big.includes('\n… 880 lines left out …\n') && big.includes('Full output, 1000 lines'));
 });
-const npmAdd = (path, ...names) => hunkOf(path, [' "dependencies": {', ...names.map((n) => `+    "${n}": "1.0.0",`), ' }']);
-const lockChange = (path) => hunkOf(path, ['+x']);
+const npmAdd = (path: string, ...names: string[]): string => hunkOf(path, [' "dependencies": {', ...names.map((n) => `+    "${n}": "1.0.0",`), ' }']);
+const lockChange = (path: string): string => hunkOf(path, ['+x']);
 
 test('npm: entries added under the four dependency headers are flagged, peerDependencies-only ones do not count', () => {
   for (const header of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
@@ -1571,7 +1660,7 @@ test('npm: other objects, one-line objects, entries after the section and header
 test('the full manifest text finds a header far above the hunk; a text that disagrees with the diff falls back', () => {
   const body = ['{', '  "dependencies": {', ...Array.from({ length: 20 }, (_, i) => `    "dep${i}": "1.0.0",`), '    "chalk": "^5.0.0",', '    "zed": "1.0.0"', '  }', '}'];
   const diff = hunkOf('package.json', ['     "dep18": "1.0.0",', '     "dep19": "1.0.0",', '+    "chalk": "^5.0.0",', '     "zed": "1.0.0"'], 21);
-  const added = (manifests) => ruleFindings('added-dependency', diff, '', cfg, { manifests }).map((f) => [f.detail, f.line]);
+  const added = (manifests: unknown): unknown[] => ruleFindings('added-dependency', diff, '', cfg, { manifests }).map((f) => [f.detail, f.line]);
   assert.deepEqual(added(undefined), []);
   assert.deepEqual(added({ 'package.json': `${body.join('\n')}\n` }), [['chalk', 23]]);
   assert.deepEqual(added({ 'package.json': `${body.join('\r\n')}\r\n` }), [['chalk', 23]]);
@@ -1608,11 +1697,11 @@ test('dependency-without-lockfile blocks a manifest whose own tracked lockfile i
 
 test('dependency-without-lockfile: own-directory blocks, parent-directory flags, and what never fires it', () => {
   const x = 'packages/x/package.json';
-  const goReq = (path, ...more) => hunkOf(path, ['+require example.com/x v1.0.0', ...more]);
-  const none = [];
-  const block = (detail) => [['block', detail]];
-  const flag = (lock) => [['flag', `left-pad added; ${lock} not changed (lockfile in a parent directory)`]];
-  const rows = [
+  const goReq = (path: string, ...more: string[]): string => hunkOf(path, ['+require example.com/x v1.0.0', ...more]);
+  const none: unknown[] = [];
+  const block = (detail: string): unknown[] => [['block', detail]];
+  const flag = (lock: string): unknown[] => [['flag', `left-pad added; ${lock} not changed (lockfile in a parent directory)`]];
+  const rows: [string, string[], unknown[]][] = [
     [npmAdd(x, 'left-pad'), [x, 'packages/x/package-lock.json'], block('left-pad added; packages/x/package-lock.json not changed')],
     [npmAdd(x, 'left-pad'), [x, 'package-lock.json'], flag('package-lock.json')],
     [npmAdd(x, 'left-pad'), [x, 'pnpm-lock.yaml'], flag('pnpm-lock.yaml')],
@@ -1637,8 +1726,10 @@ test('dependency-without-lockfile: own-directory blocks, parent-directory flags,
   for (const [diff, tracked, expected] of rows) {
     assert.deepEqual(lockRule(diff, tracked).map((f) => [f.severity, f.detail]), expected, `${tracked.join(', ')}`);
   }
-  const peerFirst = lockRule(rows[12][0], rows[12][1]);
-  assert.equal(peerFirst[0].line, 5);
+  const row12 = rows[12];
+  assert.ok(row12);
+  const peerFirst = lockRule(row12[0], row12[1]);
+  assert.equal(peerFirst[0]?.line, 5);
   const parent = scanDiff(npmAdd(x, 'left-pad'), '', cfg, { tracked: [x, 'package-lock.json'] });
   assert.equal(parent.blocking, false);
   const flags = renderFindings({ main: parent.findings }).join('\n');
@@ -1654,8 +1745,8 @@ test('scanDiff without a tracked list gives the dependency flags and never the l
 });
 
 test('the dependency rules skip test, ignored and generated paths, and files that are not manifests', () => {
-  const tracked = (path) => [path, path.replace('package.json', 'package-lock.json')];
-  const c = mergeConfig(cfg, { slop: { ignorePaths: ['vendor/**'], generated: ['gen/**'] } });
+  const tracked = (path: string): string[] => [path, path.replace('package.json', 'package-lock.json')];
+  const c = merged(cfg, { slop: { ignorePaths: ['vendor/**'], generated: ['gen/**'] } });
   for (const path of ['test/fixtures/package.json', 'vendor/package.json', 'gen/package.json', 'src/package.json.js', 'bench/cases/x.mjs', 'README.md']) {
     const rules = scanDiff(npmAdd(path, 'left-pad'), '', c, { tracked: tracked(path) }).findings.map((f) => f.rule);
     assert.ok(!rules.includes('added-dependency') && !rules.includes('dependency-without-lockfile'), `${path}: ${rules}`);
@@ -1663,7 +1754,7 @@ test('the dependency rules skip test, ignored and generated paths, and files tha
 });
 
 test('in warn mode the lockfile block does not block; the dependency flags never block', () => {
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   const own = scanDiff(npmAdd('package.json', 'left-pad'), '', warn, { tracked: ['package.json', 'package-lock.json'] });
   assert.deepEqual(own.findings.map((f) => [f.rule, f.severity, f.blocking]), [['added-dependency', 'flag', false], ['dependency-without-lockfile', 'block', false]]);
   assert.equal(own.blocking, false);
@@ -1679,8 +1770,8 @@ test('the manifest regexes are in SCAN_PATTERNS, and the dependency rules scan h
     assert.ok(SCAN_PATTERNS.some((p) => p.name === name), name);
   }
   // The tail and the tracked list grow together: size / 10 nested lockfiles plus the root one.
-  const trackedAt = (size) => [...Array.from({ length: size / 10 }, (_, i) => `src/m${i}/package-lock.json`), 'package-lock.json'];
-  const cases = [
+  const trackedAt = (size: number): string[] => [...Array.from({ length: size / 10 }, (_, i) => `src/m${i}/package-lock.json`), 'package-lock.json'];
+  const cases: [string, (tail: string) => string[]][] = [
     ['package.json', (tail) => ['  "dependencies": {', `+  "a"${tail}`, `+"${tail}`]],
     ['Cargo.toml', (tail) => [' [dependencies]', `+serde${tail}`, `+[${tail}`]],
     ['go.mod', (tail) => [' require (', `+replace${tail}`, `+require${tail}`, `+github.com/a/b${tail}`]],
@@ -1692,13 +1783,13 @@ test('the manifest regexes are in SCAN_PATTERNS, and the dependency rules scan h
       return () => scanDiff(diff, '', cfg, { tracked });
     });
   }
-  const deepAt = (size) => hunkOf(`${'a/'.repeat(size / 2)}package.json`, ['+  "dependencies": {', '+    "left-pad": "1"']);
+  const deepAt = (size: number): string => hunkOf(`${'a/'.repeat(size / 2)}package.json`, ['+  "dependencies": {', '+    "left-pad": "1"']);
   assertLinear('deep path', (size) => { const [diff, tracked] = [deepAt(size), trackedAt(size)]; return () => lockRule(diff, tracked); });
   const found = lockRule(deepAt(100_000), trackedAt(100_000));
   assert.deepEqual(found.map((f) => [f.severity, f.detail]), [['flag', 'left-pad added; package-lock.json not changed (lockfile in a parent directory)']]);
 });
 const { paths: _paths, ...HEX_ANYWHERE } = HEX;
-const ruleRows = (diff, c) => scanDiff(diff, '', c).findings.map((f) => [f.rule, f.severity, f.blocking]);
+const ruleRows = (diff: string, c: Config): [string, string, boolean][] => scanDiff(diff, '', c).findings.map((f) => [f.rule, f.severity, f.blocking]);
 
 test('BUILTIN_RULES holds every rule scanDiff can emit, and slop.rules defaults to none', () => {
   assert.deepEqual(cfg.slop.rules, []);
@@ -1706,12 +1797,12 @@ test('BUILTIN_RULES holds every rule scanDiff can emit, and slop.rules defaults 
   assert.ok(Object.isFrozen(BUILTIN_RULES));
   assert.equal(new Set(BUILTIN_RULES).size, BUILTIN_RULES.length);
   const secrets = SCAN_PATTERNS.slice(0, SCAN_PATTERNS.findIndex((p) => p.name === 'PLACEHOLDER')).map((p) => p.name);
-  const rows = SCAN_PATTERNS.filter((p) => p.name.includes('#')).map((p) => p.name.split('#')[0]);
+  const rows = SCAN_PATTERNS.filter((p) => p.name.includes('#')).map((p) => p.name.split('#')[0] ?? '');
   const others = ['oversized-new-file', 'test-cases-removed', 'assertions-removed', 'swallowed-error', 'snapshot-without-test', 'added-dependency',
     'dependency-without-lockfile', 'deleted-test-file', 'merge-leftover-file', 'diff-too-large', 'threshold-lowered', 'invalid-slop-rule'];
   for (const name of [...secrets, ...rows, ...others]) assert.ok(BUILTIN_RULES.includes(name), name);
   const source = coreSource();
-  const literal = [...source.matchAll(/slopFinding\(\{ rule: '([a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
+  const literal = [...source.matchAll(/slopFinding\(\{ rule: '([a-z][a-z0-9-]*)'/g)].map((m) => m[1] ?? '');
   assert.ok(literal.length >= 11, `${literal.length} literal rules`);
   for (const name of literal) assert.ok(BUILTIN_RULES.includes(name), name);
 });
@@ -1719,7 +1810,7 @@ test('BUILTIN_RULES holds every rule scanDiff can emit, and slop.rules defaults 
 test('compileSlopRules: the whole value is a list of at most 50 entries', () => {
   for (const v of [undefined, []]) assert.deepEqual(compileSlopRules(v), { rules: [], problems: [] });
   for (const v of [null, 'x', 5, {}]) assert.deepEqual(compileSlopRules(v), { rules: [], problems: [{ index: null, name: null, error: 'slop.rules must be a list' }] });
-  const many = (n) => Array.from({ length: n }, (_, i) => ({ ...HEX, name: `r-${i}` }));
+  const many = (n: number): SlopRule[] => Array.from({ length: n }, (_, i) => ({ ...HEX, name: `r-${i}` }));
   assert.deepEqual(compileSlopRules(many(51)), { rules: [], problems: [{ index: null, name: null, error: 'slop.rules has 51 entries; at most 50' }] });
   const fifty = compileSlopRules(many(50));
   assert.deepEqual([fifty.rules.length, fifty.problems], [50, []]);
@@ -1751,7 +1842,9 @@ test('compileSlopRules: each entry fails on its first failed check, with that er
 });
 
 test('a config rule admits paths through its globs, case-sensitively and with \\ read as /', () => {
-  const [{ admits, test: matches, message, severity }, all] = compileSlopRules([HEX, { ...HEX_ANYWHERE, name: 'b' }]).rules;
+  const [hexRule, all] = compileSlopRules([HEX, { ...HEX_ANYWHERE, name: 'b' }]).rules;
+  assert.ok(hexRule && all);
+  const { admits, test: matches, message, severity } = hexRule;
   assert.deepEqual(['src/ui/a.css', 'src\\ui\\a.css', 'SRC/ui/a.css', 'src/ui/a.ts'].map(admits), [true, true, false, false]);
   assert.ok(all.admits('anything/at.all'));
   assert.deepEqual([matches(RED), matches('color: red'), message, severity], [true, false, 'Use a design token', 'block']);
@@ -1766,22 +1859,22 @@ test('a config rule fires on an added line of a file it admits', () => {
 test('a config rule reads no removed, context, ignored or generated line, and no file outside its paths', () => {
   const css = 'src/ui/button.css';
   for (const [diff, c] of [[diffOf('src/ui/button.ts', [RED]), cfg], [changeOf(css, [RED]), cfg], [hunkOf(css, [` ${RED}`, '+x']), cfg],
-    [diffOf(css, [RED]), mergeConfig(cfg, { slop: { ignorePaths: [css] } })], [diffOf(css, [RED]), mergeConfig(cfg, { slop: { generated: [css] } })]]) {
+    [diffOf(css, [RED]), merged(cfg, { slop: { ignorePaths: [css] } })], [diffOf(css, [RED]), merged(cfg, { slop: { generated: [css] } })]] satisfies [string, Config][]) {
     assert.deepEqual(scanDiff(diff, '', withRules([HEX], c)), scanDiff(diff, '', withRules([], c)));
   }
   const quoted = ['diff --git "a/src/\\303\\251.css" "b/src/\\303\\251.css"', '--- "a/src/\\303\\251.css"', '+++ "b/src/\\303\\251.css"', '@@ -1,1 +1,1 @@', `+${RED}`].join('\n');
   for (const [diff, rule, file] of [[diffOf(css, ['/* color: #ff0000; */']), HEX, css], [diffOf('test/a.css', [RED]), { ...HEX, paths: ['**/*.css'] }, 'test/a.css'],
-    [diffOf('docs/colours.md', [RED]), HEX_ANYWHERE, 'docs/colours.md'], [quoted, HEX, '"b/src/\\303\\251.css"']]) {
+    [diffOf('docs/colours.md', [RED]), HEX_ANYWHERE, 'docs/colours.md'], [quoted, HEX, '"b/src/\\303\\251.css"']] satisfies [string, unknown, string][]) {
     assert.deepEqual(scanDiff(diff, '', withRules([rule])).findings.map((f) => [f.rule, f.file]), [['no-hex-colour', file]], file);
   }
 });
 
 test('a config rule obeys its severity and slop.mode, and only adds to the built-in rows', () => {
-  const warn = mergeConfig(cfg, { slop: { mode: 'warn' } });
+  const warn = merged(cfg, { slop: { mode: 'warn' } });
   const diff = diffOf('src/ui/button.css', [RED]);
   const r = scanDiff(diff, '', withRules([HEX], warn));
   assert.deepEqual(ruleRows(diff, withRules([HEX], warn)), [['no-hex-colour', 'block', false]]);
-  assert.ok(renderFindings({ main: r.findings })[0].includes('- warning `no-hex-colour`'));
+  assert.ok(renderFindings({ main: r.findings })[0]?.includes('- warning `no-hex-colour`'));
   for (const c of [cfg, warn]) {
     const flagged = scanDiff(diff, '', withRules([{ ...HEX, severity: 'flag' }], c));
     assert.deepEqual([flagged.findings.map(isFlag), flagged.blocking], [[true], false]);
@@ -1793,14 +1886,14 @@ test('a config rule obeys its severity and slop.mode, and only adds to the built
 test('invalid-slop-rule blocks in every mode, first, and beside a valid rule that fires', () => {
   const rules = [{ ...HEX, severity: 'x' }, null, { ...HEX, name: 'ok' }];
   for (const mode of ['fail', 'warn']) {
-    const r = scanDiff(diffOf('src/ui/button.css', [RED]), '', withRules(rules, mergeConfig(cfg, { slop: { mode } })));
+    const r = scanDiff(diffOf('src/ui/button.css', [RED]), '', withRules(rules, merged(cfg, { slop: { mode } })));
     assert.deepEqual(r.findings.slice(0, 2), [
       { kind: 'slop', rule: 'invalid-slop-rule', detail: 'slop.rules[0] ("no-hex-colour"): severity must be "block" or "flag"', severity: 'block', blocking: true },
       { kind: 'slop', rule: 'invalid-slop-rule', detail: 'slop.rules[1]: must be an object', severity: 'block', blocking: true }]);
     assert.deepEqual(r.findings.slice(2).map((f) => f.rule), ['ok']);
   }
-  assert.equal(scanDiff('', '', withRules('x')).findings[0].detail, 'slop.rules: slop.rules must be a list');
-  const long = scanDiff('', '', withRules([{ ...HEX, name: `a${'b'.repeat(80)}` }])).findings[0].detail;
+  assert.equal(scanDiff('', '', withRules('x')).findings[0]?.detail, 'slop.rules: slop.rules must be a list');
+  const long = scanDiff('', '', withRules([{ ...HEX, name: `a${'b'.repeat(80)}` }])).findings[0]?.detail;
   assert.equal(long, `slop.rules[0] (${JSON.stringify(`a${'b'.repeat(80)}`).slice(0, 66)}): name must match ^[a-z][a-z0-9-]{0,63}$`);
 });
 
@@ -1815,19 +1908,26 @@ test('with no slop.rules key, the existing fixtures scan as with rules: []', () 
   const { rules: _rules, ...slop } = cfg.slop;
   const without = { ...cfg, slop };
   const diffs = [...Object.values(suppressionLines).map((l) => diffOf('src/b.js', [l])), ...Object.values(FLAG_FIXTURES), npmAdd('package.json', 'left-pad')];
-  for (const diff of diffs) assert.deepEqual(scanDiff(diff, 'A\tx.orig', without, { tracked: ['package-lock.json'] }), scanDiff(diff, 'A\tx.orig', cfg, { tracked: ['package-lock.json'] }));
+  // A config with no slop.rules key is refused by Config, so this call is unchecked.
+  for (const diff of diffs) assert.deepEqual(untyped(scanDiff, diff, 'A\tx.orig', without, { tracked: ['package-lock.json'] }), scanDiff(diff, 'A\tx.orig', cfg, { tracked: ['package-lock.json'] }));
 });
 
 test('config rules scan hostile lines and deep paths in linear time', () => {
   const tails = { 12_500: hostileTails(12_500), 100_000: HOSTILE_TAILS };
+  // Tail k at a size assertLinear runs, read from the table above.
+  const tailAt = (size: number, k: number): string => {
+    const t = lookup(tails, String(size))?.[k];
+    assert.ok(t !== undefined, `tail ${k} at size ${size}`);
+    return t;
+  };
   for (const pattern of [...CATASTROPHIC, ...CAP_SHAPES]) {
     const c = withRules([{ name: 'hostile', pattern, message: 'm', severity: 'flag' }]);
     for (let k = 0; k < HOSTILE_TAILS.length; k++) {
-      assertLinear(`${pattern} on tail ${k}`, (size) => { const diff = diffOf('src/h.js', [tails[size][k]]); return () => scanDiff(diff, '', c); });
+      assertLinear(`${pattern} on tail ${k}`, (size) => { const diff = diffOf('src/h.js', [tailAt(size, k)]); return () => scanDiff(diff, '', c); });
     }
   }
   const deep = withRules([{ name: 'deep', pattern: 'x', paths: ['**/**/**/*.css'], message: 'm', severity: 'flag' }]);
-  const deepAt = (size) => diffOf(`${'a/'.repeat(size / 2)}x.css`, ['x']);
+  const deepAt = (size: number): string => diffOf(`${'a/'.repeat(size / 2)}x.css`, ['x']);
   assertLinear('deep path', (size) => { const diff = deepAt(size); return () => scanDiff(diff, '', deep); });
   assert.deepEqual(scanDiff(deepAt(100_000), '', deep).findings.map((f) => f.rule), ['deep']);
 });
@@ -1954,10 +2054,10 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
   const LF = String.fromCharCode(10);
   const CR = String.fromCharCode(13);
   const BS = String.fromCharCode(92);
-  const row = (...fields) => fields.join(TAB);
+  const row = (...fields: string[]): string => fields.join(TAB);
   // RG_BUG and RG_CFG: a bug job, and main's config with the command set.
   const RG_BUG = { type: 'bug' };
-  const RG_CFG = mergeConfig(DEFAULT_CONFIG, { regression: { cmd: 'node --test {files}' } });
+  const RG_CFG = merged(DEFAULT_CONFIG, { regression: { cmd: 'node --test {files}' } });
   // RG_NS: every status git prints, in an order that is not sorted.
   const RG_NS = [
     row('M', 'src/add.js'),
@@ -1971,9 +2071,9 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     row('A', 'test/data.lock'),
     row('A', 'test/zeta.test.js'),
   ].join(LF);
-  const withRegression = (regression) => mergeConfig(DEFAULT_CONFIG, { regression });
-  const ruleOf = (input, cfg) => regressionPlan(input, cfg).rule;
-  const none = (rule) => ({ rule, files: [], cmd: null });
+  const withRegression = (regression: unknown): Config => merged(DEFAULT_CONFIG, { regression });
+  const ruleOf = (input: unknown, cfg: unknown): string => regressionPlan(input, cfg).rule;
+  const none = (rule: string): { rule: string; files: string[]; cmd: null } => ({ rule, files: [], cmd: null });
 
   test('regression check: DEFAULT_CONFIG.regression is off, right after checks (#109 AC1)', () => {
     assert.deepEqual(DEFAULT_CONFIG.regression, { cmd: null, paths: null });
@@ -2000,7 +2100,7 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     // A command with no {files} runs the whole suite as it is (#467).
     assert.deepEqual(regressionPlan(input, withRegression({ cmd: 'node --test' })), { rule: 'run', files: ['test/alpha.test.js', 'test/copy.test.js', 'test/renamed.test.js', 'test/zeta.test.js'], cmd: 'node --test', mode: 'suite' });
     // The slop globs come from cfg.slop: a value that is not a list counts as [], and entries that are not strings are skipped.
-    const slopCfg = (slop) => ({ regression: { cmd: 'x {files}' }, slop });
+    const slopCfg = (slop: unknown): unknown => ({ regression: { cmd: 'x {files}' }, slop });
     const one = { ...RG_BUG, nameStatus: row('A', 'test/a.test.js') };
     assert.equal(ruleOf(one, slopCfg({ testPaths: 'test/**' })), 'no-test');
     assert.deepEqual(regressionPlan(one, slopCfg({ testPaths: [7, 'test/**'], generated: 'x' })).files, ['test/a.test.js']);
@@ -2058,19 +2158,19 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     assert.deepEqual(regressionPlan(throwingType, RG_CFG), none('config-invalid'));
     const throwingCfg = Object.defineProperty({}, 'regression', { get() { throw new Error('x'); } });
     assert.deepEqual(regressionPlan({ ...RG_BUG, nameStatus: RG_NS }, throwingCfg), none('config-invalid'));
-    const linear = (label, make) => assertLinear(`regressionPlan: ${label}`, (n) => { const input = { ...RG_BUG, nameStatus: make(n) }; return () => regressionPlan(input, RG_CFG); });
+    const linear = (label: string, make: (n: number) => string): void => assertLinear(`regressionPlan: ${label}`, (n) => { const input = { ...RG_BUG, nameStatus: make(n) }; return () => regressionPlan(input, RG_CFG); });
     linear('n rows', (n) => Array.from({ length: n }, (_, i) => row('A', 'test/t' + i + '.test.js')).join(LF));
     linear("one row of 'a/' n times", (n) => row('A', 'a/'.repeat(n)));
     linear('one quoted row of n octal escapes', (n) => row('A', '"' + (BS + '303').repeat(n) + '"'));
   });
 
   const RUN_PLAN = { rule: 'run', files: ['test/add.test.js', 'test/other.test.js'], cmd: 'node --test test/add.test.js test/other.test.js' };
-  const decide = (over) => decideRegressionTest({ plan: RUN_PLAN, branch: { code: 0, out: '' }, base: { code: 0, out: '' }, baseRef: 'main', baseSha: 'abcdef1234567890', ...over });
-  const planOnly = (rule, files = []) => decideRegressionTest({ plan: { rule, files, cmd: null }, branch: null, base: null });
+  const decide = (over: Record<string, unknown>): RegressionVerdict => decideRegressionTest({ plan: RUN_PLAN, branch: { code: 0, out: '' }, base: { code: 0, out: '' }, baseRef: 'main', baseSha: 'abcdef1234567890', ...over });
+  const planOnly = (rule: string, files: string[] = []): RegressionVerdict => decideRegressionTest({ plan: { rule, files, cmd: null }, branch: null, base: null });
   const NO_TEST = 'Regression check (no-test): this is a bug job, but the branch adds or changes no test file. Add a test that fails without the fix and passes with it.';
 
   test('regression check: decideRegressionTest reads the plan, then the branch run, the setup and the base run (#109 AC6)', () => {
-    const rule = (over) => decide(over).rule;
+    const rule = (over: Record<string, unknown>): string => decide(over).rule;
     assert.equal(rule({ branch: { code: 1 }, base: { code: 1 } }), 'fails-on-branch');
     assert.equal(rule({ branch: { code: 0 }, base: { setupFailed: { cmd: 'npm ci', code: 2 }, code: 0 } }), 'base-setup-failed');
     assert.equal(rule({ branch: { code: 0 }, base: { code: 0 } }), 'passes-on-base');
@@ -2084,7 +2184,7 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     assert.deepEqual(planOnly('not-bug'), { pass: true, rule: 'not-bug', reason: null, section: null });
     // A plan that is not run decides alone, whatever the runs say.
     assert.equal(decideRegressionTest({ plan: { rule: 'no-test', files: [], cmd: null }, branch: { code: 0 }, base: { code: 1 } }).rule, 'no-test');
-    const failing = [[{ branch: { code: 1 } }, true], [{ base: { setupFailed: { cmd: 'x', code: 1 } } }, false], [{ base: { code: 0 } }, true], [{ base: { code: 1 } }, false]];
+    const failing: [Record<string, unknown>, boolean][] = [[{ branch: { code: 1 } }, true], [{ base: { setupFailed: { cmd: 'x', code: 1 } } }, false], [{ base: { code: 0 } }, true], [{ base: { code: 1 } }, false]];
     for (const [over, fails] of failing) assert.equal(decide(over).pass, !fails, JSON.stringify(over));
   });
 
@@ -2094,10 +2194,10 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
       'Regression check (unsafe-path): the gate cannot pass `test/a b.js`, `test/-x.js` to a shell command on every system. Rename each so that every part of its path is non-empty, holds only ASCII letters, digits, ".", "_" and "-", does not start with "-", and is not "." or "..".');
     assert.equal(decide({ branch: { code: 2 } }).reason,
       'Regression check (fails-on-branch): the regression test files (`test/add.test.js`, `test/other.test.js`) fail on the branch: `node --test test/add.test.js test/other.test.js` exited with code 2. Make them pass with the fix. If the command cannot run these files, a human must fix `regression` in factory/factory.config.json on the base branch.');
-    assert.ok(decide({ branch: null, plan: { ...RUN_PLAN, cmd: 7 } }).reason.includes('fail on the branch: `?` exited with code ?.'));
+    assert.ok(decide({ branch: null, plan: { ...RUN_PLAN, cmd: 7 } }).reason?.includes('fail on the branch: `?` exited with code ?.'));
     assert.equal(decide({}).reason,
       'Regression check (passes-on-base): the regression test files (`test/add.test.js`, `test/other.test.js`) pass on main at abcdef1 with the fix left out, so they do not reproduce the bug. Change them so that at least one test fails without the fix and passes with it.');
-    assert.ok(decide({ baseRef: '', baseSha: null }).reason.includes('pass on the base at an unknown commit with the fix left out'));
+    assert.ok(decide({ baseRef: '', baseSha: null }).reason?.includes('pass on the base at an unknown commit with the fix left out'));
     for (const over of [{ base: { code: 1 } }, { base: { setupFailed: { cmd: 'x', code: 1 } } }]) assert.equal(decide(over).reason, null);
     for (const r of ['not-configured', 'config-invalid']) assert.equal(planOnly(r).reason, null);
   });
@@ -2115,28 +2215,31 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     ].join(LF));
     assert.equal(planOnly('no-test').section, '## Regression test' + LF + LF + 'FAIL: ' + NO_TEST);
     const head = ['- Files: `test/add.test.js`, `test/other.test.js`', '- Command: `node --test test/add.test.js test/other.test.js`', '- On the branch: exit code 0'];
-    const lines = (over) => decide(over).section.split(LF).slice(2);
+    const lines = (over: Record<string, unknown>): string[] | undefined => decide(over).section?.split(LF).slice(2);
     assert.deepEqual(lines({ base: { code: 1 } }), ['PASS: the regression test files fail on the base code and pass on the branch.', '', ...head, '- On main at abcdef1: exit code 1', '- Judged by exit code: the per-test results of the two runs could not both be read.']);
-    assert.deepEqual(lines({ branch: { code: 1 }, base: null }).slice(-1), ['- On the branch: exit code 1']);
+    assert.deepEqual(lines({ branch: { code: 1 }, base: null })?.slice(-1), ['- On the branch: exit code 1']);
     assert.deepEqual(lines({ base: { setupFailed: { cmd: 'npm ci', code: 2 } } }),
       ['WARNING: this is a bug job, but the regression check did not finish: a setup command failed on the base code, so the test files were not run there.', '', ...head, '- On main at abcdef1: setup `npm ci` exit code 2']);
-    assert.ok(decide({ base: { setupFailed: { cmd: 7 } } }).section.endsWith('- On main at abcdef1: setup `?` exit code ?'));
+    assert.ok(decide({ base: { setupFailed: { cmd: 7 } } }).section?.endsWith('- On main at abcdef1: setup `?` exit code ?'));
     assert.equal(planOnly('not-configured').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression.cmd` is not set in factory/factory.config.json on the base branch. Set it to a command that runs only the test files put in place of `{files}`, such as `node --test {files}`, or to the project\'s whole test command (`dotnet test`, `mvn test`, `go test -json ./...`), which then runs on the base code with the branch\'s test files laid over it.');
     assert.equal(planOnly('config-invalid').section, '## Regression test' + LF + LF + 'WARNING: this is a bug job, but the regression check did not run: `regression` in factory/factory.config.json on the base branch is not valid. `regression.cmd` must be null or a non-blank string holding `{files}` at most once, `regression.paths` null or a non-empty list of non-empty strings, and `regression.results` null or a relative path inside the checkout, or a list of 1 to 20 of them.');
-    assert.deepEqual(planOnly('unsafe-path', ['test/a b.js']).section.split(LF).slice(-1), ['- Files: `test/a b.js`']);
+    assert.deepEqual(planOnly('unsafe-path', ['test/a b.js']).section?.split(LF).slice(-1), ['- Files: `test/a b.js`']);
   });
 
   test('regression check: no line break from a file, the command, the base or the setup reaches a reason or a section (#109 AC9)', () => {
     const plan = { rule: 'run', files: ['a.test.js' + LF + 'b'], cmd: 'node --test a.test.js' + LF + 'rm -rf x' };
     const failed = decideRegressionTest({ plan, branch: { code: 1 }, base: null, baseRef: 'ma' + LF + 'in', baseSha: 'abc' });
+    assert.ok(failed.reason !== null && failed.section !== null);
     assert.ok(failed.reason.includes('node --test a.test.js rm -rf x'));
     assert.ok(failed.section.includes('node --test a.test.js rm -rf x'));
     assert.ok(failed.reason.includes('`a.test.js b`'));
     assert.ok(!failed.reason.includes(LF));
     const onBase = decideRegressionTest({ plan, branch: { code: 0 }, base: { code: 0 }, baseRef: 'ma' + LF + 'in', baseSha: 'abc' + CR + 'def123' });
+    assert.ok(onBase.reason !== null);
     assert.ok(onBase.reason.includes('pass on ma in at abc def with'));
     assert.ok(!onBase.reason.includes(LF));
     const setup = decideRegressionTest({ plan, branch: { code: 0 }, base: { setupFailed: { cmd: 'npm' + LF + 'ci', code: 1 } }, baseRef: 'main', baseSha: 'abc' });
+    assert.ok(setup.section !== null);
     assert.ok(setup.section.endsWith('setup `npm ci` exit code 1'));
   });
 
@@ -2157,7 +2260,7 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     }
     assert.deepEqual(failureSignature(null), { signature: '', parts: [] });
     assert.deepEqual(failureSignature([null]), { signature: '', parts: [] });
-    const sig = (files) => failureSignature({ regression: { rule: 'passes-on-base', files } }).signature;
+    const sig = (files: unknown): string => failureSignature({ regression: { rule: 'passes-on-base', files } }).signature;
     assert.equal(sig(['test/a.test.js']), sig(['test/a.test.js']));
     assert.notEqual(sig(['test/a.test.js']), sig(['test/b.test.js']));
   });
@@ -2166,13 +2269,14 @@ test('failureSignature adds one part per attribution sha (#105 AC9)', () => {
     assert.ok(DEFAULT_CONFIG.playbooks.bug.approach.includes('The failing test stays as the regression test. The gate runs the test files you add or change on the base code, where they must fail, and on the branch, where they must pass.'));
   });
 }
-const tiDiff = (path, removed, added) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1,2 +1,2 @@', ...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`), ''].join('\n');
-const tiRules = (diff, listed, ns = '') => scanDiff(diff, ns, DEFAULT_CONFIG, { testsThatChange: listed }).findings.map((f) => [f.rule, f.file, f.severity, f.blocking]);
+const tiDiff = (path: string, removed: string[], added: string[]): string => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1,2 +1,2 @@', ...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`), ''].join('\n');
+const tiRules = (diff: string, listed: unknown, ns: string = ''): unknown[] => scanDiff(diff, ns, DEFAULT_CONFIG, { testsThatChange: listed }).findings.map((f) => [f.rule, f.file, f.severity, f.blocking]);
 
 test('unlisted-test-edit: an assertion line lost from an existing test file the spec does not list is one flag for the reviewers', () => {
   const edit = tiDiff('test/b.test.js', ["  assert.equal(parse('1'), 2);", "  expect(f()).toBe(1);"], ["  assert.equal(parse('1'), 3);", "  expect(f()).toBe(2);"]);
   assert.deepEqual(tiRules(edit, ['test/a.test.js']), [['unlisted-test-edit', 'test/b.test.js', 'flag', false]]);
   const [finding] = scanDiff(edit, '', DEFAULT_CONFIG, { testsThatChange: [] }).findings;
+  assert.ok(finding);
   assert.equal(finding.detail, "2 assertion lines edited or removed in a test file the spec's ## Tests that change section does not list");
   assert.equal(finding.line, 1);
   // Listed, by its own path: nothing.

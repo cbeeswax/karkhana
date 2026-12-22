@@ -1,6 +1,11 @@
 // Tests of factory/lib/core/spend.mts, split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { untyped } from './untyped.mts';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import type { DetectedSloppy, RepoSize, SloppyEntry, SloppyRate, SloppyRates, SpendCause, SpendReport, UsageBucket, UsagePass } from '../factory/lib/core/spend.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { HistoryEntry, Job } from '../factory/lib/core/types.mts';
 import {
   AUTO_ANSWER_NOTE,
   BRIEF_ROLES,
@@ -125,7 +130,8 @@ test('computeStats summarises jobs for a retro', () => {
 // ---------------------------------------------------------------- usage and cost
 
 // One synthetic transcript line for an assistant message. Nothing here is copied from a real transcript.
-const usageLine = (id, { model = 'claude-opus-5-5', at = '2026-12-01T10:00:00.000Z', input = 1, output = 2, cacheRead = 3, cacheWrite = 4, oneHour, extra = {}, text = 'ok', version } = {}) => JSON.stringify({
+interface UsageLineOptions { model?: unknown; at?: unknown; input?: unknown; output?: unknown; cacheRead?: unknown; cacheWrite?: unknown; oneHour?: unknown; extra?: Record<string, unknown>; text?: string; version?: unknown }
+const usageLine = (id: unknown, { model = 'claude-opus-5-5', at = '2026-12-01T10:00:00.000Z', input = 1, output = 2, cacheRead = 3, cacheWrite = 4, oneHour, extra = {}, text = 'ok', version }: UsageLineOptions = {}): string => JSON.stringify({
   type: 'assistant', timestamp: at, ...(version === undefined ? {} : { version }),
   message: { id, model, content: [{ type: 'text', text }], usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite, ...(oneHour === undefined ? {} : { cache_creation: { ephemeral_1h_input_tokens: oneHour } }), ...extra } },
 });
@@ -155,7 +161,7 @@ test('parseTranscriptUsage reads only assistant usage lines, and counts usage li
 });
 
 test('parseTranscriptUsage stores only ids, models and times of a safe shape, and counts the rest as skipped', () => {
-  const long = (n) => 'a'.repeat(n);
+  const long = (n: number): string => 'a'.repeat(n);
   const kept = [usageLine(long(128)), usageLine('Ab_9-x', { model: 'claude-opus-5-5.1', at: '2026-12-01T10:00:00+02:00' }), usageLine('noms', { at: '2026-12-01T10:00:00Z' })];
   const dropped = [
     ...[long(129), '', 'a/b', 'a b', `id${String.fromCharCode(10)}next`].map((id) => usageLine(id)),
@@ -194,7 +200,9 @@ test('no transcript text reaches the parser output or the records, and records h
   assert.doesNotMatch(JSON.stringify(parsed), new RegExp(sentinel));
   assert.doesNotMatch(JSON.stringify(records), new RegExp(sentinel));
   assert.deepEqual(records.map((r) => Object.keys(r)), [RECORD_KEYS, RECORD_KEYS_PREMIUM]);
-  assert.deepEqual(Object.keys(records[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
+  const [first] = records;
+  assert.ok(first);
+  assert.deepEqual(Object.keys(first.slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
 });
 
 test('usageRecords writes one record per model in first-seen order, sharing run and slice, with ms on the first only', () => {
@@ -209,12 +217,12 @@ test('usageRecords writes one record per model in first-seen order, sharing run 
     { stage: 'build', model: 'm-x', source: 'transcript', input: 2, output: 2, cacheRead: 2, cacheWrite: 4, cacheWrite1h: 2, premium: { fast: 0, usGeo: 1 }, messages: 2, run: 'S:A:c', slice, identity, ms: 42, recordedAt: 'NOW' },
     { stage: 'build', model: 'm-y', source: 'transcript', input: 10, output: 2, cacheRead: 3, cacheWrite: 4, cacheWrite1h: 0, premium: { fast: 1, usGeo: 0 }, messages: 1, run: 'S:A:c', slice, identity, ms: null, recordedAt: 'NOW' },
   ]);
-  assert.equal(usageRecords(messages, { stage: 'x', session: 'S', now: 'NOW' })[0].run, 'S:main:c');
+  assert.equal(usageRecords(messages, { stage: 'x', session: 'S', now: 'NOW' })[0]?.run, 'S:main:c');
   assert.deepEqual(usageRecords([], { stage: 'x', session: 'S' }), []);
 });
 
 test('findMark takes the newest transcript record with the exact session and agent, across jobs', () => {
-  const rec = (session, agent, last, recordedAt) => ({ source: 'transcript', slice: { session, agent, firstMessageId: 'f', lastMessageId: last, lastAt: `at-${last}` }, recordedAt });
+  const rec = (session: string, agent: string | null, last: string, recordedAt: string): Record<string, unknown> => ({ source: 'transcript', slice: { session, agent, firstMessageId: 'f', lastMessageId: last, lastAt: `at-${last}` }, recordedAt });
   const jobs = [
     { usage: [rec('S', null, 'm1', '2026-12-01T00:00:00Z'), rec('S', 'A', 'x9', '2026-12-09T00:00:00Z'), { stage: 'spec', tokens: 5, at: '2026-12-10' }] },
     { usage: [rec('S', null, 'm3', '2026-12-03T00:00:00Z'), rec('T', null, 'y', '2026-12-05T00:00:00Z')] },
@@ -230,12 +238,12 @@ test('findMark takes the newest transcript record with the exact session and age
 
 test('sliceAfterMark returns what came after the mark, or falls back to newer timestamps when the mark is gone', () => {
   const msgs = [{ id: 'a', at: '2026-12-01T00:00:01Z' }, { id: 'b', at: '2026-12-01T00:00:02Z' }, { id: 'c', at: '' }, { id: 'd', at: '2026-12-01T00:00:04Z' }];
-  assert.deepEqual(sliceAfterMark(msgs, null), { messages: msgs, fallback: false });
-  assert.deepEqual(sliceAfterMark(msgs, { lastMessageId: 'b', lastAt: 'ignored' }), { messages: msgs.slice(2), fallback: false });
-  assert.deepEqual(sliceAfterMark(msgs, { lastMessageId: 'd', lastAt: '' }), { messages: [], fallback: false });
-  assert.deepEqual(sliceAfterMark(msgs, { lastMessageId: 'gone', lastAt: '2026-12-01T00:00:01Z' }), { messages: [msgs[1], msgs[3]], fallback: true });
+  assert.deepEqual(untyped(sliceAfterMark, msgs, null), { messages: msgs, fallback: false });
+  assert.deepEqual(untyped(sliceAfterMark, msgs, { lastMessageId: 'b', lastAt: 'ignored' }), { messages: msgs.slice(2), fallback: false });
+  assert.deepEqual(untyped(sliceAfterMark, msgs, { lastMessageId: 'd', lastAt: '' }), { messages: [], fallback: false });
+  assert.deepEqual(untyped(sliceAfterMark, msgs, { lastMessageId: 'gone', lastAt: '2026-12-01T00:00:01Z' }), { messages: [msgs[1], msgs[3]], fallback: true });
   for (const lastAt of ['', undefined, null, 'yesterday']) {
-    assert.deepEqual(sliceAfterMark(msgs, { lastMessageId: 'gone', lastAt }), { messages: [], fallback: true, noTime: true }, `a mark without a usable time recounts nothing (${lastAt})`);
+    assert.deepEqual(untyped(sliceAfterMark, msgs, { lastMessageId: 'gone', lastAt }), { messages: [], fallback: true, noTime: true }, `a mark without a usable time recounts nothing (${lastAt})`);
   }
 });
 
@@ -279,10 +287,14 @@ test('parseTranscriptUsage keeps each message\'s CLI version when it has the ver
   ]);
   assert.deepEqual(versions.messages.map((m) => [m.id, m.version]), [['a', '2.1.340'], ['b', null], ['c', null], ['d', null], ['e', null], ['f', '1.0.1']]);
   assert.equal(versions.skipped, 0, 'a bad version never makes a line skipped');
-  assert.deepEqual(Object.keys(versions.messages[0]).slice(-2), ['usGeo', 'version']);
+  const [firstVersion] = versions.messages;
+  assert.ok(firstVersion);
+  assert.deepEqual(Object.keys(firstVersion).slice(-2), ['usGeo', 'version']);
 });
 
-const IDENTITY_ROWS = [
+// Each row: the flags, the transcript's values, the identity expected (agent, CLI, version) and the warnings expected.
+type IdentityRow = [Record<string, unknown>, Record<string, unknown> | null, [string, string, string], string[]];
+const IDENTITY_ROWS: IdentityRow[] = [
   [{ agent: 'factory-builder', cli: 'claude-code', cliVersion: '2.1.340' }, { agentType: 'factory-spec', version: '9.9.9' }, ['factory-builder', 'claude-code', '2.1.340'],
     ["Warning: --agent factory-builder differs from the transcript's agent type factory-spec; factory-builder was recorded."]],
   [{}, { agentType: 'software-factory:factory-builder', version: '2.1.340' }, ['software-factory:factory-builder', 'unknown', '2.1.340'], []],
@@ -334,15 +346,17 @@ test('usageRecords gives every record its own identity copy and the slice its fi
   assert.equal(records.length, 2);
   for (const r of records) assert.deepEqual(runIdentity(r), { ...ID, startedAt: '2026-12-01T00:00:01Z', endedAt: '2026-12-01T00:00:03Z' });
   assert.deepEqual(records.map((r) => [r.run, r.slice.session, r.slice.agent, r.slice.lastMessageId, r.slice.lastAt]), [['S:A:c', 'S', 'A', 'c', '2026-12-01T00:00:03Z'], ['S:A:c', 'S', 'A', 'c', '2026-12-01T00:00:03Z']]);
-  records[0].identity.agent = 'changed';
-  assert.equal(records[1].identity.agent, 'factory-builder', 'no two records share the identity object');
-  assert.notEqual(records[0].identity, ID);
+  const [r0, r1] = records;
+  assert.ok(r0 && r1);
+  r0.identity.agent = 'changed';
+  assert.equal(r1.identity.agent, 'factory-builder', 'no two records share the identity object');
+  assert.notEqual(r0.identity, ID);
   for (const identity of [undefined, null, [null], 'x', { agent: 'a b' }]) {
-    assert.deepEqual(usageRecords(messages, { stage: 'build', session: 'S', identity })[0].identity, UNKNOWN_IDENTITY, JSON.stringify(identity));
+    assert.deepEqual(usageRecords(messages, { stage: 'build', session: 'S', identity })[0]?.identity, UNKNOWN_IDENTITY, JSON.stringify(identity));
   }
 
   const summary = summarizeUsage(usageRecords(messages, { stage: 'build', session: 'S', agent: 'A', now: 'NOW', identity: ID }), {});
-  assert.equal(summary.byCli['claude-code'].messages, 3, 'both records of a two-model call land under its CLI');
+  assert.equal(summary.byCli['claude-code']?.messages, 3, 'both records of a two-model call land under its CLI');
 });
 
 test('runIdentity reads records written before identity as unknown, and never throws', () => {
@@ -357,7 +371,7 @@ test('runIdentity reads records written before identity as unknown, and never th
 });
 
 test('summarizeUsage groups by CLI, with legacy and identity-less records under unknown and free-text CLI names kept as own keys', () => {
-  const withCli = (cli, o = {}) => split({ identity: { agent: 'a', cli, cliVersion: '1', briefHash: null }, ...o });
+  const withCli = (cli: string, o: Record<string, unknown> = {}): Record<string, unknown> => split({ identity: { agent: 'a', cli, cliVersion: '1', briefHash: null }, ...o });
   const records = [
     { stage: 'spec', model: 'opus', tokens: 5 },
     split({ input: 7 }),
@@ -373,7 +387,7 @@ test('summarizeUsage groups by CLI, with legacy and identity-less records under 
   assert.equal(Object.hasOwn(s.byCli, '__proto__'), false);
   assert.equal(Object.getPrototypeOf(s.byCli), Object.prototype);
   const without = summarizeUsage(records.map((r) => { const { identity, ...rest } = r; return rest; }), {});
-  for (const key of ['total', 'byStage', 'byModel']) assert.deepEqual(s[key], without[key], key);
+  for (const key of ['total', 'byStage', 'byModel'] as const) assert.deepEqual(s[key], without[key], key);
 });
 
 test('runsByStage lists each stage\'s runs by agent, CLI and version, with their models and distinct runs', () => {
@@ -410,9 +424,9 @@ test('summarizeUsage keeps a model named __proto__ as an ordinary key', () => {
 
 // ---------------------------------------------------------------- input tokens and cache-read share (#279)
 
-const tokenRecord = (o) => ({ stage: 'build', model: 'claude-opus-5-5', source: 'transcript', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, ...o });
-const legacyRecord = (tokens) => ({ stage: 'spec', model: 'opus', tokens });
-const finishedHistory = (at, stage = 'merged') => [{ stage: 'intake', at: '2026-11-01T00:00:00.000Z' }, { stage, at }];
+const tokenRecord = (o: Record<string, unknown>): Record<string, unknown> => ({ stage: 'build', model: 'claude-opus-5-5', source: 'transcript', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, ...o });
+const legacyRecord = (tokens: number): Record<string, unknown> => ({ stage: 'spec', model: 'opus', tokens });
+const finishedHistory = (at: string, stage: string = 'merged'): { stage: string; at: string }[] => [{ stage: 'intake', at: '2026-11-01T00:00:00.000Z' }, { stage, at }];
 const TOKEN_JOBS = [
   { id: 'a', stage: 'merged', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-12-05T00:00:00.000Z', history: finishedHistory('2026-11-20T00:00:00.000Z'), usage: [tokenRecord({ input: 250, cacheRead: 750, output: 5000 })] },
   { id: 'b', stage: 'merged', createdAt: '2026-11-25T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z', history: finishedHistory('2026-12-02T00:00:00.000Z'), usage: [tokenRecord({ input: 2000, cacheWrite: 1000, cacheWrite1h: 400 })] },
@@ -454,25 +468,30 @@ test('inputTokenStats summarises the set with the median and mean of per-job val
   assert.deepEqual([all.jobs, all.noUsage, all.legacyOnly], [4, 1, 1]);
   assert.deepEqual(all.inputTokens, { median: 2000, mean: 3000 });
   assert.deepEqual([all.cacheReadShare.jobs, all.cacheReadShare.median], [3, 0.5]);
-  assert.ok(Math.abs(all.cacheReadShare.mean - 1.25 / 3) < 1e-12, String(all.cacheReadShare.mean));
-  assert.ok(Math.abs(all.cacheReadShare.mean - 4750 / 12000) > 1e-6, 'the mean of per-job shares, not one pooled share');
+  const mean = all.cacheReadShare.mean;
+  assert.ok(mean !== null);
+  assert.ok(Math.abs(mean - 1.25 / 3) < 1e-12, String(mean));
+  assert.ok(Math.abs(mean - 4750 / 12000) > 1e-6, 'the mean of per-job shares, not one pooled share');
 });
 
 test('inputTokenStats splits finished jobs by their finish time, not by when they were created or last updated (#279 AC4)', () => {
   const s = inputTokenStats(TOKEN_JOBS, SPLIT);
   assert.deepEqual(Object.fromEntries(Object.entries(s.byJob).map(([id, j]) => [id, j.side])), { a: 'before', b: 'after', c: 'after', d: 'before', e: null, f: null });
+  assert.ok(s.split);
   assert.deepEqual([s.split.at, s.split.unfinished], ['2026-12-01T00:00:00.000Z', 2]);
   assert.deepEqual(s.split.before, { jobs: 1, noUsage: 0, legacyOnly: 1, inputTokens: { median: 1000, mean: 1000 }, cacheReadShare: { jobs: 1, median: 0.75, mean: 0.75 } });
   assert.deepEqual(s.split.after, { jobs: 2, noUsage: 0, legacyOnly: 0, inputTokens: { median: 1500, mean: 1500 }, cacheReadShare: { jobs: 1, median: 0, mean: 0 } });
-  assert.ok(Date.parse(TOKEN_JOBS[0].updatedAt) >= SPLIT, 'by updatedAt, job a would be after');
-  assert.ok(Date.parse(TOKEN_JOBS[1].createdAt) < SPLIT, 'by createdAt, job b would be before');
+  const [jobA, jobB] = TOKEN_JOBS;
+  assert.ok(jobA && jobB);
+  assert.ok(Date.parse(jobA.updatedAt) >= SPLIT, 'by updatedAt, job a would be after');
+  assert.ok(Date.parse(jobB.createdAt) < SPLIT, 'by createdAt, job b would be before');
   assert.deepEqual(s.all, inputTokenStats(TOKEN_JOBS, null).all);
 });
 
 test('inputTokenStats reads only the last terminal history entry, and a split at the finish time is after (#279 AC5)', () => {
-  const one = (history, split) => {
+  const one = (history: unknown, split: unknown): { finishedAt: unknown; side: unknown; unfinished: unknown } => {
     const s = inputTokenStats([{ id: 'x', history }], split);
-    return { finishedAt: s.byJob.x.finishedAt, side: s.byJob.x.side, unfinished: s.split?.unfinished };
+    return { finishedAt: s.byJob.x?.finishedAt, side: s.byJob.x?.side, unfinished: s.split?.unfinished };
   };
   const atSplit = [{ stage: 'merged', at: '2026-12-01T00:00:00.000Z' }];
   assert.equal(one(atSplit, SPLIT).side, 'after');
@@ -488,7 +507,7 @@ test('inputTokenStats reads only the last terminal history entry, and a split at
 });
 
 test('inputTokenStats medians sort numerically and average the middle two (#279 AC6)', () => {
-  const inputs = (...ns) => inputTokenStats(ns.map((input, i) => ({ id: `j${i}`, usage: [tokenRecord({ input })] })), null).all.inputTokens;
+  const inputs = (...ns: number[]): unknown => inputTokenStats(ns.map((input, i) => ({ id: `j${i}`, usage: [tokenRecord({ input })] })), null).all.inputTokens;
   assert.deepEqual(inputs(1000, 6000, 2000), { median: 2000, mean: 3000 });
   assert.deepEqual(inputs(10000, 1000, 3000, 2000), { median: 2500, mean: 4000 });
   assert.deepEqual(inputs(700), { median: 700, mean: 700 });
@@ -514,7 +533,8 @@ test('inputTokenStats and splitTime never throw (#279 AC8)', () => {
   }
   const s = inputTokenStats([{ id: 'constructor', usage: [tokenRecord({ input: 10 })] }], null);
   assert.ok(Object.hasOwn(s.byJob, 'constructor'));
-  assert.equal(s.byJob.constructor.inputTokens, 10);
+  const constructorKey: string = 'constructor';
+  assert.equal(s.byJob[constructorKey]?.inputTokens, 10);
 });
 
 test('computeStats reports usage by job with cost per changed line, the pricing used and its errors', () => {
@@ -528,9 +548,9 @@ test('computeStats reports usage by job with cost per changed line, the pricing 
   assert.equal(s.merged, 1, 'the non-usage fields are kept');
   assert.equal(s.usage.total.cost, 24);
   assert.deepEqual(Object.keys(s.usage.byJob), ['j1', 'j2', 'j3', 'j4']);
-  assert.deepEqual([s.usage.byJob.j1.changedLines, s.usage.byJob.j1.costPerChangedLine], [400, 4 / 400]);
-  assert.deepEqual([s.usage.byJob.j2.changedLines, s.usage.byJob.j2.costPerChangedLine], [null, null]);
-  assert.deepEqual([s.usage.byJob.j3.changedLines, s.usage.byJob.j3.costPerChangedLine, s.usage.byJob.j3.legacyTokens], [0, null, 5]);
+  assert.deepEqual([s.usage.byJob.j1?.changedLines, s.usage.byJob.j1?.costPerChangedLine], [400, 4 / 400]);
+  assert.deepEqual([s.usage.byJob.j2?.changedLines, s.usage.byJob.j2?.costPerChangedLine], [null, null]);
+  assert.deepEqual([s.usage.byJob.j3?.changedLines, s.usage.byJob.j3?.costPerChangedLine, s.usage.byJob.j3?.legacyTokens], [0, null, 5]);
   assert.deepEqual(s.usage.byJob.j4, { ...emptyBucket(), changedLines: null, costPerChangedLine: null });
   assert.equal(s.costPerChangedLine, 4 / 400, 'only jobs with both a cost and changed lines');
   assert.deepEqual(s.pricing, { source: 'https://example.invalid/pricing', asOf: '2026-12-06' });
@@ -553,7 +573,9 @@ test('computeStats with no usage, no pricing, or a pricing.models that is not an
 });
  // T(0) = '2026-12-01T10:00:00.000Z'
 const CFG = { enabled: true, maxIdleMinutes: 4, maxContextTokens: 120000 };
-const runRec = (stage, lastAt, slice = {}) => ({
+// A transcript record, its slice loose so a test can drop or damage a field of it.
+type RunRec = { stage: string; slice: Record<string, unknown>; [field: string]: unknown };
+const runRec = (stage: string, lastAt: string, slice: Record<string, unknown> = {}): RunRec => ({
   stage, model: 'claude-opus-5-5', source: 'transcript', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0,
   messages: 1, run: `S:A1:${stage}-${lastAt}`,
   slice: { session: 'S', agent: 'A1', firstMessageId: 'f', lastMessageId: 'l', lastAt, lastContext: 50000, ...slice },
@@ -573,7 +595,7 @@ const NOW_T12 = Date.parse(T(12));
 const OPTS = { now: NOW_T12, config: CFG };
 const RESUMED = { resume: true, agent: 'A1', session: 'S', contextTokens: 50000, idleMs: 180000 };
 // BUILD_JOB with its one record's slice changed.
-const sliced = (slice, job = BUILD_JOB) => ({ ...job, usage: [runRec(job.stage, T(9), slice)] });
+const sliced = (slice: Record<string, unknown>, job: Job & { stage: string } = BUILD_JOB): Job => ({ ...job, usage: [runRec(job.stage, T(9), slice)] });
 
 test('resumeDecision continues the newest run of a spec or build revision', () => {
   assert.deepEqual(resumeDecision(BUILD_JOB, 'build', OPTS), RESUMED);
@@ -598,25 +620,26 @@ test('resumeDecision applies its rules in order, and the first that matches deci
   delete noContext.slice.lastContext;
   const base = { round: 1, rule: 'base-conflict' };
   const at20 = { now: Date.parse(T(20)), config: CFG };
-  const rows = [
+  type Row = [number, unknown, unknown, unknown, unknown];
+  const rows: Row[] = [
     ...[{ ...CFG, enabled: false }, { ...CFG, enabled: 'true' }, { ...CFG, maxIdleMinutes: -1 }, { ...CFG, maxIdleMinutes: NaN }, { ...CFG, maxIdleMinutes: '4' }, { ...CFG, maxContextTokens: Infinity }, null, 5]
-      .map((config) => [1, BUILD_JOB, 'build', { now: NOW_T12, config }, fallback('off')]),
-    ...[null, { now: 'yesterday', config: CFG }, { config: CFG }].map((opts) => [2, BUILD_JOB, 'build', opts, fallback('off')]),
+      .map((config): Row => [1, BUILD_JOB, 'build', { now: NOW_T12, config }, fallback('off')]),
+    ...[null, { now: 'yesterday', config: CFG }, { config: CFG }].map((opts): Row => [2, BUILD_JOB, 'build', opts, fallback('off')]),
     [3, BUILD_JOB, 'build', { now: T(12), config: CFG }, RESUMED],
     [4, BUILD_JOB, 'build', { now: NOW_T12 }, RESUMED],
-    ...['review', 'grill', 'intake', null].map((stage) => [5, BUILD_JOB, stage, OPTS, fallback('stage')]),
+    ...['review', 'grill', 'intake', null].map((stage): Row => [5, BUILD_JOB, stage, OPTS, fallback('stage')]),
     ...[{ ...BUILD_JOB, usage: [] }, noUsage, { ...BUILD_JOB, usage: 'x' }, { ...BUILD_JOB, usage: [null] }, { ...BUILD_JOB, usage: [{ stage: 'build', tokens: 5, source: 'legacy' }] }, { ...BUILD_JOB, usage: [runRec('spec', T(9))] }]
-      .map((job) => [6, job, 'build', OPTS, fallback('no-run')]),
+      .map((job): Row => [6, job, 'build', OPTS, fallback('no-run')]),
     ...[sliced({ agent: null }), sliced({ agent: 'bad id!' }), sliced({ session: '' }), { ...BUILD_JOB, usage: [{ ...runRec('build', T(9)), slice: null }] }]
-      .map((job) => [7, job, 'build', OPTS, fallback('no-run')]),
+      .map((job): Row => [7, job, 'build', OPTS, fallback('no-run')]),
     [8, sliced({ lastAt: 'garbage' }), 'build', OPTS, fallback('no-run')],
-    ...['base-conflict', 'base-checks'].map((rule) => [9, { ...BUILD_JOB, reopened: { round: 1, rule } }, 'build', OPTS, fallback('base-moved')]),
-    ...[{ round: 1, rule: 'head-moved' }, { round: 0, rule: 'base-conflict' }, null].map((reopened) => [10, { ...BUILD_JOB, reopened }, 'build', OPTS, RESUMED]),
+    ...['base-conflict', 'base-checks'].map((rule): Row => [9, { ...BUILD_JOB, reopened: { round: 1, rule } }, 'build', OPTS, fallback('base-moved')]),
+    ...[{ round: 1, rule: 'head-moved' }, { round: 0, rule: 'base-conflict' }, null].map((reopened): Row => [10, { ...BUILD_JOB, reopened }, 'build', OPTS, RESUMED]),
     [11, { ...SPEC_JOB, reopened: base }, 'spec', OPTS, RESUMED],
     [12, BUILD_JOB, 'build', { now: Date.parse(T(13)), config: CFG }, { ...RESUMED, idleMs: 240000 }],
     [13, BUILD_JOB, 'build', { now: Date.parse(T(13)) + 1, config: CFG }, fallback('idle')],
     ...[{ ...BUILD_JOB, usage: [noContext] }, ...[undefined, null, '5', -1, NaN].map((lastContext) => sliced({ lastContext }))]
-      .map((job) => [14, job, 'build', OPTS, fallback('size-unknown')]),
+      .map((job): Row => [14, job, 'build', OPTS, fallback('size-unknown')]),
     [15, sliced({ lastContext: 120000 }), 'build', OPTS, { ...RESUMED, contextTokens: 120000 }],
     [16, sliced({ lastContext: 120001 }), 'build', OPTS, fallback('too-large')],
     [17, { ...BUILD_JOB, usage: [runRec('build', T(11))], reopened: base }, 'build', OPTS, fallback('retry')],
@@ -637,14 +660,17 @@ test('resumeDecision reads the context at the run\'s last message, which the ave
   ]);
   const usage = usageRecords(messages, { stage: 'build', session: 'S', agent: 'A1', now: T(9) });
   assert.equal(usage.length, 1);
-  assert.equal(usage[0].slice.lastContext, 130000);
-  assert.equal((usage[0].cacheRead + usage[0].cacheWrite) / usage[0].messages, 70000, 'the rejected average would pass the limit');
+  const [only] = usage;
+  assert.ok(only);
+  assert.equal(only.slice.lastContext, 130000);
+  assert.equal((only.cacheRead + only.cacheWrite) / only.messages, 70000, 'the rejected average would pass the limit');
   assert.deepEqual(resumeDecision({ ...BUILD_JOB, usage }, 'build', OPTS), fallback('too-large'));
 });
 
 test('resumeDecision picks the newest run of the stage, a tie going to the later record', () => {
-  assert.equal(resumeDecision({ ...BUILD_JOB, usage: [runRec('build', T(9)), runRec('build', T(5), { agent: 'A0' })] }, 'build', OPTS).agent, 'A1');
-  assert.equal(resumeDecision({ ...BUILD_JOB, usage: [runRec('build', T(9), { agent: 'A0' }), runRec('build', T(9))] }, 'build', OPTS).agent, 'A1');
+  const agentOf = (d: object): unknown => ('agent' in d ? d.agent : undefined);
+  assert.equal(agentOf(resumeDecision({ ...BUILD_JOB, usage: [runRec('build', T(9)), runRec('build', T(5), { agent: 'A0' })] }, 'build', OPTS)), 'A1');
+  assert.equal(agentOf(resumeDecision({ ...BUILD_JOB, usage: [runRec('build', T(9), { agent: 'A0' }), runRec('build', T(9))] }, 'build', OPTS)), 'A1');
   assert.deepEqual(resumeDecision({ ...BUILD_JOB, usage: [runRec('build', T(9)), runRec('spec', T(9.5), { agent: 'A2' })] }, 'build', OPTS), RESUMED);
 });
 
@@ -655,12 +681,14 @@ test('resumeDecision continues a run usageRecords wrote, under a non-default con
   ]);
   const usage = usageRecords(messages, { stage: 'build', session: 'S', agent: 'A1', now: T(9) });
   const d = resumeDecision({ ...BUILD_JOB, usage }, 'build', { now: NOW_T12, config: { enabled: true, maxIdleMinutes: 10, maxContextTokens: 200000 } });
-  assert.equal(usage[0].slice.lastContext, 4330);
-  assert.deepEqual(d, { resume: true, agent: 'A1', session: 'S', contextTokens: usage[0].slice.lastContext, idleMs: 180000 });
+  const [first] = usage;
+  assert.ok(first);
+  assert.equal(first.slice.lastContext, 4330);
+  assert.deepEqual(d, { resume: true, agent: 'A1', session: 'S', contextTokens: first.slice.lastContext, idleMs: 180000 });
 });
 
 test('resumeDecision and usagePasses never throw', () => {
-  const throwing = (key, base) => Object.defineProperty({ ...base }, key, { get() { throw new Error('boom'); }, enumerable: true });
+  const throwing = <T extends object>(key: string, base: T): T => Object.defineProperty({ ...base }, key, { get() { throw new Error('boom'); }, enumerable: true });
   const jobs = [undefined, null, 0, 'x', [], [null], {}, Object.create(null), BUILD_JOB, throwing('usage', BUILD_JOB), throwing('history', BUILD_JOB)];
   const optsList = [undefined, null, 5, [], {}, OPTS, { now: NOW_T12 }, throwing('now', OPTS), throwing('config', OPTS), { now: NOW_T12, config: throwing('enabled', CFG) }];
   for (const job of jobs) {
@@ -677,19 +705,23 @@ test('resumeDecision and usagePasses never throw', () => {
 });
 
 test('usageRecords stores the last message\'s context size on every record of the call', () => {
-  const at = (s) => `2026-12-01T00:00:0${s}Z`;
-  const records = usageRecords([
+  const at = (s: number): string => `2026-12-01T00:00:0${s}Z`;
+  // Messages missing fields, with a negative one, as a damaged record would give.
+  const records = untyped(usageRecords, [
     { id: 'a', at: at(1), model: 'm-x', input: 9, output: 9, cacheRead: 9, cacheWrite: 9, cacheWrite1h: 0 },
     { id: 'b', at: at(2), model: 'm-y', input: -5, output: 2, cacheRead: 3, cacheWrite: undefined, cacheWrite1h: 0 },
   ], { stage: 'build', session: 'S', agent: 'A', now: 'NOW_T12' });
-  assert.deepEqual(records.map((r) => r.slice.lastContext), [5, 5], 'a missing or negative field counts 0, and all records share it');
+  assert.ok(Array.isArray(records));
+  assert.deepEqual(records.map((r) => dig(r, 'slice', 'lastContext')), [5, 5], 'a missing or negative field counts 0, and all records share it');
   const one = usageRecords(parseTranscriptUsage([usageLine('m')]).messages, { stage: 'build', session: 'S', agent: 'A', now: 'NOW_T12' });
-  assert.equal(one[0].slice.lastContext, 10);
-  assert.deepEqual(Object.keys(one[0].slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
-  assert.deepEqual(Object.keys(one[0]), RECORD_KEYS);
+  const [one0] = one;
+  assert.ok(one0);
+  assert.equal(one0.slice.lastContext, 10);
+  assert.deepEqual(Object.keys(one0.slice), ['session', 'agent', 'firstMessageId', 'lastMessageId', 'firstAt', 'lastAt', 'lastContext']);
+  assert.deepEqual(Object.keys(one0), RECORD_KEYS);
 });
 
-const passRec = (stage, run, session, agent, model, input) => split({ stage, run, model, input, slice: { session, agent, firstMessageId: 'f', lastMessageId: 'l', lastAt: T(1) }, recordedAt: `${run}-at` });
+const passRec = (stage: string, run: string, session: string, agent: string | null, model: string, input: number): Record<string, unknown> => split({ stage, run, model, input, slice: { session, agent, firstMessageId: 'f', lastMessageId: 'l', lastAt: T(1) }, recordedAt: `${run}-at` });
 const PASSES = [
   passRec('spec', 'S:A1:a', 'S', 'A1', 'claude-opus-5-5', 1000000),
   passRec('build', 'S:B1:b', 'S', 'B1', 'claude-opus-5-5', 1000000),
@@ -700,7 +732,7 @@ const PASSES = [
   { stage: 'spec', tokens: 5, source: 'legacy' },
   null,
 ];
-const passRow = (p) => [p.stage, p.kind, p.run, p.agent, p.messages, p.cost];
+const passRow = (p: UsagePass): unknown[] => [p.stage, p.kind, p.run, p.agent, p.messages, p.cost];
 
 test('usagePasses groups transcript records by run into first, continued and fresh passes', () => {
   const passes = usagePasses(PASSES, DEFAULT_CONFIG.pricing);
@@ -712,17 +744,18 @@ test('usagePasses groups transcript records by run into first, continued and fre
     ['spec', 'fresh', 'T:main:e', null, 1, null],
   ]);
   const build = passes[1];
+  assert.ok(build);
   assert.deepEqual(build.unpriced, { 'm-x': 10 });
   assert.equal(build.input, 1000010);
   assert.deepEqual([build.session, build.recordedAt], ['S', 'S:B1:b-at']);
   for (const p of passes) for (const k of Object.keys(emptyBucket())) assert.ok(Object.hasOwn(p, k), `${p.run} has ${k}`);
   const late = usagePasses([...PASSES.slice(0, 6), passRec('spec', 'S:A1:a', 'S', 'A1', 'claude-opus-5-5', 1)], DEFAULT_CONFIG.pricing);
   assert.deepEqual(late.map((p) => p.run), passes.map((p) => p.run));
-  assert.deepEqual([late[0].kind, late[0].messages], ['first', 2]);
+  assert.deepEqual([late[0]?.kind, late[0]?.messages], ['first', 2]);
 });
 
 test('usagePasses gives no passes for anything but transcript records, and unpriced passes without pricing', () => {
-  for (const none of [[], null, [null], 'x', PASSES.slice(6)]) assert.deepEqual(usagePasses(none), [], JSON.stringify(none));
+  for (const none of [[], null, [null], 'x', PASSES.slice(6)]) assert.deepEqual(untyped(usagePasses, none), [], JSON.stringify(none));
   const unpriced = usagePasses(PASSES, null);
   assert.deepEqual(unpriced.map((p) => [p.stage, p.kind, p.run]), usagePasses(PASSES, DEFAULT_CONFIG.pricing).map((p) => [p.stage, p.kind, p.run]));
   assert.ok(unpriced.every((p) => p.cost === null));
@@ -763,10 +796,10 @@ test('RESUME_REASON_TEXT gives the text shown for each fallback, or null for non
   });
 });
 // A merged job with one closed visit of `minutes` to `stage`.
-const closedVisit = (id, stage, minutes) => visitJob(id, [[stage, 2000 + minutes], ['approve', 2000], ['merged', 2000]]);
-const typicalOf = (jobs, stage = 'build') => {
+const closedVisit = (id: string, stage: string, minutes: number): Job => visitJob(id, [[stage, 2000 + minutes], ['approve', 2000], ['merged', 2000]]);
+const typicalOf = (jobs: readonly unknown[], stage: string = 'build'): number | undefined => {
   const result = stalledJobs([...jobs, probe(stage)], STALL_NOW);
-  return Object.hasOwn(result, 'probe') ? result.probe.typicalMs : undefined;
+  return Object.hasOwn(result, 'probe') ? result.probe?.typicalMs : undefined;
 };
 
 test('stalledJobs exports its constants and returns {} for anything that is not a list of jobs (#91)', () => {
@@ -790,8 +823,8 @@ test('stalledJobs: an open visit never enters the baseline (#91)', () => {
 
 test('stalledJobs: a stage needs three closed visits before it has a typical time (#91)', () => {
   // The visits sit in one merged job that alternates build and gate, so per-job totals would give one sample.
-  const oneJob = (n) => {
-    const pairs = [];
+  const oneJob = (n: number): Job => {
+    const pairs: [string, number][] = [];
     for (let i = 0; i < 2 * n; i++) pairs.push([i % 2 ? 'gate' : 'build', 3000 - 10 * i]);
     return visitJob('m', [...pairs, ['merged', 3000 - 20 * n]]);
   };
@@ -801,7 +834,7 @@ test('stalledJobs: a stage needs three closed visits before it has a typical tim
 
 test('stalledJobs: over three times the typical visit marks, at or under it does not (#91)', () => {
   const base = [10, 20, 600].map((m, i) => closedVisit(`m${i}`, 'build', m));
-  const at = (minutes) => stalledJobs([...base, visitJob('j', [['intake', 2000], ['build', minutes]])], STALL_NOW);
+  const at = (minutes: number): unknown => stalledJobs([...base, visitJob('j', [['intake', 2000], ['build', minutes]])], STALL_NOW);
   assert.deepEqual(at(61), { j: { stage: 'build', inStageMs: 61 * MIN, typicalMs: 20 * MIN } });
   assert.deepEqual(at(60), {});
   assert.deepEqual(at(59), {});
@@ -809,7 +842,7 @@ test('stalledJobs: over three times the typical visit marks, at or under it does
 
 test('stalledJobs: a visit is never marked under the ten-minute floor (#91)', () => {
   const base = [1, 2, 3].map((m, i) => closedVisit(`m${i}`, 'review', m));
-  const at = (minutes) => Object.hasOwn(stalledJobs([...base, visitJob('j', [['gate', 2000], ['review', minutes]])], STALL_NOW), 'j');
+  const at = (minutes: number): boolean => Object.hasOwn(stalledJobs([...base, visitJob('j', [['gate', 2000], ['review', minutes]])], STALL_NOW), 'j');
   assert.deepEqual([at(9), at(10), at(11)], [false, false, true]);
 });
 
@@ -832,8 +865,8 @@ test('stalledJobs compares one visit with typical visits, not a total over round
 
 test('stalledJobs never throws on bad data and never marks it (#91)', () => {
   const base = [10, 20, 30].map((m, i) => closedVisit(`m${i}`, 'build', m));
-  const last = (e) => ({ id: 'j', stage: 'build', history: [entry('intake', 2000), e] });
-  const bad = [
+  const last = (e: unknown): Record<string, unknown> => ({ id: 'j', stage: 'build', history: [entry('intake', 2000), e] });
+  const bad: unknown[] = [
     { id: 'j', stage: 'build' },
     { id: 'j', stage: 'build', history: 'build' },
     { id: 'j', stage: 'build', history: { 0: { stage: 'build', at: '2026-01-01T00:00:00Z' }, length: 1 } },
@@ -860,7 +893,8 @@ test('stalledJobs keys its result by free-text ids without touching the prototyp
   assert.equal(Object.getPrototypeOf(result), Object.prototype);
   assert.deepEqual(Object.keys(result), ['constructor', '__proto__']);
   assert.ok(Object.hasOwn(result, '__proto__') && Object.hasOwn(result, 'constructor'));
-  assert.equal(result.constructor.inStageMs, 1000 * MIN, 'the first job with an id keeps its entry');
+  const constructorKey: string = 'constructor';
+  assert.equal(result[constructorKey]?.inStageMs, 1000 * MIN, 'the first job with an id keeps its entry');
 });
 
 test('stalledJobs is deterministic and leaves its input alone (#91)', () => {
@@ -878,15 +912,15 @@ test('REVIEW_SLOPPY_RULES: the five frozen rules checkReview can raise, each rai
   assert.deepEqual(REVIEW_SLOPPY_RULES, REVIEW_RULES);
   assert.ok(Object.isFrozen(REVIEW_SLOPPY_RULES));
   const checked = '\n\n## What I checked\n- read the diff\n';
-  const raised = (text, verdict) => checkReview(text, verdict).map((p) => p.rule);
-  const cases = {
+  const raised = (text: string, verdict: string): string[] => checkReview(text, verdict).map((p) => p.rule);
+  const cases: Record<string, string[]> = {
     'heading-without-verdict': raised(`# Review${checked}`, 'pass'),
     'verdict-contradicts-heading': raised(`# Review: FAIL${checked}`, 'pass'),
     'nothing-checked': raised('# Review: PASS\n', 'pass'),
     'fail-without-findings': raised(`# Review: FAIL${checked}`, 'fail'),
     'finding-without-repeats': raised(`# Review: FAIL${checked}\n## Findings\n\n### One\nBroken.\n`, 'fail'),
   };
-  for (const rule of REVIEW_SLOPPY_RULES) assert.ok(cases[rule].includes(rule), `${rule}: ${cases[rule]}`);
+  for (const rule of REVIEW_SLOPPY_RULES) assert.ok(cases[rule]?.includes(rule), `${rule}: ${cases[rule]}`);
 });
 
 test('REVIEW_SLOPPY_RULES: holds every rule literal in checkReview, so a verdict refusal always records (#241 AC1 b)', () => {
@@ -902,13 +936,13 @@ const BARE_STALL = { kind: 'gate-stall', stage: 'build', round: null, at: null }
 
 test('sloppyEntry: copies the stage, keeps a safe round, a non-empty at and a pattern-safe detail, and refuses unknown kinds (AC2)', () => {
   for (const opts of [null, [null], undefined, 'x', 7, []]) assert.deepEqual(sloppyEntry('gate-stall', opts), BARE_STALL, JSON.stringify(opts));
-  assert.deepEqual(sloppyEntry('gate-stall'), BARE_STALL);
+  assert.deepEqual(untyped(sloppyEntry, 'gate-stall'), BARE_STALL);
   assert.deepEqual(sloppyEntry('spec-unchanged', { round: 2, at: 'T', detail: 'spec round 2' }), { kind: 'spec-unchanged', stage: 'spec', round: 2, at: 'T', detail: 'spec round 2' });
   for (const round of [1.5, '2', NaN, 2 ** 53, null]) assert.equal(sloppyEntry('gate-stall', { round }).round, null, String(round));
   assert.equal(sloppyEntry('gate-stall', { round: 0 }).round, 0);
   for (const at of ['', 7, null, ['T']]) assert.equal(sloppyEntry('gate-stall', { at }).at, null, JSON.stringify(at));
   for (const kind of ['constructor', '__proto__', 'toString', '', 'criterion-not-met', undefined, null, 7]) {
-    assert.throws(() => sloppyEntry(kind, { round: 1 }), (e) => e instanceof Error && e.message === `Unknown sloppy-work kind: ${String(kind)}`, String(kind));
+    assert.throws(() => sloppyEntry(kind, { round: 1 }), (e: unknown) => e instanceof Error && e.message === `Unknown sloppy-work kind: ${String(kind)}`, String(kind));
   }
 });
 
@@ -943,18 +977,20 @@ test('detectedSloppy: maps each loop rule, gate stall and build-note problem to 
 });
 const ALL_FIVE = REVIEW_RULES.map((rule) => ({ rule }));
 const THREE = ['verdict-contradicts-heading', 'nothing-checked', 'fail-without-findings'].map((rule) => ({ rule }));
-const REFUSAL_CASES = [
+// Each case: its label, the source, the facts, and the items detectedSloppy should give.
+type RefusalCase = [string, string, unknown, { kind: string; detail?: string }[]];
+const REFUSAL_CASES: RefusalCase[] = [
   ['AC2 spec-missing', 'spec-done', { rule: 'spec-missing' }, [{ kind: 'spec-missing' }]],
   ['AC2 no-criteria', 'spec-done', { rule: 'no-criteria' }, [{ kind: 'spec-no-criteria' }]],
   ...['spec-no-criteria', 'gate-stall', 'spec-repeated', 'NO-CRITERIA', 'constructor', undefined, 7, ['no-criteria']]
-    .map((rule) => [`AC2 rule ${JSON.stringify(rule)}`, 'spec-done', { rule }, []]),
+    .map((rule): RefusalCase => [`AC2 rule ${JSON.stringify(rule)}`, 'spec-done', { rule }, []]),
   ['S1 missing', 'spec-done', {}, []],
   ['S1 twice', 'spec-done', { rule: ['spec-missing', 'no-criteria'] }, []],
   ['S1 stray', 'spec-done', { rule: 'no-criteria', note: 'x' }, [{ kind: 'spec-no-criteria' }]],
   ['AC3 missing with round', 'grill', { missing: true, specRound: 3 }, [{ kind: 'grill-missing', detail: 'spec round 3' }]],
   ...[0, -1, 1.5, '2', null, undefined, 2 ** 53, 'two']
-    .map((specRound) => [`AC3 specRound ${String(specRound)}`, 'grill', { missing: true, specRound }, [{ kind: 'grill-missing' }]]),
-  ...['true', 1, [true]].map((missing) => [`AC3 missing ${JSON.stringify(missing)}`, 'grill', { missing, specRound: 2 }, []]),
+    .map((specRound): RefusalCase => [`AC3 specRound ${String(specRound)}`, 'grill', { missing: true, specRound }, [{ kind: 'grill-missing' }]]),
+  ...['true', 1, [true]].map((missing): RefusalCase => [`AC3 missing ${JSON.stringify(missing)}`, 'grill', { missing, specRound: 2 }, []]),
   ['S2 missing', 'grill', { specRound: 2 }, []],
   ['S2 twice', 'grill', { missing: [true, true], specRound: 2 }, []],
   ['S2 stray: missing wins', 'grill', { missing: true, specRound: 2, beyond: [P], format: ['x'] }, [{ kind: 'grill-missing', detail: 'spec round 2' }]],
@@ -983,7 +1019,7 @@ const REFUSAL_CASES = [
   ['S4 twice: missing wins', 'verdict', { missing: true, reviewer: 'code', problems: [{ rule: 'nothing-checked' }] }, [{ kind: 'review-missing', detail: 'code' }]],
   ['S4 stray', 'verdict', { missing: 1, reviewer: 'code' }, []],
   ['name any: code', 'verdict', { missing: true, reviewer: 'code' }, [{ kind: 'review-missing', detail: 'code' }]],
-  ...['', 7, 'a/b', undefined].map((reviewer) => [`name any: ${JSON.stringify(reviewer)}`, 'verdict', { missing: true, reviewer }, [{ kind: 'review-missing' }]]),
+  ...['', 7, 'a/b', undefined].map((reviewer): RefusalCase => [`name any: ${JSON.stringify(reviewer)}`, 'verdict', { missing: true, reviewer }, [{ kind: 'review-missing' }]]),
   ['S5 missing: empty', 'verdict', { reviewer: 'code', problems: [] }, []],
   ['S5 missing: none', 'verdict', { reviewer: 'code' }, []],
   ['S5 twice', 'verdict', { reviewer: 'code', problems: [{ rule: 'finding-without-repeats' }, { rule: 'finding-without-repeats' }] }, [{ kind: 'review-refused', detail: 'code: finding-without-repeats' }]],
@@ -994,9 +1030,9 @@ const REFUSAL_CASES = [
   ['who any: none', 'verdict', { problems: [{ rule: 'nothing-checked' }] }, [{ kind: 'review-refused', detail: 'nothing-checked' }]],
   ['who any: slash', 'verdict', { reviewer: 'a/b', problems: [{ rule: 'nothing-checked' }] }, [{ kind: 'review-refused', detail: 'nothing-checked' }]],
   ['who any: empty', 'verdict', { reviewer: '', problems: [{ rule: 'nothing-checked' }] }, [{ kind: 'review-refused', detail: 'nothing-checked' }]],
-  ...REVIEW_RULES.map((rule) => [`check any: ${rule}`, 'verdict', { reviewer: 'code', problems: [{ rule }] }, [{ kind: 'review-refused', detail: `code: ${rule}` }]]),
+  ...REVIEW_RULES.map((rule): RefusalCase => [`check any: ${rule}`, 'verdict', { reviewer: 'code', problems: [{ rule }] }, [{ kind: 'review-refused', detail: `code: ${rule}` }]]),
   ...['gate-stall', 'spec-repeated', 'criterion-not-met', 'constructor']
-    .map((rule) => [`check any: ${rule}`, 'verdict', { reviewer: 'code', problems: [{ rule }] }, []]),
+    .map((rule): RefusalCase => [`check any: ${rule}`, 'verdict', { reviewer: 'code', problems: [{ rule }] }, []]),
   ['check any: all five', 'verdict', { reviewer: 'code', problems: ALL_FIVE }, [{ kind: 'review-refused' }]],
   ['who any: exactly 80', 'verdict', { reviewer: 'abcdefghijk', problems: THREE }, [{ kind: 'review-refused', detail: 'abcdefghijk: verdict-contradicts-heading, nothing-checked, fail-without-findings' }]],
   ['who any: 81', 'verdict', { reviewer: 'abcdefghijkl', problems: THREE }, [{ kind: 'review-refused', detail: 'verdict-contradicts-heading, nothing-checked, fail-without-findings' }]],
@@ -1015,7 +1051,7 @@ test('detectedSloppy: spec-done, grill and verdict refusals give at most one ite
 });
 
 test('detectedSloppy: the new sources never throw, and the old ones never emit their kinds (#241 AC5)', () => {
-  const throwing = (key) => ({ get [key]() { throw new Error('boom'); } });
+  const throwing = (key: string): object => ({ get [key]() { throw new Error('boom'); } });
   for (const source of ['spec-done', 'grill', 'verdict']) {
     for (const facts of [null, undefined, [null], 'x', 7, throwing('rule'), throwing('missing'), throwing('problems')]) {
       assert.deepEqual(detectedSloppy(source, facts), [], `${source} ${String(facts)}`);
@@ -1028,22 +1064,25 @@ test('detectedSloppy: the new sources never throw, and the old ones never emit t
 test('detectedSloppy: every refusal item round-trips through sloppyEntry and counts once in sloppyRates (#241 AC6)', () => {
   for (const [label, , , want] of REFUSAL_CASES) {
     for (const item of want) {
+      assert.ok(isSloppyKind(item.kind), item.kind);
       const { stage } = SLOPPY_WORK_KINDS[item.kind];
       const entry = sloppyEntry(item.kind, { round: 1, at: 'T', detail: item.detail });
       assert.deepEqual(entry, { kind: item.kind, stage, round: 1, at: 'T', ...(item.detail === undefined ? {} : { detail: item.detail }) }, label);
       const r = sloppyRates([{ history: [{ stage }], sloppyWork: [entry] }]);
-      assert.deepEqual([r.byStage[stage].occurrences, r.byStage[stage].visits, r.byKind], [1, 1, { [item.kind]: 1 }], label);
+      assert.deepEqual([r.byStage[stage]?.occurrences, r.byStage[stage]?.visits, r.byKind], [1, 1, { [item.kind]: 1 }], label);
     }
   }
 });
-const rates = (spec, build, byKind = {}, grill = counts(), review = counts()) => ({ byStage: { spec, build, grill, review }, byKind });
+// A SloppyRates whose kind keys may be any string, as the core's own result type has them.
+const isSloppyKind = (kind: string): kind is keyof typeof SLOPPY_WORK_KINDS => Object.hasOwn(SLOPPY_WORK_KINDS, kind);
+const rates = (spec: SloppyRate, build: SloppyRate, byKind: Record<string, number> = {}, grill: SloppyRate = counts(), review: SloppyRate = counts()): SloppyRates => ({ byStage: { spec, build, grill, review }, byKind });
 
 test('sloppyRates: occurrences over visits per stage, pooled across jobs, never throwing (AC5, AC20)', () => {
   const none = rates(counts(), counts());
   for (const jobs of [null, undefined, [null], 'x', [], [7, 'x', []], {}]) assert.deepEqual(rated(jobs), none, JSON.stringify(jobs));
   assert.deepEqual(Object.keys(rated([]).byStage), ['spec', 'build', 'grill', 'review']);
   for (const jobs of [null, [null]]) assert.deepEqual(Object.keys(rated(jobs).byStage), ['spec', 'build', 'grill', 'review'], JSON.stringify(jobs));
-  const twice = [{ history: [{ stage: 'review' }], sloppyWork: [sloppyEntry('review-refused'), sloppyEntry('review-refused')] }];
+  const twice = [{ history: [{ stage: 'review' }], sloppyWork: [untyped(sloppyEntry, 'review-refused'), untyped(sloppyEntry, 'review-refused')] }];
   assert.deepEqual(rated(twice).byStage.review, { occurrences: 2, visits: 1, rate: 2 }, 'a review rate may pass 1 (#241 AC7)');
   for (const sloppyWork of [undefined, null, {}, 'x']) {
     assert.deepEqual(rated([{ history: visits('build'), sloppyWork }]), rates(counts(), counts(0, 1, 0)), JSON.stringify(sloppyWork));
@@ -1059,8 +1098,9 @@ test('sloppyRates: occurrences over visits per stage, pooled across jobs, never 
 
 test('sloppyRates: every kind round-trips through sloppyEntry to one occurrence of its stage (AC6)', () => {
   for (const kind of Object.keys(SLOPPY_WORK_KINDS)) {
+    assert.ok(isSloppyKind(kind), kind);
     const { stage } = SLOPPY_WORK_KINDS[kind];
-    for (const entry of [sloppyEntry(kind, { round: 1, at: 'T', detail: 'AC1' }), sloppyEntry(kind)]) {
+    for (const entry of [sloppyEntry(kind, { round: 1, at: 'T', detail: 'AC1' }), untyped(sloppyEntry, kind)]) {
       const r = rated([{ history: [{ stage, at: 'T' }], sloppyWork: [entry] }]);
       assert.deepEqual(r.byStage[stage], { occurrences: 1, visits: 1, rate: 1 }, kind);
       assert.deepEqual(r.byKind, { [kind]: 1 }, kind);
@@ -1079,7 +1119,7 @@ test('sloppyRates: one missing citation at two gates and a stall counts three ti
 });
 
 // The Boundary probes table of job 240: what sloppyRates counts (S1, S3) and what sloppyEntry keeps as detail (S2).
-const RATE_PROBES = [
+const RATE_PROBES: [string, unknown, SloppyRates][] = [
   ['S1 missing: no sloppyWork key', [{ history: visits('build') }], rates(counts(), counts(0, 1, 0))],
   ['S1 missing: sloppyWork undefined', [{ history: visits('build'), sloppyWork: undefined }], rates(counts(), counts(0, 1, 0))],
   ['S1 twice', [{ history: visits('build', 'build'), sloppyWork: [stall(), stall()] }], rates(counts(), counts(2, 2, 1), { 'gate-stall': 2 })],
@@ -1117,14 +1157,14 @@ test('sloppyRates: every S1 and S3 row of the Boundary probes', () => {
   for (const [probe, jobs, want] of RATE_PROBES) assert.deepEqual(rated(jobs), want, probe);
   for (const [kind, { stage }] of Object.entries(SLOPPY_WORK_KINDS)) {
     const r = rated([{ sloppyWork: [{ kind, stage, round: 1, at: 'T' }] }]);
-    assert.deepEqual([r.byStage[stage].occurrences, r.byKind], [1, { [kind]: 1 }], `kind any: ${kind}`);
+    assert.deepEqual([r.byStage[stage]?.occurrences, r.byKind], [1, { [kind]: 1 }], `kind any: ${kind}`);
   }
 });
 
 test('sloppyEntry: every S2 row of the Boundary probes', () => {
   const backslash = String.fromCharCode(92);
-  const entry = (detail) => sloppyEntry('gate-stall', { round: 1, at: 'T', detail });
-  const kept = (detail) => ({ kind: 'gate-stall', stage: 'build', round: 1, at: 'T', detail });
+  const entry = (detail: unknown): SloppyEntry => sloppyEntry('gate-stall', { round: 1, at: 'T', detail });
+  const kept = (detail: string): Record<string, unknown> => ({ kind: 'gate-stall', stage: 'build', round: 1, at: 'T', detail });
   const dropped = { kind: 'gate-stall', stage: 'build', round: 1, at: 'T' };
   assert.deepEqual(sloppyEntry('gate-stall', { round: 1, at: 'T' }), dropped, 'S2 missing');
   for (const detail of [`AC1 at C:${backslash}x.js`, 'see /home/u/x.js', 'AC1\nAC2', 'AC1\rAC2', '', 7, 'a'.repeat(81), 'AC1 `x`', null]) {
@@ -1144,19 +1184,21 @@ test('computeStats adds sloppyWork, the per-stage sloppy-work rate, beside its o
 
 // ---------------------------------------------------------------- sloppy work by month and for the retro (#242)
 
-const E = (kind) => sloppyEntry(kind, { round: 1, at: 'T' });
+const E = (kind: string): SloppyEntry => sloppyEntry(kind, { round: 1, at: 'T' });
 const noMonths = { months: [], undated: 0, dropped: 0 };
 const MONTH_J1 = { createdAt: '2026-10-05T10:00:00.000Z', history: visits('spec', 'build'), sloppyWork: [E('spec-unchanged')] };
 const MONTH_J2 = { createdAt: '2026-12-31T23:30:00.000Z', history: visits('build', 'build'), sloppyWork: [E('gate-stall'), E('no-evidence')] };
 const MONTH_J3 = { createdAt: 'garbage', history: visits('build'), sloppyWork: [E('gate-stall')] };
-const monthNames = (r) => r.months.map((m) => m.month);
+const monthNames = (r: { months: { month: string }[] }): string[] => r.months.map((m) => m.month);
 // Adds the stage counts and byKind of several sloppyRates-shaped results, as one pooled result would hold them.
-const summed = (parts) => {
+const summed = (parts: readonly SloppyRates[]): SloppyRates => {
   const total = rates(counts(), counts());
   for (const p of parts) {
     for (const [stage, s] of Object.entries(p.byStage)) {
-      total.byStage[stage].occurrences += s.occurrences;
-      total.byStage[stage].visits += s.visits;
+      const row = total.byStage[stage];
+      assert.ok(row, stage);
+      row.occurrences += s.occurrences;
+      row.visits += s.visits;
     }
     for (const [kind, n] of Object.entries(p.byKind)) total.byKind[kind] = (total.byKind[kind] ?? 0) + n;
   }
@@ -1188,7 +1230,7 @@ test('sloppyRatesByMonth: the months plus the undated or dropped jobs add up to 
   const r = sloppyRatesByMonth([MONTH_J1, MONTH_J2, MONTH_J3]);
   const pooled = sloppyRates([MONTH_J1, MONTH_J2, MONTH_J3]);
   assert.deepEqual(summed([...r.months, sloppyRates([MONTH_J3])]), pooled);
-  assert.deepEqual([pooled.byStage.spec.occurrences, pooled.byStage.spec.visits, pooled.byStage.build.occurrences, pooled.byStage.build.visits], [1, 1, 3, 4]);
+  assert.deepEqual([pooled.byStage.spec?.occurrences, pooled.byStage.spec?.visits, pooled.byStage.build?.occurrences, pooled.byStage.build?.visits], [1, 1, 3, 4]);
   assert.deepEqual(pooled.byKind, { 'spec-unchanged': 1, 'gate-stall': 2, 'no-evidence': 1 });
   const old = { createdAt: '2024-12-15T00:00:00.000Z', history: visits('spec', 'build'), sloppyWork: [E('no-evidence')] };
   const recent = { createdAt: '2026-12-01T00:00:00.000Z', history: visits('build'), sloppyWork: [E('gate-stall')] };
@@ -1216,10 +1258,10 @@ test('sloppyRatesByMonth: the month is cut in UTC whatever the machine time zone
 });
 
 test('sloppyRatesByMonth: at most 24 months, ending at the latest job, spelled like a job month (#242 AC4)', () => {
-  const at = (createdAt) => ({ createdAt });
+  const at = (createdAt: string): { createdAt: string } => ({ createdAt });
   const far = sloppyRatesByMonth([at('2024-12-15T00:00:00.000Z'), at('2026-12-01T00:00:00.000Z')]);
   assert.equal(far.months.length, 24);
-  assert.deepEqual([far.months[0].month, far.months[23].month, far.dropped], ['2025-01', '2026-12', 1]);
+  assert.deepEqual([far.months[0]?.month, far.months[23]?.month, far.dropped], ['2025-01', '2026-12', 1]);
   const edge = sloppyRatesByMonth([at('2025-01-15T00:00:00.000Z'), at('2026-12-01T00:00:00.000Z')]);
   assert.deepEqual(monthNames(edge), monthNames(far));
   assert.equal(edge.dropped, 0);
@@ -1231,7 +1273,7 @@ test('sloppyRatesByMonth: at most 24 months, ending at the latest job, spelled l
   assert.deepEqual(low.months.map((m) => [m.month, m.jobs]), [['0000-01', 1], ['0000-02', 0], ['0000-03', 1]]);
   const high = sloppyRatesByMonth([at('9999-12-01T00:00:00.000Z'), at('2026-12-01T00:00:00.000Z')]);
   assert.equal(high.months.length, 24);
-  assert.deepEqual([high.months[0].month, high.months[23].month, high.dropped], ['9998-01', '9999-12', 1]);
+  assert.deepEqual([high.months[0]?.month, high.months[23]?.month, high.dropped], ['9998-01', '9999-12', 1]);
   for (const m of high.months) assert.equal(m.jobs, m.month === '9999-12' ? 1 : 0, m.month);
 });
 
@@ -1243,7 +1285,7 @@ test('sloppyRatesByMonth: the whole job counts in its creation month, not when i
   };
   const r = sloppyRatesByMonth([job]);
   assert.deepEqual(monthNames(r), ['2026-11']);
-  assert.deepEqual(r.months[0].byStage.build, counts(1, 1, 1));
+  assert.deepEqual(r.months[0]?.byStage.build, counts(1, 1, 1));
 });
 
 test('sloppyRatesByMonth: createdAt gives a month only when it is its own toISOString (#242 AC6)', () => {
@@ -1266,7 +1308,8 @@ test('sloppyRatesByMonth: createdAt gives a month only when it is its own toISOS
   for (const job of undated) {
     const withHistory = { ...job, history: visits('build'), sloppyWork: [stall()] };
     assert.deepEqual(sloppyRatesByMonth([withHistory]), { months: [], undated: 1, dropped: 0 }, JSON.stringify(job.createdAt));
-    assert.equal(computeStats([withHistory]).sloppyWork.byStage.build.occurrences, 1, 'an undated job still counts in the pooled rate');
+    // A createdAt of the wrong type is refused by Job, so computeStats is called unchecked.
+    assert.equal(dig(untyped(computeStats, [withHistory]), 'sloppyWork', 'byStage', 'build', 'occurrences'), 1, 'an undated job still counts in the pooled rate');
   }
   assert.deepEqual(monthNames(sloppyRatesByMonth([{ createdAt: '2026-12-01T00:00:00.000Z' }])), ['2026-12']);
   assert.deepEqual(monthNames(sloppyRatesByMonth([{ createdAt: '0000-01-01T00:00:00.000Z' }])), ['0000-01']);
@@ -1315,7 +1358,7 @@ test('sloppyTally: never throws and takes the job whole (#242 AC10)', () => {
 });
 
 test('learnOnFinish: mistakes or sloppy work owe a retro; a clean merged job is sampled (#242 AC11)', () => {
-  const cases = [
+  const cases: [Record<string, unknown>, string, unknown, string][] = [
     [{ mistakes: [{}] }, 'rejected', 0, 'pending'],
     [{ mistakes: [], sloppyWork: [stall()] }, 'rejected', 0, 'pending'],
     [{ mistakes: [], sloppyWork: [stall()] }, 'split', 0, 'pending'],
@@ -1327,11 +1370,12 @@ test('learnOnFinish: mistakes or sloppy work owe a retro; a clean merged job is 
     [{}, 'merged', NaN, 'none'],
     [{}, 'merged', undefined, 'none'],
   ];
-  for (const [job, stage, rate, want] of cases) assert.equal(learnOnFinish({ id: 'j', ...job }, stage, rate), want, `${JSON.stringify(job)} ${stage} ${rate}`);
+  // A rate that is not a number is refused by the types, so the rows are run unchecked.
+  for (const [job, stage, rate, want] of cases) assert.equal(untyped(learnOnFinish, { id: 'j', ...job }, stage, rate), want, `${JSON.stringify(job)} ${stage} ${rate}`);
   assert.equal(learnOnFinish(null, 'merged', 1), 'none');
   assert.equal(learnOnFinish([null], 'merged', 1), 'none');
   // Today's rule in transition(), for jobs with no sloppy work.
-  const before = (job, stage, rate) => ((job.mistakes || []).length || (stage === 'merged' && sampled(job.id, rate)) ? 'pending' : 'none');
+  const before = (job: { id: string; mistakes?: unknown[] }, stage: string, rate: number): string => ((job.mistakes || []).length || (stage === 'merged' && sampled(job.id, rate)) ? 'pending' : 'none');
   for (const id of ['j', 'a-job', '242-x']) {
     for (const mistakes of [undefined, [], [{}], [{}, {}]]) {
       for (const sloppyWork of [undefined, []]) {
@@ -1363,10 +1407,10 @@ test('retroReason: names the mistakes and the sloppy work by kind, stage and cou
 
 // ---------------------------------------------------------------- job timeline (#106)
 
-const tlAt = (hm) => `2026-12-01T${hm}:00.000Z`;
+const tlAt = (hm: string): string => `2026-12-01T${hm}:00.000Z`;
 // AC1's bucket notation U(...): every field it does not name is 0, and legacyCost is null.
-const bucketU = (input, output, messages, cost, unpriced, legacyTokens) => ({ input, output, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages, cost, unpriced, premiumMessages: 0, legacyTokens, legacyCost: null });
-const tlVisit = (stage, hm, ms, note, agents, models, usage, files, verdicts = [], sloppyWork = [], approval = null) =>
+const bucketU = (input: number, output: number, messages: number, cost: number | null, unpriced: Record<string, number>, legacyTokens: number): UsageBucket => ({ input, output, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages, cost, unpriced, premiumMessages: 0, legacyTokens, legacyCost: null });
+const tlVisit = (stage: string, hm: string, ms: number, note: string | null, agents: string[], models: string[], usage: UsageBucket | null, files: string[], verdicts: unknown[] = [], sloppyWork: unknown[] = [], approval: unknown = null): Record<string, unknown> & { files: unknown[]; sloppyWork: unknown[] } =>
   ({ stage, at: tlAt(hm), ms, note, agents, models, usage, files, verdicts, sloppyWork, approval });
 const emptyOutside = () => ({ usage: [], verdicts: [], sloppyWork: [], approval: null, files: [] });
 const EMPTY_TIMELINE = { id: null, title: null, stage: null, mergedBy: null, round: null, gateFailures: null, filesChanged: null, unreadable: true, visits: [], outside: emptyOutside() };
@@ -1399,7 +1443,7 @@ const TL1_TIMELINE = {
   },
 };
 const M1 = { id: 5, round: '2', history: [null, { stage: 'spec', at: 'yesterday', note: 7 }, { stage: '', at: '2026-12-01T10:00:00.000Z' }, { stage: 'build', at: '2026-12-01T10:00:00.000Z' }], usage: 'x', verdicts: [], sloppyWork: {}, approval: [] };
-const M1_ARGS = [M1, [null, 'spec.md', 42], null, Date.parse('2026-12-01T10:30:00.000Z')];
+const M1_ARGS: [unknown, unknown, unknown, unknown] = [M1, [null, 'spec.md', 42], null, Date.parse('2026-12-01T10:30:00.000Z')];
 
 test('jobTimeline: TL1 gives one visit per history item with its agent, usage, files and verdicts, and the rest apart (#106 AC1)', () => {
   const t = jobTimeline(TL1, TL1_FILES, PRICING, 0);
@@ -1407,7 +1451,9 @@ test('jobTimeline: TL1 gives one visit per history item with its agent, usage, f
   assert.deepEqual(Object.keys(t), ['id', 'title', 'stage', 'mergedBy', 'round', 'gateFailures', 'filesChanged', 'unreadable', 'visits', 'outside']);
   assert.deepEqual(Object.keys(t.outside), ['usage', 'verdicts', 'sloppyWork', 'approval', 'files']);
   for (const v of t.visits) assert.deepEqual(Object.keys(v), VISIT_KEYS, v.stage);
-  assert.deepEqual(Object.keys(t.visits[1].usage), Object.keys(summarizeUsage([], {}).total), 'a bucket is summarizeUsage\'s total shape');
+  const specVisit = t.visits[1];
+  assert.ok(specVisit?.usage);
+  assert.deepEqual(Object.keys(specVisit.usage), Object.keys(summarizeUsage([], {}).total), 'a bucket is summarizeUsage\'s total shape');
   const text = JSON.stringify(t);
   for (const secret of ['sess-1', 'agent-1', 'msg-9', 'someone']) assert.ok(!text.includes(secret), secret);
   assert.notEqual(jobTimeline(TL1, TL1_FILES, PRICING, 0).visits, t.visits, 'each call returns a new object');
@@ -1429,28 +1475,29 @@ test('jobTimeline: malformed history items are dropped first, and missing facts 
 
 test('jobTimeline: a visit lasts until the next visit, a terminal last visit lasts 0, an open one until now (#106 AC3)', () => {
   const t = jobTimeline(TL1, TL1_FILES, PRICING, 0);
-  assert.equal(t.visits[4].ms, 1200000);
+  assert.equal(t.visits[4]?.ms, 1200000);
   assert.equal(stageDurations(TL1, 0).build, 2700000, 'per-stage totals are not per-visit times');
-  assert.deepEqual([t.visits[1].ms, t.visits[3].ms], [600000, 600000]);
+  assert.deepEqual([t.visits[1]?.ms, t.visits[3]?.ms], [600000, 600000]);
   assert.equal(stageDurations(TL1, 0).spec, 1200000);
-  assert.equal(t.visits[12].ms, 0);
+  assert.equal(t.visits[12]?.ms, 0);
   const open = { history: [{ stage: 'build', at: '2026-12-01T10:00:00.000Z' }] };
-  assert.equal(jobTimeline(open, [], null, Date.parse('2026-12-01T10:30:00.000Z')).visits[0].ms, 1800000);
-  assert.equal(jobTimeline(open, [], null, Date.parse('2026-12-01T09:30:00.000Z')).visits[0].ms, 0, 'never negative');
+  assert.equal(jobTimeline(open, [], null, Date.parse('2026-12-01T10:30:00.000Z')).visits[0]?.ms, 1800000);
+  assert.equal(jobTimeline(open, [], null, Date.parse('2026-12-01T09:30:00.000Z')).visits[0]?.ms, 0, 'never negative');
   const before = Date.now();
-  const ms = jobTimeline(open, [], null, NaN).visits[0].ms;
+  const ms = jobTimeline(open, [], null, NaN).visits[0]?.ms;
+  assert.ok(typeof ms === 'number');
   assert.ok(ms >= before - Date.parse('2026-12-01T10:00:00.000Z'), 'a now that is not finite reads as Date.now()');
 });
 
 test('jobTimeline: an item goes on the last visit of its stage started at or before its time (#106 AC4 to AC7)', () => {
   const t = jobTimeline(TL1, TL1_FILES, PRICING, 0);
-  assert.deepEqual(t.visits[3].usage, bucketU(500, 500, 1, 0.001, {}, 0), 'the 10:31 spec record goes to the visit that ended at 10:30');
-  assert.equal(t.visits[4].sloppyWork.length, 1, 'build sloppy work at 10:52 stays on build');
-  assert.equal(t.outside.usage[1].stage, 'build', 'a record older than every visit of its stage goes outside');
-  assert.deepEqual(t.visits[6].models, ['model-b'], 'review-qa usage goes on the review visit');
-  const job = (extra) => ({ history: [{ stage: 'approve', at: '2026-12-01T10:00:00.000Z' }], ...extra });
+  assert.deepEqual(t.visits[3]?.usage, bucketU(500, 500, 1, 0.001, {}, 0), 'the 10:31 spec record goes to the visit that ended at 10:30');
+  assert.equal(t.visits[4]?.sloppyWork.length, 1, 'build sloppy work at 10:52 stays on build');
+  assert.equal(t.outside.usage[1]?.stage, 'build', 'a record older than every visit of its stage goes outside');
+  assert.deepEqual(t.visits[6]?.models, ['model-b'], 'review-qa usage goes on the review visit');
+  const job = (extra: Record<string, unknown>): Record<string, unknown> => ({ history: [{ stage: 'approve', at: '2026-12-01T10:00:00.000Z' }], ...extra });
   const late = { decidedBy: 'human', recommendation: 'merge', reason: 'ok', escalations: ['a', 7, 'b'], at: '2026-12-01T10:05:00.000Z' };
-  assert.deepEqual(jobTimeline(job({ approval: late }), [], null, 0).visits[0].approval, { decidedBy: 'human', recommendation: 'merge', reason: 'ok', escalations: ['a', 'b'] });
+  assert.deepEqual(jobTimeline(job({ approval: late }), [], null, 0).visits[0]?.approval, { decidedBy: 'human', recommendation: 'merge', reason: 'ok', escalations: ['a', 'b'] });
   const early = { ...late, at: '2026-12-01T09:00:00.000Z', decidedBy: 7, reason: null, escalations: 'x' };
   assert.deepEqual(jobTimeline(job({ approval: early }), [], null, 0).outside.approval, { decidedBy: null, recommendation: 'merge', reason: '', escalations: [] });
   const usage = [{ stage: 7, model: 'm', source: 'transcript', input: 1, messages: 1, recordedAt: 'never' }, { model: 'm', source: 'transcript', input: 1, messages: 1, at: '2026-12-01T10:01:00.000Z' }];
@@ -1458,15 +1505,16 @@ test('jobTimeline: an item goes on the last visit of its stage started at or bef
   const verdicts = { x: { qa: { verdict: 'pass', at: '2026-12-01T10:01:00.000Z', summary: 3 }, code: { verdict: 1 } }, 2: 'x' };
   assert.deepEqual(jobTimeline(job({ verdicts }), [], null, 0).outside.verdicts, [{ round: null, reviewer: 'qa', verdict: 'pass', summary: '' }]);
   const sloppyWork = [{ kind: 'k', stage: 'approve', round: 1.5, detail: 4, at: '2026-12-01T10:01:00.000Z' }, { stage: 'approve', at: '2026-12-01T10:01:00.000Z' }];
-  assert.deepEqual(jobTimeline(job({ sloppyWork, mistakes: [{ detail: 'never read' }] }), [], null, 0).visits[0].sloppyWork, [{ kind: 'k', round: null, detail: null }]);
+  assert.deepEqual(jobTimeline(job({ sloppyWork, mistakes: [{ detail: 'never read' }] }), [], null, 0).visits[0]?.sloppyWork, [{ kind: 'k', round: null, detail: null }]);
 });
 
 test('jobTimeline: agents come from the stage, and review names each reviewer placed on it once (#106 AC8)', () => {
   const R1 = { history: [{ stage: 'review', at: '2026-12-01T10:00:00.000Z' }], verdicts: { 1: { qa: { verdict: 'fail', at: '2026-12-01T10:01:00.000Z' } }, 2: { qa: { verdict: 'pass', at: '2026-12-01T10:02:00.000Z' } } } };
   const [review] = jobTimeline(R1, [], null, 0).visits;
+  assert.ok(review);
   assert.deepEqual(review.agents, ['factory-reviewer-qa']);
   assert.deepEqual(review.verdicts.map((v) => v.round), [1, 2]);
-  const fixed = { intake: 'factory-intake', decompose: 'factory-decompose', design: 'factory-design', spec: 'factory-spec', grill: 'factory-grill', build: 'factory-builder', approve: 'factory-approver' };
+  const fixed: Record<string, string> = { intake: 'factory-intake', decompose: 'factory-decompose', design: 'factory-design', spec: 'factory-spec', grill: 'factory-grill', build: 'factory-builder', approve: 'factory-approver' };
   const stages = [...Object.keys(fixed), 'review', 'gate', 'needs-human', 'merged', 'rejected', 'split', 'other', 'constructor', 'toString', '__proto__', 'hasOwnProperty'];
   const history = stages.map((stage) => ({ stage, at: '2026-12-01T10:00:00.000Z' }));
   assert.deepEqual(jobTimeline({ history }, [], null, 0).visits.map((v) => v.agents), stages.map((s) => (Object.hasOwn(fixed, s) ? [fixed[s]] : [])));
@@ -1491,7 +1539,7 @@ test('jobTimeline: stage, model and reviewer names that are Object.prototype mem
 });
 
 test('jobTimeline: job files go on the last visit of the stage their whole name belongs to (#106 AC9)', () => {
-  const history = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'gate', 'review', 'approve'].map((stage) => ({ stage, at: '2026-12-01T10:00:00.000Z' }));
+  const history: HistoryEntry[] = ['intake', 'decompose', 'design', 'spec', 'grill', 'build', 'gate', 'review', 'approve'].map((stage) => ({ stage, at: '2026-12-01T10:00:00.000Z' }));
   history.push({ stage: 'build', at: '2026-12-01T10:00:00.000Z', note: 'human feedback 12' });
   const files = ['issue.md', 'intake.md', 'decompose.md', 'design.md', 'design-2.md', 'spec.md', 'spec-3.md', 'probes-3.md', 'grill-1.md', 'build-1.md', 'pr.md',
     'gate-1.md', 'review-2-qa.md', 'review-2-my-name9.md', 'decision.md', 'base-1.md', 'feedback-12.md', 7,
@@ -1503,20 +1551,22 @@ test('jobTimeline: job files go on the last visit of the stage their whole name 
     ['review', ['review-2-qa.md', 'review-2-my-name9.md']], ['approve', ['decision.md', 'base-1.md']], ['build', ['build-1.md', 'pr.md', 'feedback-12.md']],
   ]);
   assert.deepEqual(t.outside.files, ['feedback-1.md', 'feedback-x.md', 'brief.md', 'brief-spec.md', 'context.md', 'atlas.md', 'merge-1.md', 'Spec.md', 'spec-.md', 'review-qa-1.md', 'review-1-QA.md', 'spec.md.bak', 'xspec.md']);
-  assert.deepEqual(jobTimeline({ history }, 'spec.md', null, 0).visits[3].files, [], 'files that are not an array give none');
+  assert.deepEqual(jobTimeline({ history }, 'spec.md', null, 0).visits[3]?.files, [], 'files that are not an array give none');
 });
 
 test('jobTimeline: lists keep their input order, and a repeated input is kept each time (#106 AC9a)', () => {
   const TL2 = { ...TL1, sloppyWork: [...TL1.sloppyWork, { kind: 'scope-creep', stage: 'build', round: 1, at: '2026-12-01T10:51:00.000Z' }], verdicts: { ...TL1.verdicts, 3: { code: { verdict: 'pass' }, qa: { verdict: 'fail', summary: 'late' } } } };
   const t = jobTimeline(TL2, ['spec.md', 'spec.md', 'zz.md', 'zz.md'], PRICING, 0);
-  assert.deepEqual(t.visits[4].sloppyWork, [{ kind: 'run-claim-unbacked', round: 1, detail: '1 claim, line 4' }, { kind: 'scope-creep', round: 1, detail: null }]);
+  assert.deepEqual(t.visits[4]?.sloppyWork, [{ kind: 'run-claim-unbacked', round: 1, detail: '1 claim, line 4' }, { kind: 'scope-creep', round: 1, detail: null }]);
   assert.deepEqual(t.outside.verdicts, [{ round: 3, reviewer: 'code', verdict: 'pass', summary: '' }, { round: 3, reviewer: 'qa', verdict: 'fail', summary: 'late' }]);
-  assert.deepEqual(t.visits[3].files, ['spec.md', 'spec.md']);
+  assert.deepEqual(t.visits[3]?.files, ['spec.md', 'spec.md']);
   assert.deepEqual(t.outside.files, ['zz.md', 'zz.md']);
   const expected = structuredClone(TL1_TIMELINE);
   for (const v of expected.visits) v.files = [];
-  expected.visits[3].files = ['spec.md', 'spec.md'];
-  expected.visits[4].sloppyWork = t.visits[4].sloppyWork;
+  const [expected3, expected4, got4] = [expected.visits[3], expected.visits[4], t.visits[4]];
+  assert.ok(expected3 && expected4 && got4);
+  expected3.files = ['spec.md', 'spec.md'];
+  expected4.sloppyWork = got4.sloppyWork;
   expected.outside.verdicts = t.outside.verdicts;
   expected.outside.files = ['zz.md', 'zz.md'];
   assert.deepEqual(t, expected);
@@ -1528,7 +1578,7 @@ test('jobTimeline: never throws, and a job it cannot read gives the empty timeli
   for (const job of [undefined, 7, 'x', [], [TL1], true]) assert.deepEqual(jobTimeline(job, TL1_FILES, PRICING, 0), EMPTY_TIMELINE, String(job));
   const throwing = { history: [{ stage: 'spec', at: '2026-12-01T10:00:00.000Z' }], get usage() { throw new Error('x'); } };
   assert.deepEqual(jobTimeline(throwing, [], null, 0), EMPTY_TIMELINE);
-  assert.notEqual(jobTimeline(null).outside, jobTimeline(null).outside, 'a fresh empty timeline each time');
+  assert.notEqual(dig(untyped(jobTimeline, null), 'outside'), dig(untyped(jobTimeline, null), 'outside'), 'a fresh empty timeline each time');
   const noHistory = jobTimeline({ usage: TL1.usage }, TL1_FILES, PRICING, 0);
   assert.equal(noHistory.unreadable, false);
   assert.deepEqual(noHistory.visits, []);
@@ -1540,12 +1590,17 @@ test('jobTimeline: never throws, and a job it cannot read gives the empty timeli
 });
 
 const NO_OUTSIDE = () => ({ usage: [], verdicts: [], sloppyWork: [], approval: null, files: [] });
+// The first of the groups timelineRows gave, or undefined.
+const firstGroup = (rows: unknown): unknown => {
+  const groups = dig(rows, 'groups');
+  return Array.isArray(groups) ? groups[0] : undefined;
+};
 const UNREADABLE_ROWS = { summary: '', groups: [{ head: 'The job record could not be read.', lines: [], files: [] }] };
-const noVisitsRows = (summary) => ({ summary, groups: [{ head: 'No stage visits recorded.', lines: [], files: [] }] });
+const noVisitsRows = (summary: string): unknown => ({ summary, groups: [{ head: 'No stage visits recorded.', lines: [], files: [] }] });
 
 test('timelineRows: TL1 as one group per visit and one for what fits no visit (#106 AC14)', () => {
   const timelineRows = loadPageFunction('function timelineRows(t) {', 'timelineRows', true);
-  const g = (head, lines, files) => ({ head, lines, files });
+  const g = (head: string, lines: string[], files: string[]): unknown => ({ head, lines, files });
   assert.deepEqual(timelineRows(jobTimeline(TL1, TL1_FILES, PRICING, 0)), {
     summary: 'round 2 · gate failures 0 · merged by human · files changed 3',
     groups: [
@@ -1583,23 +1638,27 @@ test('timelineRows: an unreadable timeline and an empty one, and lines for every
   }
   const gate = { stage: 'gate', at: 7, ms: null, note: null, agents: [], models: [], usage: null, files: [], verdicts: [], sloppyWork: [], approval: null };
   assert.deepEqual(timelineRows({ visits: [gate], outside: NO_OUTSIDE() }), { summary: '', groups: [{ head: 'gate · no agent · time not recorded · duration not recorded', lines: [], files: [] }] });
-  for (const at of [[], null, 'yesterday']) assert.match(timelineRows({ visits: [{ ...gate, at }], outside: NO_OUTSIDE() }).groups[0].head, /time not recorded/);
+  for (const at of [[], null, 'yesterday']) {
+    const head = dig(firstGroup(timelineRows({ visits: [{ ...gate, at }], outside: NO_OUTSIDE() })), 'head');
+    assert.ok(typeof head === 'string');
+    assert.match(head, /time not recorded/);
+  }
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 0, cost: null, unpriced: {}, premiumMessages: 0, legacyTokens: 0, legacyCost: null };
   const approval = { decidedBy: 'approver', recommendation: 'merge', reason: 'all green', escalations: ['a', 'b'] };
   const outside = { ...NO_OUTSIDE(), usage: [{ stage: 'retro', models: [], usage }], approval };
-  assert.deepEqual(timelineRows({ visits: [], outside }).groups, [{ head: 'Not tied to a stage visit', lines: ['retro · no tokens', 'approval decided by approver, recommends merge: a; b. all green'], files: [] }]);
-  assert.deepEqual(timelineRows({ visits: [], outside: { ...NO_OUTSIDE(), approval: { decidedBy: null, recommendation: null, reason: '', escalations: [] } } }).groups[0].lines, ['approval']);
+  assert.deepEqual(dig(timelineRows({ visits: [], outside }), 'groups'), [{ head: 'Not tied to a stage visit', lines: ['retro · no tokens', 'approval decided by approver, recommends merge: a; b. all green'], files: [] }]);
+  assert.deepEqual(dig(firstGroup(timelineRows({ visits: [], outside: { ...NO_OUTSIDE(), approval: { decidedBy: null, recommendation: null, reason: '', escalations: [] } } })), 'lines'), ['approval']);
 });
 
 test('unbackedRunClaims and its run-claims source run in linear time (#243 AC13)', () => {
-  const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
-  const call = (text, checks = RUN_CHECKS, document = 'build-note') => () => unbackedRunClaims({ document, text, checks });
-  const growing = (size) => {
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length));
+  const call = (text: string, checks: unknown = RUN_CHECKS, document: string = 'build-note') => (): unknown => unbackedRunClaims({ document, text, checks });
+  const growing = (size: number): string => {
     let s = 'ran ';
     for (let n = 1; s.length < size; n++) s += `${'`'.repeat(n)}x`;
     return s;
   };
-  const shapes = {
+  const shapes: Record<string, (size: number) => () => unknown> = {
     g1: (size) => call(growing(size)),
     g2: (size) => call(fill('ran `npm x` ', size)),
     g3: (size) => call(`${fill('not ', size)}ran \`node x.js\``),
@@ -1627,9 +1686,9 @@ test('unbackedRunClaims and its run-claims source run in linear time (#243 AC13)
 });
 
 test('detectedSloppy run-claims: one entry per file, counting the claims and listing their lines (#243 AC15)', () => {
-  const at = (...lines) => lines.map((line) => ({ line, kind: 'command' }));
-  const note = (claims) => detectedSloppy('run-claims', { document: 'build-note', claims });
-  const review = (reviewer, claims) => detectedSloppy('run-claims', { document: 'review', reviewer, claims });
+  const at = (...lines: number[]): { line: number; kind: string }[] => lines.map((line) => ({ line, kind: 'command' }));
+  const note = (claims: unknown): DetectedSloppy[] => detectedSloppy('run-claims', { document: 'build-note', claims });
+  const review = (reviewer: unknown, claims: unknown): DetectedSloppy[] => detectedSloppy('run-claims', { document: 'review', reviewer, claims });
   assert.deepEqual(note(at(6)), [{ kind: 'run-claim-unbacked', detail: '1 claim, line 6' }]);
   assert.deepEqual(note(at(4, 9, 4)), [{ kind: 'run-claim-unbacked', detail: '3 claims, lines 4, 9, 4' }]);
   assert.deepEqual(review('code', at(4)), [{ kind: 'review-run-claim-unbacked', detail: 'code: 1 claim, line 4' }]);
@@ -1646,9 +1705,10 @@ test('detectedSloppy run-claims: one entry per file, counting the claims and lis
   assert.deepEqual(note([7, { line: 2, kind: 'tests' }]), [{ kind: 'run-claim-unbacked', detail: '1 claim, line 2' }]);
   const throwing = { document: 'build-note', get claims() { throw new Error('boom'); } };
   for (const facts of [null, [null], 'x', { document: 'spec', claims: at(1) }, { claims: at(1) }, { document: 'constructor', claims: at(1) }, throwing]) {
-    assert.deepEqual(detectedSloppy('run-claims', facts), [], String(facts?.document ?? facts));
+    assert.deepEqual(detectedSloppy('run-claims', facts), [], String(dig(facts, 'document') ?? facts));
   }
   for (const [found] of [note(at(6)), review('code', at(4)), note(twenty)]) {
+    assert.ok(found);
     const entry = sloppyEntry(found.kind, { round: 1, at: 'T', detail: found.detail });
     assert.deepEqual([entry.kind, entry.detail], [found.kind, found.detail]);
   }
@@ -1669,8 +1729,10 @@ test('a reworded stall is recorded as spec-reworded sloppy work, in the spec loo
 {
 const P = DEFAULT_CONFIG.pricing;
 // claude-opus-5-5 input costs $4 per million tokens, so 250000 input tokens cost exactly $1.00.
-const rec = (stage, input, run) => ({ stage, model: 'claude-opus-5-5', source: 'transcript', input, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 1, run });
-const job = (id, lines, usage, o = {}) => ({ id, type: 'feature', stage: 'merged', round: 1, specRound: 1, gateFailures: 0, baseRounds: 0,
+const rec = (stage: string, input: number, run: string): Record<string, unknown> => ({ stage, model: 'claude-opus-5-5', source: 'transcript', input, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, messages: 1, run });
+// A job of the fleet: its id, its changed lines (null for none recorded), its usage records and other fields.
+type FleetJob = { id: string; usage?: Record<string, unknown>[]; [field: string]: unknown };
+const job = (id: string, lines: number | null, usage: Record<string, unknown>[], o: Record<string, unknown> = {}): FleetJob => ({ id, type: 'feature', stage: 'merged', round: 1, specRound: 1, gateFailures: 0, baseRounds: 0,
   verdicts: {}, sloppyWork: [], history: [], lastGate: lines === null ? undefined : { stats: { added: lines, removed: 0 } }, usage, ...o });
 const FLEET = [
   job('s1', 100, [rec('build', 250000, 's1')]),
@@ -1702,13 +1764,16 @@ const FLEET = [
 const BRIEFS = { s1: 4000, s2: 4000, s3: 4000, s4: 4000, s5: 4000, t1: 9000 };
 const RULES = { factor: 1.5, minGroup: 5, bandEdges: [300, 800] };
 const EMPTY_SPEND = { rules: RULES, byJob: {}, judged: 0, notJudged: { 'no-usage': 0, legacy: 0, unpriced: 0 }, noNorm: { 'no-type': 0, 'too-few': 0 }, overspent: [], ranked: [] };
-const spend = (jobs = FLEET, opts = { briefBytes: BRIEFS }) => explainSpend(jobs, P, opts);
-const withT1 = (o) => FLEET.map((j) => (j.id === 't1' ? { ...j, ...o } : j));
-const causeKeys = (v) => v.causes.map((c) => (c.kind === 'stage' ? `stage:${c.stage}` : c.kind));
+const spend = (jobs: unknown = FLEET, opts: unknown = { briefBytes: BRIEFS }): SpendReport => explainSpend(jobs, P, opts);
+const withT1 = (o: Record<string, unknown>): FleetJob[] => FLEET.map((j) => (j.id === 't1' ? { ...j, ...o } : j));
+const causeKeys = (v: { causes: readonly SpendCause[] } | undefined): string[] => {
+  assert.ok(v);
+  return v.causes.map((c) => (c.kind === 'stage' ? `stage:${c.stage}` : c.kind));
+};
 const UNJUDGED = { group: null, median: null, threshold: null, excess: null, causes: [], triggers: [], finished: true };
 const T1_VERDICT = { status: 'overspent', why: null, finished: true, triggers: ['norm'], cost: 4, group: { type: 'feature', band: 'small', fallback: false, jobs: 5 }, median: 2, threshold: 3, excess: 2 };
-const pick = (v, keys) => Object.fromEntries(keys.map((k) => [k, v[k]]));
-const t1Of = (report) => pick(report.byJob.t1, Object.keys(T1_VERDICT));
+const pick = (v: unknown, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(keys.map((k) => [k, dig(v, k)]));
+const t1Of = (report: SpendReport): Record<string, unknown> => pick(report.byJob.t1, Object.keys(T1_VERDICT));
 
 test('sizeBand puts changed lines in small, medium or large by the edges, and anything that is not a number in unsized (#150 AC1, AC11)', () => {
   for (const n of [0, 300, -5]) assert.equal(sizeBand(n), 'small', String(n));
@@ -1718,7 +1783,7 @@ test('sizeBand puts changed lines in small, medium or large by the edges, and an
   assert.equal(sizeBand(500, [100, 200]), 'large');
   for (const edges of [null, [null], [800, 300], [300], ['300', 800], [300, 300], [300, 800, 900]]) assert.equal(sizeBand(500, edges), 'medium', JSON.stringify(edges));
   const throwingEdges = new Proxy([100, 200], { get() { throw new Error('boom'); } });
-  for (const args of [[], [null, null], [500, throwingEdges], [Symbol('x')], [{}, {}], [500, Object.create(null)]]) assert.doesNotThrow(() => sizeBand(...args));
+  for (const args of [[], [null, null], [500, throwingEdges], [Symbol('x')], [{}, {}], [500, Object.create(null)]]) assert.doesNotThrow(() => untyped(sizeBand, ...args));
   assert.equal(sizeBand(500, throwingEdges), 'medium', 'edges that cannot be read are the default edges');
 });
 
@@ -1730,7 +1795,7 @@ test('OVERSPEND and OVERSPEND_CAUSES are the frozen threshold, smallest group, b
 
 test('explainSpend judges no job without fully priced transcript usage, and gives no norm without a type or five merged jobs like it (#150 AC3)', () => {
   const { byJob } = spend();
-  const status = (id) => pick(byJob[id], ['status', 'why']);
+  const status = (id: string): Record<string, unknown> => pick(byJob[id], ['status', 'why']);
   assert.deepEqual(status('n1'), { status: 'not-judged', why: 'no-usage' });
   assert.deepEqual(status('n2'), { status: 'not-judged', why: 'legacy' }, 'a legacy record is found before a missing type');
   assert.deepEqual(status('n3'), { status: 'not-judged', why: 'unpriced' });
@@ -1742,7 +1807,8 @@ test('explainSpend judges no job without fully priced transcript usage, and give
   }
   const missing = job('m1', 100, []);
   delete missing.usage;
-  const odd = spend([...FLEET, missing, job('m2', 100, [null, 5])]).byJob;
+  // A usage list holding a null and a number is refused by the fixture's type, so the job is built unchecked.
+  const odd = spend([...FLEET, missing, untyped(job, 'm2', 100, [null, 5])]).byJob;
   for (const id of ['m1', 'm2']) assert.deepEqual(pick(odd[id], ['status', 'why']), { status: 'not-judged', why: 'no-usage' }, id);
   // A legacy record holding 0 tokens still keeps the job from being judged.
   const z1 = job('z1', 100, [rec('build', 250000, 'z1'), { stage: 'spec', model: 'opus', tokens: 0, source: 'legacy' }]);
@@ -1756,17 +1822,17 @@ test('explainSpend judges a job against the merged jobs of its type and size ban
   assert.deepEqual(t1Of(report), T1_VERDICT);
   assert.deepEqual(pick(report.byJob.t2, ['status', 'cost', 'group', 'median', 'threshold', 'excess', 'causes']),
     { status: 'within', cost: 14, group: { type: 'feature', band: 'large', fallback: false, jobs: 5 }, median: 10, threshold: 15, excess: null, causes: [] });
-  for (const id of ['s1', 's2', 's3', 's4', 's5', 'l1', 'l2', 'l3', 'l4', 'l5']) assert.equal(report.byJob[id].status, 'within', id);
+  for (const id of ['s1', 's2', 's3', 's4', 's5', 'l1', 'l2', 'l3', 'l4', 'l5']) assert.equal(report.byJob[id]?.status, 'within', id);
 });
 
 test('explainSpend falls back to the whole type, leaves unfinished and rejected jobs out of the norm, and overspent is strictly above the threshold (#150 AC5)', () => {
   const { byJob } = spend();
   assert.deepEqual(pick(byJob.t3, ['status', 'cost', 'group', 'median', 'threshold', 'excess']),
     { status: 'overspent', cost: 20, group: { type: 'feature', band: 'medium', fallback: true, jobs: 12 }, median: 7, threshold: 10.5, excess: 13 });
-  assert.deepEqual([byJob.u1.status, byJob.u1.finished, byJob.u1.cost, byJob.u1.group.jobs, byJob.u1.median, byJob.u1.excess, causeKeys(byJob.u1)],
+  assert.deepEqual([byJob.u1?.status, byJob.u1?.finished, byJob.u1?.cost, byJob.u1?.group?.jobs, byJob.u1?.median, byJob.u1?.excess, causeKeys(byJob.u1)],
     ['overspent', false, 5, 6, 2, 3, ['stage:build', 'input']]);
-  assert.deepEqual([byJob.r1.status, byJob.r1.cost, byJob.r1.threshold, byJob.r1.group.jobs], ['within', 3, 3, 6]);
-  assert.equal(byJob.t1.group.jobs, 5);
+  assert.deepEqual([byJob.r1?.status, byJob.r1?.cost, byJob.r1?.threshold, byJob.r1?.group?.jobs], ['within', 3, 3, 6]);
+  assert.equal(byJob.t1?.group?.jobs, 5);
 });
 
 test("explainSpend lists an overspent job's causes, each number beside the group's median (#150 AC6)", () => {
@@ -1780,10 +1846,11 @@ test("explainSpend lists an overspent job's causes, each number beside the group
     { kind: 'brief-size', bytes: 9000, norm: 4000 },
     { kind: 'input', inputTokens: 1000000, norm: 500000, cacheReadShare: 0, normShare: 0, maxContext: null },
   ];
-  assert.deepEqual(spend().byJob.t1.causes, causes);
+  assert.deepEqual(spend().byJob.t1?.causes, causes);
   const t1 = FLEET.find((j) => j.id === 't1');
+  assert.ok(t1?.usage);
   const usage = t1.usage.map((r) => (r.run === 't1-b2' ? { ...r, slice: { agent: 'a', session: 's', lastContext: 120000 } } : r));
-  const edited = spend(withT1({ gateFailures: 2, baseRounds: 1, reopened: { round: 2, rule: 'base-moved' }, usage })).byJob.t1.causes;
+  const edited = spend(withT1({ gateFailures: 2, baseRounds: 1, reopened: { round: 2, rule: 'base-moved' }, usage })).byJob.t1?.causes;
   assert.deepEqual(edited, [
     ...causes.slice(0, 3),
     { ...causes[3], baseRounds: 1, reopenedRule: 'base-moved' },
@@ -1794,11 +1861,12 @@ test("explainSpend lists an overspent job's causes, each number beside the group
 });
 
 test('explainSpend orders stage causes by excess and then by name, and counts only spec and build passes as fresh passes (#150 AC7)', () => {
-  assert.deepEqual(spend().byJob.t3.causes, [
+  assert.deepEqual(spend().byJob.t3?.causes, [
     { kind: 'stage', stage: 'build', cost: 20, norm: 6.75, excess: 13.25, visits: 0, passes: { first: 1, fresh: 0, continued: 0 } },
     { kind: 'input', inputTokens: 5000000, norm: 1750000, cacheReadShare: 0, normShare: 0, maxContext: null },
   ]);
   const tie = spend(withT1({ usage: [rec('review', 250000, 't1-r'), rec('review', 0, 't1-r2'), rec('build', 750000, 't1-b')] })).byJob.t1;
+  assert.ok(tie);
   assert.equal(tie.cost, 4);
   assert.deepEqual(tie.causes.slice(0, 2), [
     { kind: 'stage', stage: 'build', cost: 3, norm: 2, excess: 1, visits: 2, passes: { first: 1, fresh: 0, continued: 0 } },
@@ -1832,11 +1900,11 @@ test('explainSpend counts the verdicts, lists the finished overspent jobs and ra
 
 test('explainSpend reads factor, minGroup, edges and briefBytes from opts only when they are usable (#150 AC9)', () => {
   const factor = spend(FLEET, { briefBytes: BRIEFS, factor: 2.5 });
-  assert.deepEqual([factor.byJob.t1.status, factor.byJob.t1.threshold, factor.byJob.t3.status, factor.byJob.t3.threshold, factor.rules.factor], ['within', 5, 'overspent', 17.5, 2.5]);
+  assert.deepEqual([factor.byJob.t1?.status, factor.byJob.t1?.threshold, factor.byJob.t3?.status, factor.byJob.t3?.threshold, factor.rules.factor], ['within', 5, 'overspent', 17.5, 2.5]);
   const minGroup = spend(FLEET, { briefBytes: BRIEFS, minGroup: 6 }).byJob.t1;
-  assert.deepEqual([minGroup.group, minGroup.median, minGroup.status], [{ type: 'feature', band: 'small', fallback: true, jobs: 12 }, 10, 'within']);
+  assert.deepEqual([minGroup?.group, minGroup?.median, minGroup?.status], [{ type: 'feature', band: 'small', fallback: true, jobs: 12 }, 10, 'within']);
   const edges = spend(FLEET, { briefBytes: BRIEFS, edges: [1000, 2000] });
-  assert.deepEqual([edges.byJob.t1.group.jobs, edges.byJob.t1.group.fallback, edges.byJob.t1.median, edges.rules.bandEdges], [12, false, 10, [1000, 2000]]);
+  assert.deepEqual([edges.byJob.t1?.group?.jobs, edges.byJob.t1?.group?.fallback, edges.byJob.t1?.median, edges.rules.bandEdges], [12, false, 10, [1000, 2000]]);
   const bad = [
     ...[0, -1, NaN, Infinity, '2', null].map((v) => ({ factor: v })),
     ...[0, 2.5, -1, '5'].map((v) => ({ minGroup: v })),
@@ -1856,22 +1924,23 @@ test('explainSpend reads factor, minGroup, edges and briefBytes from opts only w
 });
 
 test('explainSpend never throws, skips an unreadable job or a repeated id, and keeps __proto__ and constructor as ordinary ids (#150 AC10)', () => {
-  for (const jobs of [null, [null], 'x', [null, 5, 'a', []]]) assert.deepEqual(explainSpend(jobs), EMPTY_SPEND, String(jobs));
+  for (const jobs of [null, [null], 'x', [null, 5, 'a', []]]) assert.deepEqual(untyped(explainSpend, jobs), EMPTY_SPEND, String(jobs));
   const unpriced = explainSpend(FLEET, null, null).byJob;
-  assert.deepEqual([unpriced.n1.why, unpriced.n2.why], ['no-usage', 'legacy']);
-  for (const id of Object.keys(unpriced).filter((k) => k !== 'n1' && k !== 'n2')) assert.deepEqual([unpriced[id].status, unpriced[id].why], ['not-judged', 'unpriced'], id);
+  assert.deepEqual([unpriced.n1?.why, unpriced.n2?.why], ['no-usage', 'legacy']);
+  for (const id of Object.keys(unpriced).filter((k) => k !== 'n1' && k !== 'n2')) assert.deepEqual([unpriced[id]?.status, unpriced[id]?.why], ['not-judged', 'unpriced'], id);
   const unreadable = Object.defineProperty(job('g1', 100, []), 'usage', { get() { throw new Error('boom'); }, enumerable: true });
   assert.deepEqual(spend([unreadable, ...FLEET]), spend(), 'an unreadable job is left out and changes nothing else');
   const twice = spend([...FLEET, { ...FLEET.find((j) => j.id === 't1'), usage: [rec('build', 25000000, 't1-dup')] }]);
   assert.deepEqual(t1Of(twice), T1_VERDICT, 'the second t1 is in no pool');
   const s1 = FLEET.find((j) => j.id === 's1');
+  assert.ok(s1);
   const odd = spend([...FLEET, { ...s1, id: '__proto__' }, { ...s1, id: 'constructor' }]).byJob;
   for (const id of ['__proto__', 'constructor']) {
     assert.ok(Object.hasOwn(odd, id), id);
-    assert.equal(odd[id].status, 'within', id);
+    assert.equal(odd[id]?.status, 'within', id);
   }
   assert.equal(Object.getPrototypeOf(odd), Object.prototype);
-  const boom = (key, base) => Object.defineProperty({ ...base }, key, { get() { throw new Error('boom'); }, enumerable: true });
+  const boom = <T extends object>(key: string, base: T): T => Object.defineProperty({ ...base }, key, { get() { throw new Error('boom'); }, enumerable: true });
   const list = new Proxy([], { get() { throw new Error('boom'); } });
   for (const jobs of [undefined, list, [boom('id', s1)], [{ ...s1, verdicts: { 1: boom('code', {}) } }], [{ ...s1, history: [boom('stage', {})] }]]) {
     for (const pricing of [undefined, null, 'x', P, boom('models', P)]) {
@@ -1889,22 +1958,26 @@ test('explainSpend lists two failing reviewers in first-seen order and two slopp
     sloppyWork: [{ kind: 'spec-repeated', stage: 'spec' }, { kind: 'spec-repeated', stage: 'spec' }, { kind: 'gate-stall', stage: 'build' }],
   };
   const t1 = spend(withT1(two)).byJob.t1;
+  assert.ok(t1);
   assert.deepEqual([t1.status, t1.cost, t1.median], ['overspent', 4, 2]);
   const rework = t1.causes.find((c) => c.kind === 'rework-rounds');
   assert.deepEqual(rework, { kind: 'rework-rounds', rounds: 2, norm: 0, extra: 2, reviewerFails: { code: 2, qa: 1 }, baseRounds: 0, reopenedRule: null });
+  assert.ok(rework?.kind === 'rework-rounds');
   assert.deepEqual(Object.keys(rework.reviewerFails), ['code', 'qa']);
   assert.deepEqual(t1.causes.find((c) => c.kind === 'sloppy-work'),
     { kind: 'sloppy-work', total: 3, norm: 0, byKind: [{ kind: 'spec-repeated', stage: 'spec', count: 2 }, { kind: 'gate-stall', stage: 'build', count: 1 }] });
-  const none = spend(withT1({ ...two, verdicts: {} })).byJob.t1.causes.find((c) => c.kind === 'rework-rounds');
+  const none = spend(withT1({ ...two, verdicts: {} })).byJob.t1?.causes.find((c) => c.kind === 'rework-rounds');
+  assert.ok(none?.kind === 'rework-rounds');
   assert.deepEqual([none.reviewerFails, none.rounds], [{}, 2]);
 });
 }
 
 const SCK_AT = '2026-12-10T00:00:00.000Z';
 const SCK_G = { items: [{ section: 'question', n: 1 }, { section: 'gap', n: 1 }, { section: 'gap', n: 2 }] };
-const sckRecord = (round, result, questions, gaps, reopened) => ({ round, result, questions, gaps, reopened, at: SCK_AT });
-const throwingGetter = () => { throw new Error('x'); };
-const SCK_RECORD_ROWS = [
+const sckRecord = (round: number, result: string, questions: number, gaps: number, reopened: number): Record<string, unknown> => ({ round, result, questions, gaps, reopened, at: SCK_AT });
+const throwingGetter = (): never => { throw new Error('x'); };
+// Each row: the argument to specCheckRecord and the record it should give.
+const SCK_RECORD_ROWS: [unknown, unknown][] = [
   [null, null],
   [[null], null],
   [{}, null],
@@ -1912,7 +1985,7 @@ const SCK_RECORD_ROWS = [
   [{ round: 2, result: 'revise', grill: SCK_G, open: ['G1.1'], at: SCK_AT }, sckRecord(2, 'revise', 1, 2, 1)],
   [{ round: 2, result: 'ask', grill: null, open: null, at: SCK_AT }, sckRecord(2, 'ask', 0, 0, 0)],
   [{ round: 1, result: 'revise', grill: { items: [null, 'x', { section: 'other' }, { section: 'gap' }] }, open: [null, 'G1.1', 7], at: SCK_AT }, sckRecord(1, 'revise', 0, 1, 1)],
-  ...[{ round: 0 }, { round: 1.5 }, { result: 'CLEAR' }, { at: null }].map((change) => [{ round: 2, result: 'revise', grill: SCK_G, open: ['G1.1'], at: SCK_AT, ...change }, null]),
+  ...[{ round: 0 }, { round: 1.5 }, { result: 'CLEAR' }, { at: null }].map((change): [unknown, unknown] => [{ round: 2, result: 'revise', grill: SCK_G, open: ['G1.1'], at: SCK_AT, ...change }, null]),
   [{ round: 2, result: 'revise', grill: { get items() { return throwingGetter(); } }, open: [], at: SCK_AT }, null],
   [{ round: 2, result: 'revise', grill: SCK_G, get open() { return throwingGetter(); }, at: SCK_AT }, null],
   [{ get round() { return throwingGetter(); }, result: 'revise', grill: SCK_G, open: [], at: SCK_AT }, null],
@@ -1928,7 +2001,7 @@ test('specCheckRecord: the record of one accepted spec check, or null, and never
 });
 
 test('gapsPerSpecRound: found and new items per spec round, pooled over jobs, and never a throw (E9.12 AC9)', () => {
-  const rec = (round, questions, gaps, reopened, result = 'revise') => sckRecord(round, result, questions, gaps, reopened);
+  const rec = (round: number, questions: number, gaps: number, reopened: number, result: string = 'revise'): Record<string, unknown> => sckRecord(round, result, questions, gaps, reopened);
   const first = { specCheckRounds: [rec(1, 1, 3, 0), rec(2, 0, 2, 1), rec(3, 0, 0, 0, 'clear')] };
   const jobs = [first, { specCheckRounds: [rec(1, 0, 1, 0), rec(2, 0, 1, 2)] }, { specCheckRounds: [] }, {}, { specCheckRounds: 'x' }, { specCheckRounds: null }, null,
     { specCheckRounds: [null, rec(0, 1, 1, 0), rec(1, -1, 0, 0), rec(1, 1, 1, 0, 'maybe'), { round: 1, result: 'clear', questions: 0, gaps: 0 }] }];
@@ -1945,9 +2018,9 @@ test('gapsPerSpecRound: found and new items per spec round, pooled over jobs, an
 });
 
 test('specCheckRecord round-trips through gapsPerSpecRound (E9.12 AC10)', () => {
-  for (const record of SCK_RECORD_ROWS.map(([arg]) => specCheckRecord(arg)).filter(Boolean)) {
+  for (const record of SCK_RECORD_ROWS.map(([arg]) => specCheckRecord(arg)).filter((r) => r !== null)) {
     const { rounds, byRound } = gapsPerSpecRound([{ specCheckRounds: [record] }]);
-    assert.deepEqual([rounds, byRound.length, byRound[0].round, byRound[0].found], [1, 1, record.round, record.questions + record.gaps], JSON.stringify(record));
+    assert.deepEqual([rounds, byRound.length, byRound[0]?.round, byRound[0]?.found], [1, 1, record.round, record.questions + record.gaps], JSON.stringify(record));
   }
 });
 
@@ -1962,11 +2035,11 @@ test('computeStats ends with growth and keeps every earlier key in order (E9.12 
 const GR_TAB = String.fromCharCode(9);
 const GR_NUL = String.fromCharCode(0);
 const GR_CR = String.fromCharCode(13);
-const grRec = (added, removed, path) => added + GR_TAB + removed + GR_TAB + path + GR_NUL;
+const grRec = (added: string, removed: string, path: string): string => added + GR_TAB + removed + GR_TAB + path + GR_NUL;
 const GR_NUMSTAT = grRec('3', '0', 'a.js') + grRec('-', '-', 'img.png') + grRec('10', '0', 'package-lock.json')
   + grRec('2', '0', 'dir/b c.md') + grRec('-', '-', 'a/logo.min.png');
-const grMerged = (at) => [{ stage: 'build', at: '2026-09-01T00:00:00.000Z' }, { stage: 'merged', at }];
-const GR_JOBS = [
+const grMerged = (at: string): { stage: string; at: string }[] => [{ stage: 'build', at: '2026-09-01T00:00:00.000Z' }, { stage: 'merged', at }];
+const GR_JOBS: unknown[] = [
   { id: 'ga', stage: 'merged', history: grMerged('2026-10-05T10:00:00.000Z'), estimate: { added: 100, removed: 0, specRound: 1 },
     lastGate: { stats: { files: 3, added: 400, removed: 350 } },
     repoSize: { commit: 'a'.repeat(40), files: 10, lines: 1000, binary: 0, at: '2026-10-05T09:59:59.000Z' } },
@@ -2004,15 +2077,17 @@ const GR_STATS = {
 };
 const GR_EMPTY = { merged: 0, measured: 0, estimated: 0, added: 0, removed: 0, net: 0, netPerJob: null, over: [], repo: { first: null, last: null }, byMonth: [], undated: 0, dropped: 0 };
 const GR_SPEC_LINES = ['# Spec: sized', '', '## Plan', '1. Do it.', '', '## Size estimate', '- Added: 420', '- Removed: 60', '', '## Test plan', 'Unit tests.'];
-const grSpec = (lines) => lines.join(GR_LF) + GR_LF;
+const grSpec = (lines: readonly string[]): string => lines.join(GR_LF) + GR_LF;
 const GR_SPEC = grSpec(GR_SPEC_LINES);
 // GR_SPEC with its line `from` replaced by `to` (a list of lines, possibly empty).
-const grSwap = (from, ...to) => {
+const grSwap = (from: string, ...to: string[]): string => {
   const i = GR_SPEC_LINES.indexOf(from);
   assert.ok(i >= 0, from);
   return grSpec([...GR_SPEC_LINES.slice(0, i), ...to, ...GR_SPEC_LINES.slice(i + 1)]);
 };
-const grJob = (ea, er, sa, sr) => ({ estimate: { added: ea, removed: er, specRound: 1 }, lastGate: { stats: { files: 1, added: sa, removed: sr } } });
+const grJob = (ea: number, er: number, sa: number, sr: number): Job => ({ estimate: { added: ea, removed: er, specRound: 1 }, lastGate: { stats: { files: 1, added: sa, removed: sr } } });
+// A job record of GR_JOBS: an object, which is all computeStats reads of it before its own checks.
+const isJobRecord = (x: unknown): x is Job => isPlain(x);
 const GR_NONE = { estimate: null, actual: null, verdict: 'no-actual', factor: null, excess: null };
 
 test('growth is the last config key, and growthRules takes each usable value and defaults the rest (#110 AC1)', () => {
@@ -2034,7 +2109,7 @@ test('growthRules never throws: other values give the defaults, a throwing gette
 });
 
 // Every spec text AC3 accepts, with the estimate it gives.
-const GR_ACCEPTED = [
+const GR_ACCEPTED: [string, { added: number; removed: number }][] = [
   [GR_SPEC, { added: 420, removed: 60 }],
   [grSwap('## Size estimate', '## size ESTIMATE  '), { added: 420, removed: 60 }],
   [GR_SPEC.split(GR_LF).join(GR_CR + GR_LF), { added: 420, removed: 60 }],
@@ -2052,7 +2127,7 @@ test('readSizeEstimate reads the first Size estimate section: heading case, CRLF
 test('readSizeEstimate names the first rule a spec breaks, Added before Removed (#110 AC4)', () => {
   const noSection = 'no ## Size estimate section';
   const notWhole = 'the Added: value is not a whole number of lines';
-  const rows = [
+  const rows: [string, string][] = [
     [grSpec(GR_SPEC_LINES.filter((l) => !['## Size estimate', '- Added: 420', '- Removed: 60'].includes(l))), noSection],
     [grSwap('## Size estimate', '### Size estimate'), noSection],
     [grSpec(GR_SPEC_LINES.flatMap((l) => (l === '## Size estimate' ? ['```', l] : l === '- Removed: 60' ? [l, '```'] : [l]))), noSection],
@@ -2061,7 +2136,7 @@ test('readSizeEstimate names the first rule a spec breaks, Added before Removed 
     [grSpec([...GR_SPEC_LINES.filter((l) => l !== '- Added: 420'), '- Added: 420']), 'no Added: item'],
     [grSwap('- Added: 420', '- Added: 420', '- Added: 5'), 'more than one Added: item'],
     ...['~420', '1,000', '400-450', '9007199254740992', '', `420${String.fromCharCode(0xa0)}`, `4${GR_CR}5`]
-      .map((v) => [grSwap('- Added: 420', `- Added:${v === '' ? '' : ' '}${v}`), notWhole]),
+      .map((v): [string, string] => [grSwap('- Added: 420', `- Added:${v === '' ? '' : ' '}${v}`), notWhole]),
     [grSwap('- Removed: 60'), 'no Removed: item'],
     [grSwap('- Removed: 60', '- Removed: -60'), 'the Removed: value is not a whole number of lines'],
     [grSpec(GR_SPEC_LINES.filter((l) => l !== '- Removed: 60').map((l) => (l === '- Added: 420' ? '- Added: ~420' : l))), notWhole],
@@ -2075,7 +2150,7 @@ test('readSizeEstimate never throws: anything but text is not text (#110 AC5)', 
 });
 
 test('repoSizeFrom counts the files and text lines of a numstat listing, generated files left out (#110 AC6)', () => {
-  const size = (files, lines, binary) => ({ files, lines, binary });
+  const size = (files: number, lines: number, binary: number): RepoSize => ({ files, lines, binary });
   for (const cfg of [DEFAULT_CONFIG, null, { slop: { generated: 'x' } }]) assert.deepEqual(repoSizeFrom(GR_NUMSTAT, cfg), size(3, 5, 1), JSON.stringify(cfg));
   assert.deepEqual(repoSizeFrom(GR_NUMSTAT, { slop: { generated: [] } }), size(5, 15, 2));
   assert.deepEqual(repoSizeFrom(GR_NUMSTAT, { slop: { generated: ['**/*.md'] } }), size(4, 13, 2));
@@ -2096,7 +2171,7 @@ test('repoSizeFrom gives null on a malformed record, and never throws (#110 AC7)
 });
 
 test('size budget (#510): a job that adds lines past growth.budget needs a human at approval; shrinking never does', () => {
-  const on = (budget) => ({ ...DEFAULT_CONFIG, growth: { ...DEFAULT_CONFIG.growth, budget } });
+  const on = (budget: unknown): Omit<Config, 'growth'> & { growth: Omit<Config['growth'], 'budget'> & { budget: unknown } } => ({ ...DEFAULT_CONFIG, growth: { ...DEFAULT_CONFIG.growth, budget } });
   assert.equal(DEFAULT_CONFIG.growth.budget, null, 'off by default');
   assert.deepEqual([null, 0, -5, 1.5, '900', NaN, undefined].map((b) => sizeBudget(on(b))), [null, null, null, null, null, null, null]);
   assert.deepEqual([sizeBudget(on(1)), sizeBudget(on(1000)), sizeBudget(null), sizeBudget({ growth: 7 })], [1, 1000, null, null]);
@@ -2106,13 +2181,15 @@ test('size budget (#510): a job that adds lines past growth.budget needs a human
   assert.deepEqual(growthConfigProblems(on('1000')), ['growth.budget must be null or a whole number of lines, 1 or more (it is "1000").']);
   const grows = grJob(10, 0, 40, 10);
   const shrinks = grJob(10, 0, 5, 30);
-  const reason = (job, lines, cfg = on(1000)) => sizeBudgetReason({ job, size: lines === null ? null : { files: 3, lines, binary: 0 } }, cfg);
+  const reason = (job: unknown, lines: number | null, cfg: unknown = on(1000)): string | null => sizeBudgetReason({ job, size: lines === null ? null : { files: 3, lines, binary: 0 } }, cfg);
   assert.equal(reason(grows, 1200, DEFAULT_CONFIG), null, 'budget off');
   assert.equal(reason(grows, 1000), null, 'at the budget is within it');
   assert.equal(reason(grows, 1001), 'The merge brings the repository to 1001 lines, over growth.budget (1000); this job adds 30 net. Approve it and raise growth.budget with the reason, or send it back for a smaller change');
   assert.equal(reason(shrinks, 5000), null, 'a job that removes lines is never held');
   assert.equal(reason(grJob(0, 0, 7, 7), 5000), null, 'net 0 is not growth');
-  assert.match(reason({ lastGate: null }, 5000), /^The merge brings the repository to 5000 lines, over growth\.budget \(1000\); its net lines could not be read\./);
+  const unread = reason({ lastGate: null }, 5000);
+  assert.ok(typeof unread === 'string');
+  assert.match(unread, /^The merge brings the repository to 5000 lines, over growth\.budget \(1000\); its net lines could not be read\./);
   // On with no usable size: fail closed.
   for (const size of [null, { lines: -1 }, { lines: '9' }, 7]) {
     assert.equal(sizeBudgetReason({ job: grows, size }, on(1000)), "The repository's size at this job's head could not be measured, so growth.budget (1000 lines) was not checked", JSON.stringify(size));
@@ -2121,7 +2198,9 @@ test('size budget (#510): a job that adds lines past growth.budget needs a human
   // growthRules keeps its two keys; the budget is read on its own.
   assert.deepEqual(growthRules(on(1000).growth), { overFactor: 2, minExcess: 150 });
   // decideApprover and decideApproval both carry the reason; without a size, the old calls are unchanged when the budget is off.
-  const cfg = { ...on(1000), approval: { ...DEFAULT_CONFIG.approval, auditRate: 0, autoMerge: true, escalatePaths: [], escalateRisk: [] } };
+  // on(1000) with the budget's type kept, as the approval rules take a whole config.
+  const onBudget = (budget: number): Config => ({ ...DEFAULT_CONFIG, growth: { ...DEFAULT_CONFIG.growth, budget } });
+  const cfg = { ...onBudget(1000), approval: { ...DEFAULT_CONFIG.approval, auditRate: 0, autoMerge: true, escalatePaths: [], escalateRisk: [] } };
   const job = { id: 'j1', risk: 'low', ...grows, lastGate: { ...grows.lastGate, checks: [{ cmd: 'npm test' }] } };
   const big = { files: 3, lines: 1500, binary: 0 };
   assert.deepEqual(decideApprover({ job, files: ['src/a.js'], size: big }, cfg).reasons, [reason(grows, 1500)]);
@@ -2131,7 +2210,7 @@ test('size budget (#510): a job that adds lines past growth.budget needs a human
 });
 
 test('growthOf compares added lines with the estimate: over past both minExcess and overFactor (#110 AC8)', () => {
-  const rows = [
+  const rows: [[number, number, number, number], string, number | null, number][] = [
     [[100, 0, 400, 350], 'over', 4, 300],
     [[100, 500, 100, 900], 'within', 1, 0],
     [[100, 0, 249, 0], 'within', 2.49, 149],
@@ -2195,21 +2274,21 @@ test('growthStats edges: never throws, a 24-month window, equal times in input o
     [[{ stage: 'merged', get lastGate() { return grThrows(); } }], DEFAULT_CONFIG.growth]]) {
     assert.deepEqual(growthStats(jobs, rules), GR_EMPTY, String(jobs));
   }
-  const one = (id, at) => ({ id, stage: 'merged', history: [{ stage: 'merged', at }], lastGate: { stats: { added: 1, removed: 0 } } });
+  const one = (id: string, at: string): Record<string, unknown> => ({ id, stage: 'merged', history: [{ stage: 'merged', at }], lastGate: { stats: { added: 1, removed: 0 } } });
   const window = growthStats([one('w1', '2024-12-31T23:59:59.999Z'), one('w2', '2025-01-01T00:00:00.000Z'), one('w3', '2026-12-15T00:00:00.000Z')], DEFAULT_CONFIG.growth);
   assert.equal(window.byMonth.length, 24);
-  assert.deepEqual([window.byMonth[0].month, window.byMonth[0].merged, window.byMonth[23].month], ['2025-01', 1, '2026-12']);
+  assert.deepEqual([window.byMonth[0]?.month, window.byMonth[0]?.merged, window.byMonth[23]?.month], ['2025-01', 1, '2026-12']);
   assert.deepEqual([window.dropped, window.merged, window.measured, window.net], [1, 3, 3, 3]);
   const at = '2026-12-05T00:00:00.000Z';
-  const sized = (lines) => ({ stage: 'merged', history: [{ stage: 'merged', at }], repoSize: { commit: 'e'.repeat(40), files: 1, lines, binary: 0, at } });
+  const sized = (lines: number): Record<string, unknown> => ({ stage: 'merged', history: [{ stage: 'merged', at }], repoSize: { commit: 'e'.repeat(40), files: 1, lines, binary: 0, at } });
   const ties = growthStats([sized(10), sized(20)], DEFAULT_CONFIG.growth);
-  assert.deepEqual([ties.repo.first.lines, ties.repo.last.lines, ties.byMonth[0].repoLines], [10, 20, 20]);
-  const over = (id, history) => ({ id, stage: 'merged', history, estimate: { added: 0, removed: 0 }, lastGate: { stats: { added: 200, removed: 0 } } });
+  assert.deepEqual([ties.repo.first?.lines, ties.repo.last?.lines, ties.byMonth[0]?.repoLines], [10, 20, 20]);
+  const over = (id: string, history: unknown[]): Record<string, unknown> => ({ id, stage: 'merged', history, estimate: { added: 0, removed: 0 }, lastGate: { stats: { added: 200, removed: 0 } } });
   assert.deepEqual(growthStats([over('u', []), over('v', [{ stage: 'merged', at: '2026-12-01T00:00:00.000Z' }])], DEFAULT_CONFIG.growth).over.map((o) => o.id), ['v', 'u']);
 });
 
 test('computeStats ends with growth, from growthStats with the rules it is given (#110 AC13)', () => {
-  const plainJobs = GR_JOBS.slice(0, 7);
+  const plainJobs = GR_JOBS.slice(0, 7).filter(isJobRecord);
   assert.deepEqual(computeStats(plainJobs).growth, growthStats(plainJobs, DEFAULT_CONFIG.growth));
   assert.deepEqual(computeStats(plainJobs).growth, GR_STATS);
   assert.deepEqual(computeStats(plainJobs, {}, { overFactor: 5, minExcess: 0 }).growth.over.map((o) => o.id), ['gd']);
@@ -2217,7 +2296,7 @@ test('computeStats ends with growth, from growthStats with the rules it is given
 
 test('growthStatus prints one line per growthOf verdict, so far until the job merges (#110 AC14)', () => {
   const [ga, gb, gc, gd, ge, gf] = GR_JOBS;
-  const rows = [
+  const rows: [unknown, string][] = [
     [ga, 'growth: +400 -350 (net +50) against an estimate of +100 -0: over, 4.0x, 300 lines past it'],
     [gb, 'growth: +320 -20 (net +300) against an estimate of +300 -20: within'],
     [gc, 'growth: +90 -10 (net +80), no size estimate'],
@@ -2252,15 +2331,15 @@ test('the dashboard shows code growth after the sloppy-work trend, through text 
   assert.deepEqual(growthTrend({ merged: 1, measured: 0, net: 0, netPerJob: null, over: [], repo: { first: null, last: null } }), { text: 'no line counts for 1 merged job', title: '' });
   const base = { merged: 2, measured: 1, net: -30, netPerJob: -30, over: [], repo: { first: null, last: { at: 'x', lines: 12, files: 1 } } };
   assert.deepEqual(growthTrend(base), { text: '-30 net lines over 1 merged job (-30 per job) · repo 12 lines', title: '' });
-  assert.equal(growthTrend({ ...base, net: 5, measured: 2, netPerJob: 2.5 }).text, '+5 net lines over 2 merged jobs (+3 per job) · repo 12 lines');
+  assert.equal(dig(growthTrend({ ...base, net: 5, measured: 2, netPerJob: 2.5 }), 'text'), '+5 net lines over 2 merged jobs (+3 per job) · repo 12 lines');
   assert.deepEqual(growthTrend({ ...base, over: [{ id: 7 }] }), { text: '-30 net lines over 1 merged job (-30 per job) · repo 12 lines · 1 over estimate', title: '' });
-  assert.equal(growthTrend({ ...base, repo: null }).text, '-30 net lines over 1 merged job (-30 per job)');
-  assert.equal(growthTrend({ ...base, repo: { first: null, last: { at: 'x', lines: '12', files: 1 } } }).text, '-30 net lines over 1 merged job (-30 per job)');
+  assert.equal(dig(growthTrend({ ...base, repo: null }), 'text'), '-30 net lines over 1 merged job (-30 per job)');
+  assert.equal(dig(growthTrend({ ...base, repo: { first: null, last: { at: 'x', lines: '12', files: 1 } } }), 'text'), '-30 net lines over 1 merged job (-30 per job)');
 });
 
 test('readSizeEstimate and repoSizeFrom run in linear time on their worst shapes (#110 AC24)', () => {
-  const extra = (n) => grSwap('- Removed: 60', '- Removed: 60', ...Array.from({ length: n }, () => '- Added: 1'));
-  const shapes = {
+  const extra = (n: number): string => grSwap('- Removed: 60', '- Removed: 60', ...Array.from({ length: n }, () => '- Added: 1'));
+  const shapes: Record<string, (n: number) => string> = {
     'many Added items': (n) => extra(Math.floor(n / 10)),
     'a heading with trailing spaces': (n) => `## Size estimate${' '.repeat(n)}`,
     'a heading with trailing spaces then x': (n) => `## Size estimate${' '.repeat(n)}x`,
@@ -2268,7 +2347,7 @@ test('readSizeEstimate and repoSizeFrom run in linear time on their worst shapes
     'a long fence opener': (n) => grSwap('- Removed: 60', '- Removed: 60', `${'`'.repeat(n)}x`),
   };
   for (const [label, make] of Object.entries(shapes)) assertLinear(`readSizeEstimate: ${label}`, (n) => { const spec = make(n); return () => readSizeEstimate(spec); });
-  const listings = {
+  const listings: Record<string, (n: number) => string> = {
     'many records': (n) => grRec('1', '0', 'f').repeat(Math.floor(n / 10)),
     'a deep path': (n) => grRec('1', '0', `${'a/'.repeat(n)}f.js`),
     'a path of .min': (n) => grRec('1', '0', '.min'.repeat(n)),
