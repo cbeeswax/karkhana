@@ -43,7 +43,7 @@ import {
   updateNote,
 } from '../factory/lib/core.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
-import type { Atlas, AtlasBuild, AtlasEntry, AtlasName, NoteChange, NotesRead, ProseRead, ProseRecord, ResearchNote } from '../factory/lib/core/context.mts';
+import type { Atlas, AtlasBuild, AtlasEntry, AtlasName, NoteChange, NotesRead, ProseRead, ProseRecord, ResearchNote } from '../factory/lib/core/context/index.mts';
 import { assertLinear } from './hostile-inputs.mts';
 import { untyped } from './untyped.mts';
 import type { CoreSourceFile } from './core-shared.mts';

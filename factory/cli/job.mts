@@ -388,7 +388,7 @@ import type { DetectedSloppy, RepoSize, SpendCause, SpendGroup, SpendReport, Spe
 import type { BaseCheckDecision, BaseCheckFacts, HeadPinDecision, HostMergeDecision, HostPending } from '../lib/core/host.mts';
 import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/memory.mts';
 import type { AcceptedFields } from '../lib/core/plan.mts';
-import type { AtlasBuild, AtlasRefresh, JobAtlas, JobNotes, NoteChange, ProseChange, ProseRecord, ResearchNote } from '../lib/core/context.mts';
+import type { AtlasBuild, AtlasRefresh, JobAtlas, JobNotes, NoteChange, ProseChange, ProseRecord, ResearchNote } from '../lib/core/context/index.mts';
 import type { NextStep } from '../lib/core/next.mts';
 import type { EarlierGrillItems, RestatedItem, SpecScope } from '../lib/core/grill.mts';
 import type { PlanCaller, Probe } from '../lib/core/spec-checks.mts';

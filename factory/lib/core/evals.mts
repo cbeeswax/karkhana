@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { scanSecrets } from './secrets.mts';
 import {
   personalData,
-} from './context.mts';
+} from './context/index.mts';
 import {
   checkReview,
   headingVerdict,

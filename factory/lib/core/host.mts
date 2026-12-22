@@ -13,7 +13,7 @@ import {
 } from './gate/index.mts';
 import {
   NOTES_LOCK_MAX_MS,
-} from './context.mts';
+} from './context/index.mts';
 import { dig, isOneOf, isPlain, isWhole, readTime, readable, under } from './values.mts';
 
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */

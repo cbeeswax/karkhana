@@ -5,7 +5,7 @@ import {
   jobAtlas,
   refreshAtlas,
 } from '../factory/lib/core.mts';
-import type { Atlas } from '../factory/lib/core/context.mts';
+import type { Atlas } from '../factory/lib/core/context/index.mts';
 import { compilePattern } from '../factory/lib/linear-match.mts';
 import { HOSTILE_TAILS, assertLinear, growthMessage, hostileTails, linearGrowth } from './hostile-inputs.mts';
 import type { Growth, MakeWork } from './hostile-inputs.mts';

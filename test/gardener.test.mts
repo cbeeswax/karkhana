@@ -9,7 +9,7 @@ import {
 } from '../factory/lib/core.mts';
 import { GF, LF, lines, namesBody, orphanBody } from './gardener-fixtures.mts';
 import { assertLinear, hostileTails } from './hostile-inputs.mts';
-import type { GardenerResult } from '../factory/lib/core/context.mts';
+import type { GardenerResult } from '../factory/lib/core/context/index.mts';
 
 /** The tracked tree as a test edits it: path to text, or to bytes for the one file that is not text. */
 type Files = Map<string, string | Uint8Array>;

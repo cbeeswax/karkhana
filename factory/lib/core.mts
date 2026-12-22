@@ -428,7 +428,7 @@ export {
   setAtlasProse,
   specCodeNames,
   updateNote,
-} from './core/context.mts';
+} from './core/context/index.mts';
 export {
   profileLimit,
   projectProfile,

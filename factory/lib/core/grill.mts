@@ -18,7 +18,7 @@ import {
 import {
   LESSON_RESULTS,
   missingProbesBeyond,
-} from './context.mts';
+} from './context/index.mts';
 import { ascendingUnique, countable, dig, isOneOf, isPlain, lookup, timeOf } from './values.mts';
 import { fenced, itemEvidence, letters, noteItems, sectionLines, specCriteria } from './markdown.mts';
 import { autoAnswerCount } from './history.mts';
