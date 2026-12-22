@@ -45,7 +45,6 @@ const STILL_DIRECT = [
   'spec.mts',
   'status.mts',
   'test-checks.mts',
-  'usage.mts',
 ];
 
 test('the scan finds a value import of node:fs or node:child_process, and not a type import (#588)', () => {

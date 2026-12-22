@@ -113,6 +113,22 @@ export function readNotesFile(): string | null {
   try { return readFileSync(NOTES_FILE, 'utf8'); } catch (e) { if (dig(e, 'code') === 'ENOENT') return null; throw e; }
 }
 
+/** A file's text as utf8, or the code it failed to read with (dig of the error's code: possibly undefined). Never throws. */
+export function readTextFile(file: string): { ok: true; text: string } | { ok: false; code: unknown } {
+  try { return { ok: true, text: readFileSync(file, 'utf8') }; } catch (e) { return { ok: false, code: dig(e, 'code') }; }
+}
+
+/**
+ * The bytes of `file` when it is a regular file (not a link, folder or device) of at most `max` bytes, else null.
+ * Never throws, and says nothing: a missing or odd file only means a value is recorded as unknown.
+ */
+export function regularFileBytes(file: string, max = Infinity): Buffer | null {
+  try {
+    const st = lstatSync(file);
+    return st.isFile() && st.size <= max ? readFileSync(file) : null;
+  } catch { return null; }
+}
+
 /** The headless orchestrator's lock, .factory/runner.lock under `root`: its text, or null on any read error. */
 export function readRunnerLock(root: string = ROOT): string | null {
   try { return readFileSync(join(root, '.factory', 'runner.lock'), 'utf8'); } catch { return null; }
@@ -435,6 +451,14 @@ export function readJobFile(id: string, name: string): string {
 /** Removes `name` from the job's folder; a file that cannot be removed throws. */
 export function removeJobFile(id: string, name: string): void {
   unlinkSync(join(jobDir(id), name));
+/** The size in bytes of `name` in the job's folder, null when it is missing or not a regular file (lstat: a link is not one). */
+export function jobFileSize(id: string, name: string): number | null {
+  try {
+    const st = lstatSync(join(jobDir(id), name));
+    return st.isFile() ? st.size : null;
+  } catch {
+    return null;
+  }
 }
 
 export function jobFiles(id: string): string[] {
