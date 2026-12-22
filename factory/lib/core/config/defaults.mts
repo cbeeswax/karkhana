@@ -388,6 +388,7 @@ export const DEFAULT_CONFIG: Config = {
       'strictnessFindings',
     ],
     // Steps of the job.mjs merge and gate flow (lesson L14). A spec naming one needs a "## I/O trace" step naming it.
+    // A command is listed under both its name in the table (commands.gate) and the function that holds its body (gateCommand, #582).
     traceAnchors: [
       'tryMerge',
       'doMerge',
@@ -397,6 +398,11 @@ export const DEFAULT_CONFIG: Config = {
       'commands.queue',
       'commands.split',
       'commands.gate',
+      'verdictCommand',
+      'mergeCommand',
+      'queueCommand',
+      'splitCommand',
+      'gateCommand',
       'runGate',
       'blockJob',
       'comment(',

@@ -587,6 +587,8 @@ const CONVERTED = [
   'test/sizes.test.mts',
   // #578: the bench markers name real files.
   'test/core-gate-bench.test.mts',
+  // #582: the job program's files import in one direction.
+  'test/job-modules.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
