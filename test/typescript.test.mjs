@@ -212,6 +212,8 @@ const CONVERTED = [
   'scripts/test.mts',
   // #562: the job script, the only writer of job state.
   'factory/cli/job.mts',
+  // #566: the tests.
+  'test/untyped.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
