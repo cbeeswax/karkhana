@@ -214,6 +214,7 @@ const CONVERTED = [
   'factory/cli/job.mts',
   // #566: the tests.
   'test/untyped.mts',
+  'test/core-shared.mts',
   'test/adapters.test.mts',
   'test/bench.test.mts',
   'test/builder-gaps.test.mts',
