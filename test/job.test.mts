@@ -2861,7 +2861,7 @@ test('help lists note-check directly after pr-preview, in the description column
 });
 
 test('job.mjs calls checkBuildNote in one place, and runGate gathers no note input itself (#217 AC9)', () => {
-  const source = readFileSync(resolve(dirname(JOB), '../cli/job.mts'), 'utf8').replace(/\r\n/g, '\n');
+  const source = ['job.mts', ...readdirSync(resolve(dirname(JOB), '../cli/job')).filter((n) => n.endsWith('.mts')).sort().map((n) => `job/${n}`)].map((n) => readFileSync(resolve(dirname(JOB), '../cli', n), 'utf8')).join('\n').replace(/\r\n/g, '\n');
   assert.equal(source.split('checkBuildNote(').length - 1, 1);
   const runGate = source.slice(source.indexOf('function runGate('), source.indexOf('\n}\n', source.indexOf('function runGate(')));
   for (const text of ['checkBuildNote(', "git(['ls-files'", "'--name-status'"]) assert.ok(!runGate.includes(text), text);

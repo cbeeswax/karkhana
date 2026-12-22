@@ -332,7 +332,9 @@ test('the privacy reviewer fails a local path leak or an unbounded outside field
   assert.ok(agent.indexOf('- **Where it flows.**') < at && at < agent.indexOf('- **Third parties.**'), 'the bullet sits between Where it flows and Third parties');
 });
 
-const JOB_SOURCE = () => readFileSync(new URL('../factory/cli/job.mts', import.meta.url), 'utf8');
+// The job program: factory/cli/job.mts and the files of factory/cli/job/ it is split into (#582).
+const JOB_FILES = (): string[] => ['factory/cli/job.mts', ...readdirSync(new URL('../factory/cli/job/', import.meta.url)).filter((n) => n.endsWith('.mts')).sort().map((n) => `factory/cli/job/${n}`)];
+const JOB_SOURCE = () => JOB_FILES().map((p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')).join('\n');
 
 test('every body job.mjs posts to the host is a direct hostText call (#218 AC8)', () => {
   assert.deepEqual(bodySinkProblems(JOB_SOURCE()), { sinks: 0, problems: [] });
@@ -403,12 +405,14 @@ test('the grill-refused detail with all five checks fits SLOPPY_DETAIL (E9.12 AC
 test('the comments, the builder instructions and the docs describe the attribution check (#105 AC22 to AC25)', () => {
   const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const has = (p: string, ...texts: string[]) => { const t = read(p); for (const x of texts) assert.ok(t.includes(x), `${p}: ${x}`); };
-  has('factory/cli/job.mts',
+  const job = JOB_SOURCE().replace(/\r\n/g, '\n');
+  for (const x of [
     ' * It also checks the commits the job added for this job\'s trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.',
     '/** Merges exactly the pinned head (job.lastGate.head), with mergeMessage as the landed commit\'s body (none for the rebase method), and records it only once the host or git says it merged. */',
     '  // A base that moved since the build is merged first, unless a commit the job added fails the attribution check, so the checks and the reviewers see what will merge.',
     '// The gate\'s build-note and commit attribution checks on the worktree\'s committed HEAD, through the gate\'s own helpers, for the builder to run',
-    'Check build-<round>.md and the commit trailers as the gate will, against the worktree\'s HEAD; exits 1 on any problem');
+    'Check build-<round>.md and the commit trailers as the gate will, against the worktree\'s HEAD; exits 1 on any problem',
+  ]) assert.ok(job.includes(x), `factory/cli/job: ${x}`);
   has('.claude/agents/factory-builder.md',
     '- Commit everything, and end every commit with this job\'s trailers (step 2 of "How to work"). The gate fails on uncommitted files and on a commit without the trailers.',
     '2. Commit after each task with a message that says what changed and why, ending in this job\'s two trailers: `git commit -m "<message>" --trailer "Factory-Job: <job id>" --trailer "Factory-Stage: build"`.',
@@ -474,7 +478,7 @@ test('only env.mts and github.mts call gh or ghTry or name GH_ENABLED, and job.m
   const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
   assert.deepEqual(offending, []);
   for (const file of allowed) assert.ok(files.includes(file), file);
-  for (const file of ['factory/cli/job.mts', 'factory/cli/collect.mts']) {
+  for (const file of [...JOB_FILES(), 'factory/cli/collect.mts']) {
     const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => (m[1] ?? '').split(',').map((n) => n.trim()));
     assert.deepEqual(imported.filter((n) => ['gh', 'ghTry', 'GH_ENABLED'].includes(n)), [], file);
   }

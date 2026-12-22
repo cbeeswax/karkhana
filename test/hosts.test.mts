@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1204,10 +1204,12 @@ test('baseBranchOf: the setting wins without asking, a failing host is no answer
 });
 
 test('the two copies of baseBranch are gone: job.mjs and release.mjs both take baseBranchOf (#445 AC10)', () => {
-  for (const file of ['../factory/cli/job.mts', '../factory/cli/release.mts']) {
-    const lines = readFileSync(new URL(file, import.meta.url), 'utf8').split(/\r?\n/);
-    assert.ok(!lines.some((l) => l.startsWith('function baseBranch(')), `${file} declares baseBranch`);
-    assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mts';$/.test(l)), `${file} imports baseBranchOf`);
+  // job.mjs is factory/cli/job.mts and the files of factory/cli/job/ it is split into (#582).
+  const job = ['../factory/cli/job.mts', ...readdirSync(new URL('../factory/cli/job/', import.meta.url)).filter((n) => n.endsWith('.mts')).sort().map((n) => `../factory/cli/job/${n}`)];
+  for (const [file, paths] of [['../factory/cli/job.mts', job], ['../factory/cli/release.mts', ['../factory/cli/release.mts']]] as const) {
+    const lines = paths.flatMap((p) => readFileSync(new URL(p, import.meta.url), 'utf8').split(/\r?\n/));
+    assert.ok(!lines.some((l) => l.startsWith('function baseBranch(') || l.startsWith('export function baseBranch(')), `${file} declares baseBranch`);
+    assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '(?:\.\.\/)+lib\/hosts\.mts';$/.test(l)), `${file} imports baseBranchOf`);
   }
 });
 

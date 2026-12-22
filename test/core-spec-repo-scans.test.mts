@@ -140,6 +140,9 @@ test('regexLintProblems reports flagged literals, and allowlist entries that are
   assert.deepEqual(regexLintProblems([broken, file], [stale]), ['bad.mjs: unterminated regex literal on line 1', flagged, 'stale allowlist entry: /(b+)+/']);
 });
 
+// The job program: factory/cli/job.mts and the files of factory/cli/job/ it is split into (#582).
+const jobSource = (): string => ['job.mts', ...readdirSync(new URL('../factory/cli/job/', import.meta.url)).filter((n) => n.endsWith('.mts')).sort().map((n) => `job/${n}`)].map((n) => readFileSync(new URL(`../factory/cli/${n}`, import.meta.url), 'utf8')).join('\n');
+
 // Lesson L30: no regex literal in the two files may have either shape of L30_SHAPES unless L30_ALLOWLIST holds it,
 // and every allowlisted literal is timed on its hostile input. This is a lint, not a proof. Known gaps: regexes built
 // with `new RegExp(...)` (14 in core.mts), a `?` as the outer quantifier (`(a+)?`), alternation such as `(a|a)*`,
@@ -147,9 +150,9 @@ test('regexLintProblems reports flagged literals, and allowlist entries that are
 test('regex literals in core.mts and job.mjs avoid two backtracking shapes (lesson L30)', () => {
   const coverage = {
     'factory/lib/core.mts': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
-    'factory/cli/job.mts': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
+    'factory/cli/job': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
-  const files = Object.entries(coverage).map(([path, { floor, mustFind }]) => ({ path, floor, mustFind, text: path === 'factory/lib/core.mts' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
+  const files = Object.entries(coverage).map(([path, { floor, mustFind }]) => ({ path, floor, mustFind, text: path === 'factory/lib/core.mts' ? coreSource() : jobSource() }));
   for (const { path, text, floor, mustFind } of files) {
     const literals = regexLiterals(text);
     for (const l of literals) assert.doesNotThrow(() => new RegExp(l.source, l.flags), `${path}:${l.line}: /${l.source}/${l.flags}`);
@@ -201,9 +204,9 @@ test('research notes delivery: design, spec, spec check and builder read notes.m
 });
 
 test('job.mjs touches sloppyWork only in create, recordSloppy and refuseSloppy, so nothing from it is posted (AC16)', () => {
-  const lines = readFileSync(new URL('../factory/cli/job.mts', import.meta.url), 'utf8').split(/\r?\n/);
+  const lines = jobSource().split(/\r?\n/);
   const body = (name: string): [number, number] => {
-    const start = lines.findIndex((l) => l.startsWith(`function ${name}(`));
+    const start = lines.findIndex((l) => l.startsWith(`function ${name}(`) || l.startsWith(`export function ${name}(`));
     assert.ok(start >= 0, name);
     return [start, start + lines.slice(start).findIndex((l) => l === '}')];
   };
