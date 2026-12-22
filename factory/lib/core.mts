@@ -691,8 +691,22 @@ export {
   planReviewAhead,
 } from './core/plan-review.mts';
 export {
+  decideAdoptClaim,
+  decideAdoptFinish,
+  decideAdoptRecord,
+  decideAdoptStart,
   decideBlock,
   decideFeedback,
+  decidePlacement,
+  decidePlacementStep,
+  decideRecord,
+  decideRecordStart,
   decideReject,
+  decideRestore,
+  decideRestoreStart,
+  decideTeam,
+  decideTeamStart,
   nextFeedbackNumber,
+  recordLine,
+  sharedJobFiles,
 } from './core/commands/index.mts';

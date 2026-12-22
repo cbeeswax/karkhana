@@ -45,7 +45,6 @@ const STILL_DIRECT = [
   'spec-rounds.mts',
   'spec.mts',
   'status.mts',
-  'team.mts',
   'test-checks.mts',
   'usage.mts',
 ];

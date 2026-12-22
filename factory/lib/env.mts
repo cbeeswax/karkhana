@@ -407,6 +407,16 @@ export function writeJobFile(job: JobFile, name: string, content: string): void 
   writeFileSync(join(jobDir(job.id), name), content.endsWith('\n') ? content : `${content}\n`);
 }
 
+/** Writes `content` as the job file `name` byte for byte, adding no newline as writeJobFile does; the job folder must exist. */
+export function writeJobFileAsIs(id: string, name: string, content: string): void {
+  writeFileSync(join(jobDir(id), name), content);
+}
+
+/** Makes the folder `dir` and any parent it lacks; one that exists is left as it is. */
+export function makeDir(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+}
+
 /** Whether `name` exists in the job's folder, as a file or anything else (existsSync: a broken link is not there). */
 export function jobFileExists(id: string, name: string): boolean {
   return existsSync(join(jobDir(id), name));

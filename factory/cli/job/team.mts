@@ -1,25 +1,39 @@
-// Part of the job program (factory/cli/job.mts): the team, adopt, restore and record commands (#582).
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// Part of the job program (factory/cli/job.mts): the team, adopt, restore and record commands (#582). What each decides
+// is a pure function in factory/lib/core/commands/team.mts (#588), in phases where a fact comes only from an effect (the
+// shared jobs on origin, a ticket's comments, a git fetch); a command here gathers the facts and applies each phase's
+// result in the order it gives.
+import { resolve } from 'node:path';
 import {
-  WORK_REF,
-  claimHolder,
+  decideAdoptClaim,
+  decideAdoptFinish,
+  decideAdoptRecord,
+  decideAdoptStart,
+  decidePlacement,
+  decidePlacementStep,
+  decideRecord,
+  decideRecordStart,
+  decideRestore,
+  decideRestoreStart,
+  decideTeam,
+  decideTeamStart,
   isJobId,
-  shareDecision,
-  teamRows,
-  ticketRef,
+  recordLine,
+  sharedJobFiles,
 } from '../../lib/core.mts';
 import {
   ROOT,
   gitRaw,
   gitTry,
   jobDir,
+  jobFileExists,
   listJobIds,
+  makeDir,
   saveJob,
+  writeJobFileAsIs,
 } from '../../lib/env.mts';
 import { attempt } from '../../lib/hosts.mts';
 import { dig } from '../../lib/core/values.mts';
-import { SELF, cfg, fail, isTerminal, say, tracker } from './session.mts';
+import { SELF, cfg, fail, say, tracker } from './session.mts';
 import { asJob, listJobs, loadJob } from './jobs.mts';
 import { hasOrigin } from './git.mts';
 import { claimHours, instanceName, releaseClaim, takeClaim } from './claims.mts';
@@ -29,14 +43,13 @@ import { report } from './briefs.mts';
 import type { Args } from './args.mts';
 import type { JobRecord } from './jobs.mts';
 import type { SharedRecord } from './shared-jobs.mts';
+import type { JobClaim } from '../../lib/core/types.mts';
 
 // team: every job any instance shared, whoever started it, with its stage and who last moved it.
 export const teamCommand: (args: Args) => void = ({ flags }) => {
-  if (!hasOrigin()) fail('team reads the jobs shared on origin, and this checkout has no origin remote.');
-  const rows = teamRows(sharedRecords(), listJobIds());
-  if (flags.json) return say(JSON.stringify(rows, null, 2));
-  if (!rows.length) return say(`No job is shared yet. Each instance shares its jobs with team.share on.`);
-  for (const r of rows) say(`${String(r.stage ?? 'unreadable').padEnd(12)} ${r.id.padEnd(44)} ${String(r.instance ?? '?').padEnd(20)} ${r.updatedAt ?? ''}${r.here ? '  (here)' : ''}`);
+  const start = decideTeamStart({ originExists: hasOrigin() });
+  if (start.kind === 'refuse') fail(start.message);
+  for (const line of decideTeam({ records: sharedRecords(), localIds: listJobIds(), json: flags.json }).lines) say(line);
 };
 
 /**
@@ -46,30 +59,31 @@ export const teamCommand: (args: Args) => void = ({ flags }) => {
  */
 export const adoptCommand: (args: Args) => void = ({ _, flags }) => {
   const id = _[0];
-  if (!isJobId(id)) fail('adopt takes the id of a shared job, as team lists it.');
-  if (existsSync(join(jobDir(id), 'job.json'))) fail(`Job ${id} is already here.`);
-  if (!hasOrigin()) fail('adopt reads the jobs shared on origin, and this checkout has no origin remote.');
-  const record = sharedRecords().find((r) => r.id === id);
-  if (!record?.job) fail(`No job ${id} is shared on origin${record ? ' in a readable form' : ''}. Run: ${SELF} team`);
-  const job = record.job;
+  // job.json is looked for only under a job id, and origin asked only when the job is not here: in every other case
+  // the decision refuses before it reads the answer, so neither runs for nothing (and jobDir never sees a bad id).
+  const here = isJobId(id) && jobFileExists(id, 'job.json');
+  const start = decideAdoptStart(id, { here, originExists: isJobId(id) && !here ? hasOrigin() : false });
+  if (start.kind === 'refuse') fail(start.message);
+  const found = decideAdoptRecord(start.id, sharedRecords(), { claimOn: Boolean(dig(cfg, 'team', 'claim')), trackerEnabled: tracker.enabled, leased: Boolean(process.env.FACTORY_LEASE), self: SELF });
+  if (found.kind === 'refuse') fail(found.message);
+  const { record, job } = found;
   const me = instanceName();
-  let claim = null;
-  const issue = job.issue;
-  if (issue && dig(cfg, 'team', 'claim') && tracker.enabled && !process.env.FACTORY_LEASE && !isTerminal(job.stage)) {
+  let claim: JobClaim | null = null;
+  if (found.claim.kind === 'read-comments') {
+    const issue = found.claim.issue;
     const read = attempt(() => tracker.comments(issue));
-    if (!read.ok) fail(`Could not read ticket ${ticketRef(issue)}'s comments to take its claim: ${read.err}`);
-    const holder = claimHolder(read.value, { now: Date.now(), claimHours: claimHours() });
-    if (holder && holder.instance !== me && !flags.force) fail(`Ticket ${ticketRef(issue)} is claimed by the factory instance ${holder.instance}. If it has stopped, run adopt ${id} --force to take the job over.`);
-    if (holder) releaseClaim(issue, holder);
-    claim = takeClaim(issue);
+    const step = decideAdoptClaim({ id: start.id, issue, me, force: flags.force, read, now: Date.now(), claimHours: claimHours() });
+    if (step.kind === 'refuse') fail(step.message);
+    if (step.release) releaseClaim(step.issue, step.release);
+    claim = takeClaim(step.issue);
   }
   const live = placeShared(record, job);
-  const adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
-  job.adoptedFrom = adoptedFrom;
-  if (claim) job.claim = claim;
+  const finish = decideAdoptFinish({ id: start.id, shared: record.shared, live, branch: job.branch, claim, at: new Date().toISOString() });
+  job.adoptedFrom = finish.adoptedFrom;
+  if (finish.claim.kind === 'set') job.claim = finish.claim.claim;
   else delete job.claim;
   saveJob(job);
-  report(job, `Adopted job ${id} from ${adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
+  report(job, finish.message);
 };
 
 /**
@@ -79,21 +93,20 @@ export const adoptCommand: (args: Args) => void = ({ _, flags }) => {
  */
 function placeShared(record: SharedRecord, job: JobRecord): boolean {
   const { id } = record;
-  const live = !isTerminal(job.stage);
-  if (live) {
-    const fetched = gitTry(['fetch', '-q', 'origin', `+${WORK_REF}${id}:refs/heads/${job.branch}`]);
-    if (!fetched.ok) fail(`Could not fetch the work of ${id}: ${fetched.err.split('\n')[0]}`);
+  const placement = decidePlacement(id, job);
+  if (placement.kind === 'live') {
+    const fetched = decidePlacementStep(id, 'fetch', gitTry(placement.fetch));
+    if (fetched.kind === 'refuse') fail(fetched.message);
     job.worktree = resolve(ROOT, cfg.worktreeDir, id);
-    mkdirSync(resolve(ROOT, cfg.worktreeDir), { recursive: true });
-    const wt = gitTry(['worktree', 'add', job.worktree, job.branch]);
-    if (!wt.ok) fail(`Could not create the worktree for ${id}: ${wt.err}`);
+    makeDir(resolve(ROOT, cfg.worktreeDir));
+    const added = decidePlacementStep(id, 'worktree', gitTry(['worktree', 'add', job.worktree, job.branch]));
+    if (added.kind === 'refuse') fail(added.message);
   } else job.worktree = null;
-  mkdirSync(jobDir(id), { recursive: true });
-  for (const name of gitTry(['ls-tree', '--name-only', record.ref]).out.split('\n')) {
-    if (!name || name === 'job.json' || name === 'shared.json' || !shareDecision(name, '', () => []).share) continue;
-    writeFileSync(join(jobDir(id), name), gitRaw(['show', `${record.ref}:${name}`]).out);
+  makeDir(jobDir(id));
+  for (const name of sharedJobFiles(gitTry(['ls-tree', '--name-only', record.ref]).out)) {
+    writeJobFileAsIs(id, name, gitRaw(['show', `${record.ref}:${name}`]).out);
   }
-  return live;
+  return placement.kind === 'live';
 }
 
 /**
@@ -102,26 +115,27 @@ function placeShared(record: SharedRecord, job: JobRecord): boolean {
  * jobs keep their claims: they are this instance's own.
  */
 export const restoreCommand: (args: Args) => void = () => {
-  if (!dig(cfg, 'team', 'share')) fail('restore needs team.share on: it reads the jobs this instance shared on origin.');
-  if (!hasOrigin()) fail('restore reads the jobs shared on origin, and this checkout has no origin remote.');
+  const shareOn = Boolean(dig(cfg, 'team', 'share'));
+  // origin is asked only with team.share on, the one case the decision reads its answer in.
+  const start = decideRestoreStart({ shareOn, originExists: shareOn ? hasOrigin() : false });
+  if (start.kind === 'refuse') fail(start.message);
   const me = instanceName();
-  const here = new Set(listJobIds());
-  const mine = sharedRecords().filter((r) => r.job && r.shared?.instance === me && !here.has(r.id));
-  for (const record of mine) {
-    // The filter kept only records with a job.
-    const job = record.job;
-    if (!job) continue;
+  const here = listJobIds();
+  const decision = decideRestore({ records: sharedRecords(), me, here });
+  for (const { record, job } of decision.jobs) {
     placeShared(record, job);
     saveJob(job);
   }
-  say(mine.length ? `Restored ${mine.length} job(s) of ${me}: ${mine.map((r) => r.id).join(', ')}.` : `Nothing to restore: every job ${me} shared is here.`);
+  say(decision.message);
 };
 
 /** record <job> republishes one job's record now; record --pending retries every record a failed push left pending. */
 export const recordCommand: (args: Args) => void = ({ _, flags }) => {
-  if (!RECORDS.enabled) return say('Job records are off (records.enabled in factory/factory.config.json). Nothing published.');
-  const jobs = flags.pending ? listJobs().filter((j) => j.record?.pending) : [loadJob(_[0])];
-  if (!flags.pending && !_[0]) fail(`Usage: ${SELF} record <job> | record --pending`);
-  if (!jobs.length) return say('No record is pending.');
-  for (const job of jobs) say(`[${job.id}] ${publishRecord(asJob(job))}`);
+  const start = decideRecordStart({ enabled: RECORDS.enabled, pending: flags.pending });
+  if (start.kind === 'report') return say(start.message);
+  const ref = _[0];
+  const decision = decideRecord({ pending: flags.pending, ref, jobs: start.kind === 'list-pending' ? listJobs() : [loadJob(ref)], self: SELF });
+  if (decision.kind === 'refuse') fail(decision.message);
+  if (decision.kind === 'report') return say(decision.message);
+  for (const job of decision.jobs) say(recordLine(job.id, publishRecord(asJob(job))));
 };
