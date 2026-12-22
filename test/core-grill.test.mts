@@ -104,7 +104,7 @@ import {
   withPromoteAfter,
 } from './core-shared.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { BuildNoteCheck, ReviewFinding, SpecScope } from '../factory/lib/core/grill.mts';
+import type { BuildNoteCheck, ReviewFinding, SpecScope } from '../factory/lib/core/grill/index.mts';
 import { untyped } from './untyped.mts';
 
 /** The first entry of a list, checked to be there. */

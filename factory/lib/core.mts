@@ -460,7 +460,7 @@ export {
   restatedSettledItems,
   reviewFindingDetails,
   reviewFindings,
-} from './core/grill.mts';
+} from './core/grill/index.mts';
 export {
   EVAL_ID,
   EVAL_INPUTS,

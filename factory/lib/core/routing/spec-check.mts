@@ -3,7 +3,7 @@
 // Callers import from core.mts, not from here.
 import { sha256 } from '../base.mts';
 import { DEFAULT_CONFIG } from '../config.mts';
-import { autoAnswerHeld } from '../grill.mts';
+import { autoAnswerHeld } from '../grill/index.mts';
 import { filled, isPlain } from '../values.mts';
 import { decideLoopStall, renderLoopStall } from '../review-loop.mts';
 import { planReviewAhead } from '../plan-review.mts';

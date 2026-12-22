@@ -390,7 +390,7 @@ import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/mem
 import type { AcceptedFields } from '../lib/core/plan.mts';
 import type { AtlasBuild, AtlasRefresh, JobAtlas, JobNotes, NoteChange, ProseChange, ProseRecord, ResearchNote } from '../lib/core/context/index.mts';
 import type { NextStep } from '../lib/core/next.mts';
-import type { EarlierGrillItems, RestatedItem, SpecScope } from '../lib/core/grill.mts';
+import type { EarlierGrillItems, RestatedItem, SpecScope } from '../lib/core/grill/index.mts';
 import type { PlanCaller, Probe } from '../lib/core/spec/index.mts';
 import type { ShResult, Tracked } from '../lib/env.mts';
 

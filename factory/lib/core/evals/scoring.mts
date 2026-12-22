@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts: the evals area (#576), whose public names evals/index.mts lists. Scoring one agent output against an eval case: the text normal form, the term and citation matcher.
 // Callers import from core.mts, not from here.
-import { checkReview, headingVerdict, reviewFindingDetails } from '../grill.mts';
+import { checkReview, headingVerdict, reviewFindingDetails } from '../grill/index.mts';
 import { isPlain, lookup } from '../values.mts';
 import { fenced } from '../markdown.mts';
 import { textCitations } from '../citations.mts';
