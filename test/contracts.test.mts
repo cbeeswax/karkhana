@@ -13,7 +13,10 @@ import {
   renderBrief,
   renderContracts,
 } from '../factory/lib/core.mts';
-import { assertLinear } from './hostile-inputs.mjs';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { ContractResult } from '../factory/lib/core/contracts.mts';
+import { isPlain } from '../factory/lib/core/values.mts';
+import { assertLinear } from './hostile-inputs.mts';
 
 const TAB = String.fromCharCode(9);
 const CR = String.fromCharCode(13);
@@ -52,14 +55,14 @@ const CONTRACTS_SECTION = [
 const CONTRACTS_EMPTY = ['## Function contracts', '', 'Mode `public`: 0 public declarations checked in changed JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ and Swift files.', '', 'No findings.'].join('\n');
 
 /** A diff that adds `lines` as the new file `path`. */
-const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
+const newFile = (path: string, lines: readonly string[]): string => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
 /** A diff of an existing file `path` that adds the lines of `text` (1-based new-file numbers) named in `numbers`, one hunk each. */
-const addedAt = (path, lines, numbers) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`,
+const addedAt = (path: string, lines: readonly string[], numbers: readonly number[]): string => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`,
   ...numbers.flatMap((n) => [`@@ -${n - 1},0 +${n},1 @@`, `+${lines[n - 1]}`])].join('\n');
 /** The check on one new file whose text is `lines`, with its text as the only source. */
-const onNewFile = (path, lines, criteria = null, cfg = DEFAULT_CONFIG) => contractFindings({ diff: newFile(path, lines), sources: { [path]: lines.join('\n') }, criteria, cfg });
-const rules = (result) => result.findings.map((f) => f.rule);
-const missing = (kindName) => `${kindName} has no /** */ doc block`;
+const onNewFile = (path: string, lines: readonly string[], criteria: Set<string> | null = null, cfg: unknown = DEFAULT_CONFIG): ContractResult => contractFindings({ diff: newFile(path, lines), sources: { [path]: lines.join('\n') }, criteria, cfg });
+const rules = (result: ContractResult): string[] => result.findings.map((f) => f.rule);
+const missing = (kindName: string): string => `${kindName} has no /** */ doc block`;
 
 test('contracts: contractsMode reads only the three modes, and anything else as public (AC1)', () => {
   assert.equal(DEFAULT_CONFIG.contracts, 'public');
@@ -68,7 +71,8 @@ test('contracts: contractsMode reads only the three modes, and anything else as 
   assert.equal(keys.indexOf('strictCompiler'), keys.indexOf('contracts') + 1);
   assert.equal(keys.indexOf('evidence'), keys.indexOf('strictCompiler') + 1);
   assert.equal(keys.indexOf('slop'), keys.indexOf('evidence') + 1);
-  const repo = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
+  const repo: unknown = JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8'));
+  assert.ok(isPlain(repo));
   assert.equal(Object.hasOwn(repo, 'contracts'), false);
   assert.equal(contractsMode({ contracts: 'off' }), 'off');
   assert.equal(contractsMode({ contracts: 'all' }), 'all');
@@ -83,7 +87,7 @@ test('contracts: contractsConfigProblems names a bad value on one line (AC2)', (
 });
 
 test('contracts: contractSourcePaths keeps changed sources of the languages with a contract reader only (AC3)', () => {
-  const one = (path) => contractSourcePaths(newFile(path, ['x']), DEFAULT_CONFIG);
+  const one = (path: string): string[] => contractSourcePaths(newFile(path, ['x']), DEFAULT_CONFIG);
   assert.deepEqual(one('src/a.mjs'), ['src/a.mjs']);
   assert.deepEqual(one('src/types.d.ts'), []);
   assert.deepEqual(one('src/types.d.mts'), []);
@@ -103,7 +107,7 @@ test('contracts: contractSourcePaths keeps changed sources of the languages with
 });
 
 // Each DECLARATIONS row as a new file: the declaration's detail when it is one, or null when it is not.
-const DECLARATION_ROWS = [
+const DECLARATION_ROWS: [string[], string | null][] = [
   [['export function f(a) {', '  return a;', '}'], 'function f'],
   [['export async function f(a) {', '  return a;', '}'], 'function f'],
   [['export function* g() {', '  yield 1;', '}'], 'function g'],
@@ -157,7 +161,7 @@ test('contracts: the exported declarations are exactly the DECLARATIONS rows (AC
 });
 
 test('contracts: a declaration is checked only when an added line reaches its block or its extent (AC5)', () => {
-  const at = (...numbers) => contractFindings({ diff: addedAt('src/e.mjs', EXTENT_SRC, numbers), sources: { 'src/e.mjs': EXTENT_SRC.join('\n') }, criteria: null, cfg: DEFAULT_CONFIG });
+  const at = (...numbers: number[]): ContractResult => contractFindings({ diff: addedAt('src/e.mjs', EXTENT_SRC, numbers), sources: { 'src/e.mjs': EXTENT_SRC.join('\n') }, criteria: null, cfg: DEFAULT_CONFIG });
   assert.deepEqual([at(8).findings, at(8).checked], [[], 1]);
   const c = at(20);
   assert.deepEqual([c.findings.map((f) => [f.rule, f.line, f.detail]), c.checked], [[['contract-missing', 19, missing('function c')]], 1]);
@@ -182,7 +186,7 @@ test('contracts: one-line helpers, overloads, classes and decorators (AC6)', () 
   assert.deepEqual([contracted.findings, contracted.checked], [[], 1]);
   const getter = ['  get value() {', '    return this.#n;', '  }'];
   const withGetter = [...CLASS_SRC.slice(0, 10), ...getter, ...CLASS_SRC.slice(10)];
-  const run = (lines, numbers) => contractFindings({ diff: addedAt('src/total.mjs', lines, numbers), sources: { 'src/total.mjs': lines.join('\n') }, criteria: null, cfg: DEFAULT_CONFIG });
+  const run = (lines: readonly string[], numbers: readonly number[]): ContractResult => contractFindings({ diff: addedAt('src/total.mjs', lines, numbers), sources: { 'src/total.mjs': lines.join('\n') }, criteria: null, cfg: DEFAULT_CONFIG });
   assert.deepEqual(run(withGetter, [11, 12, 13]).findings, []);
   const bare = withGetter.slice(4);
   assert.deepEqual(run(bare, [7, 8, 9]).findings.map((f) => [f.rule, f.line, f.detail]), [['contract-missing', 1, missing('class Total')]]);
@@ -191,7 +195,7 @@ test('contracts: one-line helpers, overloads, classes and decorators (AC6)', () 
 });
 
 test('contracts: the doc block above a declaration, and when it is complete (AC7)', () => {
-  const sum = (...above) => rules(onNewFile('src/sum.mjs', [...above, ...SUM_BARE]));
+  const sum = (...above: string[]): string[] => rules(onNewFile('src/sum.mjs', [...above, ...SUM_BARE]));
   const block = '/** Requires: a and b are numbers. */';
   assert.deepEqual(sum('// Requires: a and b are numbers.'), ['contract-missing']);
   assert.deepEqual(sum(block, LINT_DIRECTIVE), []);
@@ -209,7 +213,7 @@ test('contracts: the doc block above a declaration, and when it is complete (AC7
 });
 
 test('contracts: label lines and criterion tags, in any language (AC8)', () => {
-  const tags = (path, line, criteria = new Set(['AC1'])) => contractFindings({ diff: newFile(path, [line]), sources: {}, criteria, cfg: DEFAULT_CONFIG }).findings
+  const tags = (path: string, line: string, criteria: Set<string> | null = new Set(['AC1'])) => contractFindings({ diff: newFile(path, [line]), sources: {}, criteria, cfg: DEFAULT_CONFIG }).findings
     .filter((f) => f.rule === 'contract-unknown-criterion').map((f) => [f.line, f.detail]);
   const cs = '    /// Ensures (AC9): total refunded never exceeds the charge.';
   assert.deepEqual(tags('src/Refund.cs', cs), [[1, 'AC9 is not a criterion of spec.md']]);
@@ -281,7 +285,7 @@ test('contracts: renderContracts writes the gate section (AC11)', () => {
 });
 
 test('contracts: the check stays linear on hostile source lines (AC12)', () => {
-  const shapes = {
+  const shapes: Record<string, (n: number) => string> = {
     'unclosed parameters': (n) => `export const f = (${'('.repeat(n)}`,
     'opening stars': (n) => `/**${'*'.repeat(n)}`,
     'unclosed group': (n) => `// Requires (${'A'.repeat(n)}`,
@@ -303,14 +307,14 @@ test('contracts: a contract finding counts in the stall brake like a blocking sc
 });
 
 // The Boundary probes table: ADD_SRC as new file src/add.mjs with LINE replaced (or the change the row names).
-const probe = (line, edit = (lines) => lines) => {
+const probe = (line: string | string[], edit = (lines: string[]): string[] => lines): string[] => {
   const lines = edit(ADD_SRC.flatMap((l) => (l === 'LINE' ? [line].flat() : [l])));
   return rules(onNewFile('src/add.mjs', lines, new Set(['AC1', 'AC3'])));
 };
-const bodyLine = (text) => (lines) => [...lines.slice(0, -2), text, ...lines.slice(-2)];
+const bodyLine = (text: string) => (lines: string[]): string[] => [...lines.slice(0, -2), text, ...lines.slice(-2)];
 
 test('contracts: the boundary probes of the pass condition hold', () => {
-  const rows = [
+  const rows: [string, string[], string[]][] = [
     ['S1 missing', probe(' * Ensures (AC3): returns a + b.'), ['contract-no-requires']],
     ['S2 missing', probe(' * Requires: a and b are finite numbers.'), []],
     ['both missing', probe(' * Throws: nothing.'), ['contract-incomplete']],
@@ -358,15 +362,23 @@ test('contracts: beyond the spec, hostile shapes stay unread rather than invente
 const job = { title: 'Add export', type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'], plan: { stages: ['build', 'gate'], approach: 'Build it small.', skills: { builder: ['tdd'] } } };
 const BRIEF_PUBLIC = ['## Function contracts', '',
   "This project's `contracts` setting is `public`. Load the `function-contracts` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class without a doc comment holding a `Requires:` or `Ensures:` line, a function with parameters and no `Requires:` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as `(AC3)` after the label.", ''].join('\n');
+/** Is `x` a whole config, as mergeConfig over DEFAULT_CONFIG gives one: an object with every key DEFAULT_CONFIG has? */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+/** DEFAULT_CONFIG with `over` laid on it by mergeConfig, checked to be a whole config. */
+const merged = (over: unknown): Config => {
+  const cfg = mergeConfig(DEFAULT_CONFIG, over);
+  assert.ok(isConfig(cfg), 'mergeConfig gives a whole config');
+  return cfg;
+};
 const BRIEF_ALL = 'Under `all`, also write and check contract blocks on functions that are not exported but have real logic (money, dates, limits, state changes, parsing); the gate checks exported ones only.';
 
 test('contracts: the full, spec, builder and reviewers briefs carry the section while contracts is on (AC16)', () => {
   for (const role of [null, 'spec', 'builder', 'reviewers']) {
     const brief = renderBrief(job, [], DEFAULT_CONFIG, [], role);
     assert.ok(brief.includes(`${BRIEF_PUBLIC}\n## Lessons from earlier jobs`), String(role));
-    const all = renderBrief(job, [], mergeConfig(DEFAULT_CONFIG, { contracts: 'all' }), [], role);
+    const all = renderBrief(job, [], merged({ contracts: 'all' }), [], role);
     assert.ok(all.includes(`${BRIEF_PUBLIC.replace('is `public`', 'is `all`').replace('after the label.', `after the label. ${BRIEF_ALL}`)}\n## Lessons`), String(role));
-    assert.doesNotMatch(renderBrief(job, [], mergeConfig(DEFAULT_CONFIG, { contracts: 'off' }), [], role), /Function contracts/);
+    assert.doesNotMatch(renderBrief(job, [], merged({ contracts: 'off' }), [], role), /Function contracts/);
     assert.doesNotMatch(renderBrief({ title: 'x', type: 'feature', surfaces: [] }, [], DEFAULT_CONFIG, [], role), /Function contracts/);
   }
   for (const role of ['intake', 'design', 'grill']) assert.doesNotMatch(renderBrief(job, [], DEFAULT_CONFIG, [], role), /Function contracts/, role);
@@ -376,14 +388,14 @@ test('contracts: the full, spec, builder and reviewers briefs carry the section 
   assert.ok(placed.indexOf('## Function contracts') < placed.indexOf('## Repo atlas'));
 });
 
-const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('contracts: the function-contracts skill has its front matter, headings and lines (AC17)', () => {
   const skill = read('.claude/skills/function-contracts/SKILL.md');
   const lines = skill.split('\n');
   assert.equal(lines[0], '---');
   assert.equal(lines[1], 'name: function-contracts');
-  assert.match(lines[2], /^description: .+Use when /);
+  assert.match(lines[2] ?? '', /^description: .+Use when /);
   assert.equal(lines[3], '---');
   const headings = lines.filter((l) => /^#{2,3} /.test(l));
   assert.deepEqual(headings, ['## Where a contract is required', '## The lines', '### Technical facts, not only business rules', '## Formats', '### C#', '### Go', '### Java', '### JavaScript and TypeScript', '### Python', '### Ruby', '### Kotlin, Scala, Swift, Rust, PHP, C and C++', '## Good and bad lines', '## From Requires to a guard', '## Testing a contract at its edges', '## Strict compiler settings', '## What checks it']);
@@ -400,8 +412,13 @@ const CODE_SKILL = '- `function-contracts`, when your brief has a `## Function c
 const SKILL_SENTENCE = 'When your brief has a `## Function contracts` section, also load `function-contracts` for what each contract line promises.';
 
 /** The paragraphs (blank-line separated blocks) of the `## <heading>` section of an agent file. */
-const paragraphsOf = (text, heading) => text.split(`\n## ${heading}\n`)[1].split('\n## ')[0].split('\n\n').map((p) => p.trim()).filter(Boolean);
-const agent = (name) => read(`.claude/agents/factory-${name}.md`);
+const paragraphsOf = (text: string, heading: string): string[] => {
+  const section = text.split(`\n## ${heading}\n`)[1];
+  assert.ok(section !== undefined, `no ## ${heading} section`);
+  // split always gives a first part, so the fallback never applies.
+  return (section.split('\n## ')[0] ?? '').split('\n\n').map((p) => p.trim()).filter(Boolean);
+};
+const agent = (name: string): string => read(`.claude/agents/factory-${name}.md`);
 
 test('contracts: the agent files carry their rules where the spec puts them (AC19)', () => {
   const builder = paragraphsOf(agent('builder'), 'Skills');
@@ -436,7 +453,7 @@ const KNOWN_GAPS = [
 ];
 
 /** True when `after` is the line directly after the line that `before` matches (the whole line, or its start). */
-const followsLine = (text, before, after) => {
+const followsLine = (text: string, before: string, after: string): boolean => {
   const lines = text.split('\n');
   const i = lines.findIndex((l) => l === before || l.startsWith(before));
   return i >= 0 && lines[i + 1] === after;
@@ -445,6 +462,7 @@ const followsLine = (text, before, after) => {
 test('contracts: the documentation names the check (AC21, AC22)', () => {
   const config = read('docs/configuration.md');
   const frontPage = config.split('\n').find((l) => l.startsWith('| `frontPage` |'));
+  assert.ok(frontPage !== undefined, 'docs/configuration.md has the frontPage row');
   assert.ok(followsLine(config, frontPage, DOC_CONFIG_ROW));
   const how = read('docs/how-it-works.md');
   assert.ok(followsLine(how, '- Credentials always block.', DOC_HOW_BULLET));
@@ -452,7 +470,9 @@ test('contracts: the documentation names the check (AC21, AC22)', () => {
   const design = read('factory/DESIGN.md');
   assert.ok(followsLine(design, '- **Regression check (bug jobs):**', DOC_DESIGN_BULLET));
   assert.ok(design.includes('copies the factory and function-contracts skills, the agents and the program into the project'));
-  const gaps = design.split('\n## Known gaps\n')[1].split('\n## ')[0].trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  const known = design.split('\n## Known gaps\n')[1];
+  assert.ok(known !== undefined, 'factory/DESIGN.md has a Known gaps section');
+  const gaps = (known.split('\n## ')[0] ?? '').trimEnd().split('\n').filter((l) => l.startsWith('- '));
   // The base branch gap (#445), the strict compiler gap and the GitLab bots gap (#506) follow these three.
   assert.deepEqual(gaps.slice(-6, -3), KNOWN_GAPS);
   const copilot = read('docs/copilot.md');

@@ -2,10 +2,10 @@
 
 export const LF = String.fromCharCode(10);
 /** Each line ending in one line feed, the last included. */
-export const lines = (...l) => l.map((x) => x + LF).join('');
+export const lines = (...l: string[]): string => l.map((x) => x + LF).join('');
 
 // The tracked tree, in the order listed: [path, text], or [path, bytes] for the one file that is not text.
-export const GF = [
+export const GF: [string, string | Uint8Array][] = [
   ['src/main.mjs', lines('#!/usr/bin/env node', "import { helper } from './lib.mjs';", "import './twin.mjs';", 'console.log(helper());')],
   ['src/lib.mjs', lines('export function helper() {', '  return inner();', '}', 'function inner() {', '  return 1;', '}', 'export function unusedBig() {', '  const x = 1;', '  return x;', '}', 'export const unusedSmall = 2;', 'export function testedOnly() {', '  return 3;', '}')],
   ['src/orphan.mjs', lines('export const nothing = 1;', 'export const alsoNothing = 2;')],
@@ -31,14 +31,14 @@ const CANNOT_SEE = [
 ];
 
 /** The body of GF's dead file `src/orphan.mjs`, with `count` code and markup files searched (7 in GF). */
-export const orphanBody = (count = 7) => [
+export const orphanBody = (count = 7): string => [
   '## What to delete', '', '- `src/orphan.mjs` (2 lines)', '',
   '## Evidence', '', `Nothing imports it, it does not start with a \`#!\` line, no other tracked file names it, and no other file uses any of its names. Code and markup files searched, tests included: ${count}.`, '',
   ...CANNOT_SEE,
 ].join(LF);
 
 /** The body of a names proposal: `names` as `[{ name, line }]`, `mentions` the lines of its Also named in list. */
-export const namesBody = (path, names, count, mentions = []) => [
+export const namesBody = (path: string, names: readonly { name: string; line: number }[], count: number, mentions: readonly string[] = []): string => [
   '## What to delete', '', `In \`${path}\`:`, '', ...names.map((n) => `- \`${n.name}\` (line ${n.line})`), '',
   '## Evidence', '', `No tracked code or markup file uses these names outside a line that declares them. Code and markup files searched, tests included: ${count}.`, '',
   ...(mentions.length ? ['## Also named in', '', 'Update these in the same change:', '', ...mentions, ''] : []),

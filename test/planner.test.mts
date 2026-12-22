@@ -16,7 +16,9 @@ import {
   renderPlan,
   renderPlannerHandoff,
 } from '../factory/lib/core.mts';
-import { assertLinear } from './hostile-inputs.mjs';
+import type { PlanCandidate, PlannerAction, PlannerFacts, RankingEntry } from '../factory/lib/core/planner.mts';
+import type { TicketId } from '../factory/lib/core/tickets.mts';
+import { assertLinear } from './hostile-inputs.mts';
 
 const LF = String.fromCharCode(10);
 const DEFAULTS = { enabled: false, autoPick: false, priorityLabels: ['priority:P1', 'priority:P2', 'priority:P3'], skipLabels: ['factory:shelved', 'wontfix'], roadmap: null, maxBytes: 60000 };
@@ -34,7 +36,7 @@ const FIXTURE_T = [
   { id: 12, title: 'Claimed', body: '', labels: ['priority:P2', 'factory:running'] },
 ];
 const T_JOBS = [{ id: '9-done-before', issue: 9, stage: 'merged', createdAt: '2026-12-01T00:00:00.000Z' }];
-const tInput = (tickets = FIXTURE_T) => ({ tickets, jobs: T_JOBS, planner: plannerChoice({ planner: { enabled: true, roadmap: 1 } }).planner, label: 'factory' });
+const tInput = (tickets: unknown[] = FIXTURE_T) => ({ tickets, jobs: T_JOBS, planner: plannerChoice({ planner: { enabled: true, roadmap: 1 } }).planner, label: 'factory' });
 
 const FT_TICKETS = [
   { id: 20, title: 'Epic A', body: 'Big thing A', url: null, open: true, labels: ['priority:P2'], comments: [] },
@@ -81,7 +83,7 @@ const BACKLOG_FT = [
 ].join(LF);
 
 const ftCandidates = () => planCandidates({ tickets: FT_TICKETS, jobs: [], planner: DEFAULTS, label: 'factory' });
-const backlogFor = (over = {}) => {
+const backlogFor = (over: { roadmap?: { issue: number; title: string; body: string } | null } = {}): string => {
   const c = ftCandidates();
   return renderBacklog({ run: 'P1', eligible: c.eligible, ineligible: c.ineligible, roadmap: { issue: 146, missing: true }, priorityLabels: DEFAULTS.priorityLabels, maxBytes: 60000, ...over });
 };
@@ -114,9 +116,9 @@ test('plannerChoice: defaults for null, [null] and no block; one problem per bad
 });
 
 test('plannerChoice: the edges each key accepts and refuses (#385 AC2)', () => {
-  const labels = (n, w = 1) => Array.from({ length: n }, (_, i) => `${'x'.repeat(w)}${i}`);
-  const ok = (planner) => assert.deepEqual(plannerChoice({ planner }).problems, [], JSON.stringify(planner));
-  const bad = (planner) => assert.equal(plannerChoice({ planner }).problems.length, 1, JSON.stringify(planner));
+  const labels = (n: number, w = 1): string[] => Array.from({ length: n }, (_, i) => `${'x'.repeat(w)}${i}`);
+  const ok = (planner: Record<string, unknown>): void => assert.deepEqual(plannerChoice({ planner }).problems, [], JSON.stringify(planner));
+  const bad = (planner: Record<string, unknown>): void => assert.equal(plannerChoice({ planner }).problems.length, 1, JSON.stringify(planner));
   ok({ priorityLabels: labels(9) });
   ok({ skipLabels: labels(20) });
   ok({ skipLabels: [] });
@@ -136,7 +138,7 @@ test('plannerChoice: the edges each key accepts and refuses (#385 AC2)', () => {
 });
 
 test('plannerChoice: a pick skips the human wait only for planner.autoPick true (#385 Boundary probes)', () => {
-  const rows = [
+  const rows: [string, boolean, string[]][] = [
     ['{"planner":{"enabled":true,"autoPick":true}}', true, []],
     ['{"planner":{"enabled":true}}', false, []],
     ['{"planner":{"autoPick":true,"autoPick":false}}', false, []],
@@ -223,7 +225,7 @@ test('readRanking: entries without an issue number, repeats and missing reasons 
 });
 
 test('readRanking: a reason is cleaned, blanked, withheld, cut and its mentions quoted (#385 AC6)', () => {
-  const reason = (value, roots) => readRanking(JSON.stringify({ ranking: [{ issue: 1, reason: value }] }), roots).ranking[0].reason;
+  const reason = (value: unknown, roots?: unknown): string | undefined => readRanking(JSON.stringify({ ranking: [{ issue: 1, reason: value }] }), roots).ranking[0]?.reason;
   const tab = String.fromCharCode(9);
   assert.equal(reason(`line one${LF}line two${tab}\`x\` @alice`), "line one line two 'x' `@alice`");
   assert.equal(reason('a'.repeat(300)), 'a'.repeat(200));
@@ -240,19 +242,19 @@ test('readRanking: a reason is cleaned, blanked, withheld, cut and its mentions 
   assert.equal(reason(long, null), `${'a'.repeat(190)} /r/xxxxxx`);
 });
 
-const E3 = [
+const E3: PlanCandidate[] = [
   { issue: 5, title: 'Epic five', tier: 1, priority: 'priority:P2', dependsOn: [], body: '' },
   { issue: 11, title: 'Top', tier: 0, priority: 'priority:P1', dependsOn: [], body: '' },
   { issue: 13, title: 'Small', tier: 1, priority: 'priority:P2', dependsOn: [], body: '' },
 ];
-const ranked = (...issues) => issues.map((issue) => ({ issue, reason: `r${issue}` }));
-const decided = (eligible, ranking) => {
+const ranked = (...issues: number[]): RankingEntry[] => issues.map((issue) => ({ issue, reason: `r${issue}` }));
+const decided = (eligible: readonly PlanCandidate[], ranking: readonly RankingEntry[]) => {
   const d = decidePick({ eligible, ranking });
   return { pick: d.pick?.issue ?? null, order: d.order.map((o) => [o.issue, o.agentRank]), why: d.why };
 };
 
 test('decidePick: a higher priority always wins, unranked follow, ineligible names are dropped (#385 AC7)', () => {
-  const over = (pick, first) => `#${pick} (priority:P1) is picked over the planner's first choice #${first} (priority:P2): a higher priority always wins`;
+  const over = (pick: number, first: number): string => `#${pick} (priority:P1) is picked over the planner's first choice #${first} (priority:P2): a higher priority always wins`;
   assert.deepEqual(decided(E3, ranked(5, 13, 11)), { pick: 11, order: [[11, 3], [5, 1], [13, 2]], why: over(11, 5) });
   assert.deepEqual(decided(E3, ranked(13, 5)), { pick: 11, order: [[11, null], [13, 1], [5, 2]], why: over(11, 13) });
   assert.deepEqual(decided(E3, ranked(99, 7, 11)), { pick: 11, order: [[11, 1], [5, null], [13, null]], why: 'not eligible: #99, #7' });
@@ -260,7 +262,9 @@ test('decidePick: a higher priority always wins, unranked follow, ineligible nam
   assert.deepEqual(decided(E3, ranked(99)), { pick: null, order: [[11, null], [5, null], [13, null]], why: 'the ranking names no eligible issue; not eligible: #99' });
   assert.deepEqual(decided(E3, []), { pick: null, order: [[11, null], [5, null], [13, null]], why: 'the ranking names no eligible issue' });
   assert.deepEqual(decided([], ranked(5)), { pick: null, order: [], why: 'no eligible issue' });
-  assert.deepEqual(decided([E3[1]], ranked(11)), { pick: 11, order: [[11, 1]], why: '' });
+  const top = E3[1];
+  assert.ok(top);
+  assert.deepEqual(decided([top], ranked(11)), { pick: 11, order: [[11, 1]], why: '' });
   const d = decidePick({ eligible: E3, ranking: ranked(13, 5) });
   assert.deepEqual(d.order[0], { issue: 11, title: 'Top', tier: 0, priority: 'priority:P1', agentRank: null, reason: 'not ranked by the planner' });
   assert.equal(d.pick, d.order[0]);
@@ -268,10 +272,10 @@ test('decidePick: a higher priority always wins, unranked follow, ineligible nam
 });
 
 const PICK_JOB = { id: '21-epic-b', issue: 21, stage: 'split', children: { a: 201, b: 202 }, pick: { plan: 'P1', at: '2026-12-14T00:00:00.000Z', autoPick: true }, createdAt: '2026-12-14T00:00:00.000Z' };
-const child = (issue, stage, extra = {}) => ({ id: `${issue}-part`, issue, stage, createdAt: '2026-12-14T01:00:00.000Z', ...extra });
-const ticket = (id, labels = ['factory'], body = '') => ({ id, title: `t${id}`, body, labels });
+const child = (issue: number, stage: string, extra: Record<string, unknown> = {}) => ({ id: `${issue}-part`, issue, stage, createdAt: '2026-12-14T01:00:00.000Z', ...extra });
+const ticket = (id: number, labels = ['factory'], body = '') => ({ id, title: `t${id}`, body, labels });
 const SPLIT_TICKETS = [ticket(21, []), ticket(201), ticket(202, ['factory'], 'Depends on #201')];
-const stateOf = (jobs, tickets = SPLIT_TICKETS) => {
+const stateOf = (jobs: unknown[], tickets: unknown[] = SPLIT_TICKETS) => {
   const s = pickState({ jobs, tickets, label: 'factory' });
   return s && [s.open, s.summary];
 };
@@ -303,7 +307,7 @@ test('pickState: closed issue, finished job, split children and a running job (#
 
 test('pickState: a local split counts its tickets through localSplitStatus (#385 AC8)', () => {
   const local = { ...PICK_JOB, children: undefined, tickets: [{ key: 'a', title: 'A', dependsOn: [] }, { key: 'b', title: 'B', dependsOn: ['a'] }] };
-  const kid = (key, stage) => ({ id: `kid-${key}`, parent: '21-epic-b', ticket: key, stage, createdAt: '2026-12-15' });
+  const kid = (key: string, stage: string) => ({ id: `kid-${key}`, parent: '21-epic-b', ticket: key, stage, createdAt: '2026-12-15' });
   assert.deepEqual(stateOf([local, kid('a', 'build')]), [true, 'split: 0 of 2 child tickets settled']);
   assert.deepEqual(stateOf([local, kid('a', 'rejected')]), [false, 'split: 2 of 2 child tickets settled']);
 });
@@ -312,7 +316,7 @@ test('decidePlanner: one input per row, read in order (#385 AC9)', () => {
   const on = { enabled: true };
   const base = { planner: on, trackerOn: true, idle: true, forced: false, run: null, pick: null, last: null, key: '20:1' };
   const pick = { job: '21-epic-b', issue: 21, open: true, summary: 'job 21-epic-b is in build' };
-  const rows = [
+  const rows: [PlannerFacts, PlannerAction, string][] = [
     [{ planner: { enabled: false } }, 'off', 'the planner is off (planner.enabled is false)'],
     [{ trackerOn: false }, 'off', 'the tracker is off'],
     [{ idle: false }, 'not-idle', 'the queue has work'],
@@ -337,18 +341,19 @@ const R_FAILED = { ...R_OPEN, state: 'none', key: null, why: 'could not read ope
 
 test('readPlanRun: the ten keys, each checked; anything else is null (#385 AC10)', () => {
   for (const v of [null, [null], 5, '', '{', '[]', 'null']) assert.equal(readPlanRun(v), null, JSON.stringify(v));
-  const text = (over) => JSON.stringify({ ...R_OPEN, ...over });
+  const text = (over: Record<string, unknown>): string => JSON.stringify({ ...R_OPEN, ...over });
   assert.deepEqual(readPlanRun(text({ extra: 1 })), R_OPEN);
   const bad = [{ version: 2 }, { id: 'P0' }, { id: 'P1234567' }, { id: 'p1' }, { createdAt: 1 }, { state: 'closed' }, { key: 5 }, { candidates: [{ issue: 0, tier: 0 }] },
     { candidates: [{ issue: 1, tier: 9 }] }, { candidates: {} }, { appliedAt: 1 }, { pick: 0 }, { job: 1 }, { why: 1 }, { why: undefined }];
   for (const over of bad) assert.equal(readPlanRun(text(over)), null, JSON.stringify(over));
-  assert.equal(readPlanRun(text({ id: 'P123456' })).id, 'P123456');
+  assert.equal(readPlanRun(text({ id: 'P123456' }))?.id, 'P123456');
 });
 
 test('readPlanRun: open, picked and failed runs round-trip (#385 AC11)', () => {
   for (const r of [R_OPEN, R_PICKED, R_FAILED]) {
     const back = readPlanRun(JSON.stringify(r, null, 2));
     assert.deepEqual(back, r);
+    assert.ok(back);
     assert.deepEqual(Object.keys(back), Object.keys(R_OPEN));
   }
 });
@@ -377,9 +382,11 @@ test('renderBacklog: past maxBytes, bodies are left out from the highest-numbere
   const LEFT = '> (body left out to fit planner.maxBytes)';
   const roadmap = { issue: 146, title: 'Plan', body: 'r'.repeat(300) };
   const c = ftCandidates();
-  c.eligible[0].body = 'a'.repeat(300);
-  c.eligible[1].body = 'b'.repeat(300);
-  const render = (maxBytes) => renderBacklog({ run: 'P1', eligible: c.eligible, ineligible: c.ineligible, roadmap, priorityLabels: DEFAULTS.priorityLabels, maxBytes });
+  const [first, second] = c.eligible;
+  assert.ok(first && second);
+  first.body = 'a'.repeat(300);
+  second.body = 'b'.repeat(300);
+  const render = (maxBytes: number): string => renderBacklog({ run: 'P1', eligible: c.eligible, ineligible: c.ineligible, roadmap, priorityLabels: DEFAULTS.priorityLabels, maxBytes });
   const full = render(60000);
   const size = Buffer.byteLength(full, 'utf8');
   const cut = size - 300 + LEFT.length;
@@ -408,7 +415,9 @@ test('renderPlan: the pick, code\'s rule, the order table and the ranking proble
     '| 2 | #20 Epic A | priority:P2 | 1 | A first |',
     '',
   ].join(LF));
-  const piped = decidePick({ eligible: [{ ...eligible[1], title: `Epic${LF}B|c` }], ranking: [{ issue: 21, reason: 'a|b' }] });
+  const b = eligible[1];
+  assert.ok(b);
+  const piped = decidePick({ eligible: [{ ...b, title: `Epic${LF}B|c` }], ranking: [{ issue: 21, reason: 'a|b' }] });
   assert.equal(renderPlan({ run: 'P2', decision: piped, problems: ['ranking.json is missing.'] }), [
     '# Planning run P2', '', 'Picked: #21 Epic B|c (priority:P1).', '',
     "| Rank | Issue | Priority | Planner's rank | Reason |", '|---|---|---|---|---|', '| 1 | #21 Epic B\\|c | priority:P1 | 1 | a\\|b |', '',
@@ -440,7 +449,7 @@ test('renderPlannerHandoff: the NEXT: line and the apply command (#385 AC15)', (
 });
 
 test('the planner\'s readers run in linear time on hostile input (#385 AC16)', () => {
-  const rankingOf = (reason) => JSON.stringify({ ranking: [{ issue: 1, reason }] });
+  const rankingOf = (reason: string): string => JSON.stringify({ ranking: [{ issue: 1, reason }] });
   assertLinear('readRanking @', (n) => { const t = rankingOf('@'.repeat(n)); return () => readRanking(t); });
   assertLinear('readRanking spaces', (n) => { const t = rankingOf(`${' '.repeat(n)}x`); return () => readRanking(t); });
   assertLinear('readRanking roots', (n) => { const t = rankingOf('/r/x'.repeat(n)); return () => readRanking(t, ['/r/x']); });
@@ -455,7 +464,7 @@ test('the planner\'s readers run in linear time on hostile input (#385 AC16)', (
 });
 
 test('renderBacklog: a dependency given as a tracker key is shown as not checked, never as closed (#542)', () => {
-  const candidate = (issue, dependsOn) => ({ issue, title: `T${issue}`, tier: 0, priority: 'priority:P1', dependsOn, body: '' });
+  const candidate = (issue: number, dependsOn: TicketId[]): PlanCandidate => ({ issue, title: `T${issue}`, tier: 0, priority: 'priority:P1', dependsOn, body: '' });
   const text = renderBacklog({ run: 'P9', eligible: [candidate(5, [2, 'PROJ-12']), candidate(6, ['PROJ-12', 'OPS-3']), candidate(7, [2, 9]), candidate(8, [])], ineligible: [], roadmap: null, priorityLabels: ['priority:P1'], maxBytes: 60000 });
   assert.ok(text.includes('Priority: priority:P1. Depends on: #2 (all closed); PROJ-12 (not checked: not an issue number).'), text);
   assert.ok(text.includes('Priority: priority:P1. Depends on: PROJ-12, OPS-3 (not checked: not an issue number).'), text);

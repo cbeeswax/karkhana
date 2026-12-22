@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as linear from '../factory/lib/linear-match.mts';
-import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
+import type { PatternLimits } from '../factory/lib/linear-match.mts';
+import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mts';
 
 const { MAX_STEPS, MAX_PATTERN_LENGTH, PatternError, compilePattern } = linear;
 
@@ -54,7 +55,7 @@ test('every one-character atom classifies all 65,536 code units as V8 does', () 
 });
 
 test('hand-picked cases equal new RegExp', () => {
-  const cases = [['(?<!a)b', 'b', true], ['(?<=a)b', 'b', false], ['\\bab\\b', 'ab', true], ['\\bab\\b', ' ab ', true],
+  const cases: [string, string, boolean][] = [['(?<!a)b', 'b', true], ['(?<=a)b', 'b', false], ['\\bab\\b', 'ab', true], ['\\bab\\b', ' ab ', true],
     ['\\bab\\b', 'xab', false], ['.', '\n', false], ['.', '\r', false], ['.', ' ', false], ['.', ' ', false],
     ['.', '\t', true], ['a.b', 'a😀b', false]];
   for (const [p, s, expected] of cases) {
@@ -63,7 +64,7 @@ test('hand-picked cases equal new RegExp', () => {
   }
 });
 
-const refusal = (p, opts) => {
+const refusal = (p: string, opts?: PatternLimits): string => {
   try {
     compilePattern(p, opts);
   } catch (err) {
@@ -90,7 +91,7 @@ test('patterns outside the subset throw PatternError naming where', () => {
 
 // A repeat count of 1,000 is refused as a malformed quantifier, so 999 is the largest that reaches the step limit.
 const REPEATS = { small: 125, big: 999 };
-const atRepeat = (template) => (r) => template.replaceAll('R', String(r));
+const atRepeat = (template: string) => (r: number | string): string => template.replaceAll('R', String(r));
 
 test('two-level nested repeats are refused at the step limit, in time linear in the repeat count', () => {
   for (const template of ['(?:a{R}){R}', '(?:(?:){R}a){R}']) {
@@ -120,9 +121,13 @@ test('the step count is exact at the cap', () => {
 });
 
 test('catastrophic patterns and cap shapes test every hostile tail in linear time', () => {
-  const tails = { 12_500: hostileTails(12_500), 100_000: HOSTILE_TAILS };
+  const tails: Record<number, string[]> = { 12_500: hostileTails(12_500), 100_000: HOSTILE_TAILS };
   for (const p of [...CATASTROPHIC, ...CAP_SHAPES]) {
     const m = compilePattern(p);
-    for (let k = 0; k < HOSTILE_TAILS.length; k++) assertLinear(`${p} on tail ${k}`, (size) => () => m.test(tails[size][k]));
+    for (let k = 0; k < HOSTILE_TAILS.length; k++) assertLinear(`${p} on tail ${k}`, (size) => {
+      const tail = tails[size]?.[k];
+      assert.equal(typeof tail, 'string', `tail ${k} at size ${size}`);
+      return () => m.test(tail);
+    });
   }
 });

@@ -7,7 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GF, LF, lines, orphanBody } from './gardener-fixtures.mjs';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import { GF, LF, lines, orphanBody } from './gardener-fixtures.mts';
 
 const collector = fileURLToPath(new URL('../factory/bin/collect.mjs', import.meta.url));
 const OPEN_SEARCH = 'issue list --state open --search "Factory-Source: gardener:" in:body';
@@ -18,18 +19,58 @@ const TITLES = ['Delete unused file: src/orphan.mjs', 'Delete unused names in sr
 const id = () => 'AKIA' + 'ABCDEFGHIJKLMNOP';
 const id2 = () => 'AKIA' + 'ABCDEFGHIJKLMNOQ';
 
+/** The tracked tree as a test edits it: path to text, or to bytes for the one file that is not text. */
+type Files = Map<string, string | Uint8Array>;
+/** A change a test makes to the tree. */
+type Edit = (t: Files) => void;
+
+/** What the collector prints: what it created and the errors, each entry an object, and what it reopened. */
+interface CollectOut {
+  created: Record<string, unknown>[];
+  errors: Record<string, unknown>[];
+  reopened: unknown;
+}
+
+/** The collector's printed JSON, read as CollectOut; fails the test when created or errors is not a list of objects. */
+function readOut(stdout: string): CollectOut {
+  const out: unknown = JSON.parse(stdout);
+  const created: unknown = dig(out, 'created');
+  const errors: unknown = dig(out, 'errors');
+  if (!Array.isArray(created) || !created.every(isPlain) || !Array.isArray(errors) || !errors.every(isPlain)) assert.fail(`not the collector's output: ${stdout}`);
+  return { created, errors, reopened: dig(out, 'reopened') };
+}
+
+/** What withRepo hands a test: the collector run, the stub tracker's state and log, and the repository's status. */
+interface Repo {
+  run: (...args: string[]) => { code: number | null; out: CollectOut; stdout: string };
+  tracker: (st?: Record<string, unknown>) => void;
+  log: () => string[];
+  issues: () => unknown[];
+  status: () => string;
+}
+
+/** The text at `path` in the tree; fails the test when it is bytes or missing. */
+const textOf = (t: Files, path: string): string => {
+  const text = t.get(path);
+  if (typeof text !== 'string') assert.fail(`${path} is not text in the tree`);
+  return text;
+};
+
 // The tracker: logs each call's arguments as one line, answers searches from the state file's issues, stores what it files.
 function trackerStub() {
   const fs = require('fs');
   const file = process.env.GARDENER_GH_STATE;
   const args = process.argv.slice(2);
   fs.appendFileSync(`${file}.log`, `${args.join(' ')}\n`);
-  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // The state file this test writes: the stub runs on its own, so it cannot import the factory's readers.
+  const st: { failList?: boolean; issues?: { number: number; state: string; body: string }[] } = JSON.parse(fs.readFileSync(file, 'utf8'));
   const call = args.slice(0, 2).join(' ');
   if (call === 'issue list') {
     if (st.failList) { process.stderr.write('search refused'); process.exit(1); }
     const state = args[args.indexOf('--state') + 1];
-    const k = args[args.indexOf('--search') + 1].match(/^"Factory-Source: (.*)" in:body$/)[1];
+    const search = args[args.indexOf('--search') + 1]?.match(/^"Factory-Source: (.*)" in:body$/);
+    if (state === undefined || !search) throw new Error(`not a search the collector makes: ${args.join(' ')}`);
+    const k = search[1];
     const hit = (st.issues ?? []).find((i) => i.body.includes(`Factory-Source: ${k}`) && (state === 'all' || i.state === state.toUpperCase()));
     console.log(JSON.stringify(hit ? [{ number: hit.number, state: hit.state }] : []));
   }
@@ -42,16 +83,16 @@ function trackerStub() {
 }
 
 /** A throwaway repository holding GF after `edit` (all added, not committed), its untracked config, and the stub tracker. */
-function withRepo(fn, edit = () => {}, collect = {}) {
+function withRepo(fn: (repo: Repo) => void, edit: Edit = () => {}, collect: Record<string, unknown> = {}): void {
   const dir = mkdtempSync(join(tmpdir(), 'factory-collect-'));
   try {
-    const tree = new Map(GF);
+    const tree: Files = new Map(GF);
     edit(tree);
     for (const [path, text] of tree) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
     }
-    const g = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const g = (...args: string[]): string => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     g('init', '-q');
     g('add', '--', ...tree.keys());
     mkdirSync(join(dir, 'factory'), { recursive: true });
@@ -59,22 +100,25 @@ function withRepo(fn, edit = () => {}, collect = {}) {
     const stub = join(dir, '.gh-stub.cjs');
     const state = join(dir, '.gh-state.json');
     writeFileSync(stub, `(${trackerStub})();\n`);
-    const tracker = (st = {}) => { writeFileSync(state, JSON.stringify(st)); writeFileSync(`${state}.log`, ''); };
+    const tracker = (st: Record<string, unknown> = {}) => { writeFileSync(state, JSON.stringify(st)); writeFileSync(`${state}.log`, ''); };
     tracker();
-    const env = { ...process.env, FACTORY_ROOT: dir, FACTORY_GH: stub, GARDENER_GH_STATE: state };
+    const env: NodeJS.ProcessEnv = { ...process.env, FACTORY_ROOT: dir, FACTORY_GH: stub, GARDENER_GH_STATE: state };
     delete env.FACTORY_NO_GH;
-    const collectRun = (...args) => {
+    const collectRun = (...args: string[]) => {
       const r = spawnSync(process.execPath, [collector, ...args], { cwd: dir, env, encoding: 'utf8' });
-      return { code: r.status, out: JSON.parse(r.stdout), stdout: r.stdout };
+      return { code: r.status, out: readOut(r.stdout), stdout: r.stdout };
     };
     const log = () => readFileSync(`${state}.log`, 'utf8').split(LF).filter(Boolean);
-    const issues = () => JSON.parse(readFileSync(state, 'utf8')).issues ?? [];
+    const issues = (): unknown[] => {
+      const list: unknown = dig(JSON.parse(readFileSync(state, 'utf8')), 'issues');
+      return Array.isArray(list) ? list : [];
+    };
     fn({ run: collectRun, tracker, log, issues, status: () => g('status', '--porcelain') });
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
-const filed = (body, key) => `${body}\n\n---\nFiled automatically by the software factory collector.\nFactory-Source: ${key}`;
+const filed = (body: string, key: string): string => `${body}\n\n---\nFiled automatically by the software factory collector.\nFactory-Source: ${key}`;
 
 test('a dry run lists every proposal in order without asking the tracker or changing a file (AC19)', () => {
   withRepo(({ run, tracker, log, status }) => {
@@ -92,16 +136,16 @@ test('a dry run lists every proposal in order without asking the tracker or chan
 test('a real run files one proposal, and nothing while it is open (AC20)', () => {
   withRepo(({ run, log, issues }) => {
     const r = run();
-    assert.deepEqual([r.code, r.out.created.length, r.out.created[0].key], [0, 1, ORPHAN]);
+    assert.deepEqual([r.code, r.out.created.length, r.out.created[0]?.key], [0, 1, ORPHAN]);
     const calls = log();
     assert.equal(calls.length, 5);
     const starts = [OPEN_SEARCH, `issue list --state all --search "Factory-Source: ${ORPHAN}" in:body`, `issue list --state all --search "Factory-Source: ${ORPHAN}" in:body`,
       'label create factory:triage', 'issue create --title Delete unused file: src/orphan.mjs --label factory:triage --body-file -'];
-    calls.forEach((c, i) => assert.ok(c.startsWith(starts[i]), `${c} starts with ${starts[i]}`));
-    assert.equal(issues()[0].body, filed(orphanBody(7), ORPHAN));
+    calls.forEach((c, i) => assert.ok(c.startsWith(String(starts[i])), `${c} starts with ${starts[i]}`));
+    assert.equal(dig(issues()[0], 'body'), filed(orphanBody(7), ORPHAN));
     const again = run();
     assert.deepEqual([again.code, again.out.created, log().length], [0, [], 6]);
-    assert.ok(log()[5].startsWith(OPEN_SEARCH));
+    assert.ok(log()[5]?.startsWith(OPEN_SEARCH));
   });
 });
 
@@ -110,7 +154,7 @@ test('an open gardener ticket holds every proposal back (AC21)', () => {
     tracker({ issues: [{ number: 9, state: 'OPEN', body: 'Factory-Source: gardener:names:000000000000' }] });
     const r = run();
     assert.deepEqual([r.code, r.out.created, log().length], [0, [], 1]);
-    assert.ok(log()[0].startsWith(OPEN_SEARCH));
+    assert.ok(log()[0]?.startsWith(OPEN_SEARCH));
   });
 });
 
@@ -128,7 +172,7 @@ test('a closed proposal is passed over and never reopened (AC22)', () => {
 });
 
 test('nothing dead makes no tracker call (AC23)', () => {
-  const clean = (t) => {
+  const clean = (t: Files) => {
     for (const p of ['src/orphan.mjs', 'src/named.mjs', 'src/twin.mjs']) t.delete(p);
     t.set('src/main.mjs', lines('#!/usr/bin/env node', "import { helper } from './lib.mjs';", 'console.log(helper());'));
     t.set('src/lib.mjs', lines('export function helper() {', '  return inner();', '}', 'function inner() {', '  return 1;', '}', 'export function testedOnly() {', '  return 3;', '}'));
@@ -140,10 +184,10 @@ test('nothing dead makes no tracker call (AC23)', () => {
 });
 
 test('a withheld proposal is an error naming what to fix, while the others are filed (AC24)', () => {
-  const idFile = (make) => (t) => t.set(`src/${make()}.mjs`, lines('export const z = 1;'));
-  const inLib = (t) => t.set('src/lib.mjs', t.get('src/lib.mjs') + lines(`export const ${id()} = 1;`));
+  const idFile = (make: () => string) => (t: Files) => t.set(`src/${make()}.mjs`, lines('export const z = 1;'));
+  const inLib = (t: Files) => t.set('src/lib.mjs', textOf(t, 'src/lib.mjs') + lines(`export const ${id()} = 1;`));
   const fix = "Add the path to the gardener's keep list, or remove the secret.";
-  const rows = [
+  const rows: [Edit, number, string][] = [
     [idFile(id), 8, `The gardener withheld 1 proposal whose text matched the secrets scan. 1 path holds the match and is not shown. ${fix}`],
     [(t) => { idFile(id)(t); idFile(id2)(t); }, 9, `The gardener withheld 2 proposals whose text matched the secrets scan. 2 paths hold the match and are not shown. ${fix}`],
     [inLib, 7, `The gardener withheld 1 proposal whose text matched the secrets scan. Paths: src/lib.mjs. ${fix}`],
@@ -153,22 +197,25 @@ test('a withheld proposal is an error naming what to fix, while the others are f
     withRepo(({ run, issues }) => {
       const r = run();
       assert.deepEqual([r.code, r.out.errors, r.out.created.map((c) => c.key)], [1, [{ source: 'gardener', error }], [ORPHAN]], error);
-      assert.equal(issues()[0].body, filed(orphanBody(count), ORPHAN));
+      assert.equal(dig(issues()[0], 'body'), filed(orphanBody(count), ORPHAN));
       assert.ok(!r.stdout.includes(id()) && !r.stdout.includes(id2()));
     }, edit);
   }
+  const first = rows[0];
+  assert.ok(first);
   withRepo(({ run }) => {
     const r = run('--dry-run');
-    assert.deepEqual([r.code, r.out.errors, r.out.created.length], [1, [{ source: 'gardener', error: rows[0][2] }], 4]);
-  }, rows[0][0]);
+    assert.deepEqual([r.code, r.out.errors, r.out.created.length], [1, [{ source: 'gardener', error: first[2] }], 4]);
+  }, first[0]);
 });
 
 test('a failing tracker search is an error and files nothing (AC25)', () => {
   withRepo(({ run, tracker, log }) => {
     tracker({ failList: true });
     const r = run();
-    assert.deepEqual([r.code, r.out.created, r.out.errors.length, r.out.errors[0].source], [1, [], 1, 'gardener']);
-    assert.ok(r.out.errors[0].error.startsWith('Could not search existing issues:'));
+    assert.deepEqual([r.code, r.out.created, r.out.errors.length, r.out.errors[0]?.source], [1, [], 1, 'gardener']);
+    const error = r.out.errors[0]?.error;
+    assert.ok(typeof error === 'string' && error.startsWith('Could not search existing issues:'), String(error));
     assert.ok(!log().some((c) => c.startsWith('issue create')));
   });
 });
@@ -180,7 +227,7 @@ test('a source type named __proto__, constructor or toString is an unknown sourc
     mkdirSync(join(dir, 'factory'), { recursive: true });
     writeFileSync(join(dir, 'factory', 'factory.config.json'), JSON.stringify({ collect: { sources: keys.map((type) => ({ type })) } }));
     const r = spawnSync(process.execPath, [collector, '--dry-run'], { cwd: dir, env: { ...process.env, FACTORY_ROOT: dir, FACTORY_NO_GH: '1' }, encoding: 'utf8' });
-    const out = JSON.parse(r.stdout);
+    const out = readOut(r.stdout);
     assert.deepEqual([r.status, out.created, out.errors], [1, [], keys.map((type) => ({ source: type, error: `Unknown source type "${type}"` }))]);
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });

@@ -54,8 +54,8 @@ import {
   shWithin,
 } from '../factory/lib/env.mts';
 import { runFactory } from '../factory/lib/runner.mts';
-import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
-import { runInProcess } from './run-in-process.mjs';
+import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mts';
+import { runInProcess } from './run-in-process.mts';
 
 /**
  * The job test shards for the names in a directory: `shards` is 1 (this file) plus each job-shard-<k>.test.mjs name,
@@ -147,7 +147,7 @@ function commandEnv(root, env) {
   return merged;
 }
 
-// Env names whose values a worker takes from the test process, not from its own env copy (test/run-in-process.mjs).
+// Env names whose values a worker takes from the test process, not from its own env copy (test/run-in-process.mts).
 const PROCESS_ENV_KEYS = new Set(['HOME', 'USERPROFILE', 'NODE_OPTIONS']);
 
 /**

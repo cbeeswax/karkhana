@@ -7,19 +7,35 @@ import { join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { summarizeTestOutput } from '../factory/lib/core.mts';
+import type { TestSummary } from '../factory/lib/core/test-output.mts';
+import { dig } from '../factory/lib/core/values.mts';
 
 // The runner is a process boundary, so these tests copy it into throwaway roots and run it as npm would.
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const RUNNER = join(REPO, 'scripts', 'test.mts');
 const REGRESSION_RUNNER = join(REPO, 'scripts', 'regression-test.mts');
 
-const passing = (name) => `import test from 'node:test';\ntest('${name}', () => {});\n`;
+const passing = (name: string): string => `import test from 'node:test';\ntest('${name}', () => {});\n`;
 const HELPER = "throw new Error('helper-marker');\n";
 const INVALID = 'a test file must be a file whose name';
 
+/** What a run of the runner gave: its exit code (null when a signal stopped it) and both streams. */
+interface RunResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** The runner's arguments, and a setup that may add to the root, or return false to skip the run. */
+interface RunOptions {
+  args?: string[];
+  setup?: (root: string) => boolean | void;
+}
+
 // Builds a root whose path holds a space, runs the runner from another folder, and removes the root afterwards.
 // `files` maps a path under test/ to its content; `setup(root)` adds anything a map cannot (folders, links).
-function runIn(files, { args = [], setup } = {}) {
+// Returns null, with nothing run, when `setup` returns false.
+function runInUnlessSkipped(files: Record<string, string> | null, { args = [], setup }: RunOptions = {}): RunResult | null {
   const root = mkdtempSync(join(tmpdir(), 'factory runner-'));
   try {
     mkdirSync(join(root, 'scripts'));
@@ -38,6 +54,20 @@ function runIn(files, { args = [], setup } = {}) {
   }
 }
 
+/** runInUnlessSkipped for a run no setup skips: the run's result. */
+function runIn(files: Record<string, string> | null, options: RunOptions = {}): RunResult {
+  const r = runInUnlessSkipped(files, options);
+  if (r === null) assert.fail('the setup skipped the run');
+  return r;
+}
+
+/** The summary of a node --test output; fails the test when there is none. */
+function summaryOf(stdout: string): TestSummary {
+  const summary = summarizeTestOutput(stdout);
+  assert.ok(summary, stdout);
+  return summary;
+}
+
 const AC2_FILES = {
   'alpha.test.mjs': passing('alpha-marker'),
   'beta.test.mjs': passing('beta-marker'),
@@ -46,17 +76,17 @@ const AC2_FILES = {
   'readme.md': '# not a test\n',
 };
 
-function assertNothingRan(r) {
+function assertNothingRan(r: RunResult): void {
   assert.equal(summarizeTestOutput(r.stdout), null);
   assert.ok(!r.stdout.includes('alpha-marker'), r.stdout);
 }
 
 test('npm test and the gate both run the runner script, with no directory or glob argument', () => {
-  const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
-  const config = JSON.parse(readFileSync(join(REPO, 'factory', 'factory.config.json'), 'utf8'));
-  assert.equal(pkg.scripts.test, 'node scripts/test.mts');
-  assert.deepEqual(config.checks, [{ name: 'test', cmd: 'npm test', baselineMs: 370000 }]);
-  assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs', 'test/*.test.mts'] });
+  const pkg: unknown = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
+  const config: unknown = JSON.parse(readFileSync(join(REPO, 'factory', 'factory.config.json'), 'utf8'));
+  assert.equal(dig(pkg, 'scripts', 'test'), 'node scripts/test.mts');
+  assert.deepEqual(dig(config, 'checks'), [{ name: 'test', cmd: 'npm test', baselineMs: 370000 }]);
+  assert.deepEqual(dig(config, 'regression'), { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs', 'test/*.test.mts'] });
 });
 
 test('runs every top-level *.test.mjs file and no helper, from any working directory', () => {
@@ -66,7 +96,7 @@ test('runs every top-level *.test.mjs file and no helper, from any working direc
   for (const marker of ['helper-marker', 'hostile-inputs', 'notes.mjs']) assert.ok(!(r.stdout + r.stderr).includes(marker), marker);
   const summary = summarizeTestOutput(r.stdout);
   assert.notEqual(summary, null, r.stdout);
-  assert.equal(summary.fail, 0);
+  assert.equal(summary?.fail, 0);
 });
 
 test('a typed test file, *.test.mts, runs beside the *.test.mjs files, and a typed helper does not (#566)', () => {
@@ -87,7 +117,7 @@ test('a failing test makes the runner exit 1 with the failure in the summary', (
   const r = runIn({ 'alpha.test.mjs': passing('alpha-marker'), 'bad.test.mjs': bad });
   assert.equal(r.code, 1);
   assert.ok(r.stdout.includes('bad-marker'), r.stdout);
-  assert.ok(summarizeTestOutput(r.stdout).fail >= 1);
+  assert.ok(summaryOf(r.stdout).fail >= 1);
 });
 
 test('a test folder with no test file exits 1 without starting node --test', () => {
@@ -105,11 +135,12 @@ test('a missing test folder exits 1 and names the error code', () => {
 
 test('an invalid candidate stops the run and is named, even beside a valid file', () => {
   const alpha = { 'alpha.test.mjs': passing('alpha-marker') };
-  for (const [name, files, setup] of [
+  const rows: [string, Record<string, string>, ((root: string) => void)?][] = [
     ['a[1].test.mjs', { ...alpha, 'a[1].test.mjs': passing('glob-marker') }],
     ['Upper.Test.mjs', { ...alpha, 'Upper.Test.mjs': passing('upper-marker') }],
     ['d.test.mjs', alpha, (root) => { mkdirSync(join(root, 'test', 'd.test.mjs')); }],
-  ]) {
+  ];
+  for (const [name, files, setup] of rows) {
     const r = runIn(files, { setup });
     assert.equal(r.code, 1, name);
     assert.ok(r.stderr.includes(`Cannot run test/${name}: ${INVALID}`), r.stderr);
@@ -118,13 +149,13 @@ test('an invalid candidate stops the run and is named, even beside a valid file'
 });
 
 test('a dangling link named as a test file is an invalid candidate', () => {
-  const r = runIn({ 'alpha.test.mjs': passing('alpha-marker') }, {
+  const r = runInUnlessSkipped({ 'alpha.test.mjs': passing('alpha-marker') }, {
     setup: (root) => {
       try {
         symlinkSync(join(root, 'missing.mjs'), join(root, 'test', 'broken.test.mjs'), 'file');
       } catch (err) {
         // Windows without symlink rights refuses with EPERM; the Linux and macOS CI jobs prove this case.
-        if (err.code === 'EPERM') return false;
+        if (err instanceof Error && 'code' in err && err.code === 'EPERM') return false;
         throw err;
       }
     },
@@ -146,7 +177,7 @@ test('only an invalid candidate prints its Cannot run line and not No test files
 test("the runner's arguments reach node --test", () => {
   const r = runIn(AC2_FILES, { args: ['--test-reporter=tap'] });
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(summarizeTestOutput(r.stdout).format, 'node-tap');
+  assert.equal(summaryOf(r.stdout).format, 'node-tap');
 });
 
 test('a node --test killed by a signal makes the runner exit 1', () => {
@@ -157,7 +188,7 @@ test('a node --test killed by a signal makes the runner exit 1', () => {
 });
 
 // The regression check's runner (#109 AC21), copied into a throwaway root as the runner above is.
-function runRegression(args) {
+function runRegression(args: string[]): RunResult {
   const root = mkdtempSync(join(tmpdir(), 'factory regression-'));
   try {
     mkdirSync(join(root, 'scripts'));
@@ -191,8 +222,8 @@ test('the regression runner adds the job test shards when test/job.test.mjs is g
   const r = runRegression(['test/job.test.mjs']);
   assert.equal(r.code, 0, r.stderr);
   assert.ok(r.stdout.includes('job-marker') && r.stdout.includes('shard-one-marker'), r.stdout);
-  assert.equal(summarizeTestOutput(r.stdout).pass, 2, 'a shard given and also found runs once');
-  assert.equal(summarizeTestOutput(runRegression(['test/job.test.mjs', 'test/job-shard-1.test.mjs']).stdout).pass, 2);
+  assert.equal(summaryOf(r.stdout).pass, 2, 'a shard given and also found runs once');
+  assert.equal(summaryOf(runRegression(['test/job.test.mjs', 'test/job-shard-1.test.mjs']).stdout).pass, 2);
 });
 
 test('the regression runner exits 1 on a failing file and when given no file (#109 AC21)', () => {
@@ -211,10 +242,10 @@ test('the runner runs test files on half the logical CPUs, at least one, and a c
   // The runner is TypeScript: the rule is read as Node runs it, with its types blanked.
   const rule = /^const testConcurrency = (\(cpus\s*\)\s*=> .+);$/m.exec(stripTypeScriptTypes(source));
   assert.ok(rule, 'the runner defines testConcurrency on one line');
-  const testConcurrency = new Function(`return ${rule[1]}`)();
+  const testConcurrency: (cpus: unknown) => unknown = new Function(`return ${rule[1]}`)();
   assert.deepEqual([1, 2, 3, 8, 16, 0, -4, 2.5, undefined, '8'].map(testConcurrency), [1, 1, 1, 4, 8, 1, 1, 1, 1, 1]);
   assert.match(source, /\['--test', `--test-concurrency=\$\{testConcurrency\(availableParallelism\(\)\)\}`, \.\.\.args, \.\.\.files\]/, 'the default comes before the caller\'s arguments, so theirs wins');
   const own = runIn({ 'a.test.mjs': passing('a'), 'b.test.mjs': passing('b') }, { args: ['--test-concurrency=1'] });
   assert.equal(own.code, 0, own.stderr);
-  assert.equal(summarizeTestOutput(own.stdout).pass, 2);
+  assert.equal(summaryOf(own.stdout).pass, 2);
 });

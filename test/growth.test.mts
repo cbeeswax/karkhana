@@ -5,8 +5,10 @@ import {
   jobAtlas,
   refreshAtlas,
 } from '../factory/lib/core.mts';
+import type { Atlas } from '../factory/lib/core/context.mts';
 import { compilePattern } from '../factory/lib/linear-match.mts';
-import { HOSTILE_TAILS, assertLinear, growthMessage, hostileTails, linearGrowth } from './hostile-inputs.mjs';
+import { HOSTILE_TAILS, assertLinear, growthMessage, hostileTails, linearGrowth } from './hostile-inputs.mts';
+import type { Growth, MakeWork } from './hostile-inputs.mts';
 
 test('hostileTails(100_000) is the HOSTILE_TAILS literal from before job 180, and the tails scale with size', () => {
   const cjk = Array.from({ length: 100_000 }, (_, i) => String.fromCharCode(0x4e00 + (i % 5000))).join('');
@@ -19,11 +21,12 @@ test('hostileTails(100_000) is the HOSTILE_TAILS literal from before job 180, an
 });
 
 // A scripted clock: each call to time returns the next value and logs it, so the decision logic runs without a clock.
-const scripted = (values, log = []) => {
+// A value past the end reads as NaN, which Math.min gives for undefined too.
+const scripted = (values: readonly number[], log: string[] = []): { log: string[]; time: () => number } => {
   let next = 0;
-  return { log, time: () => { log.push('time'); return values[next++]; } };
+  return { log, time: () => { log.push('time'); return values[next++] ?? NaN; } };
 };
-const grow = (values) => {
+const grow = (values: readonly number[]): Growth & { calls: number } => {
   const clock = scripted(values);
   return { ...linearGrowth(() => () => {}, { time: clock.time }), calls: clock.log.length };
 };
@@ -63,7 +66,7 @@ test('linearGrowth: one reading inflated by a busy machine does not end the retr
 
 test('linearGrowth builds both sizes per attempt, small first, and warms the small thunk up before timing', () => {
   const clock = scripted([1, 1, 1, 30, 30, 30, 1, 1, 1, 10]);
-  const make = (size) => {
+  const make = (size: number): (() => number) => {
     clock.log.push(`make ${size}`);
     return () => clock.log.push(`run ${size}`);
   };
@@ -80,7 +83,7 @@ test('growthMessage names the case, both best times, the ratio and the limit', (
 
 // Real-clock fixtures: deliberately quadratic work must fail the check, linear and constant work must pass it.
 const QUADRATIC = { small: 3_500, big: 28_000 };
-const nestedLoop = (s) => {
+const nestedLoop = (s: string): number => {
   let same = 0;
   for (let i = 0; i < s.length; i++) for (let j = i; j < s.length; j++) if (s.charCodeAt(i) === s.charCodeAt(j)) same++;
   return same;
@@ -107,13 +110,25 @@ test('constant-time work passes the growth check', () => {
   assert.ok(r.ok, growthMessage('constant', r));
 });
 
+/** One source of a tracked tree: its path and its bytes. */
+interface Source {
+  path: string;
+  bytes: Uint8Array;
+}
+
+/** A tracked tree as buildAtlas reads it: the paths and their sources. */
+interface Tree {
+  files: string[];
+  sources: Source[];
+}
+
 test('repo atlas: buildAtlas runs in linear time on hostile sources (#319 AC14)', () => {
   const LF = String.fromCharCode(10);
-  const source = (path, text) => ({ path, bytes: new TextEncoder().encode(text) });
-  const atlasOf = (...sources) => () => buildAtlas({ files: sources.map((s) => s.path), sources });
-  const lines = (n, line) => Array.from({ length: n }, (_, i) => line(i)).join(LF);
-  const exports = (size) => source('src/a.mjs', lines(Math.floor(size / 24), (i) => `export const a${i} = 1;`));
-  const shapes = {
+  const source = (path: string, text: string): Source => ({ path, bytes: new TextEncoder().encode(text) });
+  const atlasOf = (...sources: Source[]) => () => buildAtlas({ files: sources.map((s) => s.path), sources }, undefined);
+  const lines = (n: number, line: (i: number) => string): string => Array.from({ length: n }, (_, i) => line(i)).join(LF);
+  const exports = (size: number): Source => source('src/a.mjs', lines(Math.floor(size / 24), (i) => `export const a${i} = 1;`));
+  const shapes: Record<string, MakeWork> = {
     '(1) one line of quote, dot, slash': (size) => atlasOf(source('src/a.mjs', "'./".repeat(Math.floor(size / 3)))),
     '(2) a block comment never closed': (size) => atlasOf(source('src/a.mjs', `/*${LF}${lines(Math.floor(size / 3), () => ' *')}`)),
     '(3) an export list never closed': (size) => atlasOf(source('src/a.mjs', `export {${LF}${lines(Math.floor(size / 3), () => 'a,')}`)),
@@ -131,16 +146,16 @@ test('repo atlas: buildAtlas runs in linear time on hostile sources (#319 AC14)'
 
 test('repo atlas: refreshAtlas runs in linear time on hostile sources (#321 AC10)', () => {
   const LF = String.fromCharCode(10);
-  const source = (path, text) => ({ path, bytes: new TextEncoder().encode(text) });
-  const tree = (...sources) => ({ files: sources.map((s) => s.path), sources });
+  const source = (path: string, text: string): Source => ({ path, bytes: new TextEncoder().encode(text) });
+  const tree = (...sources: Source[]): Tree => ({ files: sources.map((s) => s.path), sources });
   /** Times only the refresh: `previous` is built from `before` first. */
-  const refreshOf = (before, after, edit = (a) => a) => {
-    const previous = edit(buildAtlas(before).atlas);
-    return () => refreshAtlas(previous, after);
+  const refreshOf = (before: Tree, after: Tree, edit = (a: Atlas | null): Atlas | null => a) => {
+    const previous = edit(buildAtlas(before, undefined).atlas);
+    return () => refreshAtlas(previous, after, undefined);
   };
-  const names = (size) => Array.from({ length: Math.floor(size / 24) }, (_, i) => `a${i}`);
+  const names = (size: number): string[] => Array.from({ length: Math.floor(size / 24) }, (_, i) => `a${i}`);
   const z = source('src/a.mjs', 'export const z = 1;');
-  const shapes = {
+  const shapes: Record<string, MakeWork> = {
     '(1) every name gained and used by one candidate': (size) => {
       const b = source('src/b.mjs', `import './a.mjs'; ${names(size).join(' + ')}`);
       const a = source('src/a.mjs', names(size).map((n) => `export const ${n} = 1;`).join(LF));
@@ -153,16 +168,21 @@ test('repo atlas: refreshAtlas runs in linear time on hostile sources (#321 AC10
     '(3) one long scrub': (size) => {
       const a = tree(source('src/a.mjs', 'export const a = 1;'));
       const callers = Array.from({ length: Math.floor(size / 12) }, (_, i) => `src/c${String(i).padStart(8, '0')}.mjs`);
-      return refreshOf(a, a, (atlas) => { atlas.entries[0].names[0].callers = callers; return atlas; });
+      return refreshOf(a, a, (atlas) => {
+        const first = atlas?.entries[0]?.names?.[0];
+        assert.ok(first, 'the atlas of src/a.mjs has its name a');
+        first.callers = callers;
+        return atlas;
+      });
     },
   };
   for (const [label, make] of Object.entries(shapes)) assertLinear(`refreshAtlas: ${label}`, make);
 });
 
 test('repo atlas delivery: jobAtlas runs in linear time (#322 AC10)', () => {
-  const hash = (c) => c.repeat(64);
-  const entry = (path) => ({ path, sha256: hash('a'), bytes: 10, purpose: null, names: [{ name: 'x', line: 1, exported: true, callers: [] }] });
-  const shapes = {
+  const hash = (c: string): string => c.repeat(64);
+  const entry = (path: string) => ({ path, sha256: hash('a'), bytes: 10, purpose: null, names: [{ name: 'x', line: 1, exported: true, callers: [] }] });
+  const shapes: Record<string, MakeWork> = {
     '(1) many entries, every other one changed': (size) => {
       const paths = Array.from({ length: Math.floor(size / 50) }, (_, i) => `src/m${i}.mjs`);
       const stored = { version: 1, entries: paths.map(entry) };
