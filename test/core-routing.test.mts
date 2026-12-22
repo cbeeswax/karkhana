@@ -2,6 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { AddedSurface, RouteInput, RuleSet, SpecRecord, YieldSkips } from '../factory/lib/core/routing.mts';
+import { untyped } from './untyped.mts';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { Finding, ScanResult } from '../factory/lib/core/gate.mts';
+import type { Probe } from '../factory/lib/core/spec-checks.mts';
+import type { Job } from '../factory/lib/core/types.mts';
 import {
   BUILTIN_REVIEWERS,
   CUSTOM_REVIEWER_AGENT,
@@ -128,9 +135,41 @@ import {
   yHistory,
 } from './core-shared.mts';
 
+/** Does `x` hold every key of DEFAULT_CONFIG? */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+/** `base` with `over` laid on it by mergeConfig, checked to be a whole config. */
+const merged = (base: Config, over: unknown): Config => {
+  const c = mergeConfig(base, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+};
+/** `x`, checked to hold every key of a config. */
+const whole = (x: unknown): Config => {
+  assert.ok(isConfig(x), 'a whole config');
+  return x;
+};
+/** The record afterGrill's outcome `x` carries, checked to be there. */
+const recordOf = (x: unknown): Record<string, unknown> => {
+  const r = dig(x, 'record');
+  assert.ok(isPlain(r), 'the outcome has a record');
+  return r;
+};
+/** Is `x` a scan result with its findings? */
+const isScan = (x: unknown): x is ScanResult => isPlain(x) && Array.isArray(x.findings);
+/** `x`, checked to be a scan result. */
+const scanOf = (x: unknown): ScanResult => {
+  assert.ok(isScan(x), 'a scan result');
+  return x;
+};
+/** How jobRules' probes of job 22 scan: main's rules, the changed line and its path. */
+interface JobFailsOpts {
+  main?: unknown;
+  line?: string;
+  path?: string;
+}
 
 test('routing: reviewers depend on risk and surfaces', () => {
-  const names = (j) => route(j, cfg).map((r) => r.name);
+  const names = (j: RouteInput) => route(j, cfg).map((r) => r.name);
   assert.deepEqual(names({ risk: 'low', surfaces: ['docs'] }), ['code', 'qa']);
   assert.deepEqual(names({ risk: 'low', surfaces: ['ui'] }), ['code', 'qa', 'ux', 'ui']);
   assert.deepEqual(names({ risk: 'medium', surfaces: ['logic'] }), ['code', 'qa', 'security']);
@@ -138,12 +177,12 @@ test('routing: reviewers depend on risk and surfaces', () => {
   assert.deepEqual(names({ risk: 'low', surfaces: ['pii'] }), ['code', 'qa', 'privacy']);
   assert.deepEqual(names({ risk: 'low', surfaces: ['data'] }), ['code', 'qa', 'security', 'privacy']);
   assert.deepEqual(names({ risk: 'high', surfaces: ['ui'] }), ['code', 'qa', 'security', 'ux', 'ui', 'doubt', 'architecture']);
-  assert.equal(route({ risk: 'high', surfaces: [] }, cfg)[0].model, 'opus');
-  assert.equal(route({ risk: 'low', surfaces: [] }, cfg)[0].model, 'sonnet');
+  assert.equal(route({ risk: 'high', surfaces: [] }, cfg)[0]?.model, 'opus');
+  assert.equal(route({ risk: 'low', surfaces: [] }, cfg)[0]?.model, 'sonnet');
 });
 
 test('routing: architecture and performance reviewers', () => {
-  const names = (j) => route(j, cfg).map((r) => r.name);
+  const names = (j: RouteInput) => route(j, cfg).map((r) => r.name);
   assert.deepEqual(names({ type: 'refactor', risk: 'low', surfaces: ['logic'] }), ['code', 'qa', 'architecture']);
   assert.deepEqual(names({ type: 'feature', risk: 'low', pain: 'high', surfaces: [] }), ['code', 'qa', 'architecture']);
   assert.deepEqual(names({ type: 'feature', risk: 'low', surfaces: ['perf'] }), ['code', 'qa', 'performance']);
@@ -162,7 +201,7 @@ test('afterGrill: clear, revise, ask, and the limit on automatic revisions', () 
 
 test('afterGrill holds when a section is missing or repeated, or content sits under a heading it does not read', () => {
   const job = { risk: 'low', pain: 'low', specRound: 1, history: [] };
-  const held = (text) => afterGrill(job, 'ask', cfg, parseGrill(text)).held;
+  const held = (text: string) => afterGrill(job, 'ask', cfg, parseGrill(text)).held;
   const unmarked = '1. **Delete prod data?** - Recommended: yes\n';
   const valid = `# Spec check, round 1: ASK\n\n## Verdict\nv.\n\n## Questions for a human\nNone.\n\n${GAPS.replace('`factory/DESIGN.md`', '`docs/DESIGN.md`')}\n## Claims checked\nc.\n`;
   assert.equal(held(valid), undefined, 'a file in the template shape is still answered');
@@ -189,12 +228,12 @@ test('skills: finds what is missing and builds a safe install command', () => {
 
 test('jobRules: the Boundary probes rows S5 and S6, and combineRuleSets: S8 (#32)', () => {
   const MAIN = [{ name: 'test', cmd: 'node --test test/' }];
-  const rules = (raw, mainChecks = MAIN) => {
+  const rules = (raw: unknown, mainChecks: unknown = MAIN) => {
     const r = jobRules(cfg, raw, mainChecks);
     return r.error ? `error ${r.error.split(' ')[0]}` : `checks ${r.checks.map((c) => c.cmd).join('+') || '-'} slop ${r.slop ? r.slop.maxDiffLines : '-'}`;
   };
-  const check = (over) => ({ checks: [{ name: 'lint', cmd: 'node lint.js', ...over }] });
-  for (const [probe, raw, want, mainChecks] of [
+  const check = (over: object = {}) => ({ checks: [{ name: 'lint', cmd: 'node lint.js', ...over }] });
+  const probes: [string, unknown, string, unknown?][] = [
     ['cname any, cmd any', check(), 'checks node lint.js slop -'], ['S5 missing', { label: 'x' }, 'checks - slop -'], ['S5 twice', { checks: [check().checks[0], check().checks[0]] }, 'checks node lint.js slop -'], ['S5 stray', check({ timeout: 5 }), 'error checks[0]'],
     ['cmd same as main', check({ name: 'test', cmd: 'node --test test/' }), 'checks - slop -'], ['cmd trailing space', check({ cmd: 'node --test test/ ' }), 'checks node --test test/  slop -'], ['cmd blank', check({ cmd: ' ' }), 'error checks[0].cmd'], ['cmd number', check({ cmd: 1 }), 'error checks[0].cmd'],
     ['cname blank', check({ name: '' }), 'error checks[0].name'], ['cmd checks object', { checks: {} }, 'error checks'], ['cname whole file array', [], 'error the'], ['cname no branch file', null, 'checks - slop -'],
@@ -202,25 +241,27 @@ test('jobRules: the Boundary probes rows S5 and S6, and combineRuleSets: S8 (#32
     ['max_diff=0', { slop: { maxDiffLines: 0 } }, 'checks - slop 0'], ['max_diff=max', { slop: { maxDiffLines: Number.MAX_SAFE_INTEGER } }, `checks - slop ${Number.MAX_SAFE_INTEGER}`], ['max_diff=max+1', { slop: { maxDiffLines: 9007199254740992 } }, 'error slop.maxDiffLines'], ['max_diff fraction', { slop: { maxDiffLines: 800.5 } }, 'error slop.maxDiffLines'],
     ['max_diff negative', { slop: { maxDiffLines: -1 } }, 'error slop.maxDiffLines'], ['max_diff text', { slop: { maxDiffLines: '800' } }, 'error slop.maxDiffLines'], ['S6 missing', { checks: [] }, 'checks - slop -'], ['S6 twice', JSON.parse('{"slop":{"maxDiffLines":100,"maxDiffLines":900}}'), 'checks - slop 900'],
     ['S6 stray', { slop: { maxDiffLine: 100 } }, 'error slop.maxDiffLine'], ['max_diff same as main', { slop: cfg.slop }, 'checks - slop -'], ['max_diff mode off', { slop: { mode: 'off' } }, 'error slop.mode'], ['max_diff ignorePaths string', { slop: { ignorePaths: '**' } }, 'error slop.ignorePaths'],
-  ]) assert.equal(rules(raw, mainChecks), want, probe);
+  ];
+  for (const [probe, raw, want, mainChecks] of probes) assert.equal(rules(raw, mainChecks), want, probe);
   assert.deepEqual(jobRules(cfg, { slop: { maxDiffLines: 5 } }, MAIN).slop, { ...cfg.slop, maxDiffLines: 5 }, 'over main, keeping its ignorePaths');
-  const set = (over) => ({ scanBlocking: false, checksPass: true, error: null, ...over });
-  for (const [probe, sets, failed] of [
+  const set = (over: RuleSet = {}): RuleSet => ({ scanBlocking: false, checksPass: true, error: null, ...over });
+  const setRows: [string, { main?: RuleSet; job?: RuleSet }, ('main' | 'job')[]][] = [
     ['main_set any, job_set any', { main: set(), job: set() }, []], ['S8 missing', { main: set() }, []], ['S8 twice', { main: set({ scanBlocking: true }), job: set() }, ['main']], ['S8 stray', { main: set(), job: set({ error: 'checks[0]' }) }, ['job']],
     ['main_set fail', { main: set({ checksPass: false }), job: set() }, ['main']], ['job_set fail', { main: set(), job: set({ checksPass: false }) }, ['job']], ['main_set error', { main: set({ error: 'x' }), job: set() }, ['main']], ['main_set fail both', { main: set({ checksPass: false }), job: set({ scanBlocking: true }) }, ['main', 'job']],
-  ]) assert.deepEqual(combineRuleSets(sets), { pass: !failed.length, failed }, probe);
+  ];
+  for (const [probe, sets, failed] of setRows) assert.deepEqual(combineRuleSets(sets), { pass: !failed.length, failed }, probe);
 });
 
 test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
   const MAIN = [{ name: 'test', cmd: 'npm test' }];
-  const rules = (raw) => {
+  const rules = (raw: string) => {
     const r = jobRules(cfg, JSON.parse(raw), MAIN);
     if (r.error) return `error ${r.error}`;
     const base = r.checks.map((c) => (Object.hasOwn(c, 'baselineMs') ? c.baselineMs : '-')).join('+') || '-';
     return `checks ${r.checks.map((c) => c.cmd).join('+') || '-'} base ${base}`;
   };
   const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs and results';
-  const BAD = (i) => `error checks[${i}].baselineMs must be a whole number of milliseconds above 0`;
+  const BAD = (i: number) => `error checks[${i}].baselineMs must be a whole number of milliseconds above 0`;
   for (const [probe, raw, want] of [
     ['cname any, cmd any', '{"checks":[{"name":"lint","cmd":"node lint.js"}]}', 'checks node lint.js base -'],
     ['S1 missing', '{"checks":[]}', 'checks - base -'],
@@ -242,7 +283,7 @@ test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
     ['cmd same as main bad base', '{"checks":[{"name":"test","cmd":"npm test","baselineMs":0}]}', BAD(0)],
     ['cmd replacing with base', '{"checks":[{"name":"test","cmd":"node --test test/","baselineMs":1000}]}', 'checks node --test test/ base 1000'],
     ['cmd second entry bad base', '{"checks":[{"name":"lint","cmd":"node lint.js"},{"name":"own","cmd":"node own.js","baselineMs":0}]}', BAD(1)],
-  ]) assert.equal(rules(raw), want, probe);
+  ] satisfies [string, string, string][]) assert.equal(rules(raw), want, probe);
   assert.deepEqual(jobRules(cfg, { checks: [{ name: 'test', cmd: 'node --test test/', baselineMs: 1000 }] }, MAIN).checks,
     [{ name: 'test', cmd: 'node --test test/', baselineMs: 1000, replaces: { name: 'test', cmd: 'npm test' } }], 'a replacement keeps its baseline');
   assert.deepEqual(jobRules(cfg, { checks: [{ name: 'own', cmd: 'node own.js' }] }, MAIN).checks, [{ name: 'own', cmd: 'node own.js' }], 'no baselineMs key without one');
@@ -250,15 +291,33 @@ test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
   for (const baselineMs of [0, null, 1.5]) {
     const main = [{ name: 'test', cmd: 'npm test', baselineMs }];
     assert.deepEqual(jobRules(cfg, { checks: main }, main), { checks: [], slop: null, error: null }, String(baselineMs));
-    assert.match(jobRules(cfg, { checks: [{ name: 'test', cmd: 'npm test', baselineMs: -1 }] }, main).error, /^checks\[0\]\.baselineMs /, 'a changed value is the branch\'s own');
+    const changed = jobRules(cfg, { checks: [{ name: 'test', cmd: 'npm test', baselineMs: -1 }] }, main).error;
+    assert.ok(changed !== null);
+    assert.match(changed, /^checks\[0\]\.baselineMs /, 'a changed value is the branch\'s own');
   }
 });
 
 // The Boundary probes of job 226: which branch check jobRules marks as a replacement, then decideReplacement's rule.
 const SWAP_MAIN = [{ name: 'test', cmd: 'node --test test/' }];
 const SWAP_BRANCH = { checks: [{ name: 'test', cmd: 'npm test' }] };
+/** One row of job 226's probes: main's checks, the branch file, the command's output or result, or a direct decideReplacement input. */
+interface SwapRow {
+  main?: unknown;
+  branch?: unknown;
+  out?: string;
+  result?: unknown;
+  direct?: unknown;
+}
+/** One row of job 226's probes: main's checks, the branch file, the command's output or result, or a direct decideReplacement input. */
+interface SwapRow {
+  main?: unknown;
+  branch?: unknown;
+  out?: string;
+  result?: unknown;
+  direct?: unknown;
+}
 const SWAP_LINES = ['ℹ tests 3', 'ℹ pass 3', 'ℹ fail 0', 'ℹ cancelled 0', 'ℹ skipped 0'];
-const swapOut = (...lines) => lines.join('\n');
+const swapOut = (...lines: string[]) => lines.join('\n');
 
 test('decideReplacement and jobRules replaces: the Boundary probes rows of job 226 hold', () => {
   const ESC = String.fromCharCode(27);
@@ -268,7 +327,7 @@ test('decideReplacement and jobRules replaces: the Boundary probes rows of job 2
   const unproven = 'replacement-unproven';
   const failed = 'replaced-failed';
   // Each row: [probe, { main, branch, out, result, direct }, marked branch cmd or null, rule or null].
-  const rows = [
+  const rows: [string, SwapRow, string | null, string | null][] = [
     ['main_name any, main_cmd any, job_name any, job_cmd any', {}, 'npm test', proven],
     ['S1 missing', { main: [] }, null, null],
     ['S1 twice', { main: [...SWAP_MAIN, { name: 'test', cmd: 'node --test other/' }] }, null, null],
@@ -298,7 +357,7 @@ test('decideReplacement and jobRules replaces: the Boundary probes rows of job 2
     ['job_name look-alike letter', { branch: swapped('npm test', `t${CYRILLIC_IE}st`) }, null, null],
     ['job_name trailing space', { branch: swapped('npm test', 'test ') }, null, null],
   ];
-  const summary = (probe, lines, rule) => [probe, { out: Array.isArray(lines) ? swapOut(...lines) : lines }, 'npm test', rule];
+  const summary = (probe: string, lines: string | string[], rule: string): [string, SwapRow, string, string] => [probe, { out: Array.isArray(lines) ? swapOut(...lines) : lines }, 'npm test', rule];
   rows.push(
     summary('S3 missing', ['ℹ pass 3', 'ℹ fail 0'], unproven),
     summary('S3 twice', ['ℹ tests 3', 'ℹ tests 3', 'ℹ pass 3', 'ℹ fail 0'], unproven),
@@ -351,7 +410,7 @@ test('decideReplacement and jobRules replaces: the Boundary probes rows of job 2
     assert.deepEqual(checks.map((c) => c.cmd), marked ? [marked] : [], `${probe}: marked`);
     if (!marked) continue;
     const result = Object.hasOwn(row, 'result') ? row.result : { pass: true, code: 0, out: row.out ?? swapOut(...SWAP_LINES) };
-    assert.equal(decideReplacement({ main: checks[0].replaces, job: checks[0], result }).rule, rule, probe);
+    assert.equal(decideReplacement({ main: checks[0]?.replaces, job: checks[0], result }).rule, rule, probe);
   }
 });
 
@@ -398,12 +457,12 @@ test('routing ignores the conflict-only setting', () => {
 
 test('jobRules: the Boundary probes rows S1 and S2 for slop.diffCeiling (#232)', () => {
   const MAIN = [{ name: 'test', cmd: 'node --test test/' }];
-  const shown = (raw) => {
+  const shown = (raw: unknown) => {
     const r = jobRules(cfg, typeof raw === 'string' ? JSON.parse(raw) : raw, MAIN);
     return r.error ?? `slop ${r.slop === null ? '-' : r.slop.diffCeiling}`;
   };
   const bad = 'slop.diffCeiling has a value it cannot take';
-  const rows = [
+  const rows: [string, unknown, string][] = [
     ['S1 missing', { checks: [] }, 'slop -'],
     ['S1 twice', '{"slop":{"diffCeiling":900,"diffCeiling":null}}', 'slop -'],
     ['S1 stray', { slop: { diffCeiling: null, diffceiling: 5 } }, 'slop.diffceiling is not a slop setting'],
@@ -435,9 +494,10 @@ test('a branch config that moves the target adds a second size flag (#232)', () 
   const MAIN = [{ name: 'test', cmd: 'node --test test/' }];
   const diff = sized(900);
   const main = scanDiff(diff, '', cfg);
-  const jobSize = (raw) => {
+  const jobSize = (raw: unknown) => {
     const own = jobRules(cfg, raw, MAIN);
-    const job = scanDiff(diff, '', { ...cfg, slop: own.slop });
+    const job = untyped(scanDiff, diff, '', { ...cfg, slop: own.slop });
+    assert.ok(isScan(job));
     return { job, only: jobOnlyFindings(main.findings, job.findings).filter((f) => f.rule === 'diff-too-large') };
   };
   assert.deepEqual(main.findings.filter((f) => f.rule === 'diff-too-large').map((f) => [f.severity, f.detail]), [['flag', flagDetail(900)]]);
@@ -448,7 +508,7 @@ test('a branch config that moves the target adds a second size flag (#232)', () 
     `## Flags for reviewers\n\n${intro}\n\n- \`diff-too-large\`: ${flagDetail(900)}\n- \`diff-too-large\`: ${flagDetail(900, 850, 1700)} (this job's config)`,
   ]);
   const untouched = jobSize({ slop: { testPaths: ['**/*.check.*'] } });
-  const sizeOf = (findings) => findings.filter((f) => f.rule === 'diff-too-large');
+  const sizeOf = (findings: readonly Finding[]) => findings.filter((f) => f.rule === 'diff-too-large');
   assert.deepEqual(sizeOf(untouched.job.findings), sizeOf(main.findings));
   assert.deepEqual(untouched.only, []);
 });
@@ -456,10 +516,10 @@ test('a branch config that moves the target adds a second size flag (#232)', () 
 test('afterGrill sends a clear with probe problems back to spec, then to a human', () => {
   const j = { risk: 'low', pain: 'low' };
   const one = [{ rule: 'probe-uncovered', message: 'm1' }];
-  const human = (held) => ({ stage: 'needs-human', waitingFor: 'answers', exhausted: true, ...(held && { held }) });
-  const max = (n) => ({ ...cfg, maxSpecRounds: n });
+  const human = (held?: string[]) => ({ stage: 'needs-human', waitingFor: 'answers', exhausted: true, ...(held && { held }) });
+  const max = (n: number | undefined) => ({ ...cfg, maxSpecRounds: n });
   const again = { stage: 'spec', specRound: 2 };
-  for (const [label, job, result, c, probes, want] of [
+  const rounds: [string, Job, string, unknown, Probe[] | undefined, object][] = [
     ['S7 missing', { ...j, specRound: 1 }, 'clear', cfg, undefined, { stage: 'build' }],
     ['S7 twice', { ...j, specRound: 1 }, 'clear', cfg, [...one, { rule: 'probe-uncovered', message: 'm2' }], again],
     ['S7 stray', { ...j, specRound: 1 }, 'ask', cfg, one, { stage: 'needs-human', waitingFor: 'answers' }],
@@ -472,7 +532,12 @@ test('afterGrill sends a clear with probe problems back to spec, then to a human
     ['maxrounds unset', { ...j, specRound: 1 }, 'clear', max(undefined), one, human(['m1'])],
     ['R1 edge', { ...j, specRound: 1 }, 'clear', max(2), one, again],
     ['R1 past', { ...j, specRound: 2 }, 'clear', max(2), [...one, { rule: 'probes-twice', message: 'm2' }], human(['m1', 'm2'])],
-  ]) assert.deepEqual(withoutRecord(afterGrill(job, result, c, null, probes)), want, label);
+  ];
+  for (const [label, job, result, c, probes, want] of rounds) {
+    const got = untyped(afterGrill, job, result, c, null, probes);
+    assert.ok(isPlain(got));
+    assert.deepEqual(withoutRecord(got), want, label);
+  }
 });
 
 test('parseGrill skips only a closing RESULT line that is the last non-blank line (#86)', () => {
@@ -484,17 +549,17 @@ test('parseGrill skips only a closing RESULT line that is the last non-blank lin
   const G = F.slice(0, F.indexOf('\n## Claims checked'));
   const R = 'RESULT: result=revise summary="one gap"';
   const P = 'under "## Probes beyond the spec"';
-  const message = (label) => `the spec check file has content the factory does not read ${label}`;
+  const message = (label: string) => `the spec check file has content the factory does not read ${label}`;
   const job = { risk: 'low', pain: 'low', specRound: 2, history: [] };
   const auto = { stage: 'spec', specRound: 3, autoAnswered: true };
-  const after = (text) => withoutRecord(afterGrill(job, 'revise', DEFAULT_CONFIG, parseGrill(text)));
-  const unread = (text) => parseGrill(text).unread;
-  const last = (line) => `${F}\n${line}\n`;
-  const crlf = (text) => text.replace(/\n/g, '\r\n');
+  const after = (text: string) => withoutRecord(afterGrill(job, 'revise', DEFAULT_CONFIG, parseGrill(text)));
+  const unread = (text: string) => parseGrill(text).unread;
+  const last = (line: string) => `${F}\n${line}\n`;
+  const crlf = (text: string) => text.replace(/\n/g, '\r\n');
   const ch = String.fromCharCode;
   const [zws, tick] = [ch(0x200b), ch(96)];
 
-  for (const [label, text] of [['AC1 value revise', last(R)], ['AC1 without final newline', `${F}\n${R}`], ['AC2 crlf', crlf(last(R))]]) {
+  for (const [label, text] of [['AC1 value revise', last(R)], ['AC1 without final newline', `${F}\n${R}`], ['AC2 crlf', crlf(last(R))]] satisfies [string, string][]) {
     const g = parseGrill(text);
     assert.deepEqual([g.unread, g.stray, g.unclaimed, g.unclosedFence], [[], 0, 0, false], label);
     assert.deepEqual(after(text), auto, label);
@@ -513,7 +578,7 @@ test('parseGrill skips only a closing RESULT line that is the last non-blank lin
     ['AC6 list item', last(`- ${R}`)], ['AC6 block quote', last(`> ${R}`)], ['AC6 lone CR', `${F}\n${R}\r`],
     ['AC6 line separator', last(`RESULT: result=clear summary="a${ch(0x2028)}b"`)],
     ['AC7 twice', `${F}\n${R}\n${R}\n`], ['AC7 twice with a blank line', `${F}\n${R}\n\n${R}\n`],
-  ]) assert.deepEqual(unread(text), [P], label);
+  ] satisfies [string, string][]) assert.deepEqual(unread(text), [P], label);
 
   const closedFence = parseGrill(`${F}\n\`\`\`\n${R}\n\`\`\`\n`);
   assert.deepEqual([closedFence.unread, closedFence.unclosedFence], [[P], false], 'AC8 closed fence');
@@ -557,7 +622,7 @@ test('parseGrill skips only a closing RESULT line that is the last non-blank lin
     ['AC19 (d) upper case', last('RESULT: result=clear summary="NEEDS A HUMAN"')],
     ['AC19 (e) fullwidth', last(plain.replace('N', ch(0xff2e)))], ['AC19 (f) zero width', last(plain.replace('Needs', `Ne${zws}eds`))],
     ['AC19 (g) no-break space', last(`RESULT: result=ask summary="needs a${ch(0xa0)}human"`)],
-  ]) {
+  ] satisfies [string, string][]) {
     const g = parseGrill(text);
     assert.deepEqual([g.unread, g.stray, after(text).held], [[P], 0, [message(P)]], label);
   }
@@ -565,7 +630,7 @@ test('parseGrill skips only a closing RESULT line that is the last non-blank lin
   assert.deepEqual([unread(`${C}\n${plain}\n`), after(`${C}\n${plain}\n`).held], [[claimsLabel], [message(claimsLabel)]], 'AC19 (h) under claims checked');
   const spanned = `RESULT: result=clear summary="the ${tick}Needs a human:${tick} field is set"`;
   for (const [label, text] of [['AC19 (i) in code span', last(spanned)], ['AC19 (i) under claims checked', `${C}\n${spanned}\n`],
-    ['AC19 (j) two spaces', last('RESULT: result=ask summary="needs  a human"')]]) {
+    ['AC19 (j) two spaces', last('RESULT: result=ask summary="needs  a human"')]] satisfies [string, string][]) {
     const g = parseGrill(text);
     assert.deepEqual([g.unread, g.stray, after(text)], [[], 0, auto], label);
   }
@@ -585,8 +650,12 @@ test('waivedNote: a count on the public issue, the reasons only in the local rep
 
 test('grillFormatProblems is never stricter than the hold before the auto-answer (#93, AC5)', () => {
   const job = { id: 'x', specRound: 2 };
-  const within = (label, text, c, files) => {
-    const held = afterGrill(job, 'ask', c, parseGrill(text), [], files).held ?? [];
+  const within = (label: string, text: string, c: unknown, files: readonly string[] | null) => {
+    const outcome = untyped(afterGrill, job, 'ask', c, parseGrill(text), [], files);
+    assert.ok(isPlain(outcome));
+    const holds = outcome.held ?? [];
+    assert.ok(Array.isArray(holds));
+    const held: unknown[] = holds;
     for (const m of formatOf(text)) assert.ok(held.includes(m), `${label}: ${m} not in ${JSON.stringify(held)}`);
   };
   for (const [label, text] of [...FORMAT_HOLDS, ...FORMAT_PASSES, ...FORMAT_PROBES]) within(label, text, DEFAULT_CONFIG, null);
@@ -599,7 +668,7 @@ const SURFACE_KEYS = ['deps', 'data', 'auth', 'infra', 'ui', 'docs'];
 test('surfacesFromPaths: the default globs map paths to surfaces in SURFACES order', () => {
   assert.deepEqual(Object.keys(cfg.surfacePaths), SURFACE_KEYS);
   assert.ok(Object.values(cfg.surfacePaths).every((g) => Array.isArray(g) && g.length && g.every((x) => typeof x === 'string')));
-  assert.equal(cfg.surfacePaths.deps.length, 23);
+  assert.equal(cfg.surfacePaths.deps?.length, 23);
   assert.deepEqual(cfg.surfacePaths.data, ['**/migrations/**', '**/migrate/**', '**/*.sql', '**/schema.prisma', '**/db/schema.*']);
   const files = ['README.md', 'src/app.css', 'Dockerfile', '.github/workflows/ci.yml', 'src/auth/session.js', 'db/migrations/0042.sql', 'a/b/package-lock.json', 'package.json', 'src/core.js'];
   assert.deepEqual(surfacesFromPaths(files), [
@@ -623,7 +692,7 @@ test('surfacesFromPaths: case and backslashes are ignored, a path can touch two 
 test('surfacesFromPaths: bad input never throws and adds nothing it should not', () => {
   for (const files of ['package.json', null, undefined, 42, {}]) assert.deepEqual(surfacesFromPaths(files), [], String(files));
   assert.deepEqual(surfacesFromPaths(['', 42, null, 'package.json', 'package.json']), [{ surface: 'deps', paths: ['package.json'] }]);
-  const deps = (surfacePaths) => surfaceNames(['package.json', 'x.js'], { ...cfg, surfacePaths });
+  const deps = (surfacePaths: unknown) => surfaceNames(['package.json', 'x.js'], { ...cfg, surfacePaths });
   for (const sp of [undefined, null, ['**/package.json'], 'x']) assert.deepEqual(deps(sp), [], JSON.stringify(sp));
   assert.deepEqual(deps({ deps: '**/package.json' }), []);
   assert.deepEqual(deps({ deps: [42, null, '**/package.json'] }), ['deps']);
@@ -631,15 +700,17 @@ test('surfacesFromPaths: bad input never throws and adds nothing it should not',
   assert.deepEqual(deps(Object.create({ deps: ['**/package.json'] })), []);
   assert.deepEqual(surfaceNames(['x.js'], mergeConfig(cfg, JSON.parse('{"surfacePaths":{"__proto__":{"auth":["**/x.js"]}}}'))), []);
 });
-const security = (because) => ({ name: 'security', model: 'sonnet', because });
+const security = (because: string[]) => ({ name: 'security', model: 'sonnet', because });
 
 test('decideReroute: a manifest intake did not flag adds deps and the security reviewer', () => {
   const job = rerouteJob();
   const before = structuredClone(job);
   const d = decideReroute({ job, files: ['package.json'] });
+  const { reviewers } = job;
+  assert.ok(Array.isArray(reviewers));
   assert.deepEqual(d, {
     surfaces: ['logic', 'deps'],
-    reviewers: [...job.reviewers, { name: 'security', model: route(job).at(0).model }],
+    reviewers: [...reviewers, { name: 'security', model: route(job).at(0)?.model }],
     stages: ['intake', 'design', 'spec', 'spec check', 'build', 'gate', 'review (code, qa, security)', 'approve'],
     added: { surfaces: [{ name: 'deps', paths: ['package.json'] }], reviewers: [security(['deps'])], leftLane: false },
   });
@@ -707,14 +778,14 @@ test('renderReroute: the exact lines of the gate file section', () => {
   assert.equal(renderReroute(reroute(['README.md', 'x.rst']).added), 'Surface added: docs (README.md, x.rst).\nNo reviewer added: no reviewer is routed from docs.');
 });
 const IN_LANE = { lane: true, rule: 'fast-lane' };
-const withLane = (fastLane) => ({ ...DEFAULT_CONFIG, fastLane });
+const withLane = (fastLane: unknown) => ({ ...DEFAULT_CONFIG, fastLane });
 
 test('decideFastLane: the rules apply in order and the first failing one names the result (AC1)', () => {
   assert.deepEqual(decideFastLane(LANE), IN_LANE);
   for (const input of [{ ...LANE, type: 'docs' }, { ...LANE, surfaces: [] }, { ...LANE, surfaces: ['docs', 'docs'] }, { type: 'chore', risk: 'low' }]) {
     assert.deepEqual(decideFastLane(input), IN_LANE, JSON.stringify(input));
   }
-  const cases = [
+  const cases: [unknown, Parameters<typeof out>[0]][] = [
     [{ ...LANE, type: 'feature' }, 'type'], [{ ...LANE, type: 'DOCS' }, 'type'],
     [{ ...LANE, risk: 'medium' }, 'risk'], [{ ...LANE, risk: 'LOW' }, 'risk'],
     [{ ...LANE, pain: 'high' }, 'pain'], [{ ...LANE, pain: null }, 'pain'],
@@ -756,7 +827,7 @@ test('decideFastLane: reads its config, and turns the lane off when it cannot (A
   const noPaths = withLane({ ...lane, paths: [] });
   assert.deepEqual(decideFastLane(LANE, noPaths), IN_LANE);
   assert.deepEqual(decideFastLane({ ...LANE, files: ['README.md'] }, noPaths), broken('README.md'));
-  const docsOnly = mergeConfig(DEFAULT_CONFIG, { fastLane: { types: ['docs'] } });
+  const docsOnly = merged(DEFAULT_CONFIG, { fastLane: { types: ['docs'] } });
   assert.deepEqual([decideFastLane(LANE, docsOnly), decideFastLane({ ...LANE, type: 'docs' }, docsOnly)], [out('type'), IN_LANE]);
   assert.deepEqual([docsOnly.fastLane.paths, docsOnly.fastLane.exclude], [lane.paths, lane.exclude]);
   assert.deepEqual(decideFastLane(LANE, withLane({ ...lane, types: [42, 'chore'] })), IN_LANE);
@@ -764,7 +835,7 @@ test('decideFastLane: reads its config, and turns the lane off when it cannot (A
 });
 
 test('decideFastLane: the path rule, row by row (AC4)', () => {
-  const at = (files, c) => decideFastLane({ ...LANE, files }, c);
+  const at = (files: unknown, c?: unknown) => decideFastLane({ ...LANE, files }, c);
   assert.deepEqual(at(['src/b.js', 'README.md', 'src/a.js', 'src/b.js', 42, '']), broken('src/b.js', 'src/a.js'));
   assert.deepEqual(at([]), IN_LANE);
   assert.deepEqual(at(['README.md', 'README.md']), IN_LANE);
@@ -792,7 +863,7 @@ test('decideFastLane: the path rule, row by row (AC4)', () => {
 });
 
 test('decideFastLane: grows linearly with a deep path (AC5)', () => {
-  const shapes = [['a/', 'x.js'], ['a/', 'x.md'], ['a/', 'prompts/x'], ['.a/', 'x.md']];
+  const shapes: [string, string][] = [['a/', 'x.js'], ['a/', 'x.md'], ['a/', 'prompts/x'], ['.a/', 'x.md']];
   for (const [segment, tail] of shapes) {
     assertLinear(`decideFastLane on ${segment}...${tail}`, (n) => { const files = [segment.repeat(n) + tail]; return () => decideFastLane({ ...LANE, files }); });
   }
@@ -838,8 +909,8 @@ test('route: a fast-lane job gets only code, on the low-risk model (AC6)', () =>
   const code = [{ name: 'code', model: 'sonnet' }];
   assert.deepEqual(route(LANE, cfg), code);
   assert.deepEqual(route({ ...LANE, type: 'docs' }, cfg), code);
-  assert.deepEqual(route(LANE, mergeConfig(cfg, { models: { reviewer: { low: 'haiku' } } })), [{ name: 'code', model: 'haiku' }]);
-  assert.deepEqual(route(LANE, mergeConfig(cfg, { fastLane: { types: [] } })).map((r) => r.name), ['code', 'qa']);
+  assert.deepEqual(route(LANE, merged(cfg, { models: { reviewer: { low: 'haiku' } } })), [{ name: 'code', model: 'haiku' }]);
+  assert.deepEqual(route(LANE, merged(cfg, { fastLane: { types: [] } })).map((r) => r.name), ['code', 'qa']);
   assert.deepEqual(route({ ...LANE, risk: 'medium' }, cfg).map((r) => r.name), ['code', 'qa', 'security']);
 });
 
@@ -913,10 +984,10 @@ test('renderReroute: says when the job left the fast lane (AC14)', () => {
 
 // ---------------------------------------------------------------- the simplification reviewer (#111)
 
-const simplifyAt = (minLines) => mergeConfig(cfg, { routing: { simplification: { minLines } } });
+const simplifyAt = (minLines: unknown): Config => merged(cfg, { routing: { simplification: { minLines } } });
 const SIMPLIFY = { name: 'simplification', model: 'sonnet', because: ['size'] };
 const HAS_SIMPLIFY = [{ name: 'code', model: 'sonnet' }, { name: 'qa', model: 'sonnet' }, { name: 'simplification', model: 'opus' }];
-const SIZE_LINE = (n, min = 600) => `Reviewer added: simplification, because the diff has ${n} changed lines (at least routing.simplification.minLines, ${min}).`;
+const SIZE_LINE = (n: number, min: number = 600) => `Reviewer added: simplification, because the diff has ${n} changed lines (at least routing.simplification.minLines, ${min}).`;
 
 test('simplification: the size rule alone adds the reviewer last and records the size (#111 AC2)', () => {
   const job = rerouteJob();
@@ -935,8 +1006,8 @@ test('simplification: a surface reason and the size reason together (#111 AC3)',
   assert.deepEqual(d.added.surfaces, [{ name: 'deps', paths: ['package.json'] }]);
   assert.deepEqual(d.added.reviewers, [security(['deps']), SIMPLIFY]);
   assert.deepEqual(d.added.size, { lines: 700, minLines: 600 });
-  assert.equal(d.stages[6], 'review (code, qa, security, simplification)');
-  assert.deepEqual(d.reviewers.map((r) => r.name), ['code', 'qa', 'security', 'simplification']);
+  assert.equal(d.stages?.[6], 'review (code, qa, security, simplification)');
+  assert.deepEqual(d.reviewers.map((r) => dig(r, 'name')), ['code', 'qa', 'security', 'simplification']);
 });
 
 test('simplification: when the rule does not fire the result is what it was before (#111 AC4)', () => {
@@ -950,7 +1021,7 @@ test('simplification: when the rule does not fire the result is what it was befo
   }
   for (const over of [{ simplification: null }, { simplification: [600] }, { simplification: { minLines: null } }, { simplification: { minLines: '600' } },
     { simplification: { minLines: -1 } }, { simplification: { minLines: 9007199254740992 } }]) {
-    const c = mergeConfig(cfg, { routing: over });
+    const c = merged(cfg, { routing: over });
     assert.deepEqual(decideReroute({ job: rerouteJob(), files: ['src/a.js'], lines: 700 }, c), decideReroute({ job: rerouteJob(), files: ['src/a.js'] }, c), JSON.stringify(over));
   }
   const nulls = decideReroute({ job: rerouteJob({ reviewers: [null] }), files: ['src/a.js'], lines: 700 }, cfg);
@@ -969,7 +1040,7 @@ test('simplification: a job still in the fast lane never gets it, one leaving th
     leftLane: true,
     size: { lines: 700, minLines: 600 },
   });
-  assert.equal(left.stages[4], 'review (code, qa, simplification)');
+  assert.equal(left.stages?.[4], 'review (code, qa, simplification)');
 });
 
 test('simplification: add-only, a job that has the reviewer keeps it and gets no second one (#111 AC6)', () => {
@@ -983,14 +1054,14 @@ test('simplification: add-only, a job that has the reviewer keeps it and gets no
 });
 
 test('simplification: the reviewer model follows the job risk, never an inherited member (#111 AC7)', () => {
-  const addedFor = (over, c = cfg) => decideReroute({ job: rerouteJob(over), files: ['src/a.js'], lines: 700 }, c).added.reviewers;
+  const addedFor = (over: Job, c: Config = cfg) => decideReroute({ job: rerouteJob(over), files: ['src/a.js'], lines: 700 }, c).added.reviewers;
   assert.deepEqual(addedFor({ risk: 'high' }), [{ ...SIMPLIFY, model: 'opus' }]);
-  assert.deepEqual(addedFor({ risk: 'constructor' }).at(-1).model, 'sonnet');
-  assert.deepEqual(addedFor({}, mergeConfig(cfg, { models: { reviewer: { low: 'haiku' } } })).at(-1).model, 'haiku');
+  assert.deepEqual(addedFor({ risk: 'constructor' }).at(-1)?.model, 'sonnet');
+  assert.deepEqual(addedFor({}, merged(cfg, { models: { reviewer: { low: 'haiku' } } })).at(-1)?.model, 'haiku');
 });
 
 test('simplification: the gate file lines for the size reason (#111 AC9)', () => {
-  const at = (job, files, lines) => renderReroute(decideReroute({ job, files, lines }, cfg).added);
+  const at = (job: Job, files: unknown, lines: unknown) => renderReroute(decideReroute({ job, files, lines }, cfg).added);
   assert.equal(at(rerouteJob(), ['src/a.js'], 600), SIZE_LINE(600));
   assert.equal(at(rerouteJob(), ['package.json'], 700), ['Surface added: deps (package.json).', 'Reviewer added: security, because of deps.', SIZE_LINE(700)].join('\n'));
   assert.equal(at(rerouteJob(), ['README.md'], 700), ['Surface added: docs (README.md).', 'No reviewer is routed from docs.', SIZE_LINE(700)].join('\n'));
@@ -1008,7 +1079,7 @@ test('simplification: the gate file lines for the size reason (#111 AC9)', () =>
 const LANE_STAYS = { job: LANE_JOB, files: ['README.md'] };
 const LANE_LEAVES = { job: LANE_JOB, files: ['src/index.js'] };
 // [probe, input to decideReroute, config, expected size when it passes or null when it holds]
-const SIMPLIFY_PROBES = [
+const SIMPLIFY_PROBES: [string, Record<string, unknown>, Config, { lines: number; minLines: number } | null][] = [
   ['S1 missing', {}, simplifyAt(600), null],
   ['S1 twice', { lines: [700, 700] }, simplifyAt(600), null],
   ['S1 stray', { lines: 700, minLines: 1 }, simplifyAt(600), { lines: 700, minLines: 600 }],
@@ -1025,9 +1096,9 @@ const SIMPLIFY_PROBES = [
   ['min any 200', { lines: 250 }, simplifyAt(200), { lines: 250, minLines: 200 }],
   ['min any null', { lines: 700 }, simplifyAt(null), null],
   ['min any string', { lines: 700 }, simplifyAt('600'), null],
-  ['min any section null', { lines: 700 }, mergeConfig(cfg, { routing: { simplification: null } }), null],
+  ['min any section null', { lines: 700 }, merged(cfg, { routing: { simplification: null } }), null],
   ['min any negative', { lines: 700 }, simplifyAt(-1), null],
-  ['min any list', { lines: 700 }, mergeConfig(cfg, { routing: { simplification: [600] } }), null],
+  ['min any list', { lines: 700 }, merged(cfg, { routing: { simplification: [600] } }), null],
   ['min=0', { lines: 0 }, simplifyAt(0), { lines: 0, minLines: 0 }],
   ['min=max', { lines: 700 }, simplifyAt(9007199254740991), null],
   ['min=max+1', { lines: 9007199254740991 }, simplifyAt(9007199254740992), null],
@@ -1065,23 +1136,23 @@ test('jobOnlyFindings keeps the job findings main did not report, by whole-findi
 test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22 hold', () => {
   const MAIN = [{ name: 'test', cmd: 'node --test test/' }];
   assert.equal(jobRules(cfg, { slop: { rules: [] } }, MAIN).error, null);
-  assert.deepEqual(jobRules(cfg, { slop: { rules: [HEX] } }, MAIN).slop.rules, [HEX]);
+  assert.deepEqual(jobRules(cfg, { slop: { rules: [HEX] } }, MAIN).slop?.rules, [HEX]);
   assert.equal(jobRules(cfg, { slop: { rules: [null, 'x'] } }, MAIN).error, null);
   for (const rules of ['x', {}, null]) assert.equal(jobRules(cfg, { slop: { rules } }, MAIN).error, 'slop.rules has a value it cannot take');
   // Whether the job's rule set fails at the gate, as commands.gate decides it. `raw` is the branch file, or its JSON text.
-  const jobFails = (raw, { main = [], line = RED, path = 'src/ui/button.css' } = {}) => {
+  const jobFails = (raw: unknown, { main = [], line = RED, path = 'src/ui/button.css' }: JobFailsOpts = {}) => {
     const mainCfg = withRules(main);
     const own = jobRules(mainCfg, typeof raw === 'string' ? JSON.parse(raw) : raw, MAIN);
     const diff = diffOf(path, [line]);
     const scan = scanDiff(diff, '', mainCfg);
-    const findings = own.slop ? jobOnlyFindings(scan.findings, scanDiff(diff, '', { ...mainCfg, slop: own.slop }).findings) : [];
+    const findings = own.slop ? jobOnlyFindings(scan.findings, scanOf(untyped(scanDiff, diff, '', { ...mainCfg, slop: own.slop })).findings) : [];
     return combineRuleSets({ main: { scanBlocking: false }, job: { scanBlocking: findings.some(isBlocking), checksPass: true, error: own.error } }).failed.includes('job');
   };
   const A = { name: 'no-hex-colour', pattern: '#[0-9a-fA-F]{3,8}\\b', message: 'Use a design token', severity: 'flag' };
-  const one = (over, drop) => { const e = { ...A, ...over }; delete e[drop]; return { slop: { rules: [e] } }; };
-  const many = (n) => ({ slop: { rules: Array.from({ length: n }, (_, i) => ({ ...A, name: `r-${i}` })) } });
-  const both = (second) => ({ slop: { rules: [A, { ...A, paths: ['src/**/*.css'], ...second }] } });
-  const pass = [
+  const one = (over: Record<string, unknown> = {}, drop?: string) => { const e: Record<string, unknown> = { ...A, ...over }; if (drop) delete e[drop]; return { slop: { rules: [e] } }; };
+  const many = (n: number) => ({ slop: { rules: Array.from({ length: n }, (_, i) => ({ ...A, name: `r-${i}` })) } });
+  const both = (second: Record<string, unknown>) => ({ slop: { rules: [A, { ...A, paths: ['src/**/*.css'], ...second }] } });
+  const pass: [string, unknown, JobFailsOpts?][] = [
     ['S1 missing', { checks: [] }], ['S1 missing rules', { slop: { maxDiffLines: 900 } }], ['S1 twice', `{"slop":{"rules":[]},"slop":{"rules":[${JSON.stringify(A)}]}}`],
     ['entries=0', { slop: { rules: [] } }, { main: [{ ...A, severity: 'block' }] }], ['entries=max', many(50)], ['S2 missing', { slop: { rules: [] } }],
     ['S2 twice', { slop: { rules: [{ ...A, name: 'no-hex-a' }, { ...A, name: 'no-hex-b' }] } }], ['name any', one()], ['name=max', one({ name: `a${'b'.repeat(63)}` })],
@@ -1096,12 +1167,12 @@ test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22
     ['glob star', one({ paths: ['*'] })], ['name2 any', both({ name: 'no-hex-css' })], ['pattern2 any', both({ name: 'b', pattern: 'color:' })],
     ['message2 any', both({ name: 'b', message: 'x' })], ['severity2 any', both({ name: 'b' })], ['severity2 block outside', both({ name: 'b', severity: 'block', paths: ['lib/**'] })],
   ];
-  const hold = [
+  const hold: [string, unknown, JobFailsOpts?][] = [
     ['S1 stray text', { slop: { rules: 'no-hex-colour' } }], ['S1 stray object', { slop: { rules: { name: 'no-hex-colour' } } }], ['S1 stray null', { slop: { rules: null } }],
     ['S1 stray key', { slop: { rule: [A] } }], ['entries=max+1', many(51)], ['entry any', { slop: { rules: [null] } }], ['entry list', { slop: { rules: [[]] } }],
     ['entry text', { slop: { rules: ['no-hex-colour'] } }], ['S2 twice same name', { slop: { rules: [A, A] } }], ['S2 stray', one({ serverity: 'flag' })], ['S2 stray flags', one({ flags: 'i' })],
     ['S2 stray proto', `{"slop":{"rules":[{"__proto__":{},${JSON.stringify(A).slice(1)}]}}`],
-    ...['No-Hex', '9-lives', 'no_hex', 'skipped-test', 'invalid-slop-rule', 'threshold-lowered', '', `a${'b'.repeat(64)}`, 7].map((name) => [`name ${name}`, one({ name })]),
+    ...['No-Hex', '9-lives', 'no_hex', 'skipped-test', 'invalid-slop-rule', 'threshold-lowered', '', `a${'b'.repeat(64)}`, 7].map((name): [string, unknown] => [`name ${name}`, one({ name })]),
     ['pattern backreference', one({ pattern: '(a)\\1' })], ['pattern empty match', one({ pattern: 'a*' })], ['pattern steps', one({ pattern: '.{63}y' })],
     ['pattern empty repeat over cap', one({ pattern: '(?:(?:){999}a){999}' })], ['pattern empty alternatives', one({ pattern: '(?:|){999}' })],
     ['pattern star past cap', one({ pattern: '(?:.*){21}y' })], ['pattern=0', one({ pattern: '' })], ['pattern=max+1', one({ pattern: 'a'.repeat(501) })], ['pattern number', one({ pattern: 7 })],
@@ -1114,7 +1185,7 @@ test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22
   for (const [probe, raw, opts] of pass) assert.equal(jobFails(raw, opts), false, probe);
   for (const [probe, raw, opts] of hold) assert.equal(jobFails(raw, opts), true, probe);
 });
-const redesignAt = (value) => mergeConfig(cfg, { routing: { redesign: value } });
+const redesignAt = (value: unknown): Config => merged(cfg, { routing: { redesign: value } });
 
 test('decideReroute: a migration the plan lacked sets added.redesign and adds the return stages (#116 AC1, AC2)', () => {
   assert.deepEqual(DEFAULT_CONFIG.routing.redesign, { surfaces: ['data'] });
@@ -1142,7 +1213,7 @@ test('decideReroute: a migration the plan lacked sets added.redesign and adds th
 test('decideReroute: the redesign rule reads only which added surfaces are listed (#116 AC3)', () => {
   const foreseen = reroute([MIGRATION], { surfaces: ['logic', 'data'] });
   assert.deepEqual([redesignOf(foreseen), foreseen.added, foreseen.stages], [null, { surfaces: [], reviewers: [], leftLane: false }, null]);
-  const approved = reroute([MIGRATION], { planReview: true, planApproved: true, plan: { design: true, stages: rerouteJob().plan.stages } });
+  const approved = reroute([MIGRATION], { planReview: true, planApproved: true, plan: { design: true, stages: dig(rerouteJob().plan, 'stages') } });
   assert.deepEqual(redesignOf(approved), DATA_BACK);
   const perSurface = decideReroute({ job: rerouteJob({ surfaces: ['logic', 'data'], reroutes: [{ round: 1, redesign: ['data'] }] }), files: ['src/auth/session.js'] },
     redesignAt({ surfaces: ['data', 'auth'] }));
@@ -1153,7 +1224,7 @@ test('decideReroute: the redesign rule reads only which added surfaces are liste
     assert.deepEqual(d, reroute(files, {}, redesignAt({ surfaces: [] })), files[0]);
   }
   const d = reroute([MIGRATION]);
-  assert.notEqual(d.added.redesign.surfaces[0].paths, d.added.surfaces[0].paths, 'paths are a copy');
+  assert.notEqual(d.added.redesign?.surfaces[0]?.paths, d.added.surfaces[0]?.paths, 'paths are a copy');
 });
 
 test('decideReroute: the listed set comes from routing.redesign.surfaces, in added.surfaces order (#116 AC4)', () => {
@@ -1196,12 +1267,12 @@ test('renderReroute: the Sent back to design line (#116 AC6)', () => {
     assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign }),
       'Surface added: data (x.sql).\nNo reviewer added: no reviewer is routed from data.', JSON.stringify(redesign));
   }
-  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: backFor({ name: 'data', paths: ['x.sql', 7, null] }) }).split('\n').at(-1),
+  assert.equal(renderReroute({ surfaces: [{ name: 'data', paths: ['x.sql'] }], reviewers: [], redesign: untyped(backFor, { name: 'data', paths: ['x.sql', 7, null] }) }).split('\n').at(-1),
     `Sent back to design: the plan did not cover data (x.sql).${SENT}`);
 });
 
 // [probe, decideReroute's input, config, the redesign surfaces when it holds or null when it passes]
-const REDESIGN_PROBES = [
+const REDESIGN_PROBES: [string, Record<string, unknown>, Config, AddedSurface[] | null][] = [
   ['S1 missing', { files: undefined }, cfg, null],
   ['S1 twice', { files: [MIGRATION, MIGRATION] }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
   ['S1 stray', { job: rerouteJob({ planReview: true, planApproved: true, reroutes: [{ round: 1, redesign: ['auth'] }] }) }, cfg, [{ name: 'data', paths: [MIGRATION] }]],
@@ -1222,7 +1293,7 @@ const REDESIGN_PROBES = [
   ['listed any list', {}, redesignAt(['data']), null],
   ['listed any string', {}, redesignAt({ surfaces: 'data' }), null],
   ['listed any no surface', {}, redesignAt({ surfaces: ['Data', null, 7, 'migrations'] }), null],
-  ['listed any no key', {}, { ...cfg, routing: Object.fromEntries(Object.entries(cfg.routing).filter(([k]) => k !== 'redesign')) }, null],
+  ['listed any no key', {}, whole({ ...cfg, routing: Object.fromEntries(Object.entries(cfg.routing).filter(([k]) => k !== 'redesign')) }), null],
   ['listed any repeated', {}, redesignAt({ surfaces: ['data', 'data'] }), [{ name: 'data', paths: [MIGRATION] }]],
   ['listed any two surfaces', { files: [MIGRATION, 'src/auth/s.js'] }, redesignAt({ surfaces: ['auth', 'data'] }),
     [{ name: 'data', paths: [MIGRATION] }, { name: 'auth', paths: ['src/auth/s.js'] }]],
@@ -1239,7 +1310,7 @@ test("decideReroute: the redesign rule's boundary probes (#116)", () => {
 });
 
 test('decideReroute and renderReroute: the return to design, probes beyond the spec table (#116)', () => {
-  const held = (c, files = [MIGRATION], over = {}) => redesignOf(decideReroute({ job: rerouteJob(over), files }, c));
+  const held = (c: Config, files: unknown = [MIGRATION], over: Job = {}) => redesignOf(decideReroute({ job: rerouteJob(over), files }, c));
   assert.deepEqual(held(redesignAt({ surfaces: ['constructor', 'data'] })), DATA_BACK, 'an inherited name in the list is ignored');
   assert.equal(held(redesignAt({ surfaces: ['__proto__', 'toString'] })), null);
   assert.equal(held(redesignAt({ surfaces: [' data', 'data '] })), null, 'names are compared exactly');
@@ -1255,7 +1326,7 @@ test('decideReroute and renderReroute: the return to design, probes beyond the s
 test('afterGrill builds a record of every round but a clean clear, with a normalised spec hash (#151, AC7)', () => {
   const job = { risk: 'low', pain: 'low', specRound: 1, history: [] };
   assert.deepEqual(afterGrill(job, 'clear', cfg, loopGrill('clear', gapMarked('yes')), [], null, LOOP_SPEC), { stage: 'build' }, 'a clean clear has no record');
-  const record = (spec, result = 'revise', probes = []) => afterGrill(job, result, cfg, loopGrill(result, gapMarked('no')), probes, null, spec, ['G1.1']).record;
+  const record = (spec: unknown, result = 'revise', probes: unknown = []) => recordOf(untyped(afterGrill, job, result, cfg, loopGrill(result, gapMarked('no')), probes, null, spec, ['G1.1']));
   const hash = createHash('sha256').update(LOOP_SPEC.trimEnd()).digest('hex').slice(0, 16);
   assert.deepEqual(record(LOOP_SPEC), { round: 1, checked: hash, substance: specSubstance(LOOP_SPEC), failure: '', repeated: ['G1.1'] });
   const bom = String.fromCharCode(0xfeff);
@@ -1265,10 +1336,14 @@ test('afterGrill builds a record of every round but a clean clear, with a normal
   assert.equal(record(null).checked, null);
   assert.equal(record(undefined).checked, null);
   assert.deepEqual(record(LOOP_SPEC, 'clear', [{ message: 'p' }]).repeated, [], 'a clear round repeats nothing');
-  assert.equal(afterGrill(job, 'revise', cfg, null, [], null, LOOP_SPEC).record.repeated.length, 0, 'no grill');
-  assert.deepEqual(afterGrill({}, 'clear', DEFAULT_CONFIG, null, 'x'), { stage: 'spec', specRound: 2, record: { round: 1, checked: null, substance: null, failure: '', repeated: [] } });
-  assert.equal(afterGrill({}, 'clear', DEFAULT_CONFIG, null, [null, { message: 7 }]).record.failure, '');
-  const probeHash = (probes) => afterGrill({}, 'clear', DEFAULT_CONFIG, null, probes).record.failure;
+  assert.equal(afterGrill(job, 'revise', cfg, null, [], null, LOOP_SPEC).record?.repeated.length, 0, 'no grill');
+  assert.deepEqual(untyped(afterGrill, {}, 'clear', DEFAULT_CONFIG, null, 'x'), { stage: 'spec', specRound: 2, record: { round: 1, checked: null, substance: null, failure: '', repeated: [] } });
+  assert.equal(recordOf(untyped(afterGrill, {}, 'clear', DEFAULT_CONFIG, null, [null, { message: 7 }])).failure, '');
+  const probeHash = (probes: unknown) => {
+    const failure = recordOf(untyped(afterGrill, {}, 'clear', DEFAULT_CONFIG, null, probes)).failure;
+    assert.ok(typeof failure === 'string');
+    return failure;
+  };
   assert.equal(probeHash([{ message: 'b' }, null, { message: 'a' }]), probeHash([{ message: 'a' }, { message: 'b' }]));
   assert.match(probeHash([{ message: 'a' }]), /^[0-9a-f]{16}$/);
   assert.notEqual(probeHash([{ message: 'a' }]), probeHash([{ message: 'b' }]));
@@ -1276,8 +1351,8 @@ test('afterGrill builds a record of every round but a clean clear, with a normal
 
 test('afterGrill takes the repeated ids from open, never from the Repeats: marker (#253 AC8)', () => {
   const base = { risk: 'low', pain: 'low', specRound: 1, history: [] };
-  const repeated = (open, marker = 'no', result = 'revise', probes = []) => afterGrill(base, result, cfg, loopGrill(result, gapMarked(marker)), probes, null, LOOP_SPEC, open).record.repeated;
-  assert.deepEqual(afterGrill(base, 'revise', cfg, loopGrill('revise', gapMarked('yes')), [], null, LOOP_SPEC).record.repeated, [], 'no open: the marker is ignored');
+  const repeated = (open: unknown, marker = 'no', result = 'revise', probes: unknown = []) => recordOf(untyped(afterGrill, base, result, cfg, loopGrill(result, gapMarked(marker)), probes, null, LOOP_SPEC, open)).repeated;
+  assert.deepEqual(afterGrill(base, 'revise', cfg, loopGrill('revise', gapMarked('yes')), [], null, LOOP_SPEC).record?.repeated, [], 'no open: the marker is ignored');
   assert.deepEqual(repeated(['G1.1']), ['G1.1']);
   assert.deepEqual(repeated([null, '', 7, 'G1.1', 'Q1.1']), ['G1.1', 'Q1.1']);
   assert.deepEqual(repeated('G1.1'), []);
@@ -1288,32 +1363,34 @@ const SPEC_NESTED = edited(SPEC_BASE, `${S_AC2_MORE}${LF}`, [S_AC2_MORE, '  - on
 const SPEC_TABLES = edited(SPEC_BASE, `${S_ROW_LIST}${LF}`, [S_ROW_LIST, '', S_PROBES_HEAD, '|---|---|---|', '| extra any | `first([1])` | pass |', ''].join(LF));
 const SPEC_B = specOf(['# Spec', '', '## Goal', 'Return the first row.', '', '## Acceptance criteria', '- [ ] AC1: an empty list gives null.', '- [ ] AC2: a list of one gives its row.']);
 const SPEC_P = `${SPEC_B}${LF}${specOf(['## Plan', '1. Write the test.', '2. Write the code.'])}`;
-const stallRules = (input, base = SPEC_BASE) =>
+const stallRules = (input: unknown, base: string = SPEC_BASE) =>
   afterGrill({ specRound: 2, specSignatures: [firstRecord(base)] }, 'revise', DEFAULT_CONFIG, null, [], null, input, []).stall?.rules ?? [];
 
 /** SPEC_BASE with AC1's line replaced. */
-const withAc1 = (line, spec = SPEC_BASE) => edited(spec, S_AC1, line);
+const withAc1 = (line: string, spec: string = SPEC_BASE) => edited(spec, S_AC1, line);
 /** SPEC_BASE with this line added to the Goal paragraph. */
-const withGoalLine = (line) => edited(SPEC_BASE, S_GOAL, `${S_GOAL}${LF}${line}`);
-const goal = (to) => edited(SPEC_BASE, S_GOAL, to);
-const goalWord = (from, to) => goal(S_GOAL.replace(from, to));
+const withGoalLine = (line: string) => edited(SPEC_BASE, S_GOAL, `${S_GOAL}${LF}${line}`);
+const goal = (to: string) => edited(SPEC_BASE, S_GOAL, to);
+const goalWord = (from: string, to: string) => goal(S_GOAL.replace(from, to));
 
 test('specSubstance: a 16-hex hash, and null for anything it cannot read; it never throws (#246 AC1)', () => {
-  assert.match(specSubstance(SPEC_BASE), /^[0-9a-f]{16}$/);
+  const substance = specSubstance(SPEC_BASE);
+  assert.ok(substance !== null);
+  assert.match(substance, /^[0-9a-f]{16}$/);
   const throwing = { toString() { throw new Error('no'); } };
   const unclosed = SPEC_BASE.slice(0, SPEC_BASE.lastIndexOf('~~~'));
   assert.ok(!unclosed.trimEnd().endsWith('~~~') && unclosed.includes('~~~sh'), 'the closing fence line is gone');
   const unreadable = [null, undefined, 7, {}, [null], new String(SPEC_BASE), throwing, '', specOf(['', '', '']),
     unclosed, `${SPEC_BASE}## Goal${LF}`, `${SPEC_BASE}## GOAL!${LF}Later.${LF}`];
   for (const [i, input] of unreadable.entries()) {
-    let got;
+    let got: unknown;
     assert.doesNotThrow(() => { got = specSubstance(input); }, `input ${i}`);
     assert.equal(got, null, `input ${i}`);
   }
 });
 
 test('specSubstance: the canonical form is pinned (#246 AC2)', () => {
-  const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+  const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
   assert.equal(specSubstance(`# T${LF}`), hash(['substance-v1', [[['#0'], [['t', ['w', 't']]]]]]));
   const goalKey = ['##', [['w', 'goal']]];
   assert.equal(specSubstance(`## Goal${LF}Do it.${LF}`), hash(['substance-v1', [[goalKey, [['t', ['w', 'do'], ['w', 'it']]]]]]));
@@ -1335,12 +1412,12 @@ test('specSubstance: a pure rewording, a BOM, other line endings and trailing sp
 });
 
 test('specSubstance: a real change gives another value (#246 AC4)', () => {
-  const differ = (a, b, label) => assert.notEqual(specSubstance(a), specSubstance(b), label);
-  const goalPairs = [['null', '"null"'], ['null', '`null`'], ['`null`', '`NULL`'], ['exit >= 2', 'exit > 2'], ['`0`', '`0.0`'],
+  const differ = (a: string, b: string, label: string) => assert.notEqual(specSubstance(a), specSubstance(b), label);
+  const goalPairs: [string, string][] = [['null', '"null"'], ['null', '`null`'], ['`null`', '`NULL`'], ['exit >= 2', 'exit > 2'], ['`0`', '`0.0`'],
     ['src/Foo.mjs', 'src/foo.mjs'], ['./x.mjs', '../x.mjs'], ['.gitignore', 'gitignore'], ["'null'", "'NULL'"], ['-v', '-V'],
     ['_id', 'id'], ['see AC2', 'see AC3'], ['it must run', 'it must not run'], ['a before b', 'b before a'], ['It returns [] here.', 'It returns here.']];
   for (const [a, b] of goalPairs) differ(goal(a), goal(b), `Goal: ${a} | ${b}`);
-  const criterionPairs = [['-1 for an empty list.', '1 for an empty list.'], ['.gitignore is read.', 'gitignore is read.'],
+  const criterionPairs: [string, string][] = [['-1 for an empty list.', '1 for an empty list.'], ['.gitignore is read.', 'gitignore is read.'],
     ['.5 is the ratio.', '5 is the ratio.'], ['*args is spread.', 'args is spread.']];
   for (const [a, b] of criterionPairs) differ(withAc1(`- [ ] AC1: ${a}`), withAc1(`- [ ] AC1: ${b}`), `AC1: ${a} | ${b}`);
   differ(withAc1('- [ ] AC1 **kwargs is passed.'), withAc1('- [ ] AC1 kwargs is passed.'), 'AC1 **kwargs');
@@ -1359,7 +1436,12 @@ test('specSubstance: a real change gives another value (#246 AC4)', () => {
 });
 
 test('specSubstance and specHash disagree on the rewording, and agree on line endings (#246 AC5)', () => {
-  const records = (a, b) => [firstRecord(a), firstRecord(b)];
+  const records = (a: string, b: string): [SpecRecord, SpecRecord] => {
+    const x = firstRecord(a);
+    const y = firstRecord(b);
+    assert.ok(x && y, 'both rounds have a record');
+    return [x, y];
+  };
   const [base, reworded] = records(SPEC_BASE, SPEC_REWORDED);
   assert.notEqual(base.checked, reworded.checked);
   assert.equal(base.substance, reworded.substance);
@@ -1381,11 +1463,11 @@ const FROM_DOT = withAc1('- [ ] AC1: .gitignore is read.');
 const FROM_KWARGS = withAc1('- [ ] AC1 **kwargs is passed.');
 const FROM_TIGHT = withAc1('- [ ] AC1:**kwargs is passed.');
 const FROM_V = edited(SPEC_BASE, S_STEP1, S_STEP1.replace('.mjs`.', '.mjs` with -v.'));
-const fromGoal = (line, from, to) => { const x = withGoalLine(line); return [edited(x, line, line.replace(from, to)), x]; };
-const cells = (...list) => `|${list.map((c) => `${TAB}  ${c}${TAB}  `).join('|')}|`;
+const fromGoal = (line: string, from: string, to: string): [string, string] => { const x = withGoalLine(line); return [edited(x, line, line.replace(from, to)), x]; };
+const cells = (...list: string[]) => `|${list.map((c) => `${TAB}  ${c}${TAB}  `).join('|')}|`;
 const PLAN_TEXT = S_PLAN.join(LF) + LF;
 const FENCE_TEXT = S_FENCE.join(LF);
-const SUBSTANCE_PROBES = [
+const SUBSTANCE_PROBES: [probe: string, input: string, expected: string, text: string, from?: string][] = [
   ['S1 missing', "AC3's line removed", 'pass', edited(SPEC_BASE, `${S_AC3}${LF}`, '')],
   ['S1 twice', "AC1's line written twice", 'pass', withAc1(`${S_AC1}${LF}${S_AC1}`)],
   ['S1 stray', "AC1's checkbox ticked", 'reworded', withAc1(S_AC1.replace('[ ]', '[x]'))],
@@ -1508,7 +1590,7 @@ const SUBSTANCE_PROBES = [
 ];
 
 test("specSubstance holds every row of the job's Boundary probes table (#246 AC10)", () => {
-  const want = { reworded: ['reworded'], unchanged: ['unchanged'], pass: [], null: [] };
+  const want: Record<string, string[]> = { reworded: ['reworded'], unchanged: ['unchanged'], pass: [], null: [] };
   for (const [probe, input, expected, text, from = SPEC_BASE] of SUBSTANCE_PROBES) {
     const label = `${probe}: ${input}`;
     if (input !== 'SPEC_BASE itself') assert.notEqual(text, from, `${label}: the edit changed nothing`);
@@ -1519,13 +1601,13 @@ test("specSubstance holds every row of the job's Boundary probes table (#246 AC1
 });
 
 test('specSubstance runs in linear time on hostile specs (#246 AC11)', () => {
-  const inGoal = (make) => (n) => { const text = goal(make(n)); return () => specSubstance(text); };
-  const runs = (n) => { const out = []; for (let k = 1, size = 0; size < n; k++) { out.push(`${'`'.repeat(k)}x`); size += k + 1; } return out.join(''); };
+  const inGoal = (make: (n: number) => string) => (n: number) => { const text = goal(make(n)); return () => specSubstance(text); };
+  const runs = (n: number) => { const out: string[] = []; for (let k = 1, size = 0; size < n; k++) { out.push(`${'`'.repeat(k)}x`); size += k + 1; } return out.join(''); };
   assertLinear('backtick runs of growing length', inGoal(runs));
   assertLinear('double quotes', inGoal((n) => '"'.repeat(n)));
-  for (const [i] of hostileTails(2).entries()) assertLinear(`hostile tail ${i}`, inGoal((n) => hostileTails(n)[i]));
+  for (const [i] of hostileTails(2).entries()) assertLinear(`hostile tail ${i}`, inGoal((n) => { const tail = hostileTails(n)[i]; assert.ok(tail !== undefined); return tail; }));
   assertLinear('stars, x, underscores', inGoal((n) => `${'*'.repeat(n)}x${'_'.repeat(n)}`));
-  const big = (make) => (n) => { const text = make(n); return () => specSubstance(text); };
+  const big = (make: (n: number) => string) => (n: number) => { const text = make(n); return () => specSubstance(text); };
   assertLinear('a probe row of pipes', big((n) => edited(SPEC_BASE, S_ROW_LIST, '|'.repeat(n))));
   assertLinear('many probe rows', big((n) => edited(SPEC_BASE, S_ROW_LIST, Array.from({ length: n / 20 }, (_, i) => `| p${i} | x | pass |`).join(LF))));
   assertLinear('many criteria with sub-bullets', big((n) => edited(SPEC_BASE, `${S_AC3}${LF}`, Array.from({ length: n / 40 }, (_, i) => `- [ ] AC${i + 4}: x.${LF}  - y${i}.${LF}`).join(''))));
@@ -1536,7 +1618,7 @@ test('specSubstance runs in linear time on hostile specs (#246 AC11)', () => {
 
 // ---------------------------------------------------------------- custom reviewers and guidelines (#483)
 
-const CUSTOM_CFG = mergeConfig(DEFAULT_CONFIG, { routing: { custom: {
+const CUSTOM_CFG = merged(DEFAULT_CONFIG, { routing: { custom: {
   'api-style': { surfaces: ['api'] }, hipaa: { minRisk: 'high' }, 'house-rules': { always: true }, 'refactor-rules': { types: ['refactor'] },
 } } });
 
@@ -1551,10 +1633,10 @@ test('customReviewerProblems: none for no custom reviewers or good ones; each fa
   assert.deepEqual(customReviewerProblems(DEFAULT_CONFIG), []);
   assert.deepEqual(customReviewerProblems(CUSTOM_CFG), []);
   assert.deepEqual(customReviewerProblems({}), []);
-  const problems = (custom) => customReviewerProblems({ routing: { custom } });
+  const problems = (custom: unknown) => customReviewerProblems({ routing: { custom } });
   assert.deepEqual(problems([]), ['routing.custom must be an object from reviewer name to trigger.']);
-  assert.match(problems({ Security: { always: true } })[0], /^routing.custom: "Security" is not a custom reviewer name/);
-  assert.match(problems({ security: { always: true } })[0], /none of code, qa, security, .*custom\.$/);
+  assert.match(problems({ Security: { always: true } })[0] ?? '', /^routing.custom: "Security" is not a custom reviewer name/);
+  assert.match(problems({ security: { always: true } })[0] ?? '', /none of code, qa, security, .*custom\.$/);
   assert.deepEqual(problems({ x: 3 }), ['routing.custom.x must be an object with always, minRisk, surfaces or types.']);
   assert.deepEqual(problems({ x: {} }), ['routing.custom.x has no trigger, so it would never run: set always, minRisk, surfaces or types.']);
   assert.deepEqual(problems({ x: { always: false } }), ['routing.custom.x has no trigger, so it would never run: set always, minRisk, surfaces or types.']);
@@ -1574,7 +1656,7 @@ test('route: a custom reviewer whose trigger fires follows the built-in ones, in
   assert.deepEqual(names(route({ risk: 'medium', surfaces: ['logic'], type: 'feature' }, CUSTOM_CFG)), ['code', 'qa', 'security', 'house-rules']);
   // The fast lane keeps only code, custom reviewers included.
   assert.deepEqual(names(route({ risk: 'low', surfaces: ['docs'], type: 'docs' }, CUSTOM_CFG)), ['code']);
-  const faulty = mergeConfig(DEFAULT_CONFIG, { routing: { custom: { Bad: { always: true }, empty: {}, good: { always: true } } } });
+  const faulty = merged(DEFAULT_CONFIG, { routing: { custom: { Bad: { always: true }, empty: {}, good: { always: true } } } });
   assert.deepEqual(customReviewers(faulty).map(([n]) => n), ['good']);
   assert.deepEqual(names(route({ risk: 'medium', surfaces: ['logic'], type: 'feature' }, faulty)), ['code', 'qa', 'security', 'good']);
   assert.deepEqual(route({ risk: 'medium', surfaces: ['logic'], type: 'feature' }, CUSTOM_CFG).at(-1), { name: 'house-rules', model: 'sonnet' });
@@ -1586,14 +1668,15 @@ test('reviewerAgent and nextStep: a custom reviewer runs as factory-reviewer-cus
   assert.equal(CUSTOM_REVIEWER_AGENT, 'factory-reviewer-custom');
   const reviewers = [{ name: 'code', model: 'sonnet' }, { name: 'api-style', model: 'sonnet' }];
   const s = nxStep('NX10 review', { reviewers, verdicts: {}, panels: { 2: { reviewers: ['code', 'api-style'], ranges: {} } } });
+  assert.ok(s.kind === 'agents');
   assert.deepEqual(s.tasks.map((t) => [t.agent, t.reviewer]), [['factory-reviewer-code', 'code'], ['factory-reviewer-custom', 'api-style']]);
-  assert.equal(s.tasks[0].prompt, 'Job L7-demo. Job dir: /j/L7-demo. Worktree: /w/L7-demo. Round: 2. Spec round: 1. Review range: whole diff. Follow your agent instructions.');
-  assert.equal(s.tasks[1].prompt, 'Job L7-demo. Job dir: /j/L7-demo. Worktree: /w/L7-demo. Round: 2. Spec round: 1. Review range: whole diff. Custom reviewer: api-style. Follow your agent instructions.');
-  assert.deepEqual(s.tasks[1].followUp, { command: 'verdict', args: ['L7-demo', 'api-style'], result: 'review' });
+  assert.equal(s.tasks[0]?.prompt, 'Job L7-demo. Job dir: /j/L7-demo. Worktree: /w/L7-demo. Round: 2. Spec round: 1. Review range: whole diff. Follow your agent instructions.');
+  assert.equal(s.tasks[1]?.prompt, 'Job L7-demo. Job dir: /j/L7-demo. Worktree: /w/L7-demo. Round: 2. Spec round: 1. Review range: whole diff. Custom reviewer: api-style. Follow your agent instructions.');
+  assert.deepEqual(s.tasks[1]?.followUp, { command: 'verdict', args: ['L7-demo', 'api-style'], result: 'review' });
   assert.match(renderNextStep(s, NXCTX), /"factory-reviewer-code" \(model sonnet, whole diff\), "factory-reviewer-custom" as api-style \(model sonnet, whole diff\)\./);
 });
-const yReviewers = (...names) => names.map((name) => ({ name, model: 'sonnet' }));
-const yNames = (d) => d.skipped.map((s) => s.name);
+const yReviewers = (...names: string[]) => names.map((name) => ({ name, model: 'sonnet' }));
+const yNames = (d: YieldSkips) => d.skipped.map((s) => s.name);
 
 test('reviewerYield: runs and fails per reviewer over every round of every job; junk skipped', () => {
   const jobs = [
@@ -1624,7 +1707,7 @@ test('decideYieldSkips: leaves out a low-yield built-in reviewer, with its recor
 
 test('decideYieldSkips: every brake keeps the reviewer', () => {
   const jobs = yHistory('qa', 50, 0);
-  const at = (over = {}) => yNames(decideYieldSkips({ id: 'Y3-job', risk: 'medium', reviewers: yReviewers('code', 'qa'), ...over }, over.jobs ?? jobs, over.cfg ?? DEFAULT_CONFIG));
+  const at = (over: { risk?: string; jobs?: unknown; cfg?: unknown } = {}) => yNames(decideYieldSkips({ id: 'Y3-job', risk: 'medium', reviewers: yReviewers('code', 'qa'), ...over }, over.jobs ?? jobs, over.cfg ?? DEFAULT_CONFIG));
   assert.deepEqual(at(), ['qa']);
   assert.deepEqual(at({ risk: 'high' }), [], 'above maxRisk');
   assert.deepEqual(at({ risk: 'bogus' }), [], 'unknown risk');
@@ -1640,5 +1723,5 @@ test('decideYieldSkips: every brake keeps the reviewer', () => {
   assert.deepEqual(yNames(decideYieldSkips({ id: 'Y3-job', risk: 'low', reviewers: yReviewers('api-style') }, yHistory('api-style', 50, 0), custom)), []);
   // Never every reviewer: the first one stays.
   assert.deepEqual(yNames(decideYieldSkips({ id: 'Y3-job', risk: 'low', reviewers: yReviewers('qa', 'architecture') }, [...jobs, ...yHistory('architecture', 50, 0)], DEFAULT_CONFIG)), ['architecture']);
-  for (const junk of [null, 'x', { reviewers: 'qa' }]) assert.deepEqual(decideYieldSkips(junk ?? {}, jobs, DEFAULT_CONFIG), { skipped: [], audited: [] });
+  for (const junk of [null, 'x', { reviewers: 'qa' }]) assert.deepEqual(untyped(decideYieldSkips, junk ?? {}, jobs, DEFAULT_CONFIG), { skipped: [], audited: [] });
 });

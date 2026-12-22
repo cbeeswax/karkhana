@@ -42,7 +42,11 @@ import {
   specCodeNames,
   updateNote,
 } from '../factory/lib/core.mts';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import type { Atlas, AtlasBuild, AtlasEntry, AtlasName, NoteChange, NotesRead, ProseRead, ProseRecord, ResearchNote } from '../factory/lib/core/context.mts';
 import { assertLinear } from './hostile-inputs.mts';
+import { untyped } from './untyped.mts';
+import type { CoreSourceFile } from './core-shared.mts';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mts';
 import {
   A,
@@ -102,10 +106,28 @@ import {
   utf8,
 } from './core-shared.mts';
 
+/** A record read from outside, any field of which may hold anything. */
+type Fields = Record<string, unknown>;
+/** The text of a result, checked to be there. */
+const textOf = (r: { text: string | null }): string => {
+  assert.ok(typeof r.text === 'string', 'the result has text');
+  return r.text;
+};
+/** The item at `i`, checked to be there. */
+const itemAt = <T,>(list: readonly T[], i: number): T => {
+  const x = list[i];
+  assert.ok(x !== undefined, `item ${i} is there`);
+  return x;
+};
+/** The problem a reader names, checked to be one. */
+const problemOf = (r: NotesRead | ProseRead): string => {
+  if (r.ok) assert.fail('the reader names a problem');
+  return r.problem;
+};
 
 test('missingProbesBeyond: one new, readable row passes; copies, fences, blanks and repeats do not', () => {
   const spec = probesSpec();
-  const beyond = (text, s = spec, diff = '') => missingProbesBeyond({ spec: s, text, file: 'build-1.md', diff }).map((p) => p.rule);
+  const beyond = (text: string, s: string = spec, diff = '') => missingProbesBeyond({ spec: s, text, file: 'build-1.md', diff }).map((p) => p.rule);
   const MISSING = ['probes-beyond-missing'];
   assert.deepEqual(beyond(`# Build\n\n${BEYOND(NEW_ROW)}`), []);
   for (const [label, text] of [
@@ -113,16 +135,16 @@ test('missingProbesBeyond: one new, readable row passes; copies, fences, blanks 
     ['input copied', BEYOND('| run=0 | `INPUT`   3 | hold |')], ['input fenced', `- AC1: met.\n  \`\`\`\n${BEYOND(NEW_ROW)}  \`\`\`\n`],
     ['input beyond blank', BEYOND('| a |  | hold |')], ['input beyond backticks', BEYOND('| a | `` | hold |')], ['expected ok', BEYOND('| a | new | ok |')],
     ['zero-width input', BEYOND('| a | ​ | hold |')], ['copy with a zero-width space', BEYOND('| a | input​ 3 | hold |')],
-  ]) assert.deepEqual(beyond(text), MISSING, label);
-  assert.match(missingProbesBeyond({ spec, text: '', file: 'grill-2.md' })[0].message, /grill-2\.md needs a "## Probes beyond the spec"/);
+  ] as const) assert.deepEqual(beyond(text), MISSING, label);
+  assert.match(itemAt(missingProbesBeyond({ spec, text: '', file: 'grill-2.md' }), 0).message, /grill-2\.md needs a "## Probes beyond the spec"/);
   assert.deepEqual(beyond('', '# Spec\n'), [], 'quiet spec, no diff');
   assert.deepEqual(beyond('', '# Spec\n', gd(CORE, ['+decideApproval();'])), MISSING, 'the diff fires');
   assert.deepEqual(beyond('', '## Boundary probes\n'), MISSING, 'a section with no anchor');
 });
 
 test('missingProbesBeyond: a new row has a letter or digit and differs from every spec Input under probeKey (#51)', () => {
-  const beyond = (text, spec = probesSpec()) => missingProbesBeyond({ spec, text, file: 'build-1.md' }).map((p) => p.rule);
-  const row = (input, expected = 'hold') => `| p | ${input} | ${expected} |`;
+  const beyond = (text: string, spec: string = probesSpec()) => missingProbesBeyond({ spec, text, file: 'build-1.md' }).map((p) => p.rule);
+  const row = (input: string, expected = 'hold') => `| p | ${input} | ${expected} |`;
   const MISSING = ['probes-beyond-missing'];
   const notNew = ['TBD', 'tbd.', '**tbd**', '-', '<input>', '`<input>`', '<input>.', '**input 3**', 'input _3_', '~~input 3~~', '\uff49\uff4e\uff50\uff55\uff54 \uff13', 'in\u200bput 3', 'in\u034fput 3'];
   for (const input of notNew) assert.deepEqual(beyond(BEYOND(row(input))), MISSING, input);
@@ -143,7 +165,7 @@ test('missingProbesBeyond: a new row has a letter or digit and differs from ever
     ['input comment one line', table.replace('| Probe |', '<!-- note -->\n| Probe |'), []],
     ['input comment fenced', `\`\`\`\n<!--\n\`\`\`\n${table}`, []],
     ['input comment in code', BEYOND('| a | `<!--` | hold |', NEW_ROW), []],
-  ]) assert.deepEqual(beyond(text), want, label);
+  ] as const) assert.deepEqual(beyond(text), want, label);
   const hidden = probesSpec().replace('| Probe |', '<!--\n| Probe |');
   assert.ok(rules(missingBoundaryProbes(`${hidden}\n-->\n`)).includes('probe-table-empty'), 'input spec commented');
   assert.ok(rules(missingBoundaryProbes(hidden)).includes('probe-table-empty'), 'input spec comment unclosed');
@@ -156,8 +178,8 @@ const AWS = () => 'AKIA' + 'ABCDEFGHIJKLMNOP';
 const GHP = () => 'ghp' + '_' + 'a'.repeat(36);
 
 test('context pack: specCodeNames classifies each span body by the first row that applies (AC1)', () => {
-  const one = (body) => specCodeNames(`${BT}${body}${BT}\n`).map(({ kind, name }) => [kind, name]);
-  const ROWS = [
+  const one = (body: string) => specCodeNames(`${BT}${body}${BT}\n`).map(({ kind, name }) => [kind, name]);
+  const ROWS: [string, string[][]][] = [
     [' ', []], ['a'.repeat(201), []], ['a'.repeat(200), [['name', 'a'.repeat(200)]]],
     ['factory/lib/core.mts:12', [['path', 'factory/lib/core.mts']]], ['./src/a.mjs', [['path', 'src/a.mjs']]],
     ['factory/jobs/*/job.json', []], ['https://x.io/a', []], ['HTTPS://x.io/a', []], ['/home/u/x.mjs', []], ['//server/a', []], ['C:/Users/u/x.mjs', []],
@@ -186,48 +208,48 @@ test('context pack: specCodeNames reads CRLF, a byte-order mark and invisible ch
 const D_SRC = src('src/d.mjs', '/**', ' * Doc line.', ' */', 'export const one = (x) =>', '  x + 1;', '', 'class Two {}', 'two.three = 4;', "obj['k-1'] = 5;");
 
 test('context pack: Definitions show the doc comment, the head and its body, cut and fenced (AC3)', () => {
-  const text = pack(spanned('one', 'Two', 'two.three', "obj['k-1']"), [D_SRC]).text;
+  const text = textOf(pack(spanned('one', 'Two', 'two.three', "obj['k-1']"), [D_SRC]));
   assert.equal(packSection(text, 'Definitions'), [
     '### `one` (src/d.mjs:4)', '', '```', '/**', ' * Doc line.', ' */', 'export const one = (x) =>', '  x + 1;', '```', '',
     '### `Two` (src/d.mjs:7)', '', '```', 'class Two {}', '```', '',
     '### `two.three` (src/d.mjs:8)', '', '```', 'two.three = 4;', '```', '',
     '### `obj.k-1` (src/d.mjs:9)', '', '```', "obj['k-1'] = 5;", '```'].join('\n'));
-  const long = pack(spanned('long'), [src('src/l.mjs', 'export function long() {', ...Array(33).fill('  x;'), '}', '')]).text;
+  const long = textOf(pack(spanned('long'), [src('src/l.mjs', 'export function long() {', ...Array(33).fill('  x;'), '}', '')]));
   const shown = packSection(long, 'Definitions').split('\n');
   assert.deepEqual([shown.length, shown.at(-3), shown.at(-2)], [35, '  x;', '... 5 more lines']);
-  const ticks = pack(spanned('tick'), [src('src/t.mjs', `export const tick = '${BT.repeat(5)}';`)]).text;
+  const ticks = textOf(pack(spanned('tick'), [src('src/t.mjs', `export const tick = '${BT.repeat(5)}';`)]));
   assert.equal(packSection(ticks, 'Definitions'), ['### `tick` (src/t.mjs:1)', '', BT.repeat(6), `export const tick = '${BT.repeat(5)}';`, BT.repeat(6)].join('\n'));
-  const wide = pack(spanned('wide'), [src('src/w.mjs', 'export function wide() {', `  ${'x'.repeat(250)}`, '}')]).text;
+  const wide = textOf(pack(spanned('wide'), [src('src/w.mjs', 'export function wide() {', `  ${'x'.repeat(250)}`, '}')]));
   assert.ok(packSection(wide, 'Definitions').includes(`\n  ${'x'.repeat(198)} ...\n`), wide);
-  const dup = (...paths) => paths.map((p) => src(p, 'export const dup = 1;'));
-  const four = packSection(pack(spanned('dup'), dup('src/c.mjs', 'src/a.mjs', 'src/d.mjs', 'src/B.mjs')).text, 'Definitions');
+  const dup = (...paths: string[]) => paths.map((p) => src(p, 'export const dup = 1;'));
+  const four = packSection(textOf(pack(spanned('dup'), dup('src/c.mjs', 'src/a.mjs', 'src/d.mjs', 'src/B.mjs'))), 'Definitions');
   assert.deepEqual([...four.matchAll(/^### `dup` \((.*):1\)$/gm)].map((m) => m[1]), ['src/B.mjs', 'src/a.mjs', 'src/c.mjs']);
   assert.ok(four.endsWith('```\n\n`dup` has 1 more definition, not shown.'), four);
-  assert.ok(packSection(pack(spanned('dup'), dup('src/a.mjs', 'src/b.mjs', 'src/c.mjs', 'src/d.mjs', 'src/e.mjs')).text, 'Definitions').endsWith('`dup` has 2 more definitions, not shown.'));
+  assert.ok(packSection(textOf(pack(spanned('dup'), dup('src/a.mjs', 'src/b.mjs', 'src/c.mjs', 'src/d.mjs', 'src/e.mjs'))), 'Definitions').endsWith('`dup` has 2 more definitions, not shown.'));
   const CR = String.fromCharCode(13);
-  const lone = pack(spanned('a', 'b'), [{ path: 'src/r.mjs', text: `export function a() {}${CR}export function b() {}` }]).text;
+  const lone = textOf(pack(spanned('a', 'b'), [{ path: 'src/r.mjs', text: `export function a() {}${CR}export function b() {}` }]));
   assert.equal(packSection(lone, 'Definitions'), ['### `a` (src/r.mjs:1)', '', '```', `export function a() {}${CR}export function b() {}`, '```'].join('\n'));
   assert.ok(packSection(lone, 'Not found').endsWith('\n- `b`'), lone);
 });
 
 test('context pack: Callers are the lines using a name as a whole token, with the body they sit in (AC4)', () => {
   const C_SRC = src('src/c.mjs', 'export function f() {}', 'const g = () => f();', '// f is called here', 'x.f();', '...f;', 'function h() {', '  return f() + f();', '}');
-  assert.equal(packSection(pack(spanned('f'), [C_SRC]).text, 'Callers'), ['### Callers of `f`', '',
+  assert.equal(packSection(textOf(pack(spanned('f'), [C_SRC])), 'Callers'), ['### Callers of `f`', '',
     '- src/c.mjs:2 in `g`: const g = () => f();', '- src/c.mjs:3 at top level: // f is called here', '- src/c.mjs:5 at top level: ...f;', '- src/c.mjs:7 in `h`: return f() + f();'].join('\n'));
   const seven = src('src/c.mjs', 'export function f() {}', 'function h() {', ...Array(7).fill('  f();'), '}');
-  const callers = packSection(pack(spanned('f'), [seven]).text, 'Callers').split('\n');
+  const callers = packSection(textOf(pack(spanned('f'), [seven])), 'Callers').split('\n');
   assert.deepEqual([callers.length, callers.at(-2), callers.at(-1)], [8, '- src/c.mjs:7 in `h`: f();', '- and 2 more']);
-  assert.equal(packSection(pack(spanned('f'), [src('src/c.mjs', 'export function f() {}', 'ff(); f_x; fé(); x.f;')]).text, 'Callers'), '### Callers of `f`\n\n- src/c.mjs:2 at top level: ff(); f_x; fé(); x.f;');
-  assert.equal(packSection(pack(spanned('lone'), [src('src/c.mjs', 'export function lone() {}')]).text, 'Callers'), '### Callers of `lone`\n\nNone found.');
-  assert.equal(packSection(pack(spanned('two.three'), [D_SRC]).text, 'Callers'), 'None.');
+  assert.equal(packSection(textOf(pack(spanned('f'), [src('src/c.mjs', 'export function f() {}', 'ff(); f_x; fé(); x.f;')])), 'Callers'), '### Callers of `f`\n\n- src/c.mjs:2 at top level: ff(); f_x; fé(); x.f;');
+  assert.equal(packSection(textOf(pack(spanned('lone'), [src('src/c.mjs', 'export function lone() {}')])), 'Callers'), '### Callers of `lone`\n\nNone found.');
+  assert.equal(packSection(textOf(pack(spanned('two.three'), [D_SRC])), 'Callers'), 'None.');
 });
 
 test('context pack: Files and Not found keep the spec order (AC5)', () => {
   const spec = lf('# Spec', '', 'Use `src/a.mjs`, `src/zz.mjs`, `src/a.mjs:12`, `ghost` and `cfg.x`.');
-  const text = pack(spec, [], ['src/a.mjs']).text;
+  const text = textOf(pack(spec, [], ['src/a.mjs']));
   assert.equal(packSection(text, 'Files'), '- `src/a.mjs`');
   assert.equal(packSection(text, 'Not found'), [PACK_NOT_FOUND, '', '- `src/zz.mjs`', '- `ghost`', '- `cfg.x`'].join('\n'));
-  assert.equal(packSection(pack(spanned('src/a.mjs', 'src/b.mjs'), [], ['src/b.mjs', 'src/a.mjs']).text, 'Files'), '- `src/a.mjs`\n- `src/b.mjs`');
+  assert.equal(packSection(textOf(pack(spanned('src/a.mjs', 'src/b.mjs'), [], ['src/b.mjs', 'src/a.mjs'])), 'Files'), '- `src/a.mjs`\n- `src/b.mjs`');
 });
 
 test('context pack: contextPack returns the fixed layout, and reads wrong-typed input as empty (AC8)', () => {
@@ -238,12 +260,12 @@ test('context pack: contextPack returns the fixed layout, and reads wrong-typed 
   assert.deepEqual(contextPack(null), empty);
   assert.deepEqual(contextPack([null]), empty);
   assert.deepEqual(contextPack({ spec: null, files: [null, 7], sources: [null, { path: 'a.mjs' }, { path: 7, text: 'x' }] }), empty);
-  const twice = contextPack({ spec: spanned('one'), sources: [src('src/a.mjs', 'export const one = 1;'), src('src/a.mjs', 'export const one = 2;')] }).text;
+  const twice = textOf(contextPack({ spec: spanned('one'), sources: [src('src/a.mjs', 'export const one = 1;'), src('src/a.mjs', 'export const one = 2;')] }));
   assert.ok(twice.includes('export const one = 1;') && !twice.includes('export const one = 2;'), twice);
 });
 
 test('context pack: the cap comes from contextPack.maxBytes, 0 turns it off and anything else is the default (AC9)', () => {
-  const at = (maxBytes) => contextPack(null, { contextPack: { maxBytes } });
+  const at = (maxBytes: unknown) => contextPack(null, { contextPack: { maxBytes } });
   for (const n of [40000, 1, 2 ** 53 - 1]) {
     assert.deepEqual(at(n), { text: emptyPack(`Size cap: ${n} bytes (\`contextPack.maxBytes\`).`), reason: null, secrets: [], dropped: [], limit: n }, String(n));
   }
@@ -254,44 +276,44 @@ test('context pack: the cap comes from contextPack.maxBytes, 0 turns it off and 
   for (const c of [null, [], 'x', {}, { contextPack: null }, { contextPack: [40000] }]) assert.equal(contextPack(null, c).text, emptyPack(DEFAULT_CAP_LINE), JSON.stringify(c));
   assert.equal(contextPack(null).text, EMPTY_PACK);
   assert.deepEqual(DEFAULT_CONFIG.contextPack, { maxBytes: 40000 });
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { specReview: false }).contextPack, { maxBytes: 40000 });
+  assert.deepEqual(dig(mergeConfig(DEFAULT_CONFIG, { specReview: false }), 'contextPack'), { maxBytes: 40000 });
 });
 
 test('context pack: the cap counts UTF-8 bytes of the header and each kept entry, and lists what it left out (AC10)', () => {
   const CAP_SPEC = lf('# Spec', '', 'Use `alpha` and `beta`.');
   const CAP_SOURCES = [src('src/a.mjs', 'export function alpha() {', `  return '${'a'.repeat(150)}';`, '}'), src('src/b.mjs', 'export const beta = () => alpha();')];
-  const capped = (limit) => contextPack({ spec: CAP_SPEC, files: ['src/a.mjs', 'src/b.mjs'], sources: CAP_SOURCES }, { contextPack: { maxBytes: limit } });
-  const header = (limit) => Buffer.byteLength(capped(limit).text.slice(0, capped(limit).text.indexOf('\n\n## I/O trace')));
+  const capped = (limit: number) => contextPack({ spec: CAP_SPEC, files: ['src/a.mjs', 'src/b.mjs'], sources: CAP_SOURCES }, { contextPack: { maxBytes: limit } });
+  const header = (limit: number) => Buffer.byteLength(textOf(capped(limit)).slice(0, textOf(capped(limit)).indexOf('\n\n## I/O trace')));
   assert.deepEqual([header(528), header(1000)], [343, 344]);
   const BETA_DEF = '### `beta` (src/b.mjs:1)\n\n```\nexport const beta = () => alpha();\n```';
   const ALPHA_CALLERS = '### Callers of `alpha`\n\n- src/b.mjs:1 in `beta`: export const beta = () => alpha();';
   const BETA_CALLERS = '### Callers of `beta`\n\nNone found.';
   assert.deepEqual([BETA_DEF, ALPHA_CALLERS, BETA_CALLERS].map((e) => Buffer.byteLength(e)), [68, 83, 34]);
-  const full = capped(40000).text;
+  const full = textOf(capped(40000));
   assert.equal(packSection(full, 'Callers'), `${ALPHA_CALLERS}\n\n${BETA_CALLERS}`);
   assert.deepEqual(packSection(full, 'Definitions').split('\n\n### ').map((e, i) => Buffer.byteLength(i ? `### ${e}` : e)), [225, 68]);
   const r528 = capped(528);
   assert.deepEqual(r528.dropped, ['Definition of `alpha` (src/a.mjs:1)']);
-  assert.equal(packSection(r528.text, 'Definitions'), BETA_DEF);
-  assert.equal(packSection(r528.text, 'Callers'), `${ALPHA_CALLERS}\n\n${BETA_CALLERS}`);
-  assert.ok(r528.text.endsWith('\n\n## Left out\n\nThe size cap left these out. Read them in the worktree:\n\n- Definition of `alpha` (src/a.mjs:1)\n'), r528.text);
+  assert.equal(packSection(textOf(r528), 'Definitions'), BETA_DEF);
+  assert.equal(packSection(textOf(r528), 'Callers'), `${ALPHA_CALLERS}\n\n${BETA_CALLERS}`);
+  assert.ok(textOf(r528).endsWith('\n\n## Left out\n\nThe size cap left these out. Read them in the worktree:\n\n- Definition of `alpha` (src/a.mjs:1)\n'), textOf(r528));
   assert.deepEqual(capped(527).dropped, ['Definition of `alpha` (src/a.mjs:1)', 'Callers of `beta`']);
   const r1 = capped(1);
   assert.deepEqual(r1.dropped, ['Definition of `alpha` (src/a.mjs:1)', 'Definition of `beta` (src/b.mjs:1)', 'Callers of `alpha`', 'Callers of `beta`']);
-  assert.deepEqual(['Definitions', 'Callers', 'Files', 'Not found'].map((t) => packSection(r1.text, t)), ['Left out by the size cap: see Left out.', 'Left out by the size cap: see Left out.', 'None.', 'None.']);
+  assert.deepEqual(['Definitions', 'Callers', 'Files', 'Not found'].map((t) => packSection(textOf(r1), t)), ['Left out by the size cap: see Left out.', 'Left out by the size cap: see Left out.', 'None.', 'None.']);
   const files = contextPack({ spec: spanned('src/a.mjs', 'ghost'), files: ['src/a.mjs'] }, { contextPack: { maxBytes: 1 } });
   assert.deepEqual(files.dropped, ['File `src/a.mjs`', 'Not found list']);
-  const gamma = (limit) => contextPack({ spec: lf('# Spec', '', 'Use `gamma`.'), sources: [src('src/g.mjs', "export const gamma = 'é';")] }, { contextPack: { maxBytes: limit } });
+  const gamma = (limit: number) => contextPack({ spec: lf('# Spec', '', 'Use `gamma`.'), sources: [src('src/g.mjs', "export const gamma = 'é';")] }, { contextPack: { maxBytes: limit } });
   assert.deepEqual(gamma(403).dropped, ['Definition of `gamma` (src/g.mjs:1)']);
-  assert.equal(packSection(gamma(403).text, 'Callers'), '### Callers of `gamma`\n\nNone found.');
+  assert.equal(packSection(textOf(gamma(403)), 'Callers'), '### Callers of `gamma`\n\nNone found.');
   assert.deepEqual([gamma(438).dropped, gamma(439).dropped], [['Callers of `gamma`'], []]);
   const steps = contextPack({ spec: TRACE_SPEC('7. Reads `pushStep` first.') }, { contextPack: { maxBytes: 1 } });
   assert.deepEqual(steps.dropped, ['Trace step 7 (spec.md:9)', 'Not found list']);
-  assert.equal(packSection(steps.text, 'I/O trace'), 'Left out by the size cap: see Left out.');
+  assert.equal(packSection(textOf(steps), 'I/O trace'), 'Left out by the size cap: see Left out.');
 });
 
 test('context pack: a likely secret in the pack stops it and names the rule and origin, never the text (AC11)', () => {
-  const leak = (line2, ...more) => src('src/s.mjs', 'export function leak() {', line2, '  return id;', '}', ...more);
+  const leak = (line2: string, ...more: string[]) => src('src/s.mjs', 'export function leak() {', line2, '  return id;', '}', ...more);
   const secretLine = `  const id = '${AWS()}';`;
   const LEAK = leak(secretLine);
   const hit = pack(spanned('leak'), [LEAK]);
@@ -300,7 +322,7 @@ test('context pack: a likely secret in the pack stops it and names the rule and 
   assert.deepEqual(pack(lf('# Spec', '', `Use ${BT}${GHP()}${BT}.`)).secrets, [{ rule: 'github-token', path: 'spec.md', line: 3 }]);
   const dropped = pack(spanned('leak'), [LEAK], [], { contextPack: { maxBytes: 1 } });
   assert.deepEqual([dropped.reason, dropped.secrets, typeof dropped.text], [null, [], 'string']);
-  assert.ok(dropped.text.includes('\n- Definition of `leak` (src/s.mjs:1)\n'), dropped.text);
+  assert.ok(textOf(dropped).includes('\n- Definition of `leak` (src/s.mjs:1)\n'), textOf(dropped));
   const cut = pack(spanned('leak'), [leak(`  // ${'x'.repeat(190)} ${AWS()}`)]);
   assert.deepEqual([cut.reason, cut.secrets], ['secret', [{ rule: 'aws-access-key', path: 'src/s.mjs', line: 2 }]]);
   const repeated = pack(spanned('leak', 'helper'), [leak(`${secretLine} helper();`, 'export function helper() {}')]);
@@ -335,42 +357,42 @@ test('context pack: the same input gives the same bytes, whatever the line ends,
 });
 
 test('context pack: contextPack and specCodeNames run in linear time (AC14)', () => {
-  const run = (spec, sources = [], files = []) => () => contextPack({ spec, files, sources });
-  const backticks = (size) => { let s = '1. '; for (let k = 1; s.length < size; k++) s += `${BT.repeat(k)}a`; return s; };
-  const names = (n) => Array.from({ length: n }, (_, i) => `h${i}`);
+  const run = (spec: string, sources: CoreSourceFile[] = [], files: string[] = []) => () => contextPack({ spec, files, sources });
+  const backticks = (size: number) => { let s = '1. '; for (let k = 1; s.length < size; k++) s += `${BT.repeat(k)}a`; return s; };
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `h${i}`);
   const F = 'Use `f`.';
-  const one = (...lines) => [src('src/g.mjs', ...lines)];
-  const deep = (size) => `${'a/'.repeat(size)}x.mjs`;
-  const growingTicks = (size) => { let s = '  //'; for (let k = 1; s.length < size; k++) s += ` ${BT.repeat(k)}`; return s; };
+  const one = (...lines: string[]) => [src('src/g.mjs', ...lines)];
+  const deep = (size: number) => `${'a/'.repeat(size)}x.mjs`;
+  const growingTicks = (size: number) => { let s = '  //'; for (let k = 1; s.length < size; k++) s += ` ${BT.repeat(k)}`; return s; };
   const shapes = {
-    '(a) backtick runs with no closer': (size) => run(backticks(size)),
-    '(b) many names, each declared': (size) => { const hs = names(size / 12); return run(`Use ${hs.map((h) => `${BT}${h}${BT}`).join(' ')}.`, one(...hs.map((h) => `const ${h} = 1;`))); },
-    '(c) calls on one line': (size) => run(F, one('export function f() {}', `  ${'f(); '.repeat(size / 17)}`)),
-    '(d) many caller lines': (size) => run(F, one('export function f() {}', ...Array.from({ length: size / 20 }, () => '  f();'))),
-    '(e) function and spaces': (size) => run(F, one(`function${' '.repeat(size)}`)),
-    '(f) const a = and spaces': (size) => run(F, one(`const a =${' '.repeat(size)}`)),
-    '(g) export repeated': (size) => run(F, one('export '.repeat(size / 7))),
-    '(h) a member head with no close': (size) => run(F, one(`a['${'x'.repeat(size)}`)),
-    '(i) many trace steps': (size) => run(lf('# S', '', '## I/O trace', '', ...Array.from({ length: size / 30 }, (_, i) => `${i + 1}. Reads \`s${i}\`.`))),
-    '(j) one step, many continuation lines': (size) => run(lf('# S', '', '## I/O trace', '', '1. Step.', ...Array.from({ length: size / 30 }, (_, i) => `   Reads \`c${i}\`.`))),
-    '(k) one long span': (size) => run(`${BT}${'a'.repeat(size)}${BT}`),
-    '(l) a path suffix run': (size) => run(`${BT}a${':1'.repeat(size / 2)}${BT}`),
-    '(m) lone CRs': (size) => run(F, one(String.fromCharCode(13).repeat(size))),
-    '(n) many sources': (size) => run('Use `f0`.', Array.from({ length: size / 20 }, (_, i) => src(`src/f${i}.mjs`, `export const f${i} = 1;`))),
-    '(o) a deep path': (size) => run(`Use ${BT}${deep(size)}${BT} and ${F}`, [src(deep(size), 'export const f = 1;')], [deep(size)]),
-    '(p) growing backtick runs in an excerpt': (size) => run(F, one('export function f() {', growingTicks(size), '}')),
-    '(q) one long body line': (size) => run(F, one('export function f() {', `  ${'a'.repeat(size)}`, '}')),
+    '(a) backtick runs with no closer': (size: number) => run(backticks(size)),
+    '(b) many names, each declared': (size: number) => { const hs = names(size / 12); return run(`Use ${hs.map((h) => `${BT}${h}${BT}`).join(' ')}.`, one(...hs.map((h) => `const ${h} = 1;`))); },
+    '(c) calls on one line': (size: number) => run(F, one('export function f() {}', `  ${'f(); '.repeat(size / 17)}`)),
+    '(d) many caller lines': (size: number) => run(F, one('export function f() {}', ...Array.from({ length: size / 20 }, () => '  f();'))),
+    '(e) function and spaces': (size: number) => run(F, one(`function${' '.repeat(size)}`)),
+    '(f) const a = and spaces': (size: number) => run(F, one(`const a =${' '.repeat(size)}`)),
+    '(g) export repeated': (size: number) => run(F, one('export '.repeat(size / 7))),
+    '(h) a member head with no close': (size: number) => run(F, one(`a['${'x'.repeat(size)}`)),
+    '(i) many trace steps': (size: number) => run(lf('# S', '', '## I/O trace', '', ...Array.from({ length: size / 30 }, (_, i) => `${i + 1}. Reads \`s${i}\`.`))),
+    '(j) one step, many continuation lines': (size: number) => run(lf('# S', '', '## I/O trace', '', '1. Step.', ...Array.from({ length: size / 30 }, (_, i) => `   Reads \`c${i}\`.`))),
+    '(k) one long span': (size: number) => run(`${BT}${'a'.repeat(size)}${BT}`),
+    '(l) a path suffix run': (size: number) => run(`${BT}a${':1'.repeat(size / 2)}${BT}`),
+    '(m) lone CRs': (size: number) => run(F, one(String.fromCharCode(13).repeat(size))),
+    '(n) many sources': (size: number) => run('Use `f0`.', Array.from({ length: size / 20 }, (_, i) => src(`src/f${i}.mjs`, `export const f${i} = 1;`))),
+    '(o) a deep path': (size: number) => run(`Use ${BT}${deep(size)}${BT} and ${F}`, [src(deep(size), 'export const f = 1;')], [deep(size)]),
+    '(p) growing backtick runs in an excerpt': (size: number) => run(F, one('export function f() {', growingTicks(size), '}')),
+    '(q) one long body line': (size: number) => run(F, one('export function f() {', `  ${'a'.repeat(size)}`, '}')),
   };
   for (const [label, make] of Object.entries(shapes)) assertLinear(`contextPack: ${label}`, make);
-  assertLinear('specCodeNames: (a)', (size) => { const spec = backticks(size); return () => specCodeNames(spec); });
-  assertLinear('specCodeNames: (k)', (size) => { const spec = `${BT}${'a'.repeat(size)}${BT}`; return () => specCodeNames(spec); });
-  assertLinear('specCodeNames: (l)', (size) => { const spec = `${BT}a${':1'.repeat(size / 2)}${BT}`; return () => specCodeNames(spec); });
+  assertLinear('specCodeNames: (a)', (size: number) => { const spec = backticks(size); return () => specCodeNames(spec); });
+  assertLinear('specCodeNames: (k)', (size: number) => { const spec = `${BT}${'a'.repeat(size)}${BT}`; return () => specCodeNames(spec); });
+  assertLinear('specCodeNames: (l)', (size: number) => { const spec = `${BT}a${':1'.repeat(size / 2)}${BT}`; return () => specCodeNames(spec); });
 });
 
 test('context pack: contextPackNote says why no context.md was written (AC15)', () => {
   assert.equal(contextPackNote({ text: 'x', reason: null }), '');
   assert.equal(contextPackNote({ text: null, reason: 'off' }), ' context.md not written: contextPack.maxBytes is 0.');
-  const hits = (n) => Array.from({ length: n }, (_, i) => ({ rule: 'aws-access-key', path: 'src/s.mjs', line: i + 1 }));
+  const hits = (n: number) => Array.from({ length: n }, (_, i) => ({ rule: 'aws-access-key', path: 'src/s.mjs', line: i + 1 }));
   assert.equal(contextPackNote({ text: null, reason: 'secret', secrets: [{ rule: 'aws-access-key', path: 'src/s.mjs', line: 2 }, { rule: 'github-token', path: 'spec.md', line: 3 }] }),
     ' context.md not written: the secrets scan found aws-access-key at src/s.mjs:2, github-token at spec.md:3.');
   assert.equal(contextPackNote({ text: null, reason: 'secret', secrets: hits(7) }),
@@ -379,14 +401,42 @@ test('context pack: contextPackNote says why no context.md was written (AC15)', 
   for (const r of [{ text: null, reason: 'error' }, null, [null], {}, 'x', { text: 7 }]) assert.equal(contextPackNote(r), ' context.md not written: the pack could not be built.', JSON.stringify(r));
 });
 const ATLAS_CR = String.fromCharCode(13);
-const atlasSource = (path, text) => ({ path, bytes: utf8(text) });
-const atlasOf = (sources) => buildAtlas({ files: sources.map((s) => s.path), sources }, DEFAULT_CONFIG);
-const entryOf = (result, path) => result.atlas.entries.find((e) => e.path === path);
+/** A tracked file as the atlas builders read it. */
+interface AtlasSource {
+  path: string;
+  bytes: Uint8Array;
+}
+/** A tree the atlas builders read: the tracked paths and their sources. */
+interface AtlasTree {
+  files: string[];
+  sources: AtlasSource[];
+}
+const atlasSource = (path: string, text: string): AtlasSource => ({ path, bytes: utf8(text) });
+const atlasOf = (sources: AtlasSource[]) => buildAtlas({ files: sources.map((s) => s.path), sources }, DEFAULT_CONFIG);
+/** The atlas of a build or refresh result, checked to be there. */
+const atlasIn = (result: AtlasBuild): Atlas => {
+  assert.ok(result.atlas, 'the result has an atlas');
+  return result.atlas;
+};
+const entryOf = (result: AtlasBuild, path: string): AtlasEntry => {
+  const e = atlasIn(result).entries.find((x) => x.path === path);
+  assert.ok(e, `the atlas holds ${path}`);
+  return e;
+};
+/** The name at `i` of a stored entry a test edits, checked to be an object. */
+const nameAt = (e: Fields, i: number): Fields => {
+  const names = e.names;
+  assert.ok(Array.isArray(names));
+  const listed: readonly unknown[] = names;
+  const n = listed[i];
+  assert.ok(isPlain(n));
+  return n;
+};
 // Secret-shaped strings, built from pieces so no scanner flags this file.
 const ATLAS_GHP = 'ghp' + '_' + 'x1Y2'.repeat(9);
 const ATLAS_AKIA = 'AK' + 'IA' + 'Q7R2'.repeat(4);
 /** No 8-character piece of `secret` in `text`. */
-const holdsNoPiece = (text, secret) => !Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8)).some((p) => text.includes(p));
+const holdsNoPiece = (text: string, secret: string) => !Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8)).some((p) => text.includes(p));
 
 const FIX_SRC = {
   'README.md': lf('# Demo', 'Text.'),
@@ -400,9 +450,9 @@ const FIX_SRC = {
   'factory/jobs/1-x/job.json': lf('{}'),
 };
 const FIX_FILES = ['src/use.mjs', 'README.md', 'src/m.mjs', 'src/lib.js', 'src/other.mjs', 'src/m.test.mjs', '.factory/atlas.json', 'factory/jobs/1-x/job.json', 'package-lock.json', 'src/m.mjs'];
-const FIX = { files: FIX_FILES, sources: Object.entries(FIX_SRC).map(([path, text]) => atlasSource(path, text)) };
+const FIX: AtlasTree = { files: FIX_FILES, sources: Object.entries(FIX_SRC).map(([path, text]) => atlasSource(path, text)) };
 /** FIX with `sources` appended, under the fixture rule: each path to the end of files, each source to the end of sources. */
-const fixWith = (...sources) => ({ files: [...FIX_FILES, ...sources.map((s) => s.path)], sources: [...FIX.sources, ...sources] });
+const fixWith = (...sources: AtlasSource[]): AtlasTree => ({ files: [...FIX_FILES, ...sources.map((s) => s.path)], sources: [...FIX.sources, ...sources] });
 const FIX_ATLAS = { version: 1, entries: [
   { path: 'README.md', sha256: '75ed2e06c168ed29466cde39f3dd5561e8fb96bef5b20f65fbfc51ccefe9c118', bytes: 13, purpose: null, names: null, withheld: null },
   { path: 'src/lib.js', sha256: '0fa7408be983d577a38142a7525e8e30f821f4f2ee966df46b6b1cfe5058ba1b', bytes: 105, purpose: 'Old helpers!', names: [name('legacy', 6, true, ['src/use.mjs'])], withheld: null },
@@ -430,47 +480,47 @@ const SEVEN_ATLAS = { version: 1, entries: [{ path: 'src/x.mjs', sha256: hashOf(
 const K_SOURCE = () => atlasSource('src/k.mjs', lf('// Token ' + ATLAS_GHP + ' here.', 'const ' + ATLAS_AKIA + ' = 1;', "import { add } from './m.mjs';", 'add();'));
 const FIX_PATHS = ['README.md', 'src/lib.js', 'src/m.mjs', 'src/other.mjs', 'src/use.mjs'];
 /** `tree` with each of `sources` in place of the source at its path; a path the tree lacks is appended to files and sources. */
-const atlasSwap = (tree, ...sources) => {
+const atlasSwap = (tree: AtlasTree, ...sources: AtlasSource[]): AtlasTree => {
   const by = new Map(sources.map((s) => [s.path, s]));
   const fresh = sources.filter((s) => !tree.sources.some((t) => t.path === s.path));
   return { files: [...tree.files, ...fresh.map((s) => s.path)], sources: [...tree.sources.map((s) => by.get(s.path) ?? s), ...fresh] };
 };
 /** `tree` without `path` in files or sources. */
-const atlasDrop = (tree, path) => ({ files: tree.files.filter((p) => p !== path), sources: tree.sources.filter((s) => s.path !== path) });
+const atlasDrop = (tree: AtlasTree, path: string): AtlasTree => ({ files: tree.files.filter((p) => p !== path), sources: tree.sources.filter((s) => s.path !== path) });
 const ATLAS_LATER = atlasSource('src/later.mjs', lf("import { sub } from './m.mjs';", 'export const diff = sub(3, 1);'));
 const ATLAS_NEAR = atlasSource('src/near.mjs', lf("import { add } from './m.mjs';", 'export const subtract = add;'));
 const ATLAS_M_SUB = atlasSource('src/m.mjs', FIX_SRC['src/m.mjs'] + lf('export function sub(a, b) { return a - b; }'));
 const ATLAS_LIB_SECRET = atlasSource('src/lib.js', lf('// Token ' + ATLAS_GHP + ' here.', 'function legacy() {}', 'module.exports = { legacy };'));
 /** A deep copy of FIX_ATLAS with `edit` applied to the copy of the entry at `path`. */
-const atlasEdited = (path, edit) => { const a = structuredClone(FIX_ATLAS); edit(a.entries.find((e) => e.path === path)); return a; };
+const atlasEdited = (path: string, edit: (e: Fields) => void) => { const a = structuredClone(FIX_ATLAS); const e = a.entries.find((x) => x.path === path); assert.ok(e); edit(e); return a; };
 /** refreshAtlas over the atlas buildAtlas gives for `before`, refreshed to `after`. */
-const atlasRefreshed = (before, after) => refreshAtlas(buildAtlas(before, DEFAULT_CONFIG).atlas, after, DEFAULT_CONFIG);
-const atlasCounts = (r) => [r.mode, r.reused, r.rebuilt, r.dropped, r.relinked];
+const atlasRefreshed = (before: unknown, after: unknown) => refreshAtlas(buildAtlas(before, DEFAULT_CONFIG).atlas, after, DEFAULT_CONFIG);
+const atlasCounts = (r: { mode: string; reused: number; rebuilt: number; dropped: number; relinked: number }) => [r.mode, r.reused, r.rebuilt, r.dropped, r.relinked];
 /** `src/later.mjs` importing `src/m.mjs` for its side effects only, then `line` (AC6). */
-const atlasLater = (line) => atlasSource('src/later.mjs', lf("import './m.mjs';", line));
+const atlasLater = (line: string) => atlasSource('src/later.mjs', lf("import './m.mjs';", line));
 
 test('repo atlas: atlasModulePaths keeps tracked modules, sorted, minus .factory/, factory/jobs/, generated and test paths (#319 AC1)', () => {
   assert.deepEqual(atlasModulePaths(FIX_FILES, DEFAULT_CONFIG), FIX_PATHS);
-  assert.deepEqual(atlasModulePaths(['a.mjs', 'B.mjs']), ['B.mjs', 'a.mjs']);
+  assert.deepEqual(untyped(atlasModulePaths, ['a.mjs', 'B.mjs']), ['B.mjs', 'a.mjs']);
   assert.deepEqual(atlasModulePaths(['src/m.mjs'], { slop: { ignorePaths: ['src/m.mjs'] } }), ['src/m.mjs']);
   const everything = ['README.md', 'package-lock.json', 'src/lib.js', 'src/m.mjs', 'src/m.test.mjs', 'src/other.mjs', 'src/use.mjs'];
   assert.deepEqual(atlasModulePaths(FIX_FILES, { slop: { testPaths: [], generated: [] } }), everything);
   assert.deepEqual(atlasModulePaths(FIX_FILES, { slop: { generated: [] } }), everything);
   assert.deepEqual(atlasModulePaths(FIX_FILES, { slop: { testPaths: 'x', generated: ['package-lock.json', 7] } }),
     ['README.md', 'src/lib.js', 'src/m.mjs', 'src/m.test.mjs', 'src/other.mjs', 'src/use.mjs']);
-  assert.deepEqual(atlasModulePaths(['factory/jobsX/a.mjs', '.factoryrc', 'Factory/jobs/a.mjs']), ['.factoryrc', 'Factory/jobs/a.mjs', 'factory/jobsX/a.mjs']);
+  assert.deepEqual(untyped(atlasModulePaths, ['factory/jobsX/a.mjs', '.factoryrc', 'Factory/jobs/a.mjs']), ['.factoryrc', 'Factory/jobs/a.mjs', 'factory/jobsX/a.mjs']);
 });
 
 test('repo atlas: atlasModulePaths never throws (#319 AC2)', () => {
-  assert.deepEqual(atlasModulePaths(null), []);
-  assert.deepEqual(atlasModulePaths([null]), []);
-  assert.deepEqual(atlasModulePaths(['a.mjs', 7, '', null]), ['a.mjs']);
+  assert.deepEqual(untyped(atlasModulePaths, null), []);
+  assert.deepEqual(untyped(atlasModulePaths, [null]), []);
+  assert.deepEqual(untyped(atlasModulePaths, ['a.mjs', 7, '', null]), ['a.mjs']);
   assert.deepEqual(atlasModulePaths(FIX_FILES, null), FIX_PATHS);
   assert.deepEqual(atlasModulePaths(FIX_FILES, [null]), FIX_PATHS);
 });
 
 test('repo atlas: atlasHash is the sha256 of the bytes with each CR LF read as LF (#319 AC3)', () => {
-  const hash = (...b) => atlasHash(new Uint8Array(b));
+  const hash = (...b: number[]) => atlasHash(new Uint8Array(b));
   const ab = '7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78';
   assert.equal(hash(97, 13, 10, 98), ab);
   assert.equal(hash(97, 10, 98), ab);
@@ -512,8 +562,8 @@ test('repo atlas: CR LF sources give the same atlas, and only JS and TS paths ar
 
 test('repo atlas: a caller uses the name and holds a relative specifier that resolves to its module (#319 AC7)', () => {
   // src/other.mjs uses `add` but imports nothing: whole-token use alone would list it.
-  assert.deepEqual(entryOf(buildAtlas(FIX, DEFAULT_CONFIG), 'src/m.mjs').names.find((n) => n.name === 'add').callers, ['src/use.mjs']);
-  assert.deepEqual(entryOf(buildAtlas(FIX, DEFAULT_CONFIG), 'src/m.mjs').names.find((n) => n.name === 'hidden').callers, []);
+  assert.deepEqual(atlasName(buildAtlas(FIX, DEFAULT_CONFIG), 'src/m.mjs', 'add').callers, ['src/use.mjs']);
+  assert.deepEqual(atlasName(buildAtlas(FIX, DEFAULT_CONFIG), 'src/m.mjs', 'hidden').callers, []);
 });
 
 test('repo atlas: the use and specifier rules (#319 AC8)', () => {
@@ -533,7 +583,7 @@ test('repo atlas: the use and specifier rules (#319 AC8)', () => {
     atlasSource('lib/j.mjs', lf('const s = "a\'./m\'";', 'add;')),
     atlasSource('lib/k.mjs', lf("import { top } from '../';")),
   ]);
-  const callers = (path, n) => entryOf(result, path).names.find((x) => x.name === n).callers;
+  const callers = (path: string, n: string) => atlasName(result, path, n).callers;
   assert.deepEqual(callers('lib/m.mjs', 'add'), ['app/e.mjs', 'lib/c.mjs', 'lib/j.mjs']);
   assert.deepEqual(callers('lib/dir/index.mjs', 'deep'), ['lib/f.mjs', 'lib/i.mjs']);
   assert.deepEqual(callers('index.mjs', 'top'), []);
@@ -541,7 +591,7 @@ test('repo atlas: the use and specifier rules (#319 AC8)', () => {
 });
 
 test('repo atlas: names are the column-0 heads, each once, exported by its head or an export list (#319 AC9)', () => {
-  const names = (text) => entryOf(atlasOf([atlasSource('src/n.mjs', text)]), 'src/n.mjs').names;
+  const names = (text: string) => entryOf(atlasOf([atlasSource('src/n.mjs', text)]), 'src/n.mjs').names;
   assert.deepEqual(names(lf('let x = 1;', 'export class K {}', 'let x = 2;', 'obj.y = 3;', 'export {', '  x as z,', '};')), [name('x', 1, true), name('K', 2, true)]);
   assert.deepEqual(names(lf('const a = 1;', 'const b = 2;', 'export {', 'export {', 'a };', 'export { b };')), [name('a', 1, false), name('b', 2, true)]);
   assert.deepEqual(names(lf('const a = 1;', 'export {', 'a,')), [name('a', 1, true)]);
@@ -550,8 +600,8 @@ test('repo atlas: names are the column-0 heads, each once, exported by its head 
 });
 
 test('repo atlas: the purpose is the first sentence of the opening comment (#319 AC10)', () => {
-  const purpose = (text) => entryOf(atlasOf([atlasSource('src/p.mjs', text)]), 'src/p.mjs').purpose;
-  const rows = [
+  const purpose = (text: string) => entryOf(atlasOf([atlasSource('src/p.mjs', text)]), 'src/p.mjs').purpose;
+  const rows: [string, string | null][] = [
     [lf('// Use e.g. this.'), 'Use e.g.'],
     [lf('//// Spans', '// two lines? Yes.'), 'Spans two lines?'],
     [lf('/* No end'), null],
@@ -571,8 +621,8 @@ test('repo atlas: a file whose atlas text holds a likely secret keeps only the r
   const rules = ['aws-access-key', 'github-token'];
   assert.deepEqual(entryOf(result, 'src/k.mjs'), { path: 'src/k.mjs', sha256: entryOf(result, 'src/k.mjs').sha256, bytes: entryOf(result, 'src/k.mjs').bytes, purpose: null, names: null, withheld: rules });
   assert.deepEqual(result.withheld, [{ path: 'src/k.mjs', rules }]);
-  assert.deepEqual(entryOf(result, 'src/m.mjs').names.find((n) => n.name === 'add').callers, ['src/use.mjs']);
-  for (const secret of [ATLAS_GHP, ATLAS_AKIA]) assert.ok(holdsNoPiece(result.text, secret));
+  assert.deepEqual(atlasName(result, 'src/m.mjs', 'add').callers, ['src/use.mjs']);
+  for (const secret of [ATLAS_GHP, ATLAS_AKIA]) assert.ok(holdsNoPiece(textOf(result), secret));
 });
 
 test('repo atlas: files that are not JS or TS get a path, hash and size, and are never scanned (#319 AC12)', () => {
@@ -581,18 +631,18 @@ test('repo atlas: files that are not JS or TS get a path, hash and size, and are
   assert.deepEqual(entryOf(result, 'data/blob.bin'), { path: 'data/blob.bin', sha256: atlasHash(blob.bytes), bytes: 3, purpose: null, names: null, withheld: null });
   assert.equal(entryOf(result, 'cfg/k.json').withheld, null);
   assert.deepEqual(result.withheld, []);
-  assert.ok(!result.text.includes(ATLAS_GHP));
+  assert.ok(!textOf(result).includes(ATLAS_GHP));
 });
 
 test('repo atlas: buildAtlas never throws and skips sources it cannot read (#319 AC13)', () => {
-  assert.deepEqual(buildAtlas(null), EMPTY_BUILD);
-  assert.deepEqual(buildAtlas([null]), EMPTY_BUILD);
-  assert.deepEqual(buildAtlas({ files: 'x', sources: [] }), EMPTY_BUILD);
+  assert.deepEqual(untyped(buildAtlas, null), EMPTY_BUILD);
+  assert.deepEqual(untyped(buildAtlas, [null]), EMPTY_BUILD);
+  assert.deepEqual(untyped(buildAtlas, { files: 'x', sources: [] }), EMPTY_BUILD);
   assert.deepEqual(buildAtlas(FIX, null).atlas, FIX_ATLAS);
   assert.deepEqual(buildAtlas(FIX, [null]).atlas, FIX_ATLAS);
   const bad = { files: FIX_FILES, sources: [null, { path: 'src/m.mjs', bytes: 'text' }, ...FIX.sources, atlasSource('src/m.mjs', lf('export const later = 1;'))] };
   assert.equal(buildAtlas(bad, DEFAULT_CONFIG).text, FIX_TEXT);
-  assert.deepEqual(buildAtlas({ files: FIX_FILES, sources: FIX.sources.filter((s) => s.path !== 'README.md') }, DEFAULT_CONFIG).atlas.entries.map((e) => e.path), FIX_PATHS.slice(1));
+  assert.deepEqual(atlasIn(buildAtlas({ files: FIX_FILES, sources: FIX.sources.filter((s) => s.path !== 'README.md') }, DEFAULT_CONFIG)).entries.map((e) => e.path), FIX_PATHS.slice(1));
   const throwing = { files: ['a.mjs'], get sources() { throw new Error('boom'); } };
   assert.deepEqual(buildAtlas(throwing, DEFAULT_CONFIG), { atlas: null, text: null, withheld: [], reason: 'error' });
 });
@@ -640,11 +690,11 @@ test('repo atlas: renderAtlas renders each kind of entry and reads every field i
 });
 
 test('repo atlas: the cap counts the header and kept entries, greedily and inclusively (#319 AC19)', () => {
-  const at = (maxBytes) => renderAtlas(FIX_ATLAS, { atlas: { maxBytes } });
+  const at = (maxBytes: number) => renderAtlas(FIX_ATLAS, { atlas: { maxBytes } });
   const kept = at(435);
   assert.deepEqual(kept.dropped, ['src/m.mjs']);
-  assert.ok(kept.text.endsWith(lf('## Left out', '', 'The size cap left these out; open them in the checkout:', '', '- src/m.mjs')));
-  assert.equal(Buffer.byteLength(kept.text, 'utf8'), 543);
+  assert.ok(textOf(kept).endsWith(lf('## Left out', '', 'The size cap left these out; open them in the checkout:', '', '- src/m.mjs')));
+  assert.equal(Buffer.byteLength(textOf(kept), 'utf8'), 543);
   assert.equal(Buffer.byteLength(ATLAS_HEADER('Size cap: 435 bytes (`atlas.maxBytes`).').join(ATLAS_LF), 'utf8'), 248);
   assert.deepEqual(at(434).dropped, ['src/m.mjs', 'src/use.mjs']);
 });
@@ -667,7 +717,7 @@ test('repo atlas: renderAtlas never throws (#319 AC21)', () => {
   assert.deepEqual(renderAtlas(null, { atlas: { maxBytes: 500 } }), { ...unreadable, limit: 500 });
   const throwing = { version: 1, entries: [{ get path() { throw new Error('boom'); } }] };
   assert.deepEqual(renderAtlas(throwing, DEFAULT_CONFIG), { text: null, reason: 'error', secrets: [], dropped: [], limit: null });
-  const defaulted = renderAtlas(FIX_ATLAS, { atlas: { maxBytes: 'x' } }).text;
+  const defaulted = textOf(renderAtlas(FIX_ATLAS, { atlas: { maxBytes: 'x' } }));
   assert.ok(defaulted.includes(`${ATLAS_LF}Size cap: 40000 bytes (the default: \`atlas.maxBytes\` is not a whole number of 0 or more).${ATLAS_LF}`));
   assert.equal(renderAtlas(WITHHELD_ATLAS, DEFAULT_CONFIG).text, lf(...ATLAS_HEADER(), '', '## src/k.mjs', '', "The secrets scan withheld this file's text (aws-access-key, github-token)."));
   assert.equal(renderAtlas(SEVEN_ATLAS, DEFAULT_CONFIG).text, lf(...ATLAS_HEADER(), '', '## src/x.mjs', '', '- `x` (line 1): c1.mjs, c2.mjs, c3.mjs, c4.mjs, c5.mjs, and 2 more'));
@@ -688,7 +738,7 @@ test('repo atlas: the renderer withholds a text the secrets scan flags, naming r
 // ---------------------------------------------------------------- incremental repo atlas (#321)
 
 // The edit cases: each one's before and after tree.
-const ATLAS_CASES = {
+const ATLAS_CASES: Record<string, [AtlasTree, AtlasTree]> = {
   'A unchanged': [FIX, FIX],
   'B deleted': [FIX, atlasDrop(FIX, 'src/use.mjs')],
   'C changed caller': [FIX, atlasSwap(FIX, atlasSource('src/other.mjs', lf("import { add } from './m.mjs';", 'export const total = add(1, 2);')))],
@@ -699,9 +749,15 @@ const ATLAS_CASES = {
   'H no longer withheld': [atlasSwap(FIX, ATLAS_LIB_SECRET), FIX],
   'I re-saved with CR LF': [FIX, atlasSwap(FIX, atlasSource('src/use.mjs', crlf(FIX_SRC['src/use.mjs'])))],
 };
-const atlasCase = (label) => atlasRefreshed(...ATLAS_CASES[label]);
+const atlasCase = (label: string) => { const c = ATLAS_CASES[label]; assert.ok(c); return atlasRefreshed(...c); };
 /** The name `n` of the entry at `path` in a refresh result. */
-const atlasName = (r, path, n) => entryOf(r, path).names.find((x) => x.name === n);
+function atlasName(r: AtlasBuild, path: string, n: string): AtlasName {
+  const names = entryOf(r, path).names;
+  assert.ok(names);
+  const x = names.find((y) => y.name === n);
+  assert.ok(x, `${path} names ${n}`);
+  return x;
+}
 
 test('repo atlas: refreshAtlas gives byte for byte what buildAtlas gives, both ways (#321 AC1)', () => {
   for (const [label, [before, after]] of Object.entries(ATLAS_CASES)) {
@@ -711,7 +767,7 @@ test('repo atlas: refreshAtlas gives byte for byte what buildAtlas gives, both w
       assert.equal(r.text, full.text, label);
       assert.deepEqual(r.withheld, full.withheld, label);
       assert.equal(r.reason, null, label);
-      assert.deepEqual(r.atlas, JSON.parse(r.text), label);
+      assert.deepEqual(r.atlas, JSON.parse(textOf(r)), label);
     }
   }
   assert.deepEqual(atlasCase('G became withheld').withheld, [{ path: 'src/use.mjs', rules: ['github-token'] }]);
@@ -749,23 +805,23 @@ test('repo atlas: refreshAtlas copies an unchanged entry without reading it, and
 
 test('repo atlas: refreshAtlas carries, scrubs and relinks callers (#321 AC4)', () => {
   const deleted = atlasCase('B deleted');
-  for (const [path, n] of [['src/lib.js', 'legacy'], ['src/m.mjs', 'add'], ['src/m.mjs', 'run']]) assert.deepEqual(atlasName(deleted, path, n).callers, [], n);
+  for (const [path, n] of [['src/lib.js', 'legacy'], ['src/m.mjs', 'add'], ['src/m.mjs', 'run']] as const) assert.deepEqual(atlasName(deleted, path, n).callers, [], n);
   const gained = atlasCase('D gained export');
   assert.deepEqual(atlasName(gained, 'src/m.mjs', 'sub').callers, ['src/later.mjs']);
   assert.deepEqual(atlasName(gained, 'src/m.mjs', 'add').callers, ['src/near.mjs', 'src/use.mjs']);
   assert.deepEqual(atlasName(atlasCase('E lost export'), 'src/m.mjs', 'run'), name('run', 5, false));
   const withheld = atlasCase('G became withheld');
-  for (const [path, n] of [['src/lib.js', 'legacy'], ['src/m.mjs', 'add'], ['src/m.mjs', 'run']]) assert.deepEqual(atlasName(withheld, path, n).callers, [], n);
-  const tampered = atlasEdited('src/lib.js', (e) => { e.names[0].callers = ['src/use.mjs', 'src/gone.mjs', 'src/lib.js', 'src/use.mjs']; });
+  for (const [path, n] of [['src/lib.js', 'legacy'], ['src/m.mjs', 'add'], ['src/m.mjs', 'run']] as const) assert.deepEqual(atlasName(withheld, path, n).callers, [], n);
+  const tampered = atlasEdited('src/lib.js', (e) => { nameAt(e, 0).callers = ['src/use.mjs', 'src/gone.mjs', 'src/lib.js', 'src/use.mjs']; });
   const r = refreshAtlas(tampered, FIX, DEFAULT_CONFIG);
   assert.equal(r.text, FIX_TEXT);
   assert.deepEqual(atlasCounts(r), ['incremental', 5, 0, 0, 0]);
 });
 
 test('repo atlas: a stored entry that fails the shape check is rebuilt alone (#321 AC5)', () => {
-  const m = (edit) => atlasEdited('src/m.mjs', edit);
-  const rows = [
-    [m((e) => { e.sha256 = e.sha256.toUpperCase(); }), [4, 1, 0, 2]],
+  const m = (edit: (e: Fields) => void) => atlasEdited('src/m.mjs', edit);
+  const rows: [unknown, number[]][] = [
+    [m((e) => { assert.ok(typeof e.sha256 === 'string'); e.sha256 = e.sha256.toUpperCase(); }), [4, 1, 0, 2]],
     [m((e) => { e.bytes = -1; }), [4, 1, 0, 2]],
     [m((e) => { e.bytes = 1.5; }), [4, 1, 0, 2]],
     [m((e) => { e.purpose = 5; }), [4, 1, 0, 2]],
@@ -773,13 +829,13 @@ test('repo atlas: a stored entry that fails the shape check is rebuilt alone (#3
     [m((e) => { e.names = [null]; }), [4, 1, 0, 2]],
     [m((e) => { e.names = null; }), [4, 1, 0, 2]],
     [m((e) => { e.withheld = []; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].name = 'a-b'; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].line = '2'; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].line = 0; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].exported = 'yes'; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].callers = 'src/use.mjs'; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[0].callers = [7]; }), [4, 1, 0, 2]],
-    [m((e) => { e.names[1].callers = ['src/use.mjs']; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).name = 'a-b'; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).line = '2'; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).line = 0; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).exported = 'yes'; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).callers = 'src/use.mjs'; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 0).callers = [7]; }), [4, 1, 0, 2]],
+    [m((e) => { nameAt(e, 1).callers = ['src/use.mjs']; }), [4, 1, 0, 2]],
     [atlasEdited('README.md', (e) => { e.names = []; }), [4, 1, 0, 0]],
     [atlasEdited('README.md', (e) => { e.purpose = 'x'; }), [4, 1, 0, 0]],
     [{ version: 1, entries: [null, ...FIX_ATLAS.entries] }, [5, 0, 0, 0]],
@@ -796,7 +852,7 @@ test('repo atlas: a stored entry that fails the shape check is rebuilt alone (#3
 });
 
 test('repo atlas: an unchanged file is re-read only when a run of its bytes is a gained name (#321 AC6)', () => {
-  const rows = [
+  const rows: [string, number, string[]][] = [
     ['sub' + String.fromCharCode(0xa0) + ';', 1, ['src/later.mjs']],
     ['x' + ATLAS_CR + 'sub;', 1, ['src/later.mjs']],
     ['é' + 'sub;', 1, ['src/later.mjs']],
@@ -819,7 +875,7 @@ test('repo atlas: an unchanged file is re-read only when a run of its bytes is a
 });
 
 test('repo atlas: refreshAtlas builds in full when there is no atlas or it cannot be read (#321 AC7)', () => {
-  const full = (why) => ({ ...buildAtlas(FIX, DEFAULT_CONFIG), mode: 'full', why, reused: 0, rebuilt: 5, dropped: 0, relinked: 0 });
+  const full = (why: string) => ({ ...buildAtlas(FIX, DEFAULT_CONFIG), mode: 'full', why, reused: 0, rebuilt: 5, dropped: 0, relinked: 0 });
   assert.deepEqual(refreshAtlas(undefined, FIX, DEFAULT_CONFIG), full('no-atlas'));
   const unreadable = [null, [null], 'x', { version: 2, entries: FIX_ATLAS.entries }, { version: '1', entries: [] }, { version: 1, entries: {} }];
   for (const previous of unreadable) assert.deepEqual(refreshAtlas(previous, FIX, DEFAULT_CONFIG), full('unreadable'), JSON.stringify(previous));
@@ -827,7 +883,8 @@ test('repo atlas: refreshAtlas builds in full when there is no atlas or it canno
 
 test('repo atlas: refreshAtlas never throws (#321 AC8)', () => {
   const zero = { reused: 0, rebuilt: 0, dropped: 0, relinked: 0 };
-  for (const args of [[null, null, null], [[null], [null], [null]]]) {
+  const argSets: [unknown, unknown, unknown][] = [[null, null, null], [[null], [null], [null]]];
+  for (const args of argSets) {
     assert.deepEqual(refreshAtlas(...args), { ...EMPTY_BUILD, mode: 'full', why: 'unreadable', ...zero });
   }
   for (const input of [null, [null]]) {
@@ -840,7 +897,7 @@ test('repo atlas: refreshAtlas never throws (#321 AC8)', () => {
   }
   const boom = () => { throw new Error('boom'); };
   const failing = { files: ['a.mjs'], get sources() { return boom(); } };
-  const error = (why) => ({ atlas: null, text: null, withheld: [], reason: 'error', mode: 'full', why, ...zero });
+  const error = (why: string) => ({ atlas: null, text: null, withheld: [], reason: 'error', mode: 'full', why, ...zero });
   assert.deepEqual(refreshAtlas({ version: 1, get entries() { return boom(); } }, FIX, DEFAULT_CONFIG), error('error'));
   assert.deepEqual(refreshAtlas({ version: 1, entries: [{ get path() { return boom(); } }] }, FIX, DEFAULT_CONFIG), error('error'));
   assert.deepEqual(refreshAtlas(FIX_ATLAS, failing, DEFAULT_CONFIG), error('error'));
@@ -850,8 +907,8 @@ test('repo atlas: refreshAtlas never throws (#321 AC8)', () => {
 
 // ---------------------------------------------------------------- repo atlas delivery (#322)
 
-const JA_HASH = (c) => c.repeat(64);
-const JA_ENTRY = (path, sha256) => ({ path, sha256, bytes: 10, purpose: null, names: [{ name: 'x', line: 1, exported: true, callers: [] }] });
+const JA_HASH = (c: string) => c.repeat(64);
+const JA_ENTRY = (path: string, sha256: string) => ({ path, sha256, bytes: 10, purpose: null, names: [{ name: 'x', line: 1, exported: true, callers: [] }] });
 const JA_STORED = { version: 1, entries: [JA_ENTRY('src/a.mjs', JA_HASH('a')), JA_ENTRY('src/b.mjs', JA_HASH('b')), JA_ENTRY('src/c.mjs', JA_HASH('c')), JA_ENTRY('src/d.mjs', JA_HASH('d'))] };
 // src/a.mjs and src/b.mjs unchanged, src/c.mjs changed, src/d.mjs gone, src/n.mjs new.
 const JA_CURRENT = [
@@ -861,7 +918,7 @@ const JA_CURRENT = [
   { path: 'src/n.mjs', sha256: JA_HASH('f') },
 ];
 const JA_INTRO = "These files are different in this job's worktree, or gone from it, so their atlas entries are left out. Open them in the worktree:";
-const JA_ENTRY_LINES = (p) => [`## ${p}`, '', '- `x` (line 1): no callers found'];
+const JA_ENTRY_LINES = (p: string) => [`## ${p}`, '', '- `x` (line 1): no callers found'];
 const JA_CHANGED = ['## Changed since the atlas was built', '', JA_INTRO, ''];
 const JA_T2 = lf(...ATLAS_HEADER('Size cap: 300 bytes (`atlas.maxBytes`).'), '', ...JA_ENTRY_LINES('src/a.mjs'), '', '## Not in the atlas', '', '- src/n.mjs', '',
   ...JA_CHANGED, '- src/c.mjs', '- src/d.mjs', '', '## Left out', '', 'The size cap left these out; open them in the checkout:', '', '- src/b.mjs');
@@ -869,9 +926,9 @@ const JA_T4 = lf(...ATLAS_HEADER(), '', ...JA_ENTRY_LINES('src/a.mjs'), '', ...J
   ...JA_CHANGED, '- src/c.mjs', '- src/d.mjs');
 const JA_LISTS = { stale: ['src/c.mjs'], gone: ['src/d.mjs'], missing: ['src/n.mjs'] };
 const JA_RESULT = { text: JA_T4, reason: null, ...JA_LISTS, dropped: [], secrets: [], limit: 40000 };
-const jaNothing = (reason, limit) => ({ text: null, reason, stale: [], gone: [], missing: [], dropped: [], secrets: [], limit });
+const jaNothing = (reason: string, limit: number | null) => ({ text: null, reason, stale: [], gone: [], missing: [], dropped: [], secrets: [], limit });
 /** JA_STORED with the entry at `path` given `purpose`. */
-const jaWithPurpose = (path, purpose) => ({ ...JA_STORED, entries: JA_STORED.entries.map((e) => (e.path === path ? { ...e, purpose } : e)) });
+const jaWithPurpose = (path: string, purpose: string) => ({ ...JA_STORED, entries: JA_STORED.entries.map((e) => (e.path === path ? { ...e, purpose } : e)) });
 
 test('repo atlas delivery: renderAtlas without a changed array gives today\'s bytes (#322 AC1)', () => {
   const plain = renderAtlas(JA_STORED, DEFAULT_CONFIG);
@@ -948,12 +1005,12 @@ test('repo atlas delivery: jobAtlas under a cap gives renderAtlas\'s Left out (#
 });
 
 test('repo atlas delivery: boundary probes of which stored entries are shown as current (#322 AC9)', () => {
-  const entry = (sha256, path = 'src/a.mjs') => JA_ENTRY(path, sha256);
-  const item = (sha256, path = 'src/a.mjs') => ({ path, sha256 });
+  const entry = (sha256: string, path = 'src/a.mjs') => JA_ENTRY(path, sha256);
+  const item = (sha256: string | null, path = 'src/a.mjs') => ({ path, sha256 });
   const CTRL = 'src/a' + String.fromCharCode(1) + '.mjs';
   const none = { stale: [], gone: [], missing: [] };
   // [probe, stored entries, current items, heading path or null for hold, lists]
-  const rows = [
+  const rows: [string, unknown[], unknown[], string | null, { stale: string[]; gone: string[]; missing: string[] }][] = [
     ['S1 missing', [], [item(JA_HASH('a'))], null, { ...none, missing: ['src/a.mjs'] }],
     ['S1 twice a then b', [entry(JA_HASH('a')), entry(JA_HASH('b'))], [item(JA_HASH('a'))], 'src/a.mjs', none],
     ['S1 twice b then a', [entry(JA_HASH('b')), entry(JA_HASH('a'))], [item(JA_HASH('a'))], null, { ...none, stale: ['src/a.mjs'] }],
@@ -975,12 +1032,12 @@ test('repo atlas delivery: boundary probes of which stored entries are shown as 
   ];
   for (const [probe, entries, current, shown, lists] of rows) {
     const result = jobAtlas({ version: 1, entries }, current, DEFAULT_CONFIG);
-    const lines = result.text.split(ATLAS_LF);
+    const lines = textOf(result).split(ATLAS_LF);
     assert.deepEqual({ stale: result.stale, gone: result.gone, missing: result.missing }, lists, probe);
     if (shown) assert.ok(lines.includes(`## ${shown}`), probe);
     else assert.ok(!lines.includes('## src/a.mjs') && !lines.some((l) => l.startsWith('## ') && l.includes(CTRL)), probe);
   }
-  const only = (entries, current) => jobAtlas({ version: 1, entries }, current, DEFAULT_CONFIG).text;
+  const only = (entries: unknown[], current: unknown[]) => textOf(jobAtlas({ version: 1, entries }, current, DEFAULT_CONFIG));
   const bare = lf(...ATLAS_HEADER(), '', 'No entries.');
   assert.equal(only([entry('A'.repeat(64))], [item('A'.repeat(64))]), bare, 'old upper case: no other section');
   assert.equal(only([entry(JA_HASH('a'), CTRL)], [item(JA_HASH('b'), CTRL)]), bare, 'path control stale: no Changed section');
@@ -990,10 +1047,10 @@ test('repo atlas delivery: boundary probes of which stored entries are shown as 
 });
 
 test('repo atlas delivery: jobAtlasNote says why atlas.md is not there (#322 AC11)', () => {
-  const why = (s) => `atlas.md not written: ${s}`;
+  const why = (s: string) => `atlas.md not written: ${s}`;
   const failed = why('the atlas could not be checked against the worktree.');
-  const found = (s) => why(`the secrets scan found ${s}.`);
-  const secret = (secrets) => jobAtlasNote({ text: null, reason: 'secret', secrets });
+  const found = (s: string) => why(`the secrets scan found ${s}.`);
+  const secret = (secrets: unknown[]) => jobAtlasNote({ text: null, reason: 'secret', secrets });
   assert.equal(jobAtlasNote(JA_RESULT), '');
   assert.equal(jobAtlasNote({ text: 'x', reason: 'secret', secrets: [] }), '');
   assert.equal(jobAtlasNote(jaNothing('off', 0)), '');
@@ -1005,7 +1062,7 @@ test('repo atlas delivery: jobAtlasNote says why atlas.md is not there (#322 AC1
   assert.equal(secret([]), why('the secrets scan found a likely secret.'));
   assert.equal(secret([null, { rule: 7, path: 'a' }]), why('the secrets scan found a likely secret.'));
   assert.equal(secret([{ rule: 'github-token', path: 'src/a.mjs' }, { rule: 'aws-access-key', path: null }]), found('github-token in src/a.mjs, aws-access-key in a path the atlas lists'));
-  const hits = (n) => Array.from({ length: n }, (_, i) => ({ rule: 'github-token', path: `src/${i}.mjs` }));
+  const hits = (n: number) => Array.from({ length: n }, (_, i) => ({ rule: 'github-token', path: `src/${i}.mjs` }));
   const five = hits(5).map((h) => `github-token in ${h.path}`).join(', ');
   assert.equal(secret(hits(7)), found(`${five}, and 2 more`));
   assert.equal(secret([...hits(6), hits(1)[0]]), found(`${five}, and 1 more`));
@@ -1055,19 +1112,21 @@ const NOTE_NOW = '2026-02-15T00:00:00.000Z';
 const NOTE_VALID = { topic: 'node/fetch/keepalive', fact: 'fetch keeps connections alive by default since Node 19.', source: 'https://nodejs.org/api/globals.html#fetch' };
 // Built at runtime, so no line of this file holds a token.
 const NOTE_TOKEN = 'gh' + 'p_' + 'A'.repeat(36);
-const storeNotes = () => readNotes(NOTE_STORE).notes;
-const storeNote = (i, extra = {}) => ({ ...storeNotes()[i], ...extra });
-const storeWith = (edit) => { const store = JSON.parse(NOTE_STORE); edit(store.notes); return JSON.stringify(store); };
-const freshLine = (days) => `Notes stay fresh for ${days} days after they were last verified (notes.freshDays); a note's own freshDays overrides it.`;
+const storeNotes = (): ResearchNote[] => { const read = readNotes(NOTE_STORE); assert.ok(read.ok); return read.notes; };
+const storeNote = (i: number, extra: Partial<ResearchNote> = {}): ResearchNote => ({ ...itemAt(storeNotes(), i), ...extra });
+/** Is `x` the two stored notes, each an object? */
+const isTwoNotes = (x: unknown): x is [Fields, Fields] => Array.isArray(x) && x.length === 2 && x.every(isPlain);
+const storeWith = (edit: (notes: [Fields, Fields]) => void) => { const store: unknown = JSON.parse(NOTE_STORE); const notes = dig(store, 'notes'); assert.ok(isTwoNotes(notes)); edit(notes); return JSON.stringify(store); };
+const freshLine = (days: number) => `Notes stay fresh for ${days} days after they were last verified (notes.freshDays); a note's own freshDays overrides it.`;
 const STALE_UNREAD = { fresh: false, staleAt: null, days: 90 };
 /** AC35: whatever a writer returns from a readable store, the reader reads. */
-const roundTrips = (result) => { assert.equal(readNotes(notesText(result.notes)).ok, true, JSON.stringify(result.notes)); return result; };
-const refusesNote = (input, problems, notes = []) => assert.throws(() => addNote(notes, input, NOTE_NOW, DEFAULT_CONFIG), { message: `The note was not saved: ${problems}.` });
+const roundTrips = (result: NoteChange): NoteChange => { assert.equal(readNotes(notesText(result.notes)).ok, true, JSON.stringify(result.notes)); return result; };
+const refusesNote = (input: unknown, problems: string, notes: ResearchNote[] = []) => assert.throws(() => addNote(notes, input, NOTE_NOW, DEFAULT_CONFIG), { message: `The note was not saved: ${problems}.` });
 
 test('research notes: readNotes reads the store and notesText writes it back byte for byte (#320 AC1)', () => {
   const read = readNotes(NOTE_STORE);
-  assert.deepEqual(read, { ok: true, notes: JSON.parse(NOTE_STORE).notes });
-  assert.deepEqual(read.notes[1].tags, ['kept']);
+  assert.deepEqual(read, { ok: true, notes: dig(JSON.parse(NOTE_STORE), 'notes') });
+  assert.deepEqual(read.notes[1]?.tags, ['kept']);
   assert.equal(notesText(read.notes), NOTE_STORE);
   assert.equal(notesText([]), lf('{', '  "version": 1,', '  "notes": []', '}'));
   assert.equal(NOTES_VERSION, 1);
@@ -1100,8 +1159,8 @@ test('research notes: readNotes names the first problem, in a fixed order (#320 
   assert.equal(readNotes(storeWith((n) => { n[0].freshDays = 0; })).ok, true);
   const trimmed = readNotes(storeWith((n) => { delete n[0].freshDays; delete n[0].job; }));
   assert.equal(trimmed.ok, true);
-  assert.deepEqual(Object.keys(trimmed.notes[0]), ['id', 'topic', 'fact', 'source', 'recordedAt', 'verifiedAt']);
-  assert.ok(!readNotes('{"version":1,"notes":[').problem.includes('['), 'the parse error is not quoted');
+  assert.deepEqual(Object.keys(itemAt(trimmed.notes, 0)), ['id', 'topic', 'fact', 'source', 'recordedAt', 'verifiedAt']);
+  assert.ok(!problemOf(readNotes('{"version":1,"notes":[')).includes('['), 'the parse error is not quoted');
 });
 
 test('research notes: notesFreshDays reads notes.freshDays from 1 to 3650 and says when it fell back (#320 AC4)', () => {
@@ -1168,9 +1227,9 @@ test('research notes: personalData names emails, home-folder paths and URL crede
 
 test('research notes: personalData runs in linear time (#320 AC9)', () => {
   for (const [label, make] of [
-    ['a', (n) => 'a'.repeat(n)], ['@ a.', (n) => '@' + 'a.'.repeat(n)], ['a@', (n) => 'a@'.repeat(n)], ['a@ a.1', (n) => 'a@' + 'a.1'.repeat(n)],
-    ['/home', (n) => '/home'.repeat(n)], [' /home', (n) => ' /home'.repeat(n)], ['://', (n) => '://'.repeat(n)],
-  ]) assertLinear(`personalData on ${label}`, (n) => { const text = make(n); return () => personalData(text); });
+    ['a', (n: number) => 'a'.repeat(n)], ['@ a.', (n: number) => '@' + 'a.'.repeat(n)], ['a@', (n: number) => 'a@'.repeat(n)], ['a@ a.1', (n: number) => 'a@' + 'a.1'.repeat(n)],
+    ['/home', (n: number) => '/home'.repeat(n)], [' /home', (n: number) => ' /home'.repeat(n)], ['://', (n: number) => '://'.repeat(n)],
+  ] as const) assertLinear(`personalData on ${label}`, (n) => { const text = make(n); return () => personalData(text); });
 });
 
 test('research notes: addNote adds the next id with recordedAt and verifiedAt now, keeping the records it was given (#320 AC10)', () => {
@@ -1185,12 +1244,12 @@ test('research notes: addNote adds the next id with recordedAt and verifiedAt no
   assert.equal(result.notes[2], result.note);
   assert.equal(notes.length, 2);
   for (const job of [undefined, null, '']) assert.equal(roundTrips(addNote([], { ...NOTE_VALID, job }, NOTE_NOW, DEFAULT_CONFIG)).note.job, null);
-  assert.throws(() => addNote('x', NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG), { message: 'The store is not a list of notes.' });
+  assert.throws(() => untyped(addNote, 'x', NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG), { message: 'The store is not a list of notes.' });
   for (const now of ['soon', 7]) assert.throws(() => addNote(notes, NOTE_VALID, now, DEFAULT_CONFIG), { message: 'The note was not saved: the time is not a date.' });
-  const rec = (id, topic) => storeNote(0, { id, topic });
+  const rec = (id: string, topic: string) => storeNote(0, { id, topic });
   assert.equal(addNote([], NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG).note.id, 'N1');
   assert.equal(roundTrips(addNote([rec('N1', 'a/one'), rec('N5', 'a/five')], NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG)).note.id, 'N6');
-  assert.equal(roundTrips(addNote([notes[0]], NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG)).note.id, 'N2');
+  assert.equal(roundTrips(addNote([itemAt(notes, 0)], NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG)).note.id, 'N2');
   assert.throws(() => addNote([rec('N9007199254740991', 'a/last')], NOTE_VALID, NOTE_NOW, DEFAULT_CONFIG), { message: 'The note was not saved: no id is left after N9007199254740991.' });
 });
 
@@ -1241,8 +1300,8 @@ test('research notes: addNote checks the shape of each field (#320 AC13)', () =>
 });
 
 test('research notes: secrets and personal data are refused by field and rule, never quoted (#320 AC14)', () => {
-  const quietly = (input, problems) => {
-    assert.throws(() => addNote([], input, NOTE_NOW, DEFAULT_CONFIG), (e) => e.message === `The note was not saved: ${problems}.` && holdsNoPiece(e.message, NOTE_TOKEN));
+  const quietly = (input: unknown, problems: string) => {
+    assert.throws(() => addNote([], input, NOTE_NOW, DEFAULT_CONFIG), (e) => e instanceof Error && e.message === `The note was not saved: ${problems}.` && holdsNoPiece(e.message, NOTE_TOKEN));
   };
   quietly({ ...NOTE_VALID, fact: `The deploy key is ${NOTE_TOKEN} in the old config.` }, 'fact: github-token');
   quietly({ ...NOTE_VALID, source: 'https://user:pw@example.com/x' }, 'source: email-address; source: url-credentials');
@@ -1284,7 +1343,7 @@ test('research notes: updateNote changes fact, source or freshDays and re-verifi
   const fact = 'The plugin manifest is .claude-plugin/plugin.json in the repository.';
   const result = roundTrips(updateNote(notes, 'N2', { fact }, NOTE_NOW, DEFAULT_CONFIG));
   assert.deepEqual(result.note, { ...notes[1], fact, verifiedAt: NOTE_NOW });
-  assert.deepEqual(Object.keys(result.note), Object.keys(notes[1]));
+  assert.deepEqual(Object.keys(result.note), Object.keys(itemAt(notes, 1)));
   assert.equal(result.notes[1], result.note);
   assert.equal(result.notes[0], notes[0]);
   assert.deepEqual(noteFreshness(result.note, NOTE_NOW, DEFAULT_CONFIG), { fresh: true, staleAt: '2026-03-17T00:00:00.000Z', days: 30 });
@@ -1296,7 +1355,7 @@ test('research notes: updateNote changes fact, source or freshDays and re-verifi
   assert.throws(() => updateNote(notes, 'N9', { fact: 'short' }, NOTE_NOW, DEFAULT_CONFIG), { message: 'No research note N9.' });
   assert.throws(() => updateNote(notes, 'N1', {}, 'soon', DEFAULT_CONFIG), { message: 'The note was not saved: the time is not a date.' });
   assert.throws(() => updateNote(notes, 'N1', { fact: 'short' }, NOTE_NOW, DEFAULT_CONFIG), { message: 'The note was not saved: fact is 5 characters; it needs at least 20.' });
-  assert.throws(() => updateNote(null, 'N1', {}, NOTE_NOW, DEFAULT_CONFIG), { message: 'The store is not a list of notes.' });
+  assert.throws(() => untyped(updateNote, null, 'N1', {}, NOTE_NOW, DEFAULT_CONFIG), { message: 'The store is not a list of notes.' });
   const twins = [storeNote(0), storeNote(0, { id: 'N2' })];
   assert.throws(() => updateNote(twins, 'N2', {}, NOTE_NOW, DEFAULT_CONFIG), { message: 'Note N1 on topic node/test-runner/only-flag is fresh until 2026-04-01: change it with note update N1, or confirm it with note verify N1.' });
 });
@@ -1306,21 +1365,21 @@ test('research notes: removeNote drops one note (#320 AC17)', () => {
   const result = roundTrips(removeNote(notes, 'N1'));
   assert.deepEqual(result, { notes: [notes[1]], note: notes[0] });
   assert.throws(() => removeNote(notes, 'N9'), { message: 'No research note N9.' });
-  assert.throws(() => removeNote({}, 'N1'), { message: 'The store is not a list of notes.' });
+  assert.throws(() => untyped(removeNote, {}, 'N1'), { message: 'The store is not a list of notes.' });
 });
 
 test('research notes: findNotes takes an id or a topic, freshest first (#320 AC18)', () => {
   const notes = storeNotes();
   assert.deepEqual(findNotes(notes, 'N2', NOTE_NOW, DEFAULT_CONFIG), [notes[1]]);
   for (const ref of ['n2', 'N9']) assert.deepEqual(findNotes(notes, ref, NOTE_NOW, DEFAULT_CONFIG), []);
-  const on = (id, day) => storeNote(0, { id, topic: 't', verifiedAt: `${day}T00:00:00.000Z` });
+  const on = (id: string, day: string) => storeNote(0, { id, topic: 't', verifiedAt: `${day}T00:00:00.000Z` });
   const four = [on('N1', '2025-06-01'), on('N2', '2026-02-01'), on('N3', '2025-12-01'), on('N4', '2025-12-01')];
   assert.deepEqual(findNotes(four, 't', '2026-03-01T00:00:00.000Z', DEFAULT_CONFIG).map((n) => n.id), ['N2', 'N3', 'N4', 'N1']);
   const unread = [storeNote(0, { id: 'N1', topic: 't', verifiedAt: 'soon' }), ...four];
   assert.deepEqual(findNotes(unread, 't', '2026-03-01T00:00:00.000Z', DEFAULT_CONFIG).map((n) => n.id), ['N2', 'N3', 'N4', 'N1', 'N1']);
   assert.notEqual(findNotes(notes, 'N2', NOTE_NOW, DEFAULT_CONFIG), notes);
   assert.deepEqual(findNotes([], 't', NOTE_NOW, DEFAULT_CONFIG), []);
-  assert.deepEqual(findNotes(null, 't', NOTE_NOW, DEFAULT_CONFIG), []);
+  assert.deepEqual(untyped(findNotes, null, 't', NOTE_NOW, DEFAULT_CONFIG), []);
 });
 
 test('research notes: renderNoteList prints the rule and one line per note (#320 AC19)', () => {
@@ -1330,12 +1389,12 @@ test('research notes: renderNoteList prints the rule and one line per note (#320
     'N1  fresh until 2026-04-01  node/test-runner/only-flag  Node 20 runs only the tests marked only when --test-only is given.',
     'N2  stale since 2026-01-31  claude/plugin-format  A Claude Code plugin manifest lives at .claude-plugin/plugin.json.',
   ));
-  const line = (fact) => renderNoteList([storeNote(0, { fact })], NOTE_NOW, DEFAULT_CONFIG).split(String.fromCharCode(10))[1];
+  const line = (fact: string) => itemAt(renderNoteList([storeNote(0, { fact })], NOTE_NOW, DEFAULT_CONFIG).split(String.fromCharCode(10)), 1);
   const emoji = String.fromCodePoint(0x1f600);
   assert.ok(line('a'.repeat(100)).endsWith(`  ${'a'.repeat(100)}`));
   assert.ok(line(emoji.repeat(101)).endsWith(`  ${emoji.repeat(97)}...`));
   assert.ok(line(`a${String.fromCharCode(0x2028)}b${String.fromCharCode(0x85)}c`).endsWith('  a b c'));
-  assert.equal(renderNoteList([storeNote(0, { verifiedAt: 'soon' })], NOTE_NOW, DEFAULT_CONFIG).split(String.fromCharCode(10))[1].slice(0, 42), 'N1  stale (its verifiedAt cannot be read) ');
+  assert.equal(itemAt(renderNoteList([storeNote(0, { verifiedAt: 'soon' })], NOTE_NOW, DEFAULT_CONFIG).split(String.fromCharCode(10)), 1).slice(0, 42), 'N1  stale (its verifiedAt cannot be read) ');
 });
 
 test('research notes: renderNote prints eight lines, nothing cut (#320 AC20)', () => {
@@ -1349,7 +1408,7 @@ test('research notes: renderNote prints eight lines, nothing cut (#320 AC20)', (
     'fresh for: 30 days after verified (this note\'s own freshDays)',
     'job: 12-demo',
   ));
-  const lines = (note, cfg = DEFAULT_CONFIG) => renderNote(note, NOTE_NOW, cfg).split(String.fromCharCode(10));
+  const lines = (note: ResearchNote, cfg: unknown = DEFAULT_CONFIG) => renderNote(note, NOTE_NOW, cfg).split(String.fromCharCode(10));
   const n1 = lines(storeNote(0));
   assert.equal(n1.length, 8);
   assert.equal(n1[0], 'N1  fresh until 2026-04-01');
@@ -1369,7 +1428,7 @@ test('research notes: renderNote prints eight lines, nothing cut (#320 AC20)', (
 
 test('research notes: notesLockHeld holds a live lock for under a minute (#320 AC21)', () => {
   const now = Date.parse(NOTE_NOW);
-  const L = (at) => JSON.stringify({ pid: 123, at: new Date(at).toISOString() });
+  const L = (at: number) => JSON.stringify({ pid: 123, at: new Date(at).toISOString() });
   const yes = () => true;
   assert.equal(NOTES_LOCK_MAX_MS, 60_000);
   for (const [text, alive, want] of [
@@ -1380,10 +1439,10 @@ test('research notes: notesLockHeld holds a live lock for under a minute (#320 A
 });
 const NF_LEFT_OUT = 'The size cap (`notes.maxBytes`) left these fresh notes out. Read one with `node factory/bin/job.mjs note show <id>`.';
 const NF_RESULT = { text: NF_TEXT, reason: null, shown: ['N2', 'N1'], stale: ['N3'], withheld: NF_WITHHELD_LIST, dropped: [], secrets: [], limit: 8000 };
-const nfEmpty = (reason, limit) => ({ text: null, reason, shown: [], stale: [], withheld: [], dropped: [], secrets: [], limit });
+const nfEmpty = (reason: string, limit: number | null) => ({ text: null, reason, shown: [], stale: [], withheld: [], dropped: [], secrets: [], limit });
 const NF_ERROR = nfEmpty('error', null);
-const nfShown = (notes, text, now = NOTES_JOB.now) => jobNotes(notes, { text, now }).shown;
-const nfThrowing = (key) => Object.defineProperty({}, key, { enumerable: true, get() { throw new Error('x'); } });
+const nfShown = (notes: unknown, text: string, now = NOTES_JOB.now) => jobNotes(notes, { text, now }).shown;
+const nfThrowing = (key: string) => Object.defineProperty({}, key, { enumerable: true, get() { throw new Error('x'); } });
 
 test('research notes delivery: notes.maxBytes is the cap, 8000 by default, and notesLimit never throws (#324 AC1)', () => {
   assert.deepEqual(DEFAULT_CONFIG.notes, { freshDays: 90, maxBytes: 8000 });
@@ -1413,7 +1472,7 @@ test('research notes delivery: fresh notes are ranked by topic words in the job 
     ['mermaidedge', ['N2', 'N1']],
     [`merm${String.fromCharCode(0xe4)}id`, ['N2', 'N1']],
     ['', ['N2', 'N1']],
-  ]) assert.deepEqual(nfShown([A, B], text), want, JSON.stringify(text));
+  ] as const) assert.deepEqual(nfShown([A, B], text), want, JSON.stringify(text));
   assert.deepEqual(nfShown([{ ...A, topic: 'Mermaid/Edge-Text' }, B], 'Fix the MERMAID diagram'), ['N1', 'N2']);
   const C = nfNote('N3', 'edge/edge', NF_DEC);
   const D = nfNote('N4', 'mermaid/edge', NF_DEC);
@@ -1433,7 +1492,7 @@ test('research notes delivery: only fresh notes are shown, and a time that canno
 test('research notes delivery: a fresh note a scan matches is withheld by id and rules; a stale one is only listed (#324 AC5)', () => {
   const both = jobNotes(nfWith('N4', { fact: `The key ${NF_AWS} belongs to owner@example.org in the file.` }), NOTES_JOB);
   assert.deepEqual(both.withheld, [{ id: 'N4', rules: ['aws-access-key', 'email-address'] }, NF_WITHHELD_LIST[1]]);
-  assert.ok(!both.text.includes(NF_AWS) && !both.text.includes('owner@example.org') && !both.text.includes('aws/cli/profile') && !both.text.includes('docs.aws'));
+  assert.ok(!textOf(both).includes(NF_AWS) && !textOf(both).includes('owner@example.org') && !textOf(both).includes('aws/cli/profile') && !textOf(both).includes('docs.aws'));
   const topicFirst = jobNotes(nfWith('N5', { topic: 'gh/api/owner@example.org', fact: `Holds ${NF_AWS} as a key, long enough.` }), NOTES_JOB);
   assert.deepEqual(topicFirst.withheld[1], { id: 'N5', rules: ['aws-access-key', 'email-address'] });
   const staleKey = jobNotes(nfWith('N3', { fact: `fetch keeps connections alive ${NF_AWS}.` }), NOTES_JOB);
@@ -1482,7 +1541,7 @@ test('research notes delivery: records the store check refuses, and repeated ids
   }
   const twice = jobNotes([N2, { ...N2, fact: 'A second fact with the same id as N2.' }], NOTES_JOB);
   assert.deepEqual(twice.shown, ['N2']);
-  assert.ok(!twice.text.includes('A second fact'));
+  assert.ok(!textOf(twice).includes('A second fact'));
 });
 
 test('research notes delivery: null arguments and values that throw give the error result or the defaults (#324 AC11)', () => {
@@ -1516,7 +1575,7 @@ test('research notes delivery: each list section shows at most 20 lines (#324 AC
   const stale = Array.from({ length: 21 }, (_, i) => nfNote(`N${i + 2}`, `tool/s${i + 2}`, old));
   const got = jobNotes([nfNote('N1', 'tool/x', NF_DEC), ...stale], { text: '', now });
   assert.equal(got.stale.length, 21);
-  const lines = got.text.split('\n');
+  const lines = textOf(got).split('\n');
   const at = lines.indexOf('## Stale, not shown');
   assert.deepEqual(lines.slice(at + 4, -1), [...stale.slice(0, 20).map((n) => `- ${n.id} \`${n.topic}\``), '- and 1 more']);
 });
@@ -1525,7 +1584,7 @@ test('research notes delivery: every field stays on its one line (#324 AC13)', (
   const LF = String.fromCharCode(10);
   const fact = `# Heading${LF}more text${String.fromCharCode(0x2028)}and the end of it.`;
   const got = jobNotes([nfNote('N1', 'a`b', NF_DEC, fact, `https://example.com/a${String.fromCharCode(13)}b`)], { text: '', now: NOTES_JOB.now });
-  const lines = got.text.split(LF);
+  const lines = textOf(got).split(LF);
   assert.ok(lines.includes('## N1 ``a`b``'));
   assert.ok(lines.includes('Fact: # Heading more text and the end of it.'));
   assert.ok(lines.includes('Source: https://example.com/a b'));
@@ -1534,33 +1593,33 @@ test('research notes delivery: every field stays on its one line (#324 AC13)', (
 
 test('research notes delivery: jobNotes grows linearly in every input it reads (#324 AC14)', () => {
   const big = { notes: { maxBytes: 100_000_000 } };
-  const runs = (n) => { let s = ''; for (let k = 1; s.length < n; k++) s += `${'`'.repeat(k % 5 || 1)}x`; return s; };
-  const fill = (unit) => (n) => unit.repeat(Math.max(1, Math.floor(n / unit.length)));
-  const call = (notes, job = NOTES_JOB) => () => jobNotes(notes, job, big);
+  const runs = (n: number) => { let s = ''; for (let k = 1; s.length < n; k++) s += `${'`'.repeat(k % 5 || 1)}x`; return s; };
+  const fill = (unit: string) => (n: number) => unit.repeat(Math.max(1, Math.floor(n / unit.length)));
+  const call = (notes: unknown, job: unknown = NOTES_JOB) => () => jobNotes(notes, job, big);
   const shapes = {
-    'job text of words': (n) => call(NOTES_FIXTURE, { ...NOTES_JOB, text: fill('a b ')(n) }),
-    'job text of one word': (n) => call(NOTES_FIXTURE, { ...NOTES_JOB, text: fill('a')(n) }),
-    'fresh topic of backtick runs': (n) => call(nfWith('N1', { topic: runs(n) })),
-    'stale topic of backtick runs': (n) => call(nfWith('N3', { topic: runs(n) })),
-    'fresh topic of home paths': (n) => call(nfWith('N1', { topic: fill(' /home/x')(n) })),
-    'stale topic of home paths': (n) => call(nfWith('N3', { topic: fill(' /home/x')(n) })),
-    'fact of key headers': (n) => call(nfWith('N1', { fact: fill(`${'-'.repeat(5)}BEGIN `)(n) })),
-    'fact of password=': (n) => call(nfWith('N1', { fact: fill('password=')(n) })),
-    'fact of a@b.': (n) => call(nfWith('N1', { fact: fill('a@b.')(n) })),
-    'fact of home paths': (n) => call(nfWith('N1', { fact: fill(' /home/x')(n) })),
-    'source of x': (n) => call(nfWith('N1', { source: fill('x')(n) })),
-    'source of a@b.': (n) => call(nfWith('N1', { source: fill('a@b.')(n) })),
-    'many fresh notes': (n) => call(Array.from({ length: n / 50 }, (_, i) => nfNote(`N${i + 1}`, `topic${i}/x`, NF_DEC))),
+    'job text of words': (n: number) => call(NOTES_FIXTURE, { ...NOTES_JOB, text: fill('a b ')(n) }),
+    'job text of one word': (n: number) => call(NOTES_FIXTURE, { ...NOTES_JOB, text: fill('a')(n) }),
+    'fresh topic of backtick runs': (n: number) => call(nfWith('N1', { topic: runs(n) })),
+    'stale topic of backtick runs': (n: number) => call(nfWith('N3', { topic: runs(n) })),
+    'fresh topic of home paths': (n: number) => call(nfWith('N1', { topic: fill(' /home/x')(n) })),
+    'stale topic of home paths': (n: number) => call(nfWith('N3', { topic: fill(' /home/x')(n) })),
+    'fact of key headers': (n: number) => call(nfWith('N1', { fact: fill(`${'-'.repeat(5)}BEGIN `)(n) })),
+    'fact of password=': (n: number) => call(nfWith('N1', { fact: fill('password=')(n) })),
+    'fact of a@b.': (n: number) => call(nfWith('N1', { fact: fill('a@b.')(n) })),
+    'fact of home paths': (n: number) => call(nfWith('N1', { fact: fill(' /home/x')(n) })),
+    'source of x': (n: number) => call(nfWith('N1', { source: fill('x')(n) })),
+    'source of a@b.': (n: number) => call(nfWith('N1', { source: fill('a@b.')(n) })),
+    'many fresh notes': (n: number) => call(Array.from({ length: n / 50 }, (_, i) => nfNote(`N${i + 1}`, `topic${i}/x`, NF_DEC))),
   };
   for (const [label, make] of Object.entries(shapes)) assertLinear(`jobNotes: ${label}`, make);
 });
 
 test('research notes delivery: jobNotesNote names what was withheld or why notes.md was not written (#324 AC15)', () => {
   const unchecked = 'notes.md not written: the research notes could not be checked.';
-  const found = (what) => `notes.md not written: the secrets scan or the personal-data check found ${what} in it.`;
+  const found = (what: string) => `notes.md not written: the secrets scan or the personal-data check found ${what} in it.`;
   const six = ['a', 'b', 'c', 'd', 'e', 'f'];
   const seven = Array.from({ length: 7 }, (_, i) => ({ id: `N${i + 1}`, rules: ['email-address'] }));
-  const withheldLine = (list) => `Research notes withheld from notes.md by the secrets scan or the personal-data check: ${list}.`;
+  const withheldLine = (list: string) => `Research notes withheld from notes.md by the secrets scan or the personal-data check: ${list}.`;
   for (const [i, [result, want]] of [
     [null, unchecked], [[null], unchecked], ['x', unchecked],
     [{ reason: 'secret', secrets: ['private-key'] }, found('private-key')],
@@ -1589,14 +1648,14 @@ const PROSE_TOKEN = 'gh' + 'p_' + 'A'.repeat(36);
 const PROSE_RECORD = { path: 'src/a.mjs', sha256: PROSE_H, purpose: 'Defines a.', conventions: ['One export.', 'No imports.'], job: null, recordedAt: PROSE_NOW };
 const PROSE_STORE = `${JSON.stringify({ version: 1, modules: [PROSE_RECORD] }, null, 2)}${ATLAS_LF}`;
 /** The reader's problem for a store holding these records. */
-const proseStoreProblem = (...records) => readAtlasProse(JSON.stringify({ version: 1, modules: records })).problem;
-const proseInput = (over = {}) => ({ path: 'src/a.mjs', sha256: PROSE_H, purpose: 'Adds.', conventions: [], job: null, modulePaths: ['src/a.mjs'], ...over });
+const proseStoreProblem = (...records: unknown[]) => problemOf(readAtlasProse(JSON.stringify({ version: 1, modules: records })));
+const proseInput = (over: Fields = {}) => ({ path: 'src/a.mjs', sha256: PROSE_H, purpose: 'Adds.', conventions: [], job: null, modulePaths: ['src/a.mjs'], ...over });
 /** setAtlasProse's refusal for an input with these fields changed, or null when it records. */
-const proseRefusal = (over, now = PROSE_NOW, modules = []) => {
-  try { setAtlasProse(modules, proseInput(over), now); } catch (e) { return e.message; }
+const proseRefusal = (over: Fields, now: unknown = PROSE_NOW, modules: ProseRecord[] = []): string | null => {
+  try { setAtlasProse(modules, proseInput(over), now); } catch (e) { assert.ok(e instanceof Error); return e.message; }
   return null;
 };
-const notRecorded = (problems) => `The prose was not recorded: ${problems}.`;
+const notRecorded = (problems: string) => `The prose was not recorded: ${problems}.`;
 
 test('module prose: readAtlasProse reads the store and never throws (#323 AC1)', () => {
   assert.deepEqual(readAtlasProse(null), { ok: true, modules: [] });
@@ -1609,10 +1668,10 @@ test('module prose: readAtlasProse reads the store and never throws (#323 AC1)',
     ['{"version":1,"modules":{}}', 'modules is not a list'],
   ];
   for (const [text, problem] of problems) assert.deepEqual(readAtlasProse(text), { ok: false, problem }, text);
-  assert.deepEqual(readAtlasProse(PROSE_STORE), { ok: true, modules: JSON.parse(PROSE_STORE).modules });
+  assert.deepEqual(readAtlasProse(PROSE_STORE), { ok: true, modules: dig(JSON.parse(PROSE_STORE), 'modules') });
   const leaked = readAtlasProse(JSON.stringify({ version: 1, modules: [{ ...PROSE_RECORD, purpose: 'Key ' + PROSE_TOKEN }] }));
   assert.deepEqual(leaked, { ok: false, problem: 'module 1: purpose: github-token' });
-  assert.equal(readAtlasProse(`{"${PROSE_TOKEN}"`).problem, 'not valid JSON');
+  assert.equal(problemOf(readAtlasProse(`{"${PROSE_TOKEN}"`)), 'not valid JSON');
 });
 
 test('module prose: the reader checks each record in field order and refuses the whole store on the first problem (#323 AC2)', () => {
@@ -1640,16 +1699,21 @@ test('module prose: the reader checks each record in field order and refuses the
 });
 
 test('module prose: atlasProseText sorts by path and writes the six keys in order (#323 AC3)', () => {
-  const record = (path) => ({ recordedAt: PROSE_NOW, job: null, conventions: [], purpose: 'P.', sha256: PROSE_H, path, other: true });
+  const record = (path: string) => ({ recordedAt: PROSE_NOW, job: null, conventions: [], purpose: 'P.', sha256: PROSE_H, path, other: true });
   const text = atlasProseText([record('src/b.mjs'), record('src/a.mjs'), record('Z.md')]);
   const sorted = ['Z.md', 'src/a.mjs', 'src/b.mjs'].map((path) => ({ path, sha256: PROSE_H, purpose: 'P.', conventions: [], job: null, recordedAt: PROSE_NOW }));
   assert.equal(text, `${JSON.stringify({ version: 1, modules: sorted }, null, 2)}${ATLAS_LF}`);
-  assert.deepEqual(Object.keys(JSON.parse(text).modules[0]), ['path', 'sha256', 'purpose', 'conventions', 'job', 'recordedAt']);
-  assert.deepEqual(readAtlasProse(atlasProseText([sorted[2], sorted[0], sorted[1]])), { ok: true, modules: sorted });
+  const modules: unknown = dig(JSON.parse(text), 'modules');
+  assert.ok(Array.isArray(modules));
+  const listed: readonly unknown[] = modules;
+  const first = listed[0];
+  assert.ok(isPlain(first));
+  assert.deepEqual(Object.keys(first), ['path', 'sha256', 'purpose', 'conventions', 'job', 'recordedAt']);
+  assert.deepEqual(readAtlasProse(atlasProseText([itemAt(sorted, 2), itemAt(sorted, 0), itemAt(sorted, 1)])), { ok: true, modules: sorted });
 });
 
 test('module prose: setAtlasProse trims, records and replaces by path (#323 AC4)', () => {
-  const given = [];
+  const given: ProseRecord[] = [];
   const input = { path: 'src/a.mjs', sha256: PROSE_H, purpose: '  Adds two numbers.  ', conventions: [' Pure. ', 'One export.'], job: 'j1', modulePaths: ['src/a.mjs'] };
   const { modules, record } = setAtlasProse(given, input, PROSE_NOW);
   assert.deepEqual(record, { path: 'src/a.mjs', sha256: PROSE_H, purpose: 'Adds two numbers.', conventions: ['Pure.', 'One export.'], job: 'j1', recordedAt: PROSE_NOW });
@@ -1660,7 +1724,7 @@ test('module prose: setAtlasProse trims, records and replaces by path (#323 AC4)
     const r = setAtlasProse([], { ...input, conventions: undefined, job }, PROSE_NOW).record;
     assert.deepEqual([r.conventions, r.job], [[], null]);
   }
-  const old = (path) => ({ path, sha256: 'b'.repeat(64), purpose: 'Old.', conventions: [], job: null, recordedAt: PROSE_NOW });
+  const old = (path: string) => ({ path, sha256: 'b'.repeat(64), purpose: 'Old.', conventions: [], job: null, recordedAt: PROSE_NOW });
   const store = [old('src/b.mjs'), old('src/a.mjs')];
   const replaced = setAtlasProse(store, { ...input, modulePaths: ['src/a.mjs', 'src/b.mjs'] }, PROSE_NOW);
   assert.deepEqual(replaced.modules, [replaced.record, old('src/b.mjs')]);
@@ -1668,13 +1732,13 @@ test('module prose: setAtlasProse trims, records and replaces by path (#323 AC4)
 });
 
 test('module prose: setAtlasProse refuses in order, by field and rule, never quoting the text (#323 AC5)', () => {
-  assert.throws(() => setAtlasProse(null, proseInput(), PROSE_NOW), { message: 'The store is not a list of module prose.' });
-  assert.throws(() => setAtlasProse(null, proseInput({ path: 'src/zz.mjs' }), 'x'), { message: 'The store is not a list of module prose.' });
+  assert.throws(() => untyped(setAtlasProse, null, proseInput(), PROSE_NOW), { message: 'The store is not a list of module prose.' });
+  assert.throws(() => untyped(setAtlasProse, null, proseInput({ path: 'src/zz.mjs' }), 'x'), { message: 'The store is not a list of module prose.' });
   assert.equal(proseRefusal({ path: 'src/b.mjs' }), notRecorded('the atlas does not hold src/b.mjs'));
   assert.equal(proseRefusal({ modulePaths: 'src/a.mjs' }), notRecorded('the atlas does not hold src/a.mjs'));
   assert.equal(proseRefusal({ path: 7 }), notRecorded('the atlas does not hold the path given'));
   for (const path of [PROSE_TOKEN, 'a' + String.fromCharCode(10) + 'b', 'p'.repeat(201)]) {
-    assert.equal(proseRefusal({ path }), notRecorded('the atlas does not hold the path given'), path.length);
+    assert.equal(proseRefusal({ path }), notRecorded('the atlas does not hold the path given'), String(path.length));
   }
   assert.equal(proseRefusal({ path: 'src/b.mjs', sha256: null, purpose: '' }, 'x'), notRecorded('the atlas does not hold src/b.mjs'));
   for (const now of ['x', 5, null]) assert.equal(proseRefusal({}, now), notRecorded('the time is not a date'));
@@ -1682,7 +1746,7 @@ test('module prose: setAtlasProse refuses in order, by field and rule, never quo
   const emoji = String.fromCodePoint(0x1F600).repeat(200);
   assert.equal(emoji.length, 400);
   assert.equal(proseRefusal({ purpose: emoji }), null);
-  const pins = [
+  const pins: [Fields, string][] = [
     [{ purpose: undefined }, 'purpose is not text'],
     [{ purpose: '   ' }, 'purpose is empty'],
     [{ purpose: 'p'.repeat(201) }, 'purpose is 201 characters; the cap is 200'],
@@ -1700,15 +1764,15 @@ test('module prose: setAtlasProse refuses in order, by field and rule, never quo
     [{ purpose: 'p'.repeat(201), conventions: [''] }, 'purpose is 201 characters; the cap is 200; convention 1 is empty'],
   ];
   for (const [over, problems] of pins) assert.equal(proseRefusal(over), notRecorded(problems), JSON.stringify(over));
-  assert.equal(proseRefusal({ purpose: 'Key ' + PROSE_TOKEN }).includes(PROSE_TOKEN), false);
+  assert.equal(proseRefusal({ purpose: 'Key ' + PROSE_TOKEN })?.includes(PROSE_TOKEN), false);
 });
 
 test('module prose: removeAtlasProse drops one record and keeps the rest in order (#323 AC6)', () => {
-  const rec = (path) => ({ ...PROSE_RECORD, path });
+  const rec = (path: string) => ({ ...PROSE_RECORD, path });
   const store = [rec('src/a.mjs'), rec('src/b.mjs'), rec('src/c.mjs')];
   assert.deepEqual(removeAtlasProse(store, 'src/b.mjs'), { modules: [rec('src/a.mjs'), rec('src/c.mjs')], record: rec('src/b.mjs') });
   assert.equal(store.length, 3);
-  assert.throws(() => removeAtlasProse({}, 'src/a.mjs'), { message: 'The store is not a list of module prose.' });
+  assert.throws(() => untyped(removeAtlasProse, {}, 'src/a.mjs'), { message: 'The store is not a list of module prose.' });
   assert.throws(() => removeAtlasProse(store, 'src/zz.mjs'), { message: 'No module prose for src/zz.mjs.' });
   assert.throws(() => removeAtlasProse(store, PROSE_TOKEN), { message: 'No module prose for the path given.' });
   assert.deepEqual(removeAtlasProse([rec('notes/x.txt')], 'notes/x.txt').modules, []);
@@ -1724,14 +1788,14 @@ test('module prose: atlasProseState is current exactly when the stamp equals the
 });
 
 const PROSE_README = { path: 'README.md', sha256: '1'.repeat(64), bytes: 12, purpose: null, names: null, withheld: null };
-const proseEntry = (x, purpose = null) => ({ path: `src/${x}.mjs`, sha256: x.repeat(64), bytes: 10, purpose, names: [{ name: 'x', line: 1, exported: true, callers: [] }], withheld: null });
+const proseEntry = (x: string, purpose: string | null = null) => ({ path: `src/${x}.mjs`, sha256: x.repeat(64), bytes: 10, purpose, names: [{ name: 'x', line: 1, exported: true, callers: [] }], withheld: null });
 const PROSE_ATLAS = { version: 1, entries: [PROSE_README, proseEntry('a', 'Adds.'), proseEntry('b'), proseEntry('c')] };
 const R_A = { path: 'src/a.mjs', sha256: 'a'.repeat(64), purpose: 'Adds two numbers.', conventions: ['Pure: no I/O.', 'Exports one name.'], job: null, recordedAt: '2000-01-01T00:00:00.000Z' };
 const R_B = { path: 'src/b.mjs', sha256: 'e'.repeat(64), purpose: 'Old purpose.', conventions: [], job: 'j1', recordedAt: '2099-01-01T00:00:00.000Z' };
 const R_README = { path: 'README.md', sha256: '1'.repeat(64), purpose: 'The front page.', conventions: [], job: null, recordedAt: '2000-01-01T00:00:00.000Z' };
 const OTHER_VERSION = 'The recorded purpose and conventions are for another version of this file, so they are not shown.';
 const X_LINE = '- `x` (line 1): no callers found';
-const proseText = (options) => renderAtlas(PROSE_ATLAS, DEFAULT_CONFIG, options).text;
+const proseText = (options: unknown) => textOf(renderAtlas(PROSE_ATLAS, DEFAULT_CONFIG, options));
 const R_A_LINES = ['Purpose (recorded by an agent): Adds two numbers.', '- Convention: Pure: no I/O.', '- Convention: Exports one name.'];
 
 test('module prose: renderAtlas shows current prose, the other-version line for stale prose, and a block for a non-source (#323 AC8)', () => {
@@ -1761,7 +1825,7 @@ test('module prose: a withheld entry keeps its line and gets the prose after it 
 
 test('module prose: with no usable prose renderAtlas gives today\'s output (#323 AC9)', () => {
   const plain = renderAtlas(PROSE_ATLAS, DEFAULT_CONFIG);
-  assert.ok(plain.text.endsWith(lf('', '## Other files', '', '- README.md (12 bytes)')));
+  assert.ok(textOf(plain).endsWith(lf('', '## Other files', '', '- README.md (12 bytes)')));
   for (const options of [undefined, {}, { prose: null }, { prose: [null] }, { prose: 'x' }, { prose: [] }]) {
     assert.deepEqual(renderAtlas(PROSE_ATLAS, DEFAULT_CONFIG, options), plain, JSON.stringify(options));
   }
@@ -1770,7 +1834,7 @@ test('module prose: with no usable prose renderAtlas gives today\'s output (#323
 });
 
 test('module prose: the renderer uses the first record per path that passes the record check, each read in its own try (#323 AC10)', () => {
-  const aBlock = (options) => { const text = proseText(options); return text.slice(text.indexOf('## src/a.mjs'), text.indexOf('## src/b.mjs')); };
+  const aBlock = (options: unknown) => { const text = proseText(options); return text.slice(text.indexOf('## src/a.mjs'), text.indexOf('## src/b.mjs')); };
   assert.ok(aBlock({ prose: [R_A, { ...R_A, purpose: 'Second.' }] }).includes('Adds two numbers.'));
   assert.ok(!aBlock({ prose: [R_A, { ...R_A, purpose: 'Second.' }] }).includes('Second.'));
   assert.ok(aBlock({ prose: [{ ...R_A, purpose: 'p'.repeat(201) }, R_A] }).includes('Purpose (recorded by an agent): Adds two numbers.'));
@@ -1781,7 +1845,7 @@ test('module prose: the renderer uses the first record per path that passes the 
   const throwing = Object.defineProperty({ ...R_A }, 'sha256', { get() { throw new Error('x'); }, enumerable: true });
   const read = renderAtlas(PROSE_ATLAS, DEFAULT_CONFIG, { prose: [throwing, R_A] });
   assert.equal(read.reason, null);
-  assert.ok(read.text.includes('Purpose (recorded by an agent): Adds two numbers.'));
+  assert.ok(textOf(read).includes('Purpose (recorded by an agent): Adds two numbers.'));
 });
 
 test('module prose: prose counts against the cap as part of its entry\'s block (#323 AC11)', () => {
@@ -1792,7 +1856,7 @@ test('module prose: prose counts against the cap as part of its entry\'s block (
 
 test('module prose: jobAtlas copies the records once and passes them to renderAtlas (#323 AC12)', () => {
   for (const prose of [null, [null], [() => 1]]) assert.deepEqual(jobAtlas(JA_STORED, JA_CURRENT, DEFAULT_CONFIG, prose), JA_RESULT, String(prose));
-  const record = (path, sha256) => ({ path, sha256, purpose: 'A.', conventions: [], job: null, recordedAt: '2000-01-01T00:00:00.000Z' });
+  const record = (path: string, sha256: string) => ({ path, sha256, purpose: 'A.', conventions: [], job: null, recordedAt: '2000-01-01T00:00:00.000Z' });
   const shown = jobAtlas(JA_STORED, JA_CURRENT, DEFAULT_CONFIG, [record('src/a.mjs', 'a'.repeat(64)), record('src/c.mjs', 'c'.repeat(64))]);
   assert.equal(shown.text, JA_RESULT.text.replace(`## src/a.mjs${ATLAS_LF}${ATLAS_LF}`, `## src/a.mjs${ATLAS_LF}${ATLAS_LF}Purpose (recorded by an agent): A.${ATLAS_LF}`));
   assert.equal(shown.text.includes('src/c.mjs' + ATLAS_LF + ATLAS_LF + 'Purpose'), false);
