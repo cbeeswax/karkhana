@@ -16,7 +16,7 @@ import {
   decideYieldSkips,
   route,
   surfacesFromPaths,
-} from './routing.mts';
+} from './routing/index.mts';
 import { decideRecurrence } from './recurrence.mts';
 import { acceptanceWanted } from './acceptance.mts';
 import {
@@ -27,7 +27,7 @@ import { isOneOf, isPlain, lookup } from './values.mts';
 import { needsPlanReview } from './plan-review.mts';
 import type { Config, JobType, Playbook, Risk, Surface } from './config-types.mts';
 import type { Recurrence } from './recurrence.mts';
-import type { Reviewer, YieldSkips } from './routing.mts';
+import type { Reviewer, YieldSkips } from './routing/index.mts';
 
 // ---------------------------------------------------------------- planning a job
 

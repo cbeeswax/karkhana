@@ -23,7 +23,7 @@ import {
   reroute,
 } from './core-shared.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { Reroute } from '../factory/lib/core/routing.mts';
+import type { Reroute } from '../factory/lib/core/routing/index.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
 import { untyped } from './untyped.mts';
 

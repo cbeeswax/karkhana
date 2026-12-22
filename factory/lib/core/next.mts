@@ -18,7 +18,7 @@ import { blankRoots } from './secrets.mts';
 import {
   CUSTOM_REVIEWER_AGENT,
   reviewerAgent,
-} from './routing.mts';
+} from './routing/index.mts';
 import {
   HOST_WATCH_SLICE_MS,
   hostWaitDeadline,

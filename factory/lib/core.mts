@@ -125,7 +125,7 @@ export {
   surfacesFromPaths,
   waivedNote,
   yieldConfigProblems,
-} from './core/routing.mts';
+} from './core/routing/index.mts';
 export {
   CODE_DECISION_TITLE,
   afterReviews,
