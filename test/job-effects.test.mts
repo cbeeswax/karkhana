@@ -38,7 +38,6 @@ const STILL_DIRECT = [
   'records.mts',
   'session.mts',
   'shared-jobs.mts',
-  'spec.mts',
   'test-checks.mts',
 ];
 

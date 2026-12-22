@@ -1,9 +1,10 @@
 // The files of a job folder and the few plain file calls the job program needs, so that no command file imports
 // node:fs itself (#588). Each function is the one call the command used to make. Imports env.mts, never the reverse.
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobDir } from './env.mts';
 import { dig } from './core/values.mts';
+import type { Dirent } from 'node:fs';
 
 /** Whether `path` exists, as a file or anything else (existsSync: a broken link is not there). */
 /**
@@ -47,6 +48,16 @@ export function pathExists(path: string): boolean {
   return existsSync(path);
 }
 
+/** The entries of the folder `dir` with their types (readdirSync withFileTypes), or null when it cannot be read. */
+export function readDirEntries(dir: string): Dirent[] | null {
+  try { return readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+}
+
+/** The bytes of `file`; a missing or unreadable file throws. */
+export function readFileBytes(file: string): Buffer {
+  return readFileSync(file);
+}
+
 /** The text of `name` in the job's folder, read as UTF-8; a missing or unreadable file throws. */
 export function readJobFile(id: string, name: string): string {
   return readFileSync(join(jobDir(id), name), 'utf8');
@@ -66,6 +77,15 @@ export function regularFileBytes(file: string, max = Infinity): Buffer | null {
     const st = lstatSync(file);
     return st.isFile() && st.size <= max ? readFileSync(file) : null;
   } catch { return null; }
+}
+
+/** The text of `file` as UTF-8 when it is a regular file (lstat: a link is not one), else null; one that cannot be read gives null. Never throws. */
+export function regularFileText(file: string): string | null {
+  try {
+    return lstatSync(file).isFile() ? readFileSync(file, 'utf8') : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Removes `name` from the job's folder; a file that cannot be removed throws. */
