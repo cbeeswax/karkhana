@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const SOURCE_DIRS = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'test'];
@@ -100,27 +100,38 @@ test('typed modules: the converted list is exact, and none has an untyped twin (
   for (const p of CONVERTED) assert.equal(existsSync(join(root, p.replace(/\.mts$/, '.mjs'))), false, `${p} also exists as .mjs`);
 });
 
-// Comments and string or template text are blanked, so a rule about code does not read prose.
-const codeOnly = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, ' ');
+// The checker's own parser reads the file, so prose inside a string, a template or a regular expression is never
+// taken for code (#556: text.mts prints sentences with the word `as` in them).
+const tsLib = join(root, 'node_modules', 'typescript', 'lib', 'typescript.js');
+const ts = existsSync(tsLib) ? (await import(pathToFileURL(tsLib).href)).default : null;
 
-test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {
+/** Each `any`, cast (but `as const`) and non-null `!` in TypeScript source `text`, as `<what> at line <n>`. */
+function uncheckedSpots(text) {
+  const source = ts.createSourceFile('x.mts', text, ts.ScriptTarget.Latest, true);
+  const found = [];
+  const at = (node, what) => found.push(`${what} at line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.AnyKeyword) at(node, 'any');
+    else if (ts.isNonNullExpression(node)) at(node, 'a non-null !');
+    else if (ts.isTypeAssertionExpression(node)) at(node, 'a cast');
+    else if (ts.isAsExpression(node) && !(ts.isTypeReferenceNode(node.type) && node.type.getText() === 'const')) at(node, 'a cast');
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', { skip: ts ? false : 'typescript is not installed (run npm install); an installed project never needs it' }, () => {
   // A value from outside the factory comes in as `unknown` and is narrowed by a check. `any`, a cast and `!` each
   // switch the checker off for that value, which is how an untyped corner comes back.
-  const found = [];
-  for (const file of TYPED) {
-    const code = codeOnly(readFileSync(join(root, file), 'utf8'));
-    for (const [what, re] of [['any', /(?<![\w$.])any(?![\w$])/g], ['a cast', /\bas\s+(?!const\b)[A-Za-z_{(\[]/g], ['a non-null !', /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/g]]) {
-      for (const m of code.matchAll(re)) found.push(`${file}: ${what} at offset ${m.index}`);
-    }
-  }
+  const found = TYPED.flatMap((file) => uncheckedSpots(readFileSync(join(root, file), 'utf8')).map((spot) => `${file}: ${spot}`));
   assert.deepEqual(found, []);
-  // The rule itself: each pattern finds its own case and leaves the allowed forms alone.
-  assert.match(codeOnly('const x: any = 1;'), /(?<![\w$.])any(?![\w$])/);
-  assert.doesNotMatch(codeOnly("const many = 'any'; // any"), /(?<![\w$.])any(?![\w$])/);
-  assert.match(codeOnly('const y = x as Foo;'), /\bas\s+(?!const\b)[A-Za-z_{(\[]/);
-  assert.doesNotMatch(codeOnly('const z = [1] as const;'), /\bas\s+(?!const\b)[A-Za-z_{(\[]/);
-  assert.match(codeOnly('return list[0]!.name;'), /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/);
-  assert.doesNotMatch(codeOnly('if (a !== b && !c) return a != b;'), /[\w$)\]]!(?=[.\[;,)\s])(?!\s*=)/);
+  // The rule itself: each case is found, and the allowed forms and prose are left alone.
+  assert.deepEqual(uncheckedSpots('const x: any = 1;'), ['any at line 1']);
+  assert.deepEqual(uncheckedSpots('const y = x as Foo;\nconst w = <Foo>x;'), ['a cast at line 1', 'a cast at line 2']);
+  assert.deepEqual(uncheckedSpots('return list[0]!.name;'), ['a non-null ! at line 1']);
+  assert.deepEqual(uncheckedSpots("const many = 'any'; // any\nconst z = [1] as const;\nif (a !== b && !c) x = a != b;"), []);
+  assert.deepEqual(uncheckedSpots('const re = /`/; const s = `write its id as End, in any case!`; const r = /x as Foo|any/;'), []);
 });
 
 test('typed modules: files are .mts, never .ts, so they are ES modules whatever package.json a project has (#515)', () => {
