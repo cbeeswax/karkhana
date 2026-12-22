@@ -344,7 +344,7 @@ export {
   renderBriefs,
   renderLessons,
   validatePrDescription,
-} from './core/text.mjs';
+} from './core/text.mts';
 export {
   LENS_QUESTIONS,
   RUNNER_WORDS,
