@@ -1,5 +1,5 @@
 // The headless runner's watchdog rules (#127): which CLI failures are outages, how long to wait, the durable state, and
-// whether watch mode passes again. The runner's behaviour with them is in test/job.test.mts ("headless run: ...").
+// whether watch mode passes again. The runner's behaviour with them is in test/job-runner.test.mts ("headless run: ...").
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

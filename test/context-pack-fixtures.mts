@@ -1,4 +1,4 @@
-// The context pack fixtures (#282) that the core tests and test/job.test.mts share: a source, a spec naming it,
+// The context pack fixtures (#282) that the core tests and the job tests (test/job-*.test.mts) share: a source, a spec naming it,
 // and the whole context.md contextPack gives for them. Each whole text ends with one line feed.
 
 export const lf = (...lines: string[]): string => `${lines.join('\n')}\n`;

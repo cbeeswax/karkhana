@@ -619,7 +619,18 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-text.test.mts ../factory/lib/core.mts',
     'test/core-tickets.test.mts ../factory/lib/core.mts',
     'test/dashboard.test.mts ../factory/lib/core.mts',
-    'test/job.test.mts ../factory/lib/core.mts',
+    'test/job-approve.test.mts ../factory/lib/core.mts',
+    'test/job-atlas.test.mts ../factory/lib/core.mts',
+    'test/job-create.test.mts ../factory/lib/core.mts',
+    'test/job-growth.test.mts ../factory/lib/core.mts',
+    'test/job-harness.mts ../factory/lib/core.mts',
+    'test/job-lesson-sets.test.mts ../factory/lib/core.mts',
+    'test/job-pipeline.test.mts ../factory/lib/core.mts',
+    'test/job-planner.test.mts ../factory/lib/core.mts',
+    'test/job-prose.test.mts ../factory/lib/core.mts',
+    'test/job-runner.test.mts ../factory/lib/core.mts',
+    'test/job-spec-rounds.test.mts ../factory/lib/core.mts',
+    'test/job-test-checks.test.mts ../factory/lib/env.mts',
   ];
   assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mts and env.mts import was checked');
 

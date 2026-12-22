@@ -16,7 +16,6 @@ const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs', 'cases', 'runs'])
 // Each file over its limit, and the most lines it may hold. Splitting one takes it off this list (#514).
 const OVERSIZED: Record<string, number> = {
   'factory/lib/core.mts': 692,
-  'test/job.test.mts': 12618,
 };
 
 /** Every `.mts` and `.mjs` file under `dir`, as paths from the repository root with forward slashes. */

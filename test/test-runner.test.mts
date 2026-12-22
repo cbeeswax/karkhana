@@ -197,8 +197,6 @@ function runRegression(args: string[]): RunResult {
     const files = {
       'alpha.test.mjs': passing('alpha-marker'),
       'beta.test.mjs': passing('beta-marker'),
-      'job.test.mjs': passing('job-marker'),
-      'job-shard-1.test.mjs': passing('shard-one-marker'),
       'bad.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('bad-marker', () => assert.equal(1, 2));\n",
     };
     for (const [name, content] of Object.entries(files)) writeFileSync(join(root, 'test', name), content);
@@ -216,14 +214,6 @@ test('the regression runner runs only the files it is given (#109 AC21)', () => 
   assert.equal(r.code, 0, r.stderr);
   assert.ok(r.stdout.includes('alpha-marker'), r.stdout);
   assert.ok(!r.stdout.includes('beta-marker'), r.stdout);
-});
-
-test('the regression runner adds the job test shards when test/job.test.mjs is given (#109 AC21)', () => {
-  const r = runRegression(['test/job.test.mjs']);
-  assert.equal(r.code, 0, r.stderr);
-  assert.ok(r.stdout.includes('job-marker') && r.stdout.includes('shard-one-marker'), r.stdout);
-  assert.equal(summaryOf(r.stdout).pass, 2, 'a shard given and also found runs once');
-  assert.equal(summaryOf(runRegression(['test/job.test.mjs', 'test/job-shard-1.test.mjs']).stdout).pass, 2);
 });
 
 test('the regression runner exits 1 on a failing file and when given no file (#109 AC21)', () => {
