@@ -94,6 +94,15 @@ const CONVERTED = [
   'factory/lib/core/review.mts',
   'factory/lib/core/spec-checks.mts',
   'factory/lib/linear-match.mts',
+  // #556: the last modules of the core.
+  'factory/lib/core/context.mts',
+  'factory/lib/core/evals.mts',
+  'factory/lib/core/grill.mts',
+  'factory/lib/core/host.mts',
+  'factory/lib/core/next.mts',
+  'factory/lib/core/plan.mts',
+  'factory/lib/core/routing.mts',
+  'factory/lib/core/text.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
