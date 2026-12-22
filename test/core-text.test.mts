@@ -69,7 +69,24 @@ import {
   throwing,
   ticket,
 } from './core-shared.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { Job } from '../factory/lib/core/types.mts';
+import { isPlain, lookup } from '../factory/lib/core/values.mts';
 
+/** Is `x` a whole config: an object with every key DEFAULT_CONFIG has? */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+/** mergeConfig's result, checked to be a whole config: mergeConfig returns unknown, and renderBrief takes a Config. */
+const configOf = (base: Config, over: unknown): Config => {
+  const c = mergeConfig(base, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+};
+/** One file of renderBriefs' result, checked to be there. */
+const briefFile = (briefs: Record<string, string>, file: string): string => {
+  const text = briefs[file];
+  assert.ok(text !== undefined, `renderBriefs gives ${file}`);
+  return text;
+};
 
 const PR_OK = "## Summary\n\n### What\nPeople can now switch the app to a dark colour scheme from the settings page.\n\n### Why\nSeveral users asked for it because the bright screen is tiring to read at night.\n\n### How\nThe settings page saves the choice through a new preferences service, and the page reads it on load.\n\n## Component diagram\n\n```mermaid\nflowchart LR\n  ui[Settings page]:::changed --> api[Preferences service]:::added\n  api --> store[(User store)]:::unchanged\n```\n\n## Sequence diagram\n\n```mermaid\nsequenceDiagram\n  actor User\n  User->>Settings page: turns on dark mode\n  Settings page-->>User: page switches to dark\n```\n\n## Tests\n- Saving and reading the preference: automated tests.\n- Switching themes in the browser: checked by hand.\n";
 
@@ -338,16 +355,16 @@ sequenceDiagram
 // #161 as it was first published: GitHub could not render its sequence diagram (line 7).
 const PR161_PUBLISHED = PR161_FIXED.replace('  participant NodeTest as node --test\n', '').replaceAll('NodeTest', 'node --test');
 const FLOWCHART_INIT = '%%{init: {"flowchart": {"htmlLabels": false}}}%%';
-const withSequence = (...lines) => PR_OK.replace(/sequenceDiagram\n[\s\S]*?```/, `sequenceDiagram\n${lines.map((l) => `  ${l}\n`).join('')}\`\`\``);
-const withComponent = (...lines) => PR_OK.replace(/```mermaid\nflowchart LR\n[\s\S]*?```/, `\`\`\`mermaid\n${lines.map((l) => `${l}\n`).join('')}\`\`\``);
-const sequenceProblems = (...lines) => validatePrDescription(withSequence(...lines));
+const withSequence = (...lines: string[]): string => PR_OK.replace(/sequenceDiagram\n[\s\S]*?```/, `sequenceDiagram\n${lines.map((l) => `  ${l}\n`).join('')}\`\`\``);
+const withComponent = (...lines: string[]): string => PR_OK.replace(/```mermaid\nflowchart LR\n[\s\S]*?```/, `\`\`\`mermaid\n${lines.map((l) => `${l}\n`).join('')}\`\`\``);
+const sequenceProblems = (...lines: string[]): string[] => validatePrDescription(withSequence(...lines));
 
 test('pull request diagrams: #161 as published names both lines that broke the sequence diagram, and the fix', () => {
   const problems = validatePrDescription(PR161_PUBLISHED);
   assert.equal(problems.length, 2, problems.join('\n'));
-  for (const part of ['Sequence diagram, line 7', '"node --test"', 'participant NodeTest as node --test']) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
-  assert.ok(problems[1].includes('Sequence diagram, line 8'), problems[1]);
-  assert.match(problems[0], /^Sequence diagram, line \d+: [^.]+\. .+\.$/, 'the problem, then the fix');
+  for (const part of ['Sequence diagram, line 7', '"node --test"', 'participant NodeTest as node --test']) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
+  assert.ok(problems[1]?.includes('Sequence diagram, line 8'), problems[1]);
+  assert.match(problems[0] ?? '', /^Sequence diagram, line \d+: [^.]+\. .+\.$/, 'the problem, then the fix');
 });
 
 test('pull request diagrams: the merged descriptions of #161, #164, #165 and #167 pass', () => {
@@ -362,12 +379,12 @@ test('pull request diagrams: a participant name with an arrow-like part fails an
     ['A->>b;c: x', 'b;c', 'BC'],
     ['build- ->>B: x', 'build-', 'Build'],
     ['A-->>-gate--x: x', 'gate--x', 'GateX'],
-  ];
+  ] satisfies [string, string, string][];
   for (const [line, name, id] of cases) {
     const problems = sequenceProblems(line);
     assert.equal(problems.length, 1, `${line}: ${problems.join(' | ')}`);
-    assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-    assert.ok(problems[0].includes(`"${name}"`) && problems[0].includes(`participant ${id} as ${name}`), problems[0]);
+    assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+    assert.ok(problems[0]?.includes(`"${name}"`) && problems[0]?.includes(`participant ${id} as ${name}`), problems[0]);
   }
   assert.equal(sequenceProblems('a--b->>c--d: both names').length, 2, 'each bad name is named');
 });
@@ -382,8 +399,8 @@ test('pull request diagrams: an arrow mermaid does not know is named with the on
   for (const line of ['A=>B: hi', 'A>B: hi']) {
     const problems = sequenceProblems(line);
     assert.equal(problems.length, 1, line);
-    assert.match(problems[0], /^Sequence diagram, line 2: /);
-    for (const arrow of ['->>', '-->>', '->', '-->']) assert.ok(problems[0].includes(arrow), problems[0]);
+    assert.match(problems[0] ?? '', /^Sequence diagram, line 2: /);
+    for (const arrow of ['->>', '-->>', '->', '-->']) assert.ok(problems[0]?.includes(arrow), problems[0]);
   }
 });
 
@@ -405,20 +422,20 @@ test('pull request diagrams: lines the lint cannot read pass, and flowcharts are
 const FIX_SEMICOLON = ['";"', 'comma', '#59;'];
 const FIX_HASH = ['"#"', '#35;'];
 const PROBLEM_FORMAT = /^(Sequence|Component) diagram, line \d+: [^.]+\. .+\.$/;
-const flowchartProblems = (...lines) => validatePrDescription(withComponent('flowchart LR', '  a:::added --> b:::unchanged', ...lines));
+const flowchartProblems = (...lines: string[]): string[] => validatePrDescription(withComponent('flowchart LR', '  a:::added --> b:::unchanged', ...lines));
 
 test('pull request diagrams: the #172 line with a semicolon in its message text is named, with the fix', () => {
   const problems = sequenceProblems('Factory->>Check: spec check names a protected path; is a plan review ahead?');
   assert.equal(problems.length, 1, problems.join('\n'));
-  assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-  for (const part of FIX_SEMICOLON) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
+  assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+  for (const part of FIX_SEMICOLON) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
 });
 
 test('pull request diagrams: the #73 line with a semicolon in its message text is named, with the fix', () => {
   const problems = sequenceProblems('Gate-->>Reviewer: gate file; fails only on blocking findings');
   assert.equal(problems.length, 1, problems.join('\n'));
-  assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-  for (const part of FIX_SEMICOLON) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
+  assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+  for (const part of FIX_SEMICOLON) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
 });
 
 test('pull request diagrams: a semicolon outside an entity is one problem per line, on any line that is not a %% comment', () => {
@@ -427,13 +444,13 @@ test('pull request diagrams: a semicolon outside an entity is one problem per li
   for (const line of lines) {
     const problems = sequenceProblems(line);
     assert.equal(problems.length, 1, `${line}: ${problems.join(' | ')}`);
-    assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-    for (const part of FIX_SEMICOLON) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
+    assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+    for (const part of FIX_SEMICOLON) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
   }
   const arrowFirst = sequenceProblems('A=>B;C: x');
   assert.equal(arrowFirst.length, 2, arrowFirst.join(' | '));
-  assert.match(arrowFirst[0], /has no arrow mermaid knows/);
-  assert.ok(arrowFirst[1].includes('#59;'), arrowFirst[1]);
+  assert.match(arrowFirst[0] ?? '', /has no arrow mermaid knows/);
+  assert.ok(arrowFirst[1]?.includes('#59;'), arrowFirst[1]);
 });
 
 test('pull request diagrams: entities, comments, the fullwidth semicolon and plain commas pass', () => {
@@ -447,12 +464,12 @@ test('pull request diagrams: a hash outside an entity in message or note text is
   for (const line of ['A->>B: fixes #182 now', 'A->>B: a #59 b', 'A->>B: see #59', 'A->>B: #', 'Note right of A: issue #7', 'NOTE over A: x # y']) {
     const problems = sequenceProblems(line);
     assert.equal(problems.length, 1, `${line}: ${problems.join(' | ')}`);
-    assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-    for (const part of FIX_HASH) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
+    assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+    for (const part of FIX_HASH) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
   }
   const both = sequenceProblems('A->>B: a #x-y; b');
   assert.equal(both.length, 2, both.join(' | '));
-  assert.ok(both[0].includes('";"') && both[1].includes('"#"'), both.join(' | '));
+  assert.ok(both[0]?.includes('";"') && both[1]?.includes('"#"'), both.join(' | '));
   for (const line of ['loop retry #2', 'box #fff Group', 'A->>B#2: x']) assert.deepEqual(sequenceProblems(line), [], line);
 });
 
@@ -469,19 +486,19 @@ test('pull request diagrams: a participant name mermaid reads as a keyword is na
     ['A->>Title: x', 'Title', 'Title', 'TitleParticipant'],
     ['A->>end-user: x', 'end-user', 'end', 'EndUser'],
     ['Title user->>B: x', 'Title user', 'Title', 'TitleUser'],
-  ];
+  ] satisfies [string, string, string, string][];
   for (const [line, name, keyword, id] of cases) {
     const problems = sequenceProblems(line);
     assert.equal(problems.length, 1, `${line}: ${problems.join(' | ')}`);
-    assert.ok(problems[0].startsWith('Sequence diagram, line 2: '), problems[0]);
-    for (const part of [`"${name}"`, `reads "${keyword}" as a keyword`, `participant ${id} as ${name}`, `use ${id} in messages`]) assert.ok(problems[0].includes(part), `${part} in ${problems[0]}`);
+    assert.ok(problems[0]?.startsWith('Sequence diagram, line 2: '), problems[0]);
+    for (const part of [`"${name}"`, `reads "${keyword}" as a keyword`, `participant ${id} as ${name}`, `use ${id} in messages`]) assert.ok(problems[0]?.includes(part), `${part} in ${problems[0]}`);
   }
   const passing = ['A->>Inbox: x', 'A->>endpoint: x', 'A->>Options: x', 'A->>Notes: x', 'A->>Parser: x', 'A->>Android: x', 'A->>end_x: x', 'A->>Titles: x',
     'end user->>B: x', 'loop runner->>B: x', 'note taker->>B: x', 'A->>CI/CD: x', 'A->>job (gate): x'];
   for (const line of passing) assert.deepEqual(sequenceProblems(line), [], line);
   const arrowPart = sequenceProblems('A->>end--x: y');
   assert.equal(arrowPart.length, 1, arrowPart.join(' | '));
-  assert.match(arrowPart[0], /as part of an arrow/, 'a name with an arrow-like part keeps only that problem');
+  assert.match(arrowPart[0] ?? '', /as part of an arrow/, 'a name with an arrow-like part keeps only that problem');
 });
 
 test('pull request diagrams: a lowercase end used as a node id in the component flowchart is named', () => {
@@ -504,31 +521,31 @@ test('pull request diagrams: the flowchart rule runs only on a flowchart, after 
   const text = withSequence('A->>B: a; b').replace(/```mermaid\nflowchart LR\n[\s\S]*?```/, '```mermaid\nflowchart LR\n  a --> end\n```');
   const problems = validatePrDescription(text);
   assert.equal(problems.length, 4, problems.join('\n'));
-  assert.match(problems[0], /marks nothing as added or changed/);
-  assert.match(problems[1], /shows no unchanged component/);
-  assert.ok(problems[2].startsWith('Component diagram, line 2: '), problems[2]);
-  assert.ok(problems[3].startsWith('Sequence diagram, line 2: '), problems[3]);
+  assert.match(problems[0] ?? '', /marks nothing as added or changed/);
+  assert.match(problems[1] ?? '', /shows no unchanged component/);
+  assert.ok(problems[2]?.startsWith('Component diagram, line 2: '), problems[2]);
+  assert.ok(problems[3]?.startsWith('Sequence diagram, line 2: '), problems[3]);
 });
 
 test('pull request diagrams: problems come in line order, names then semicolon then hash, each as the problem and then the fix', () => {
   const problems = sequenceProblems('A->>B: fine', 'Box->>node --test: a; #1', 'Note over A: b; c');
   assert.equal(problems.length, 5, problems.join('\n'));
   const [left, right, semicolon, hash, note] = problems;
-  assert.ok(left.startsWith('Sequence diagram, line 3: "Box"'), left);
-  assert.ok(right.startsWith('Sequence diagram, line 3: "node --test"'), right);
-  assert.ok(semicolon.startsWith('Sequence diagram, line 3: ') && semicolon.includes('";"'), semicolon);
-  assert.ok(hash.startsWith('Sequence diagram, line 3: ') && hash.includes('"#"'), hash);
-  assert.ok(note.startsWith('Sequence diagram, line 4: ') && note.includes('";"'), note);
+  assert.ok(left?.startsWith('Sequence diagram, line 3: "Box"'), left);
+  assert.ok(right?.startsWith('Sequence diagram, line 3: "node --test"'), right);
+  assert.ok(semicolon?.startsWith('Sequence diagram, line 3: ') && semicolon?.includes('";"'), semicolon);
+  assert.ok(hash?.startsWith('Sequence diagram, line 3: ') && hash?.includes('"#"'), hash);
+  assert.ok(note?.startsWith('Sequence diagram, line 4: ') && note?.includes('";"'), note);
   const inputs = [
     ['Factory->>Check: spec check names a protected path; is a plan review ahead?'], ['A=>B;C: x'], ['A->>B: a #x-y; b'], ['NOTE over A: x # y'], ['A->>Box: x'],
     ['End user->>B: x'], ['A->>left of x: y'], ['Title user->>B: x'], ['loop every 5s; retry'], ['end %% done; ok'],
   ].map((lines) => sequenceProblems(...lines)).concat([flowchartProblems('  a -. go .-> end'), flowchartProblems('  end@{ shape: rect }'), problems]);
   for (const p of inputs.flat()) assert.match(p, PROBLEM_FORMAT);
-  assert.ok(sequenceProblems('A->>Box v1.2: x')[0].includes('participant BoxV12 as Box v1.2'), 'a full stop in a name is accepted in the first sentence');
+  assert.ok(sequenceProblems('A->>Box v1.2: x')[0]?.includes('participant BoxV12 as Box v1.2'), 'a full stop in a name is accepted in the first sentence');
 });
 
 // The two mermaid blocks of each description, as merged on 2026-12-07 (gh pr view <n> --json body).
-const MERGED_DIAGRAMS = {
+const MERGED_DIAGRAMS: Record<string, [component: string, sequence: string]> = {
   PR73: ["flowchart LR\n  diff[Diff reader]:::changed --> scan[Slop and secrets scan]:::changed\n  finding[Finding builder]:::added --> scan\n  scan --> render[Gate file renderer]:::added\n  render --> gate[Gate command]:::changed\n  gate --> file[(Gate file)]:::unchanged\n  file --> reviewers[Reviewers and review contract]:::changed\n  scan --> bench[Benchmark adapter]:::changed\n  scan --> stall[Stall brake]:::unchanged\n  classDef added fill:#d1f5d9,stroke:#1a7f37,stroke-width:2px,color:#0b3d1a\n  classDef changed fill:#fff1c2,stroke:#9a6700,stroke-width:2px,color:#4d3300\n  classDef unchanged fill:#eaeef2,stroke:#8c959f,color:#24292f\n", "sequenceDiagram\n  participant Gate as Gate command\n  participant Scan as Slop and secrets scan\n  participant Builder as Finding builder\n  participant Render as Gate file renderer\n  actor Reviewer\n  Gate->>Scan: scan the branch's diff\n  Scan->>Builder: build each finding with its severity\n  Builder-->>Scan: finding, blocking only if a block in fail mode\n  Scan-->>Gate: findings and whether any blocks\n  Gate->>Render: write the scan sections\n  Render-->>Gate: block rows, then a Flags for reviewers section\n  Gate-->>Reviewer: gate file, fails only on blocking findings\n  Reviewer->>Reviewer: answers each flag in the review\n"],
   PR82: ["flowchart LR\n  orch[Factory orchestrator skill]:::changed --> cli[Job command line]:::changed\n  cli --> core[Decision rules]:::changed\n  cli --> env[Job files and git]:::changed\n  cli --> gh[GitHub tracker]:::unchanged\n  env --> jobs[(Job folders)]:::unchanged\n  decompose[Decompose agent]:::unchanged --> jobs\n  classDef added fill:#d1f5d9,stroke:#1a7f37,stroke-width:2px,color:#0b3d1a\n  classDef changed fill:#fff1c2,stroke:#9a6700,stroke-width:2px,color:#4d3300\n  classDef unchanged fill:#eaeef2,stroke:#8c959f,color:#24292f\n", "sequenceDiagram\n  actor Orchestrator\n  Orchestrator->>Job command line: split the oversized local job\n  Job command line->>Job command line: check tickets, store them on the parent, end it as split\n  Orchestrator->>Job command line: queue\n  Job command line->>Decision rules: work out each ticket's state from the child jobs\n  Decision rules-->>Job command line: ready, waiting, running, merged, rejected or dropped\n  Job command line-->>Orchestrator: start commands for the ready tickets\n  Orchestrator->>Job command line: create the child job for one ticket\n  Job command line-->>Orchestrator: child job in intake, cut from code that holds its dependencies\n  Orchestrator->>Job command line: next on the parent\n  Job command line-->>Orchestrator: TRACKING until every ticket is settled, then DONE\n"],
   PR172: ["%%{init: {\"flowchart\": {\"htmlLabels\": false}}}%%\nflowchart LR\n  grill[Spec check command]:::changed --> decide[Spec check decision]:::changed\n  decide --> ahead[Plan review ahead check]:::added\n  accept[Spec accepted step]:::changed --> ahead\n  ahead --> config[(Factory settings)]:::unchanged\n  ahead --> job[(Job record)]:::unchanged\n  grill --> note[Waived note text]:::added\n  grill --> feedback[(Job feedback file)]:::changed\n  grill --> issue[Ticket comment]:::changed\n  agent[Spec check agent instructions]:::changed --> grill\n  bench[Benchmark cases]:::changed --> decide\n  classDef added fill:#d1f5d9,stroke:#1a7f37,stroke-width:2px,color:#0b3d1a\n  classDef changed fill:#fff1c2,stroke:#9a6700,stroke-width:2px,color:#4d3300\n  classDef unchanged fill:#eaeef2,stroke:#8c959f,color:#24292f\n", "sequenceDiagram\n  actor Human\n  participant Factory\n  participant Check as Plan review ahead check\n  Factory->>Check: spec check names a protected path, is a plan review ahead?\n  Check-->>Factory: yes, planned at intake or asked for by the settings\n  Factory->>Factory: accept recommendations, write reasons to feedback file\n  Factory-->>Human: ticket comment with the count of reasons let through\n  Factory->>Factory: spec rewritten with the decisions, spec check passes\n  Factory->>Check: spec accepted, is a plan review ahead?\n  Check-->>Factory: yes\n  Factory-->>Human: waiting for plan approval before any code\n"],
@@ -570,19 +587,19 @@ test('pull request diagrams: every flowchart gets one htmlLabels directive on to
 // ---------------------------------------------------------------- docs diagrams: lintMermaid (#184)
 
 // A mermaid block whose body is a kind line and the given lines; the first given line is at N = 2 and F = 3.
-const fc = (...lines) => ['```mermaid', 'flowchart LR', ...lines, '```'].join('\n');
-const sq = (...lines) => ['```mermaid', 'sequenceDiagram', ...lines, '```'].join('\n');
-const mm = (...lines) => ['```mermaid', ...lines, '```'].join('\n');
+const fc = (...lines: string[]): string => ['```mermaid', 'flowchart LR', ...lines, '```'].join('\n');
+const sq = (...lines: string[]): string => ['```mermaid', 'sequenceDiagram', ...lines, '```'].join('\n');
+const mm = (...lines: string[]): string => ['```mermaid', ...lines, '```'].join('\n');
 const FLOW = {
-  stray: (c) => `The character ${c} inside an unquoted label breaks the diagram. Quote the whole label, as in id["text"].`,
-  closer: (c) => `The character ${c} closes no open shape, so the diagram breaks. Delete it, or open the shape it closes.`,
-  unclosed: (c) => `This line opens a label or string that is never closed, so the diagram breaks. Close it with ${c}.`,
+  stray: (c: string): string => `The character ${c} inside an unquoted label breaks the diagram. Quote the whole label, as in id["text"].`,
+  closer: (c: string): string => `The character ${c} closes no open shape, so the diagram breaks. Delete it, or open the shape it closes.`,
+  unclosed: (c: string): string => `This line opens a label or string that is never closed, so the diagram breaks. Close it with ${c}.`,
   strayEnd: '"end" closes no open subgraph, so the diagram breaks. Delete it, or add the subgraph it closes.',
   openSubgraph: 'This subgraph is never closed, so the diagram breaks. Add an end line after its contents.',
-  noClass: (c) => `Class "${c}" has no classDef, so the node renders without the style. Add classDef ${c} with a style, or fix the name.`,
+  noClass: (c: string): string => `Class "${c}" has no classDef, so the node renders without the style. Add classDef ${c} with a style, or fix the name.`,
   endId: '"end" is a node id, and mermaid reads a lowercase end as the close of a subgraph. Rename the node, or write its id as End.',
   noKind: 'The block has no diagram type, so it renders as an error. Start the block with a diagram type such as flowchart LR or sequenceDiagram.',
-  unknownKind: (w) => `"${w}" is not a mermaid diagram type, so the block renders as an error. Start the block with a diagram type such as flowchart LR or sequenceDiagram.`,
+  unknownKind: (w: string): string => `"${w}" is not a mermaid diagram type, so the block renders as an error. Start the block with a diagram type such as flowchart LR or sequenceDiagram.`,
 };
 const PROBLEM_SHAPE = /^Line \d+ \(mermaid block \d+, line \d+\): [^.]+\. .+\.$/;
 
@@ -646,7 +663,7 @@ test('docs diagrams: a sequence block gets the pull request sequence rules, with
   for (const line of ['  A->>B: fixes #12', '  A->>Box: x', '  A=>B: hi']) {
     const problems = lintMermaid(sq(line));
     assert.equal(problems.length, 1, line);
-    assert.ok(problems[0].startsWith(at(3, 2)), line);
+    assert.ok(problems[0]?.startsWith(at(3, 2)), line);
   }
   assert.deepEqual(lintMermaid(sq('  participant A', '  A->>B: a #59; b', '  pr-preview->>B: x')), []);
 });
@@ -670,7 +687,7 @@ test('docs diagrams: a bracket, brace, pipe or quote inside an unquoted label is
   for (const [line, c] of [
     ['  A[x "y" z] --> B', '"'], ['  A["x" y] --> B', '"'], ['  A[x "y"] --> B', '"'], ['  A[a {b}] --> B', '{'],
     ['  A[a|b] --> B', '|'], ['  A -->|a (b)| B', '('], ['  A[x (y) (z)] --> B', '('],
-  ]) assert.deepEqual(lintMermaid(fc(line)), [at(3, 2) + FLOW.stray(c)], line);
+  ] satisfies [string, string][]) assert.deepEqual(lintMermaid(fc(line)), [at(3, 2) + FLOW.stray(c)], line);
   assert.deepEqual(lintMermaid(fc('  subgraph one [Title (x)]', '  A', '  end')), [at(3, 2) + FLOW.stray('(')]);
   for (const block of [
     fc('  A["x (y)"] --> B'), fc('  A["x; y --> (z) [w] {v} |u| ~~~"]'), fc('  A["`**bold** (x)`"]'), fc('  A["first', '  second (x)"]'),
@@ -789,7 +806,7 @@ test('docs diagrams: validatePrDescription runs none of the new flowchart rules'
 });
 
 // Boundary probes S1 to S5, S8 and S9: the input lines go after the kind line, before a classDef for "ok".
-const probeFlow = (...lines) => mm('flowchart LR', ...lines.map((l) => `  ${l}`), '  classDef ok fill:#fff');
+const probeFlow = (...lines: string[]): string => mm('flowchart LR', ...lines.map((l) => `  ${l}`), '  classDef ok fill:#fff');
 
 test('docs diagrams: boundary probes for flowchart blocks', () => {
   const pass = [
@@ -840,7 +857,7 @@ test('docs diagrams: boundary probes for the kind line and sequence blocks', () 
 
 test('docs links: relativeLinks reads inline links, images and reference definitions outside code', () => {
   for (const input of [undefined, null, 42, {}]) assert.deepEqual(relativeLinks(input), []);
-  const one = (target, line = 1) => [{ line, target }];
+  const one = (target: string, line: number = 1): { line: number; target: string }[] => [{ line, target }];
   for (const [input, want] of [
     ['See [a](docs/a.md) and ![i](img/x.png).', [{ line: 1, target: 'docs/a.md' }, { line: 1, target: 'img/x.png' }]],
     ['[![b](LICENSE)](docs/a.md)', [{ line: 1, target: 'LICENSE' }, { line: 1, target: 'docs/a.md' }]], ['[a](docs/a.md#sec)', one('docs/a.md')],
@@ -882,7 +899,7 @@ test('charter: an empty or turned-off charter leaves the brief as it is', () => 
     const today = renderBrief(job, [briefLesson], cfg);
     assert.equal(renderBrief(job, [briefLesson], cfg, []), today);
     assert.doesNotMatch(today, /Product charter/);
-    const off = mergeConfig(cfg, { charter: [] });
+    const off = configOf(cfg, { charter: [] });
     for (const charter of [null, ['PRODUCT.md']]) assert.equal(renderBrief(job, [briefLesson], off, charter), renderBrief(job, [briefLesson], off));
   }
 });
@@ -893,16 +910,16 @@ test('charter: the brief lists the charter files before the lessons', () => {
   const withPlan = renderBrief(briefJob, [briefLesson], cfg, ['PRODUCT.md', 'docs/adr/0001-x.md']);
   assert.ok(withPlan.includes(`- **builder:** \`tdd\`\n\n${list}\n\n## Function contracts`), withPlan);
   assert.ok(renderBrief(bareJob, [], cfg, ['PRODUCT.md', 'docs/adr/0001-x.md']).includes(`This job has not been through intake yet.\n\n${section}`));
-  const paths = (n) => Array.from({ length: n }, (_, i) => `docs/adr/${i}.md`);
-  const body = (n) => renderBrief(briefJob, [], cfg, paths(n)).split('## Product charter\n\n')[1].split('\n\n## Function contracts')[0].split('\n');
+  const paths = (n: number): string[] => Array.from({ length: n }, (_, i) => `docs/adr/${i}.md`);
+  const body = (n: number): string[] => between(renderBrief(briefJob, [], cfg, paths(n)), '## Product charter\n\n', '\n\n## Function contracts').split('\n');
   assert.deepEqual(body(23).slice(2), [...paths(20).map((p) => `- \`${p}\``), '- and 3 more']);
   assert.deepEqual(body(20).slice(2), paths(20).map((p) => `- \`${p}\``));
 });
 
 test('charter: when the base could not be read the brief names the globs to read', () => {
-  const unread = (c) => renderBrief(briefJob, [], c, null).split('## Product charter\n\n')[1].split('\n\n## Function contracts')[0];
+  const unread = (c: Config): string => between(renderBrief(briefJob, [], c, null), '## Product charter\n\n', '\n\n## Function contracts');
   assert.equal(unread(cfg), 'The factory could not list the charter files on the base branch. If any of these exist at the repository root, read them yourself and treat them as binding: `PRODUCT.md`, `DESIGN.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `CONTEXT.md`, `docs/adr/**`.');
-  assert.match(unread(mergeConfig(cfg, { charter: ['VISION.md'] })), /treat them as binding: `VISION.md`\.$/);
+  assert.match(unread(configOf(cfg, { charter: ['VISION.md'] })), /treat them as binding: `VISION.md`\.$/);
 });
 
 test('role brief: no role, or null, gives the full brief', () => {
@@ -911,7 +928,7 @@ test('role brief: no role, or null, gives the full brief', () => {
 
 test('role brief: only the reader\'s own skills, and no section when it has none', () => {
   const job = { ...briefJob, plan: { ...briefJob.plan, skills: { design: ['codebase-design'], spec: ['spec-driven-development'], builder: ['tdd'], qa: ['review-testing'], grill: [] } } };
-  const skills = (role) => between(renderBrief(job, [], cfg, [], role), 'in addition to the ones in your own instructions.\n\n', '\n\n');
+  const skills = (role: string): string => between(renderBrief(job, [], cfg, [], role), 'in addition to the ones in your own instructions.\n\n', '\n\n');
   assert.equal(skills('builder'), '- **builder:** `tdd`');
   assert.equal(skills('design'), '- **design:** `codebase-design`');
   for (const role of ['intake', 'grill', 'reviewers']) assert.doesNotMatch(renderBrief(job, [], cfg, [], role), /Skills that fit|qa|tdd|codebase-design|spec-driven/);
@@ -958,7 +975,7 @@ test('role brief: LESSONS.md still groups every label', () => {
 
 test('planReviewReason: the return text after a return to design, the first-pass text otherwise (#116 AC23)', () => {
   const OLD = 'Plan review: read spec.md and approve it, or give feedback, before any code is written.';
-  const NEW = (names) => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
+  const NEW = (names: string): string => `Plan review: the gate sent this job back to design because the build touched ${names}, which the plan did not cover.`
     + ' Read design.md and spec.md and approve them, or give feedback, before the job builds again; the code built so far stays on the branch.';
   for (const job of [null, [null], {}, { reroutes: null }, { reroutes: 'data' }, { reroutes: [] }, { reroutes: [{ round: 1, surfaces: [], reviewers: [] }] }]) {
     assert.equal(planReviewReason(job), OLD, JSON.stringify(job));
@@ -976,9 +993,9 @@ test('renderBrief: lessons waiting for a check get their own section in the full
   const job = { ...briefJob, plan: { ...briefJob.plan, specCheck: true } };
   const waiting = promoLesson();
   const other = roleLesson('L2', ['all']);
-  const intro = (role) => `This copy is for the ${ROLE_LABEL[role]}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.`;
+  const intro = (role: string): string => `This copy is for the ${lookup(ROLE_LABEL, role)}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.`;
   const held = 'Until it lands, the spec check answers each one in the "## Lessons waiting for a check" table of `grill-<n>.md`, and `job.mjs grill` refuses the file without a readable row for each. Spec writer: meet each one in the spec.';
-  const section = (sentence, ticket = 'ticket not filed yet') => `## Lessons waiting for a check\n\nThese mistakes have happened 3 or more times, and the check that would catch them has not landed yet. ${sentence}\n\n- [L7] Lesson L7 text. (gone wrong 3 times; drafted check: slop-rule; ${ticket})\n`;
+  const section = (sentence: string, ticket: string = 'ticket not filed yet'): string => `## Lessons waiting for a check\n\nThese mistakes have happened 3 or more times, and the check that would catch them has not landed yet. ${sentence}\n\n- [L7] Lesson L7 text. (gone wrong 3 times; drafted check: slop-rule; ${ticket})\n`;
   for (const role of [null, 'spec', 'grill']) {
     const brief = renderBrief(job, [waiting, other], cfg, [], role);
     assert.ok(brief.includes(section(held)), `${role}: ${brief}`);
@@ -1034,15 +1051,15 @@ test('brief: nothing listable leaves every brief byte-identical, and only grill 
 
 // The scope section a brief carries: from its heading to the end of the brief, where it sits; null when it has none.
 const SCOPE_BRIEF_JOB = { title: 'Scoped', type: 'feature', surfaces: [] };
-const scopeBlock = (scope, role = 'grill') => {
+const scopeBlock = (scope: unknown, role: string | null = 'grill'): string | null => {
   const text = renderBrief(SCOPE_BRIEF_JOB, [], DEFAULT_CONFIG, [], role, null, scope);
   const at = text.search(/^## (Spec changes since round|Read the whole spec)/m);
   return at < 0 ? null : text.slice(at);
 };
 const SCOPE_SENTENCE = "`spec-1.md` holds the spec as round 1's spec check read it. Raise new questions for a human, and new gaps you find by reading the spec, only in the sections listed here as changed or touched, and read the rest of the spec only to check them. The rest of the grill file is not limited by section: each item listed under \"## Earlier spec check items\" still needs its row in \"## Earlier gaps\", each row of \"## Lessons waiting for a check\" judges the whole spec and a gap it finds is raised wherever it sits, and \"## Probes beyond the spec\" and \"## Claims checked\" may cover any section.";
-const fullNotice = (...details) => ['## Read the whole spec', '', 'This round, read the whole spec, not only the sections that changed, because:', '', ...details.map((d) => `- ${d}`), ''].join('\n');
+const fullNotice = (...details: string[]): string => ['## Read the whole spec', '', 'This round, read the whole spec, not only the sections that changed, because:', '', ...details.map((d) => `- ${d}`), ''].join('\n');
 const UNREADABLE_SCOPE = fullNotice('The factory could not work out what changed.');
-const fromChanged = (scope) => { const block = scopeBlock(scope); return block.slice(block.indexOf('Changed sections:')); };
+const fromChanged = (scope: unknown): string => { const block = scopeBlock(scope); assert.ok(block !== null, 'the brief has a scope section'); return block.slice(block.indexOf('Changed sections:')); };
 
 test('renderBrief: the full and grill briefs show the scope, and no scope changes nothing (#254 AC10)', () => {
   assert.equal(scopeBlock(SCOPE_BASE), [
@@ -1071,10 +1088,10 @@ test('renderBrief: the full and grill briefs show the scope, and no scope change
     '0 of 10 lines changed. The whole spec is read when more than 0.4 of them change (`grill.fullReadAbove`).', '',
   ].join('\n'));
   const statuses = { ...SCOPE_BASE, changed: [changedOf('## A', 'added', 1, 0), changedOf('## B', 'removed', 0, 2)] };
-  assert.ok(scopeBlock(statuses).includes('\n- `## A`: added, 1 line\n- `## B`: removed, 2 lines\n'), scopeBlock(statuses));
+  assert.ok(scopeBlock(statuses)?.includes('\n- `## A`: added, 1 line\n- `## B`: removed, 2 lines\n'), scopeBlock(statuses) ?? undefined);
   assert.equal(scopeBlock(scopeOf({ previous: null, designNow: false })), fullNotice('`spec-1.md`, the spec as round 1 checked it, is missing, so the factory cannot tell what changed.', 'The factory could not read `design.md`.'));
   const odd = { ...SCOPE_BASE, changed: [changedOf('## a`b', 'changed', 1, 1), changedOf('## c\x85d', 'changed', 1, 1), changedOf('`e', 'changed', 1, 1)] };
-  assert.ok(scopeBlock(odd).includes('\n- ``## a`b``: changed, 1 line added, 1 removed\n- `## c d`: changed, 1 line added, 1 removed\n- `` `e ``: changed'), scopeBlock(odd));
+  assert.ok(scopeBlock(odd)?.includes('\n- ``## a`b``: changed, 1 line added, 1 removed\n- `## c d`: changed, 1 line added, 1 removed\n- `` `e ``: changed'), scopeBlock(odd) ?? undefined);
   assert.equal(scopeBlock({ ...SCOPE_BASE, touched: [{ key: '## Plan', by: [] }] }), UNREADABLE_SCOPE);
 });
 
@@ -1099,7 +1116,7 @@ test('renderBrief: a scope that is not readable renders the full notice and neve
 const PER_ROUND = /^## (Earlier spec check items|Spec changes since round|Read the whole spec)/m;
 
 test('brief order: the round-1 grill and full briefs are byte prefixes of the round-2 ones (#281 AC2)', () => {
-  for (const [name, lessons] of [['listed', ORDER_LESSONS], ['waiting only', [ORDER_WAITING]], ['none', []]]) {
+  for (const [name, lessons] of [['listed', ORDER_LESSONS], ['waiting only', [ORDER_WAITING]], ['none', []]] satisfies [string, readonly unknown[]][]) {
     for (const role of ['grill', null]) {
       const label = `${name} ${role}`;
       const round1 = orderBrief(lessons, role);
@@ -1161,7 +1178,7 @@ const ATLAS_POINTER = ['## Repo atlas', '',
 test('repo atlas delivery: atlas true adds the fixed 411-byte section before the lessons in every brief (#322 AC12)', () => {
   assert.equal(Buffer.byteLength(ATLAS_POINTER, 'utf8'), 411);
   const LESSONS = '## Lessons from earlier jobs\n';
-  for (const [job, charter] of [[briefJob, ['PRODUCT.md']], [bareJob, []]]) {
+  for (const [job, charter] of [[briefJob, ['PRODUCT.md']], [bareJob, []]] satisfies [Job, string[]][]) {
     for (const role of [null, ...BRIEF_ROLES]) {
       const plain = renderBrief(job, [briefLesson], cfg, charter, role, null, null);
       const at = plain.indexOf(LESSONS);
@@ -1171,7 +1188,7 @@ test('repo atlas delivery: atlas true adds the fixed 411-byte section before the
     const plain = renderBriefs(job, [briefLesson], cfg, charter, null, null);
     const pointed = renderBriefs(job, [briefLesson], cfg, charter, null, null, true);
     assert.deepEqual(Object.keys(pointed), Object.keys(plain));
-    for (const file of Object.keys(plain)) assert.equal(Buffer.byteLength(pointed[file]) - Buffer.byteLength(plain[file]), 411, file);
+    for (const file of Object.keys(plain)) assert.equal(Buffer.byteLength(briefFile(pointed, file)) - Buffer.byteLength(briefFile(plain, file)), 411, file);
     assert.deepEqual(renderBriefs(job, [briefLesson], cfg, charter, null, null, 'true'), plain);
   }
   const bare = renderBrief(bareJob, [], cfg, [], null, null, null, true);
@@ -1183,7 +1200,7 @@ test('repo atlas delivery: atlas true adds the fixed 411-byte section before the
 
 test('recurring bugs: the section lead follows the first rule that applies, and a record that is not well formed adds nothing (#112 AC13, AC28)', () => {
   const plain = renderBrief(briefJob, [briefLesson]);
-  const lead = (r) => recurSection(r).split('\n')[2] ?? '';
+  const lead = (r: unknown): string => recurSection(r).split('\n')[2] ?? '';
   for (const recurrence of [undefined, null, [null], 'x', { status: 'unreadable' }, { ...RECUR_RECORD, count: 1.5 }, { ...RECUR_RECORD, escalated: 'yes' }, { ...RECUR_RECORD, status: 'done' }, { ...RECUR_RECORD, related: {} }]) {
     assert.equal(renderBrief({ ...briefJob, recurrence }, [briefLesson]), plain, JSON.stringify(recurrence));
   }
@@ -1233,13 +1250,13 @@ test('renderBrief: the lens questions go to the full, design, spec and grill bri
     plan: { stages: ['intake', 'spec', 'grill', 'build', 'gate', 'review'], approach: 'Plan it.', skills: {} } };
   const briefs = renderBriefs(job, [], DEFAULT_CONFIG, []);
   for (const file of ['brief.md', 'brief-design.md', 'brief-spec.md', 'brief-grill.md']) {
-    const b = briefs[file];
+    const b = briefFile(briefs, file);
     assert.match(b, /## Questions this spec answers\n\nThis job goes to the security and privacy reviewers after the build\./, file);
     assert.match(b, /### Security lens\n\n- \*\*Who may call it:\*\* who may call or trigger/, file);
     assert.match(b, /### Privacy lens\n\n- \*\*Personal data:\*\*/, file);
     assert.doesNotMatch(b, /### Architecture lens/, file);
   }
-  for (const file of ['brief-intake.md', 'brief-builder.md', 'brief-reviewers.md']) assert.doesNotMatch(briefs[file], /Questions this spec answers/, file);
+  for (const file of ['brief-intake.md', 'brief-builder.md', 'brief-reviewers.md']) assert.doesNotMatch(briefFile(briefs, file), /Questions this spec answers/, file);
   const plain = renderBriefs({ ...job, reviewers: [{ name: 'code', model: 'sonnet' }] }, [], DEFAULT_CONFIG, []);
   for (const [file, b] of Object.entries(plain)) assert.doesNotMatch(b, /Questions this spec answers/, file);
   const unplanned = renderBrief({ ...job, plan: undefined }, [], DEFAULT_CONFIG, [], 'spec');
@@ -1250,10 +1267,10 @@ test('renderBrief: the lens questions go to the full, design, spec and grill bri
 test('renderBrief: team guidelines point each role brief at its own file and the full brief at all of them', () => {
   const job = { id: '483-x', title: 'T', type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic'], reviewers: [{ name: 'code', model: 'sonnet' }], plan: { stages: ['spec', 'build'], approach: 'a', skills: {} } };
   const briefs = renderBriefs(job, [], DEFAULT_CONFIG, [], null, null, false, false, false, ['spec', 'reviewers']);
-  assert.match(briefs['brief-spec.md'], /## Team guidelines\n\nThis project has its own rules for your stage in `factory\/custom\/guidelines\/spec\.md` in the worktree\. Read it before you start and follow it\. They add to your instructions/);
-  assert.match(briefs['brief-reviewers.md'], /`factory\/custom\/guidelines\/reviewers\.md`/);
-  for (const file of ['brief-intake.md', 'brief-design.md', 'brief-grill.md', 'brief-builder.md']) assert.doesNotMatch(briefs[file], /Team guidelines/, file);
-  assert.match(briefs['brief.md'], /## Team guidelines\n\nThis project has its own rules for these stages\. .*\n\n- \*\*spec:\*\* `factory\/custom\/guidelines\/spec\.md`\n- \*\*reviewers:\*\* `factory\/custom\/guidelines\/reviewers\.md`\n/);
+  assert.match(briefFile(briefs, 'brief-spec.md'), /## Team guidelines\n\nThis project has its own rules for your stage in `factory\/custom\/guidelines\/spec\.md` in the worktree\. Read it before you start and follow it\. They add to your instructions/);
+  assert.match(briefFile(briefs, 'brief-reviewers.md'), /`factory\/custom\/guidelines\/reviewers\.md`/);
+  for (const file of ['brief-intake.md', 'brief-design.md', 'brief-grill.md', 'brief-builder.md']) assert.doesNotMatch(briefFile(briefs, file), /Team guidelines/, file);
+  assert.match(briefFile(briefs, 'brief.md'), /## Team guidelines\n\nThis project has its own rules for these stages\. .*\n\n- \*\*spec:\*\* `factory\/custom\/guidelines\/spec\.md`\n- \*\*reviewers:\*\* `factory\/custom\/guidelines\/reviewers\.md`\n/);
   for (const none of [[], null, 'spec', ['moon']]) {
     for (const [file, b] of Object.entries(renderBriefs(job, [], DEFAULT_CONFIG, [], null, null, false, false, false, none))) assert.doesNotMatch(b, /Team guidelines/, `${file} ${JSON.stringify(none)}`);
   }
