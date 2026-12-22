@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["factory/**/*.mts", "bench/**/*.mts", "test/**/*.mts", "scripts/**/*.mts", "*.mts"]
+  "include": ["factory/**/*.mts", "bench/**/*.mts", "test/**/*.mts", "scripts/**/*.mts", "evals/*.mts", "*.mts"]
 }

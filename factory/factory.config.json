@@ -10,7 +10,7 @@
   "maxSpecRounds": 2,
   "setup": null,
   "checks": [{ "name": "test", "cmd": "npm test", "baselineMs": 370000 }],
-  "regression": { "cmd": "node scripts/regression-test.mjs {files}", "paths": ["test/*.test.mjs"] },
+  "regression": { "cmd": "node scripts/regression-test.mts {files}", "paths": ["test/*.test.mjs"] },
   "models": {
     "intake": "fable",
     "decompose": "opus",
@@ -57,7 +57,13 @@
       {
         "name": "error-text-shown",
         "pattern": "(?:comment|FileSync|\\.push)\\(.*\\be(?:rr)?\\.(?:message|stderr)",
-        "paths": ["factory/**/*.mjs", "factory/**/*.mts", "evals/**/*.mjs", "bench/**/*.mjs"],
+        "paths": [
+          "factory/**/*.mjs",
+          "factory/**/*.mts",
+          "evals/**/*.mjs",
+          "evals/**/*.mts",
+          "bench/**/*.mjs"
+        ],
         "message": "Error text from git or a child process, posted or stored here, can quote absolute local paths: replace the repository root and tmpdir() with relative forms and bound its length before printing or storing it (lesson L46).",
         "severity": "flag"
       },

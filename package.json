@@ -13,10 +13,10 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node scripts/test.mjs",
+    "test": "node scripts/test.mts",
     "typecheck": "tsc -p .",
     "bench": "node bench/run.mts",
-    "eval": "node evals/eval.mjs",
+    "eval": "node evals/eval.mts",
     "dashboard": "node factory/dashboard/server.mjs",
     "queue": "node factory/bin/job.mjs queue",
     "collect": "node factory/bin/collect.mjs",

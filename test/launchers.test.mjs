@@ -18,7 +18,7 @@ const UNTYPED_PROGRAMS = ['job'];
 // [launcher, the version check as it imports it, the program it loads]
 const LAUNCHERS = [
   ...PROGRAMS.map((n) => [`factory/bin/${n}.mjs`, './node-version.mjs', `../cli/${n}.${UNTYPED_PROGRAMS.includes(n) ? 'mjs' : 'mts'}`]),
-  ['factory/dashboard/server.mjs', '../bin/node-version.mjs', './app.mjs'],
+  ['factory/dashboard/server.mjs', '../bin/node-version.mjs', './app.mts'],
   ['install.mjs', './factory/bin/node-version.mjs', './factory/cli/install.mts'],
 ];
 

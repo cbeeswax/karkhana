@@ -10,7 +10,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const SOURCE_DIRS = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'test'];
+const SOURCE_DIRS = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'bench', 'scripts', 'evals', 'test'];
 const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs']);
 
 /** Every `.mjs` and `.mts` file under `dir`, as paths relative to the repository root with forward slashes. */
@@ -205,6 +205,11 @@ const CONVERTED = [
   'factory/cli/skills.mts',
   'factory/cli/sync-agents.mts',
   'factory/cli/worker.mts',
+  // #562: the dashboard server (its launcher, server.mjs, stays JavaScript), the eval runner and the test runners.
+  'factory/dashboard/app.mts',
+  'evals/eval.mts',
+  'scripts/regression-test.mts',
+  'scripts/test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

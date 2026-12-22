@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const SHARD = /^job-shard-\d+\.test\.mjs$/;
 
 // Returns the exit code. Errors are printed here and the code is set, never process.exit(), so stderr is flushed.
-function run(files) {
+function run(files: readonly string[]): number {
   if (!files.length) {
     console.error('No test files given.');
     return 1;

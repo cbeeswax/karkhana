@@ -16,9 +16,9 @@ const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.test\.mjs$/;
  * two logical CPUs share one core, so every long measurement runs slow on every retry, and the short one it is
  * compared with does not (#529).
  */
-const testConcurrency = (cpus) => Math.max(1, Math.floor((Number.isInteger(cpus) && cpus > 0 ? cpus : 1) / 2));
+const testConcurrency = (cpus: unknown): number => Math.max(1, Math.floor((typeof cpus === 'number' && Number.isInteger(cpus) && cpus > 0 ? cpus : 1) / 2));
 
-function isFile(path) {
+function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
   } catch {
@@ -27,12 +27,13 @@ function isFile(path) {
 }
 
 // Returns the exit code. Errors are printed here and the code is set, never process.exit(), so stderr is flushed.
-function run(args) {
-  let entries;
+function run(args: readonly string[]): number {
+  let entries: string[];
   try {
     entries = readdirSync(join(root, 'test'));
   } catch (err) {
-    console.error(`Cannot read test/: ${err.code}.`);
+    // The runner is copied on its own into the tests' throwaway roots, so it imports nothing of the factory's.
+    console.error(`Cannot read test/: ${typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined}.`);
     return 1;
   }
   const candidates = entries.filter((name) => name.toLowerCase().endsWith('.test.mjs')).sort();

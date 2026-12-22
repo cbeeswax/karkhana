@@ -142,7 +142,7 @@ if (!existsSync(join(target, 'factory/factory.config.json'))) {
   // This repository counts its recorded eval case fixtures apart; a new project has no such folder of the factory's.
   cfg.slop.generated = cfg.slop.generated.filter((g: unknown) => g !== 'evals/cases/**');
   cfg.memory.maxLessonsInBrief = DEFAULT_CONFIG.memory.maxLessonsInBrief; // this repository raises its own cap; a new project starts at the default
-  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mjs; a new project starts with it off unless its stack preset sets one (applied below)
+  delete cfg.regression; // this repository runs its regression check through scripts/regression-test.mts; a new project starts with it off unless its stack preset sets one (applied below)
   delete cfg.probes; // this repository opts into the JavaScript-only Never throws check (lesson L78), the Docs that change check (lesson L51) and the Known gaps check (lesson L119); a new project starts with all three off
   delete cfg.modelEvidence; // this repository records its model trials (evals/); a new project has no eval set
   delete cfg.planner; // this repository plans its own backlog (#385); a new project starts with the backlog planner off

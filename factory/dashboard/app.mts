@@ -27,34 +27,45 @@ import {
   listJobs,
   loadConfig,
 } from '../lib/env.mts';
+import { dig, isObject, isPlain } from '../lib/core/values.mts';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Job } from '../lib/core/types.mts';
+
+/** A reply: the HTTP status and the JSON body. */
+type Reply = [number, unknown];
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONFIG_FILE = join(ROOT, 'factory', 'factory.config.json');
 const MAX_BODY = 256 * 1024;
 let cfg = loadConfig();
-const port = /^[0-9]+$/.test(process.argv[2] ?? '') ? Number(process.argv[2]) : cfg.dashboard.port;
+const configuredPort = dig(cfg, 'dashboard', 'port');
+const port = /^[0-9]+$/.test(process.argv[2] ?? '') ? Number(process.argv[2]) : typeof configuredPort === 'number' ? configuredPort : undefined;
 // Loopback unless FACTORY_DASHBOARD_HOST says otherwise (serve.mjs in a container sets it to serve.host).
 const host = process.env.FACTORY_DASHBOARD_HOST || '127.0.0.1';
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 // Settings are saved only by a server no other machine can reach; a shared one shows them read-only.
 const configWritable = LOOPBACK.includes(host);
 
-function state() {
-  const jobs = listJobs();
+/** The jobs listed under factory/jobs; each job.json the factory writes is an object. */
+const jobsOf = (list: readonly unknown[]): Job[] => list.filter((j): j is Job => isPlain(j));
+
+function state(): unknown {
+  const jobs = jobsOf(listJobs());
+  const pricing = dig(cfg, 'pricing');
   return {
-    concurrency: cfg.concurrency,
-    stats: computeStats(jobs, cfg.pricing, growthRules(cfg.growth)),
+    concurrency: dig(cfg, 'concurrency'),
+    stats: computeStats(jobs, pricing, growthRules(dig(cfg, 'growth'))),
     summary: dashboardSummary(jobs, cfg),
-    jobs: jobs.map((j) => ({ ...j, files: jobFiles(j.id), durations: stageDurations(j), usage: summarizeUsage(j.usage, cfg.pricing).total })),
+    jobs: jobs.map((j) => ({ ...j, files: jobFiles(String(j.id)), durations: stageDurations(j), usage: summarizeUsage(j.usage, pricing).total })),
   };
 }
 
 /** The config file as the Settings page reads it. `version` is the hash of its text, sent back with a save. */
-function configState() {
+function configState(): { path: string; text: string; version: string; writable: boolean; error: string | null; problems: string[]; settings: unknown[] } {
   const text = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, 'utf8') : '{}\n';
-  let own = null;
-  let error = null;
-  try { own = JSON.parse(text); } catch (e) { error = `The config file is not valid JSON: ${e.message.slice(0, 200)}`; }
+  let own: unknown = null;
+  let error: string | null = null;
+  try { own = JSON.parse(text); } catch (e) { error = `The config file is not valid JSON: ${String(dig(e, 'message')).slice(0, 200)}`; }
   return {
     path: 'factory/factory.config.json',
     text,
@@ -62,7 +73,7 @@ function configState() {
     writable: configWritable,
     error,
     problems: own === null ? [] : settingsProblems(own),
-    settings: DASHBOARD_SETTINGS.map((s) => ({ ...s, value: settingValue(own ?? {}, s.path), own: own !== null && s.path.split('.').reduce((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined), own) !== undefined })),
+    settings: DASHBOARD_SETTINGS.map((s) => ({ ...s, value: settingValue(own ?? {}, s.path), own: own !== null && s.path.split('.').reduce<unknown>((o, k) => (isObject(o) && Object.hasOwn(o, k) ? o[k] : undefined), own) !== undefined })),
   };
 }
 
@@ -71,7 +82,7 @@ function configState() {
  * 127.0.0.1: the Host check stops DNS rebinding, the Origin check stops cross-site posts, and requiring a JSON body
  * means a plain form cannot send one without a preflight this server never answers.
  */
-function refuseWrite(req) {
+function refuseWrite(req: IncomingMessage): string | null {
   if (!configWritable) return 'Settings are read-only on a dashboard other machines can reach. Edit factory/factory.config.json instead.';
   const hostHeader = String(req.headers.host ?? '');
   const name = hostHeader.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
@@ -82,11 +93,11 @@ function refuseWrite(req) {
   return null;
 }
 
-function readBody(req) {
+function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
-    const parts = [];
-    req.on('data', (d) => {
+    const parts: Buffer[] = [];
+    req.on('data', (d: Buffer) => {
       size += d.length;
       if (size > MAX_BODY) { reject(new Error('too large')); req.destroy(); } else parts.push(d);
     });
@@ -96,19 +107,20 @@ function readBody(req) {
 }
 
 /** Saves `{ version, changes }` (form fields) or `{ version, raw }` (the whole file as JSON text). */
-async function saveConfig(req) {
+async function saveConfig(req: IncomingMessage): Promise<Reply> {
   const refused = refuseWrite(req);
   if (refused) return [403, { problems: [refused] }];
-  let body;
+  let body: unknown;
   try { body = JSON.parse(await readBody(req)); } catch { return [400, { problems: ['The request was not readable JSON of at most 256 KB.'] }]; }
   const current = configState();
-  if (body?.version !== current.version) return [409, { problems: ['The config file changed since this page read it. Reload the page and make the change again.'] }];
-  let next;
-  if (typeof body.raw === 'string') {
-    try { next = JSON.parse(body.raw); } catch (e) { return [422, { problems: [`Not valid JSON: ${e.message.slice(0, 200)}`] }]; }
+  if (dig(body, 'version') !== current.version) return [409, { problems: ['The config file changed since this page read it. Reload the page and make the change again.'] }];
+  let next: unknown;
+  const raw = dig(body, 'raw');
+  if (typeof raw === 'string') {
+    try { next = JSON.parse(raw); } catch (e) { return [422, { problems: [`Not valid JSON: ${String(dig(e, 'message')).slice(0, 200)}`] }]; }
   } else {
     if (current.error) return [422, { problems: [current.error] }];
-    const applied = applySettings(JSON.parse(current.text), body.changes);
+    const applied = applySettings(JSON.parse(current.text), dig(body, 'changes'));
     if (applied.problems.length) return [422, { problems: applied.problems }];
     next = applied.cfg;
   }
@@ -123,9 +135,9 @@ async function saveConfig(req) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
-  const json = (code, body) => send(code, 'application/json', JSON.stringify(body));
+  const url = new URL(req.url ?? '', 'http://localhost');
+  const send = (code: number, type: string, body: string | Buffer): void => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
+  const json = (code: number, body: unknown): void => send(code, 'application/json', JSON.stringify(body));
   try {
     if (url.pathname === '/api/config' && req.method === 'POST') return json(...(await saveConfig(req)));
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'text/plain', 'Method not allowed');
@@ -136,21 +148,23 @@ const server = createServer(async (req, res) => {
       const id = url.searchParams.get('job');
       const name = url.searchParams.get('name');
       // Only files that the listing itself reports: no path can escape the job directory.
-      if (!listJobs().some((j) => j.id === id) || !jobFiles(id).includes(name)) return send(404, 'text/plain', 'Not found');
+      if (id === null || name === null || !listJobs().some((j) => dig(j, 'id') === id) || !jobFiles(id).includes(name)) return send(404, 'text/plain', 'Not found');
       const file = join(jobDir(id), name);
       return send(existsSync(file) ? 200 : 404, 'text/plain; charset=utf-8', existsSync(file) ? readFileSync(file) : 'Not found');
     }
     if (url.pathname === '/api/timeline') {
       // One job at a time, and only one the listing itself reports.
       const id = url.searchParams.get('job');
-      const job = listJobs().find((j) => j.id === id);
-      if (!job) return send(404, 'text/plain', 'Not found');
-      return send(200, 'application/json', JSON.stringify(jobTimeline(job, jobFiles(id), cfg.pricing)));
+      const job = id === null ? undefined : listJobs().find((j) => dig(j, 'id') === id);
+      if (id === null || !job) return send(404, 'text/plain', 'Not found');
+      return send(200, 'application/json', JSON.stringify(jobTimeline(job, jobFiles(id), dig(cfg, 'pricing'))));
     }
     send(404, 'text/plain', 'Not found');
   } catch (e) {
-    send(500, 'text/plain', String(e.message));
+    send(500, 'text/plain', String(dig(e, 'message')));
   }
 });
 
-server.listen(port, host, () => console.log(`Factory dashboard: http://${host}:${server.address().port}`));
+/** The port a listening server is bound to. */
+const portOf = (listening: Server): unknown => { const a = listening.address(); return a !== null && typeof a === 'object' ? a.port : undefined; };
+server.listen(port, host, () => console.log(`Factory dashboard: http://${host}:${portOf(server)}`));

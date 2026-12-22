@@ -4,13 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { summarizeTestOutput } from '../factory/lib/core.mts';
 
 // The runner is a process boundary, so these tests copy it into throwaway roots and run it as npm would.
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const RUNNER = join(REPO, 'scripts', 'test.mjs');
-const REGRESSION_RUNNER = join(REPO, 'scripts', 'regression-test.mjs');
+const RUNNER = join(REPO, 'scripts', 'test.mts');
+const REGRESSION_RUNNER = join(REPO, 'scripts', 'regression-test.mts');
 
 const passing = (name) => `import test from 'node:test';\ntest('${name}', () => {});\n`;
 const HELPER = "throw new Error('helper-marker');\n";
@@ -22,7 +23,7 @@ function runIn(files, { args = [], setup } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'factory runner-'));
   try {
     mkdirSync(join(root, 'scripts'));
-    copyFileSync(RUNNER, join(root, 'scripts', 'test.mjs'));
+    copyFileSync(RUNNER, join(root, 'scripts', 'test.mts'));
     if (files) {
       mkdirSync(join(root, 'test'));
       for (const [name, content] of Object.entries(files)) writeFileSync(join(root, 'test', name), content);
@@ -30,7 +31,7 @@ function runIn(files, { args = [], setup } = {}) {
     if (setup && setup(root) === false) return null;
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const r = spawnSync(process.execPath, [join(root, 'scripts', 'test.mjs'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'test.mts'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -53,9 +54,9 @@ function assertNothingRan(r) {
 test('npm test and the gate both run the runner script, with no directory or glob argument', () => {
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
   const config = JSON.parse(readFileSync(join(REPO, 'factory', 'factory.config.json'), 'utf8'));
-  assert.equal(pkg.scripts.test, 'node scripts/test.mjs');
+  assert.equal(pkg.scripts.test, 'node scripts/test.mts');
   assert.deepEqual(config.checks, [{ name: 'test', cmd: 'npm test', baselineMs: 370000 }]);
-  assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mjs {files}', paths: ['test/*.test.mjs'] });
+  assert.deepEqual(config.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs'] });
 });
 
 test('runs every top-level *.test.mjs file and no helper, from any working directory', () => {
@@ -154,7 +155,7 @@ function runRegression(args) {
   try {
     mkdirSync(join(root, 'scripts'));
     mkdirSync(join(root, 'test'));
-    copyFileSync(REGRESSION_RUNNER, join(root, 'scripts', 'regression-test.mjs'));
+    copyFileSync(REGRESSION_RUNNER, join(root, 'scripts', 'regression-test.mts'));
     const files = {
       'alpha.test.mjs': passing('alpha-marker'),
       'beta.test.mjs': passing('beta-marker'),
@@ -165,7 +166,7 @@ function runRegression(args) {
     for (const [name, content] of Object.entries(files)) writeFileSync(join(root, 'test', name), content);
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const r = spawnSync(process.execPath, [join(root, 'scripts', 'regression-test.mjs'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'regression-test.mts'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -200,7 +201,8 @@ test('the regression runner exits 1 on a failing file and when given no file (#1
 // input fail on a busy machine. The runner is one file that runs when loaded, so its rule is read from its source.
 test('the runner runs test files on half the logical CPUs, at least one, and a caller can still set its own number (#529)', () => {
   const source = readFileSync(RUNNER, 'utf8');
-  const rule = /^const testConcurrency = (\(cpus\) => .+);$/m.exec(source);
+  // The runner is TypeScript: the rule is read as Node runs it, with its types blanked.
+  const rule = /^const testConcurrency = (\(cpus\s*\)\s*=> .+);$/m.exec(stripTypeScriptTypes(source));
   assert.ok(rule, 'the runner defines testConcurrency on one line');
   const testConcurrency = new Function(`return ${rule[1]}`)();
   assert.deepEqual([1, 2, 3, 8, 16, 0, -4, 2.5, undefined, '8'].map(testConcurrency), [1, 1, 1, 4, 8, 1, 1, 1, 1, 1]);

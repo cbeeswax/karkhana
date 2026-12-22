@@ -15,7 +15,7 @@ import {
 import * as fx from './eval-fixtures.mjs';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
-const COPIED = ['evals/eval.mjs', 'factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mts', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
+const COPIED = ['evals/eval.mts', 'factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mts', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
 const lesson = (id, text, at) => ({ id, text, agents: ['grill'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: at, updatedAt: at });
 const LESSONS = `${JSON.stringify([lesson('L1', 'Old lesson about null rows.', '2026-11-01T00:00:00.000Z'), lesson('L2', 'New lesson about sorted lists.', '2026-12-05T00:00:00.000Z')], null, 2)}\n`;
 const TRANSCRIPT = [
@@ -65,7 +65,7 @@ function makeRepo({ bad = false } = {}) {
 }
 
 const runner = (dir) => (...args) => {
-  const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mjs'), ...args], { cwd: dir, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mts'), ...args], { cwd: dir, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr, lines: r.stdout.split(/\r?\n/).filter(Boolean) };
 };
 const runJson = (dir, run) => JSON.parse(readFileSync(join(dir, '.factory', 'evals', run, 'run.json'), 'utf8'));
@@ -96,7 +96,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     const cfg = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(dir, 'factory', 'factory.config.json'), 'utf8')));
     const next = (id, k, agent, model, range = '') => {
       const A = `.factory/evals/r-one/${id}.${k}`;
-      return `NEXT: delegate to agent ${agent} (model ${model}) with the prompt "Job eval-r-one-${id}-${k}. Job dir: ${A}/job. Worktree: ${A}/worktree (both relative to the repository root). Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mjs record r-one ${id}.${k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`;
+      return `NEXT: delegate to agent ${agent} (model ${model}) with the prompt "Job eval-r-one-${id}-${k}. Job dir: ${A}/job. Worktree: ${A}/worktree (both relative to the repository root). Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mts record r-one ${id}.${k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`;
     };
     assert.deepEqual([started.code, started.lines], [0, [1, 2].map((k) => next('grill-tiny', k, 'factory-grill', cfg.models.grill))
       .concat([1, 2].map((k) => next('qa-tiny', k, 'factory-reviewer-qa', cfg.models.reviewer.medium, ' Review range: whole diff.')))]);
@@ -109,7 +109,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     for (const f of ['issue.md', 'intake.md', 'spec.md', 'build-1.md', 'brief-reviewers.md']) assert.ok(existsSync(join(qaJob, f)), f);
     const brief = readFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'job', 'brief-grill.md'), 'utf8');
     assert.ok(brief.includes('Old lesson about null rows.') && !brief.includes('New lesson about sorted lists.'));
-    assert.deepEqual(ev('start', 'r-one').lines, ['Run r-one already exists; to discard it, run node evals/eval.mjs clean r-one.']);
+    assert.deepEqual(ev('start', 'r-one').lines, ['Run r-one already exists; to discard it, run node evals/eval.mts clean r-one.']);
     assert.equal(Object.hasOwn(run, 'lessons'), false, 'a run with lessons stores nothing extra');
     // --lessons off (#489): the same briefs without the lessons, and the run says so.
     assert.equal(ev('start', 'r-bare', '--cases', 'grill-tiny', '--lessons', 'off').code, 0);
@@ -147,7 +147,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     write(dir, 'evals/runs/junk.json', '{');
     ev('render');
     assert.ok(readFileSync(join(dir, 'evals', 'RESULTS.md'), 'utf8').endsWith('Skipped 1 unreadable run file(s).\n'));
-    for (const args of [['frobnicate'], [], ['compare', 'r-one']]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mjs check|start|record|finish|render|compare|clean|models ...']]);
+    for (const args of [['frobnicate'], [], ['compare', 'r-one']]) assert.deepEqual([ev(...args).code, ev(...args).lines], [1, ['Usage: node evals/eval.mts check|start|record|finish|render|compare|clean|models ...']]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -184,7 +184,7 @@ test('eval runner: the other start, record and finish branches (#158 AC26 to AC3
     write(dir, 'factory/memory/lessons.json', LESSONS);
 
     mkdirSync(join(dir, '.factory', 'evals', 'r-crash'));
-    assert.deepEqual(ev('start', 'r-crash', '--cases', 'grill-tiny').lines, ['Run r-crash already exists; to discard it, run node evals/eval.mjs clean r-crash.']);
+    assert.deepEqual(ev('start', 'r-crash', '--cases', 'grill-tiny').lines, ['Run r-crash already exists; to discard it, run node evals/eval.mts clean r-crash.']);
     assert.equal(ev('clean', 'r-crash').code, 0);
     assert.equal(ev('start', 'r-crash', '--cases', 'grill-tiny').code, 0);
 
@@ -248,7 +248,7 @@ test('eval runner: check reports each problem with a case (#158 AC25)', () => {
 });
 
 test('the committed eval cases pass check, and RESULTS.md and every run file match their renderer (#158 AC33)', () => {
-  const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mjs'), 'check'], { cwd: here, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mts'), 'check'], { cwd: here, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout);
   const count = readdirSync(join(here, 'evals', 'cases'), { withFileTypes: true }).filter((e) => e.isDirectory()).length;
   const out = r.stdout.split(/\r?\n/);
@@ -261,7 +261,7 @@ test('the committed eval cases pass check, and RESULTS.md and every run file mat
 });
 
 test('the models report on this repository lists every slot and supports every configured model (#159 AC13)', () => {
-  const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mjs'), 'models'], { cwd: here, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(here, 'evals', 'eval.mts'), 'models'], { cwd: here, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout);
   const lines = r.stdout.split(/\r?\n/);
   assert.equal(lines[0], '## Model evidence');
@@ -276,7 +276,7 @@ test('eval runner: models reads the config, the run files, the agents and the ca
   const { dir } = makeRepo();
   const config = join(dir, 'factory', 'factory.config.json');
   const models = (...extra) => {
-    const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mjs'), 'models', ...extra], { cwd: dir, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mts'), 'models', ...extra], { cwd: dir, encoding: 'utf8' });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr, lines: r.stdout.split(/\r?\n/).filter(Boolean) };
   };
   const row = (r, slot) => r.lines.find((l) => l.startsWith(`| ${slot} | `));
