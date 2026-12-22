@@ -1,13 +1,7 @@
 // The commands area of factory/lib/core.mts (#588): the decisions of the job program's commands as pure functions,
-// which the command gathers the facts for and applies. So far the feedback, block and reject commands (feedback.mts),
-// team, adopt, restore and record (team.mts), verdict (review.mts), usage (usage.mts) and grill (grill.mts). Its
-// public interface; callers import from core.mts, not from here.
-// team, adopt, restore and record (team.mts), verdict (review.mts), usage (usage.mts), and the read-only next,
-// status, list, stats, pr-preview, note-check and brief (status.mts). Its public interface; callers import from
-// core.mts, not from here.
-// team, adopt, restore and record (team.mts), verdict (review.mts), usage (usage.mts), approve, merge and
-// approve-human (approve.mts) and the merge they end in (merge.mts). Its public interface; callers import from
-// core.mts, not from here.
+// which the command gathers the facts for and applies, one file per command family of factory/cli/job/ (merge.mts
+// holds the merge that approve, merge and approve-human end in). Its public interface; callers import from core.mts,
+// not from here.
 export { decideApproveFile, decideApproveHuman, decideApproveRecord, decideApproveStart, decideMergeLock, decideMergeResume, decideMergeStart, decideMergeWatch } from './approve.mts';
 export type { ApproveHumanDecision, ApproveHumanInput, ApproveRecommendation, ApproveRecord, ApproveRecordInput, ApproveStart, ApproveStartInput, ApproverApproval, HintedMessage, MergeLock, MergeLockInput, MergeWatchInput } from './approve.mts';
 export { decideBlock, decideFeedback, decideReject, nextFeedbackNumber } from './feedback.mts';

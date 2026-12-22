@@ -30,8 +30,6 @@ const STILL_DIRECT = [
   'gate-run.mts',
   'gate.mts',
   'git.mts',
-  'host-merge.mts',
-  'grill.mts',
   'jobs.mts',
   'lesson-sets.mts',
   'planner.mts',
