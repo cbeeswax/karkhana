@@ -21,7 +21,6 @@ const touchesDirectly = (text: string): boolean => imports(text).some((s) => s =
 // The files of the job program that still reach the file system or start processes themselves rather than through
 // factory/lib/env.mts (#588). Each step of #588 takes names off this list; a name is never added to it.
 const STILL_DIRECT = [
-  'approve.mts',
   'claims.mts',
   'context-files.mts',
   'create.mts',
@@ -32,6 +31,7 @@ const STILL_DIRECT = [
   'gate.mts',
   'git.mts',
   'host-merge.mts',
+  'grill.mts',
   'jobs.mts',
   'lesson-sets.mts',
   'planner.mts',

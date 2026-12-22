@@ -5,10 +5,17 @@
 // team, adopt, restore and record (team.mts), verdict (review.mts), usage (usage.mts), and the read-only next,
 // status, list, stats, pr-preview, note-check and brief (status.mts). Its public interface; callers import from
 // core.mts, not from here.
+// team, adopt, restore and record (team.mts), verdict (review.mts), usage (usage.mts), approve, merge and
+// approve-human (approve.mts) and the merge they end in (merge.mts). Its public interface; callers import from
+// core.mts, not from here.
+export { decideApproveFile, decideApproveHuman, decideApproveRecord, decideApproveStart, decideMergeLock, decideMergeResume, decideMergeStart, decideMergeWatch } from './approve.mts';
+export type { ApproveHumanDecision, ApproveHumanInput, ApproveRecommendation, ApproveRecord, ApproveRecordInput, ApproveStart, ApproveStartInput, ApproverApproval, HintedMessage, MergeLock, MergeLockInput, MergeWatchInput } from './approve.mts';
 export { decideBlock, decideFeedback, decideReject, nextFeedbackNumber } from './feedback.mts';
 export type { BlockDecision, CommandJob, FeedbackDecision, FeedbackFollowUp, FeedbackInput, FlagInput, JobFileWrite, MistakeRecord, Refusal, RejectDecision, RejectInput, RejectStep, ResumeChanges, ResumeStage, SpecRoundStep } from './feedback.mts';
 export { decideAdoptClaim, decideAdoptFinish, decideAdoptRecord, decideAdoptStart, decidePlacement, decidePlacementStep, decideRecord, decideRecordStart, decideRestore, decideRestoreStart, decideTeam, decideTeamStart, recordLine, sharedJobFiles } from './team.mts';
 export type { AdoptClaimCheck, AdoptClaimInput, AdoptClaimStep, AdoptFinish, AdoptFound, AdoptStart, ClaimSettings, Placement, ReadSharedStart, RecordDecision, RecordStart, RestoreDecision, SayLines, SharedJob, StepResult } from './team.mts';
+export { decideBaseContained, decideChecksWait, decideDoMerge, decideHostHold, decideHostMerged, decideLocalMerge, decideLocalMerged, decideMergeBase, decideMergeFailed, decideMergeHost, decideMergeHostFirst, decideMergeRechecked, decideMoveHead, decideMovedHead, decideNewSkipHold, decideReGate, decideReGateFailed, decideReGateForward, decideReGateStart, decideRecheckMerge, decideRecordMerged } from './merge.mts';
+export type { BaseMove, ChecksWait, DoMergeStart, HostHold, HostHoldRecord, HostMerged, HostMergedInput, MergeBaseBuild, MergeBaseInput, MergeBaseStep, MergeCommandJob, MergeHostInput, MergeHostStep, MergeRechecked, MergeRecheckedInput, MergedRecord, MergedRecordInput, MoveHeadPlan, NewSkipHold, ReGate, RecheckMerge, RecheckMergeInput, RepoSizeRecord } from './merge.mts';
 export { decideApproveHost, decideApproveHostPinned, decideApproveHostStart, decideCodeDecisionClear, decidePushRefusedPin, decidePushRefusedRemote, decidePushRefusedStart, decideVerdictApprover, decideVerdictEscalation, decideVerdictRecord, decideVerdictReview, decideVerdictStart, verdictCitedPaths } from './review.mts';
 export type { ApproveHostInput, CitationFacts, CodeApproval, CodeDecisionClear, HeadMove, HostApproval, HostCheckRecord, HostMoveHead, PushBlock, PushFailure, PushMoveHead, ReviewCommandJob, ReviewMistake, SloppyRefusal, VerdictApprover, VerdictApproverInput, VerdictEscalation, VerdictFollowUp, VerdictRecord, VerdictRecordInput, VerdictReview, VerdictReviewInput, VerdictStart, VerdictStartInput, VerdictValue } from './review.mts';
 export { decideUsageLegacy, decideUsageRead, decideUsageRecords, decideUsageSlice, decideUsageStart, spendVerdictLines, usageReportLines } from './usage.mts';
