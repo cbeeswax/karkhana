@@ -30,7 +30,7 @@ import {
   names,
   note,
   throwing,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- citations (#244)

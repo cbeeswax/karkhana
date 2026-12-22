@@ -19,7 +19,7 @@ import {
   at,
   cfg,
   visits,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('budget: charges never null, caps by type and risk, warn and stop, grants, UTC periods and the hold rules (#149)', () => {

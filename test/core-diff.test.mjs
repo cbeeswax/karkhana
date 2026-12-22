@@ -6,7 +6,7 @@ import {
 } from '../factory/lib/core.mts';
 import {
   diffOf,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('parseDiff reads hunk positions, with a left-out count meaning 1', () => {

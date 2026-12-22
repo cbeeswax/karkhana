@@ -70,7 +70,7 @@ import {
   throwing,
   ticket,
   withPromoteAfter,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('memory: lessons are deduplicated, validated and selected by relevance', () => {

@@ -145,7 +145,7 @@ import {
   udiff,
   withRules,
   without,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('conflict regions: one per block, marker lines included', () => {

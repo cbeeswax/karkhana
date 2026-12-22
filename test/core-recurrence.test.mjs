@@ -23,7 +23,7 @@ import {
   recurSection,
   recurThrowing,
   split,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 const RECUR_SUBJECT = { id: 'new', type: 'bug', issue: 7, sourceKey: 'sentry:42', files: ['src/save.js', 'factory/lib/core.mts'] };
 const recurRevoked = () => { const p = Proxy.revocable({}, {}); p.revoke(); return p.proxy; };

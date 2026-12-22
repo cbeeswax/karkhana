@@ -19,7 +19,7 @@ import {
   probe,
   regexLiterals,
   trigSource,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('agents: every stage agent stops or waits for its background commands before it hands back (#223)', () => {

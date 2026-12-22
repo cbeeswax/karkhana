@@ -11,7 +11,7 @@ import {
   depsOf,
   hunkOf,
   lockRule,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('a name on a removed line cancels the same name added: a bump, a move, another case, PEP 503 spelling', () => {

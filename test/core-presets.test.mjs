@@ -43,7 +43,7 @@ import {
   probe,
   split,
   without,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // Every StackFacts fixture each preset must match alone, by preset id; a sibling preset adds its own list (#369 AC8).

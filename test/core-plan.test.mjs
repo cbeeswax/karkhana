@@ -53,7 +53,7 @@ import {
   ticket,
   without,
   yHistory,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('planJob: the kind of job decides the stages', () => {

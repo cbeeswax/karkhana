@@ -140,7 +140,7 @@ import {
   throwingOn,
   trace,
   withNotes,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // The two shapes of lesson L30, copied from issue #219: an optional atom or group between two whitespace runs (job

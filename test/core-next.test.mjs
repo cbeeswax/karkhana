@@ -40,7 +40,7 @@ import {
   nxStep,
   nxSwap,
   ok,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 const NXTEXT = nxSwap([
 "NEXT: delegate to agent \"factory-intake\" (model fable). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2\n      then: node factory/bin/job.mjs intake L7-demo --decision <accept|reject|needs-info|split> --risk <low|medium|high> --type <feature|bug|refactor|docs|chore|spike> --pain <low|high> --surfaces <csv of ui,api,data,pii,auth,infra,deps,perf,docs,logic> --reason \"<one line>\"",

@@ -36,7 +36,7 @@ import {
   on,
   reviewWith,
   without,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- the agent eval set (#158)

@@ -9,7 +9,7 @@ import {
 import {
   RATES,
   split,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('priceRecord prices each token kind, and a missing or invalid rate is unpriced, never 0', () => {

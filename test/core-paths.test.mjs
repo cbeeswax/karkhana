@@ -21,7 +21,7 @@ import {
   names,
   noAudit,
   reroute,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('slugify makes short, safe ids', () => {

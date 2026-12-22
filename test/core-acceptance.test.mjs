@@ -17,7 +17,7 @@ import {
   AC_CFG,
   note,
   ok,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('acceptanceConfigProblems and acceptanceWanted: on only when well formed, for a feature, bug or refactor at or above minRisk', () => {

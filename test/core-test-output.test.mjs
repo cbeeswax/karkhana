@@ -11,7 +11,7 @@ import {
   RUN5,
   check,
   sig,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 const RUN2 = String.raw`TAP version 13

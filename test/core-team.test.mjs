@@ -13,7 +13,7 @@ import {
 } from '../factory/lib/core.mts';
 import {
   at,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('team: the earliest live claim holds a ticket, a release frees it, silence makes it stale, and the team block is checked (#135)', () => {

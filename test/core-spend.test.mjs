@@ -103,7 +103,7 @@ import {
   visitJob,
   visits,
   without,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('computeStats summarises jobs for a retro', () => {

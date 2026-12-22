@@ -24,7 +24,7 @@ import {
   j,
   notes,
   ticket,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('release: versions, bumps, the jobs a release took, and its notes (#142)', () => {

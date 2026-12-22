@@ -11,7 +11,7 @@ import {
   A,
   B,
   entry,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('round reviewers: the recorded panel, in intake order, never empty', () => {

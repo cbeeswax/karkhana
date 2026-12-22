@@ -18,7 +18,7 @@ import {
   grillOn,
   j,
   modes,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('plan review is required for high pain or high risk', () => {

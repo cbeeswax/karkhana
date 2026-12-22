@@ -100,7 +100,7 @@ import {
   src,
   throwing,
   utf8,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('missingProbesBeyond: one new, readable row passes; copies, fences, blanks and repeats do not', () => {

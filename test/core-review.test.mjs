@@ -29,7 +29,7 @@ import {
   probe,
   specOf,
   withoutRecord,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('afterReviews: waits, passes, reworks, then gives up', () => {

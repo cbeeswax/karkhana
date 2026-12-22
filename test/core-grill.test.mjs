@@ -102,7 +102,7 @@ import {
   throwingOn,
   unreadUnder,
   withPromoteAfter,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- evidence: build notes and reviews

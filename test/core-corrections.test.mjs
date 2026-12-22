@@ -12,7 +12,7 @@ import {
 import {
   at,
   md,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- what people say on factory pull requests (#502)

@@ -12,7 +12,7 @@ import {
 import {
   at,
   cfg,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- the mutation check (#487)

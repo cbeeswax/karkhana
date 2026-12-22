@@ -61,7 +61,7 @@ import {
   probe,
   skipped,
   without,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('base check: a failed re-check goes back to the builder for review again, or to a human at the round cap', () => {

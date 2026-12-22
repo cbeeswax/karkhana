@@ -28,7 +28,7 @@ import {
   name,
   notes,
   withoutRecord,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('afterGrill accepts the recommendations itself only when nothing needs a human', () => {

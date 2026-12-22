@@ -131,7 +131,7 @@ import {
   trace,
   trigSource,
   withNotes,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('mergeConfig overrides deeply and replaces arrays', () => {
@@ -453,7 +453,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-routing.test.mjs ../factory/lib/core.mts',
     'test/core-secrets.test.mjs ../factory/lib/core.mts',
     'test/core-serve.test.mjs ../factory/lib/core.mts',
-    'test/core-shared.mjs ../factory/lib/core.mts',
+    'test/core-shared.mts ../factory/lib/core.mts',
     'test/core-spec-checks.test.mjs ../factory/lib/core.mts',
     'test/core-spend.test.mjs ../factory/lib/core.mts',
     'test/core-team.test.mjs ../factory/lib/core.mts',

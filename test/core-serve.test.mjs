@@ -10,7 +10,7 @@ import {
 } from '../factory/lib/core.mts';
 import {
   sig,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('serve: the config check, which webhook calls are genuine, and when the next pass starts (#137)', () => {

@@ -18,7 +18,7 @@ import {
 import {
   at,
   ok,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 // ---------------------------------------------------------------- the dashboard's summary and settings

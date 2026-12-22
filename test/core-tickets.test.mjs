@@ -30,7 +30,7 @@ import {
   kid,
   name,
   ticket,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('dependencies are read from ticket text', () => {

@@ -126,7 +126,7 @@ import {
   withRules,
   withoutRecord,
   yHistory,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('routing: reviewers depend on risk and surfaces', () => {

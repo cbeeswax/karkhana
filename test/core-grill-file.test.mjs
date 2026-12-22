@@ -73,7 +73,7 @@ import {
   rules,
   unreadUnder,
   withoutRecord,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 const gapItem = (body) => parseGrill(`## Gaps the spec writer should close\n- **Gap:** g.\n${body}`).items[0];
 

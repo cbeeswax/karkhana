@@ -15,7 +15,7 @@ import {
   fakeAws,
   nfWith,
   out,
-} from './core-shared.mjs';
+} from './core-shared.mts';
 
 
 test('blankRoots: Windows and POSIX roots in either slash form or case', () => {
