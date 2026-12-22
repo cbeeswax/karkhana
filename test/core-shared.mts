@@ -40,7 +40,7 @@ import type { BuildNoteCheck, EarlierGapAnswers, EarlierGrillItem, EarlierGrillI
 import type { GateBaseDecision } from '../factory/lib/core/host.mts';
 import type { AddedDependency } from '../factory/lib/core/manifests.mts';
 import type { Lesson, Promotion } from '../factory/lib/core/memory/index.mts';
-import type { NextBatch, NextContext, NextFacts, NextSplit, NextStep } from '../factory/lib/core/next.mts';
+import type { NextBatch, NextContext, NextFacts, NextSplit, NextStep } from '../factory/lib/core/next/index.mts';
 import type { Classification, IntakeFallback, PlanInput, TrackerChildSkip } from '../factory/lib/core/plan.mts';
 import type { Rates } from '../factory/lib/core/pricing.mts';
 import type { Recurrence } from '../factory/lib/core/recurrence.mts';

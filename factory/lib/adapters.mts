@@ -9,7 +9,7 @@ import {
   versionIn,
 } from './core.mts';
 import type { AdapterName, PermissionMode } from './core/config-types.mts';
-import type { ModelTokens } from './core/next.mts';
+import type { ModelTokens } from './core/next/index.mts';
 import { dig, isCount, isPlain, lookup } from './core/values.mts';
 
 /** One agent run the runner asks an adapter to start. */

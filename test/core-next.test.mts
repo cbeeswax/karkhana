@@ -1,7 +1,7 @@
-// Tests of factory/lib/core/next.mts, split out of core.test.mjs (#566).
+// Tests of the next area (factory/lib/core/next/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   DEFAULT_CONFIG,
   RUNNER_COMMANDS,
@@ -41,7 +41,7 @@ import {
   nxSwap,
   ok,
 } from './core-shared.mts';
-import type { AgentStep, CommandStep, DoneStep, NextStep, ReviewStep } from '../factory/lib/core/next.mts';
+import type { AgentStep, CommandStep, DoneStep, NextStep, ReviewStep } from '../factory/lib/core/next/index.mts';
 import { dig, ownField } from '../factory/lib/core/values.mts';
 import { untyped } from './untyped.mts';
 
@@ -211,7 +211,7 @@ test('the runner rules never throw for a JSON value and destructure no parameter
   for (const v of [null, true, 7, 'x', [], [null], {}, { kind: 'refused' }]) {
     for (const [fn, args] of pinned) assert.doesNotThrow(() => untyped(fn, ...args.map(() => v)), `${fn.name}(${JSON.stringify(v)})`);
   }
-  const source = readFileSync(new URL('../factory/lib/core/next.mts', import.meta.url), 'utf8') + readFileSync(new URL('../factory/lib/core/config.mts', import.meta.url), 'utf8');
+  const source = readdirSync(new URL('../factory/lib/core/next/', import.meta.url)).map((f) => readFileSync(new URL(`../factory/lib/core/next/${f}`, import.meta.url), 'utf8')).join('') + readFileSync(new URL('../factory/lib/core/config.mts', import.meta.url), 'utf8');
   // Plain parameter names, each with an optional type that is itself no object or list pattern.
   for (const [fn] of pinned) assert.match(source, new RegExp(`export function ${fn.name}\\((?:[a-z]+(?:: [a-z |]+)?(?:, )?)*\\)[^\\n]*\\{$`, 'im'), fn.name);
 });
