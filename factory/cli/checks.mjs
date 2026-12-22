@@ -5,7 +5,7 @@
 // against HEAD (recordCheckRun), so the gate can reuse a passing run of the same commit instead of running it again.
 import { resolve } from 'node:path';
 import { loadConfig } from '../lib/env.mts';
-import { recordCheckRun, runChecks, tail, treeState } from '../lib/checks.mjs';
+import { recordCheckRun, runChecks, tail, treeState } from '../lib/checks.mts';
 
 const dir = resolve(process.argv[2] || process.cwd());
 const before = treeState(dir);

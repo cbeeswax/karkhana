@@ -11,7 +11,7 @@ import {
   renderCheck,
   reusableCheckRun,
 } from '../factory/lib/core.mts';
-import { readCheckRun, recordCheckRun, treeState } from '../factory/lib/checks.mjs';
+import { readCheckRun, recordCheckRun, treeState } from '../factory/lib/checks.mts';
 
 const HEAD = 'a'.repeat(40);
 const CMD = 'npm test';

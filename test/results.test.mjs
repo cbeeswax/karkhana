@@ -14,7 +14,7 @@ import {
   resultsSetting,
   reusableCheckRun,
 } from '../factory/lib/core.mts';
-import { runChecks } from '../factory/lib/checks.mjs';
+import { runChecks } from '../factory/lib/checks.mts';
 
 const names = (r) => r.tests.map((t) => `${t.status} ${[...t.path, t.name].join(' > ')}`);
 
