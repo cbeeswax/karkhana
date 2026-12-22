@@ -1894,7 +1894,7 @@
   },
   {
     "id": "L88",
-    "text": "Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mts function returns its error shape (buildAtlas reason error) has no input in test/job.test.mts: test it on that shape in core.mts or drop it (jobs 211, 319, 321, 324).",
+    "text": "Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mts function returns its error shape (buildAtlas reason error) has no input in the job tests (test/job-*.test.mts): test it on that shape in core.mts or drop it (jobs 211, 319, 321, 324).",
     "agents": [
       "spec",
       "grill",
