@@ -246,6 +246,54 @@ function uncheckedSpots(text) {
   return found;
 }
 
+// Every .mjs file of the factory's own code that stays JavaScript, with the reason. Each is a launcher: what a person or
+// a hook runs, so it must load on a Node too old for TypeScript and say so in one line (#519). Tests stay .mjs, and
+// factory/jobs and evals/cases hold job and case data, not code.
+const STAYS_JAVASCRIPT = [
+  // The Node version check each launcher imports, written for old Nodes: no imports, no newer syntax.
+  'factory/bin/node-version.mjs',
+  // The launchers behind the commands in the docs, `node factory/bin/<name>.mjs`; each loads factory/cli/<name>.
+  'factory/bin/checks.mjs',
+  'factory/bin/collect.mjs',
+  'factory/bin/coordinator.mjs',
+  'factory/bin/guard.mjs',
+  'factory/bin/job.mjs',
+  'factory/bin/release.mjs',
+  'factory/bin/run.mjs',
+  'factory/bin/serve.mjs',
+  'factory/bin/skills.mjs',
+  'factory/bin/sync-agents.mjs',
+  'factory/bin/worker.mjs',
+  // The dashboard's launcher, `node factory/dashboard/server.mjs`, which loads app.mts. The page's own script is inline
+  // in index.html, which a browser runs, so it is not TypeScript either.
+  'factory/dashboard/server.mjs',
+  // The installer's launcher, `node install.mjs <project>`, which the plugin's first /factory also runs; it loads
+  // factory/cli/install.mts.
+  'install.mjs',
+];
+// TEMPORARY (#562): typed on other branches while this one was made; this entry goes when the branches are combined.
+const BEING_TYPED = (path) => path === 'factory/cli/job.mjs' || path.startsWith('bench/');
+
+test('the .mjs files that stay JavaScript are listed with their reason, and any other .mjs file fails (#562)', () => {
+  const found = [];
+  const walk = (rel, skip) => {
+    for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
+      const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { if (rel && !skip.includes(path)) walk(path, skip); } else if (entry.name.endsWith('.mjs')) found.push(path);
+    }
+  };
+  walk('', []);
+  walk('factory', ['factory/jobs']);
+  walk('scripts', []);
+  walk('evals', ['evals/cases']);
+  walk('bench', []);
+  const unlisted = found.filter((p) => !STAYS_JAVASCRIPT.includes(p) && !BEING_TYPED(p));
+  assert.deepEqual(unlisted, [], 'type each of these as .mts, or list it in STAYS_JAVASCRIPT with the reason it must stay JavaScript');
+  assert.deepEqual(STAYS_JAVASCRIPT.filter((p) => !found.includes(p)), [], 'a listed file is gone: take it off the list');
+  // The rule itself: a typed program's leftover .mjs twin and a new script are caught; the listed files are not.
+  assert.equal(['factory/cli/collect.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs'].some((p) => STAYS_JAVASCRIPT.includes(p) || BEING_TYPED(p)), false);
+});
+
 test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {
   // A value from outside the factory comes in as `unknown` and is narrowed by a check. `any`, a cast and `!` each
   // switch the checker off for that value, which is how an untyped corner comes back.
