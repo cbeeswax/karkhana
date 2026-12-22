@@ -439,7 +439,6 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     }
   }
   const required = [
-    'bench/adapter.mts ../factory/lib/core.mts',
     'evals/eval.mts ../factory/lib/core.mts',
     'factory/cli/collect.mts ../lib/env.mts',
     'factory/cli/job.mts ../lib/core.mts',

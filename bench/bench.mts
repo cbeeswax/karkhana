@@ -1,12 +1,12 @@
 // Loads the cases, scores them, measures costs, replays the gate over accepted commits, and renders the scorecard.
-// Knows the factory only through ./adapter.mts.
+// Knows the factory only through ./adapter/index.mts.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, projectProfileFor, specSectionCount } from './adapter.mts';
+import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, projectProfileFor, specSectionCount } from './adapter/index.mts';
 import { ATLAS_CURRENT, ATLAS_STORED, BRIEF_JOB, CHECK_OUTPUT, FIRST_FAILING_TEST, FIRST_FAILURE, LESSONS, NODE_TEST_OUTPUT, NOTES_JOB, NOTES_STORED, RANKED_JOB, RANKED_LESSONS, RETIRE_JOB, RETIRE_JOBS, RETIRE_LESSONS, RETIRE_NOW, ROUND1_GRILL, ROUND1_ITEMS, ROUND1_SPEC, ROUND2_DELTA, ROUND2_SPEC, SCOPE_HISTORY, WHOLE_DIFF } from './costs.mts';
-import type { Evaluation, LessonRetirement } from './adapter.mts';
+import type { Evaluation, LessonRetirement } from './adapter/index.mts';
 import type { BenchCase } from './fixture.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
 

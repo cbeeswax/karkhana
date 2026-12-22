@@ -16,7 +16,7 @@ import {
   scanSecrets,
 } from '../factory/lib/core.mts';
 import { EVAL_FIXTURES, credential, declarations, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mts';
-import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mts';
+import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter/index.mts';
 import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mts';
 import { buildScorecard, compareToFloor, loadCases, measureCosts, readCommitted, renderFloor, renderJson, replayHistory, runBench, scoreCase, staleProblems, validateCases } from '../bench/bench.mts';
 import type { BenchCase, FileChange, Fixture, SpecRun } from '../bench/fixture.mts';
