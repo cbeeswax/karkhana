@@ -1,4 +1,4 @@
-// The REST client of the adapters that speak HTTP themselves (Jira, Azure DevOps). Each request runs rest-request.mjs
+// The REST client of the adapters that speak HTTP themselves (Jira, Azure DevOps). Each request runs rest-request.mts
 // as a child process through execFileSync, so the interfaces stay synchronous like gh's; a stub variable (FACTORY_JIRA,
 // FACTORY_AZURE) names a Node script that stands in for it, so tests play the service on every OS. The account is read
 // only from the environment variables the adapter names, and no message repeats it.
@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HostError } from './hosts.mjs';
 
-const REQUEST = fileURLToPath(new URL('./rest-request.mjs', import.meta.url));
+const REQUEST = fileURLToPath(new URL('./rest-request.mts', import.meta.url));
 
 /**
  * A client for `base`: `{ enabled, call, fail }`. name: the service, in messages. user and token: the environment

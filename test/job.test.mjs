@@ -52,7 +52,7 @@ import { openAdapter } from '../factory/lib/adapters.mjs';
 import {
   alive,
   shWithin,
-} from '../factory/lib/env.mjs';
+} from '../factory/lib/env.mts';
 import { runFactory } from '../factory/lib/runner.mjs';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
 import { runInProcess } from './run-in-process.mjs';

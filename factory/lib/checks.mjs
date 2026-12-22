@@ -10,7 +10,7 @@ import {
 import {
   gitTry,
   sh,
-} from './env.mjs';
+} from './env.mts';
 
 /** The file, inside the checkout's own git folder, where checks.mjs records its last run. Never in the working tree. */
 export const CHECK_RUN_FILE = 'factory-checks.json';

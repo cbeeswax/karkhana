@@ -9,7 +9,7 @@ import {
   gitlabPullView,
   gitlabRole,
 } from './core.mts';
-import { ROOT } from './env.mjs';
+import { ROOT } from './env.mts';
 import { HostError } from './hosts.mjs';
 
 const enabled = () => !process.env.FACTORY_NO_GLAB;

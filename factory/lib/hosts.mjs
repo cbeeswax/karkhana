@@ -8,7 +8,7 @@ import {
 import {
   ROOT,
   gitTry,
-} from './env.mjs';
+} from './env.mts';
 import { azureCodeHost, azureTracker } from './azure.mjs';
 import { fakeTracker } from './fake-tracker.mjs';
 import { githubCodeHost, githubTracker } from './github.mjs';

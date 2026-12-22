@@ -26,7 +26,7 @@ import {
   jobFiles,
   listJobs,
   loadConfig,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONFIG_FILE = join(ROOT, 'factory', 'factory.config.json');

@@ -22,7 +22,7 @@ export default [
   c('stale-base/clean-gate-resolves-one-line-import', 'clean', 'At the gate, the base conflicts only where both sides added names to a one-line core.mts import', gate(G)),
   c('stale-base/gate-conflict-in-code', 'block:gate-base-conflict', 'At the gate, the base conflicts in a line of code, not in an import list', gate(text(['import {', '  alpha,', '  beta,', '} from \'./lib/core.mts\';', '', ...CODE]))),
   c('stale-base/gate-conflict-mixed-file', 'block:gate-base-conflict', 'At the gate, the base conflicts in a core.mts import list and in a line of code of the same file', gate(text([...importOf('./lib/core.mts'), ...CODE]))),
-  c('stale-base/gate-conflict-other-module', 'block:gate-base-conflict', 'At the gate, the base conflicts in an import list from a module other than core.mts', gate(text([...importOf('./lib/env.mjs'), 'export const x = alpha;']))),
+  c('stale-base/gate-conflict-other-module', 'block:gate-base-conflict', 'At the gate, the base conflicts in an import list from a module other than core.mts', gate(text([...importOf('./lib/env.mts'), 'export const x = alpha;']))),
   c('stale-base/gate-conflict-name-removed', 'block:gate-base-conflict', 'At the gate, one side removed a name the other kept, so a union would bring it back', gate(text([...importOf('./lib/core.mts', diff3(['  beta,'], ['  gamma,'], ['  charlie,', '  gamma,'])), 'export const x = alpha;']))),
   c('stale-base/gate-conflict-modify-delete', 'block:gate-base-conflict', 'At the gate, one side deleted the file the other changed', gate(F, { 1: '100644', 2: '100644' })),
   c('stale-base/clean-gate-regenerates-scorecard', 'clean', 'At the gate in the factory repository, the base conflicts only in bench/scorecard.json', files([J])),

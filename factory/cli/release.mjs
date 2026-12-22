@@ -51,7 +51,7 @@ import {
   listJobs,
   loadConfig,
   sh,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 import { attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
 const say = (msg) => console.log(msg);

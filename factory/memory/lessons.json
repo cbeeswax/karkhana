@@ -141,7 +141,7 @@
   },
   {
     "id": "L11",
-    "text": "git() and gitTry() in factory/lib/env.mjs trim stdout. To read file contents or any output whose leading/trailing lines or line numbers matter (git show <rev>:<path>, cat-file, diffs mapped to line numbers), use gitRaw from env.mjs. Name the helper in the spec's plan.",
+    "text": "git() and gitTry() in factory/lib/env.mts trim stdout. To read file contents or any output whose leading/trailing lines or line numbers matter (git show <rev>:<path>, cat-file, diffs mapped to line numbers), use gitRaw from env.mts. Name the helper in the spec's plan.",
     "agents": [
       "spec",
       "builder"
@@ -2082,7 +2082,7 @@
   },
   {
     "id": "L95",
-    "text": "A step a spec adds to a job.mjs command after saveJob (learned, report) must not throw or change the exit code: loadLessons in factory/lib/env.mjs is a bare JSON.parse. Wrap it, say what is printed, and state what a retry sees, since the saved state already reads done ('has nothing waiting to be learned'). Put a corrupt-file case in a criterion (job 152).",
+    "text": "A step a spec adds to a job.mjs command after saveJob (learned, report) must not throw or change the exit code: loadLessons in factory/lib/env.mts is a bare JSON.parse. Wrap it, say what is printed, and state what a retry sees, since the saved state already reads done ('has nothing waiting to be learned'). Put a corrupt-file case in a criterion (job 152).",
     "agents": [
       "spec",
       "grill"

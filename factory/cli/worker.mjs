@@ -18,7 +18,7 @@ import {
   JOBS_DIR,
   ROOT,
   loadConfig,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 
 const once = process.argv.slice(2).includes('--once');
 if (process.argv.slice(2).some((a) => a !== '--once')) {

@@ -32,7 +32,7 @@ import {
 import {
   ROOT,
   loadConfig,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 
 const args = process.argv.slice(2);
 const portAt = args.indexOf('--port');

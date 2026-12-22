@@ -19,7 +19,7 @@ import {
 import {
   ROOT,
   loadConfig,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 
 const USAGE = 'Usage: node factory/bin/serve.mjs [--once] [--port <n>]';
 const BODY_MAX = 1024 * 1024;

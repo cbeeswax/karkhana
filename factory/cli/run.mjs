@@ -14,7 +14,7 @@ import {
 import {
   ROOT,
   loadConfig,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 import { openAdapter } from '../lib/adapters.mjs';
 import { runFactory } from '../lib/runner.mjs';
 

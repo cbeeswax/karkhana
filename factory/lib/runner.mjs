@@ -36,7 +36,7 @@ import {
   alive,
   readRunnerLock,
   readRunnerStateText,
-} from './env.mjs';
+} from './env.mts';
 
 const SELF = 'node factory/bin/job.mjs';
 const OUTPUT_CAP = 16 * 1024 * 1024;

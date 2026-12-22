@@ -33,7 +33,7 @@ import {
   loadConfig,
   sh,
   trackedFileBytes,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 import { attempt, openTracker } from '../lib/hosts.mjs';
 
 const cfg = loadConfig();

@@ -105,6 +105,8 @@ const CONVERTED = [
   'factory/lib/core/text.mts',
   // #559: the file that re-exports the core, then the adapters in factory/lib.
   'factory/lib/core.mts',
+  'factory/lib/env.mts',
+  'factory/lib/rest-request.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

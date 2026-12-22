@@ -1687,7 +1687,7 @@ const GATE_PROBES = [
   ['specifier double-quoted', [fact(lineOf(F(), 10, '} from "./lib/core.mts";'))], {}],
   ['specifier no semicolon', [fact(lineOf(F(), 10, CORE_CLOSE.slice(0, -1)))], {}],
   ['specifier deep', [fact(lineOf(F(), 10, "} from '../../factory/lib/core.mts';"))], {}],
-  ['specifier other module', [fact(lineOf(F(), 10, "} from '../lib/env.mjs';"))], ['I5']],
+  ['specifier other module', [fact(lineOf(F(), 10, "} from '../lib/env.mts';"))], ['I5']],
   ['specifier bare', [fact(lineOf(F(), 10, "} from 'core.mts';"))], ['I5']],
   ['specifier package', [fact(lineOf(F(), 10, "} from 'pkg/core.mts';"))], ['I5']],
   ['specifier longer name', [fact(lineOf(F(), 10, "} from './lib/mycore.mts';"))], ['I5']],
@@ -1702,7 +1702,7 @@ const GATE_PROBES = [
   ['entries any', [fact(G_TEXT())], { text: `${G_LINE('one, three, two')}\n\nrun(one);\n`, resolved: [[['one', 'three', 'two']]] }],
   ['entries layout differs', [fact(G_TEXT(undefined, undefined, ['import {', '  one,', '  three,', "} from './core.mts';"]))], ['I5']],
   ['entries one dropped', [fact(G_TEXT(G_LINE('two')))], ['I6']],
-  ['one_line_specifier other module', [fact(G_TEXT(G_LINE('one, two', './env.mjs'), G_LINE('one', './env.mjs'), G_LINE('one, three', './env.mjs')))], ['I5']],
+  ['one_line_specifier other module', [fact(G_TEXT(G_LINE('one, two', './env.mts'), G_LINE('one', './env.mts'), G_LINE('one, three', './env.mts')))], ['I5']],
   ['one_line_specifier differs', [fact(G_TEXT(undefined, undefined, G_LINE('one, three', '../core.mts')))], ['I5']],
   ['S5 missing', [fact(lineOf(F(), 3, null))], ['I2']],
   ['S5 twice', [fact(lineOf(F(), 4, ['  beta,', `${OPEN} HEAD`]))], ['I3']],
@@ -6746,20 +6746,20 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   const required = [
     'bench/adapter.mjs ../factory/lib/core.mts',
     'evals/eval.mjs ../factory/lib/core.mts',
-    'factory/cli/collect.mjs ../lib/env.mjs',
+    'factory/cli/collect.mjs ../lib/env.mts',
     'factory/cli/job.mjs ../lib/core.mts',
-    'factory/cli/job.mjs ../lib/env.mjs',
+    'factory/cli/job.mjs ../lib/env.mts',
     'factory/cli/skills.mjs ../lib/core.mts',
-    'factory/cli/skills.mjs ../lib/env.mjs',
+    'factory/cli/skills.mjs ../lib/env.mts',
     'factory/dashboard/app.mjs ../lib/core.mts',
-    'factory/dashboard/app.mjs ../lib/env.mjs',
-    'factory/lib/env.mjs ./core.mts',
+    'factory/dashboard/app.mjs ../lib/env.mts',
+    'factory/lib/env.mts ./core.mts',
     'test/bench.test.mjs ../factory/lib/core.mts',
     'test/core.test.mjs ../factory/lib/core.mts',
     'test/dashboard.test.mjs ../factory/lib/core.mts',
     'test/job.test.mjs ../factory/lib/core.mts',
   ];
-  assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mts and env.mjs import was checked');
+  assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mts and env.mts import was checked');
 
   const core = coreSource();
   for (const key of ['anchors', 'traceAnchors', 'testAnchors']) {
@@ -13430,7 +13430,7 @@ test('the body-sink scan reads each fixture source as the spec says (#218 AC11)'
     ['F15', "ghTry(['issue', ...rest]);", one(0, 'a spread element hides the call\'s flags')],
     ['F16', "ghTry(['api', 'repos/o/r/issues/7/comments', '-f', 'body=x']);", one(0, 'a gh api call can post text; use a subcommand')],
     ['F17', "execFileSync('gh', ['issue', 'comment', '7', '--body', x]);", one(0, 'gh is run through execFileSync')],
-    ['F18', "import { gh as post } from '../lib/env.mjs';", one(0, 'gh is imported under another name')],
+    ['F18', "import { gh as post } from '../lib/env.mts';", one(0, 'gh is imported under another name')],
     ['F19', 'x.gh(args); myghTry(args);', none(0)],
     ['F20', "ghTry(['issue', 'comment', '7', '--comment', hostText(null, x)]); ghTry(['issue', 'comment', '7', '--body', y]);", one(2, notDirect('--body'))],
     ['F21', '', none(0)],
@@ -20885,9 +20885,9 @@ test('the interface body scan reads each fixture source as the spec says (#129 A
   for (const [name, source, expected] of fixtures) assert.deepEqual(interfaceSinkProblems(source), expected, name);
 });
 
-test('only env.mjs and github.mjs call gh or ghTry or name GH_ENABLED, and job.mjs and collect.mjs import none of them (#129 AC11)', () => {
+test('only env.mts and github.mjs call gh or ghTry or name GH_ENABLED, and job.mjs and collect.mjs import none of them (#129 AC11)', () => {
   const call = /(?<![A-Za-z0-9_$.])(?:ghTry|gh)\s*\(/;
-  const allowed = ['factory/lib/env.mjs', 'factory/lib/github.mjs'];
+  const allowed = ['factory/lib/env.mts', 'factory/lib/github.mjs'];
   const files = ['factory/bin', 'factory/lib', 'factory/dashboard']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`));

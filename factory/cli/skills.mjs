@@ -18,7 +18,7 @@ import {
   ROOT,
   loadConfig,
   sh,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 
 const cfg = loadConfig().skills;
 const mode = process.argv[2] || 'check';

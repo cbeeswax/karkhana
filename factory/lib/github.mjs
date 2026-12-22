@@ -4,7 +4,7 @@ import {
   GH_ENABLED,
   gh,
   ghTry,
-} from './env.mjs';
+} from './env.mts';
 import { HostError } from './hosts.mjs';
 
 /** Runs gh, turning a disabled GitHub or a failing gh into a HostError that keeps gh's message and stderr. */

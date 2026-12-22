@@ -4,7 +4,7 @@
 // In a git checkout whose tree is clean before and after the run, and whose HEAD did not move, it records the results
 // against HEAD (recordCheckRun), so the gate can reuse a passing run of the same commit instead of running it again.
 import { resolve } from 'node:path';
-import { loadConfig } from '../lib/env.mjs';
+import { loadConfig } from '../lib/env.mts';
 import { recordCheckRun, runChecks, tail, treeState } from '../lib/checks.mjs';
 
 const dir = resolve(process.argv[2] || process.cwd());

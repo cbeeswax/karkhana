@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The agent eval set's runner (#158): checks the cases under evals/cases/, prepares an eval run's attempts for the
 // orchestrator to delegate, scores what each agent wrote, writes evals/runs/ and evals/RESULTS.md, and reports the
-// model trial behind each stage's model (models, #159). It works on the checkout that holds it, not on env.mjs's ROOT,
+// model trial behind each stage's model (models, #159). It works on the checkout that holds it, not on env.mts's ROOT,
 // so a worktree checks its own cases. Usage: see `usage` below.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -367,7 +367,7 @@ import {
   withNotesLock,
   worktreeSources,
   writeJobFile,
-} from '../lib/env.mjs';
+} from '../lib/env.mts';
 import { detectSetup, readCheckRun, readReports, resolveChecks, runChecks, tail } from '../lib/checks.mjs';
 import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
 
