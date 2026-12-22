@@ -210,6 +210,8 @@ const CONVERTED = [
   'evals/eval.mts',
   'scripts/regression-test.mts',
   'scripts/test.mts',
+  // #562: the job script, the only writer of job state.
+  'factory/cli/job.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
@@ -271,8 +273,6 @@ const STAYS_JAVASCRIPT = [
   // factory/cli/install.mts.
   'install.mjs',
 ];
-// TEMPORARY (#562): typed on other branches while this one was made; this entry goes when the branches are combined.
-const BEING_TYPED = (path) => path === 'factory/cli/job.mjs' || path.startsWith('bench/');
 
 test('the .mjs files that stay JavaScript are listed with their reason, and any other .mjs file fails (#562)', () => {
   const found = [];
@@ -287,11 +287,11 @@ test('the .mjs files that stay JavaScript are listed with their reason, and any 
   walk('scripts', []);
   walk('evals', ['evals/cases']);
   walk('bench', []);
-  const unlisted = found.filter((p) => !STAYS_JAVASCRIPT.includes(p) && !BEING_TYPED(p));
+  const unlisted = found.filter((p) => !STAYS_JAVASCRIPT.includes(p));
   assert.deepEqual(unlisted, [], 'type each of these as .mts, or list it in STAYS_JAVASCRIPT with the reason it must stay JavaScript');
   assert.deepEqual(STAYS_JAVASCRIPT.filter((p) => !found.includes(p)), [], 'a listed file is gone: take it off the list');
   // The rule itself: a typed program's leftover .mjs twin and a new script are caught; the listed files are not.
-  assert.equal(['factory/cli/collect.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs'].some((p) => STAYS_JAVASCRIPT.includes(p) || BEING_TYPED(p)), false);
+  assert.equal(['factory/cli/job.mjs', 'factory/cli/collect.mjs', 'bench/cases/x.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs'].some((p) => STAYS_JAVASCRIPT.includes(p)), false);
 });
 
 test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {

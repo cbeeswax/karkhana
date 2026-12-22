@@ -33,6 +33,20 @@ export interface LastGate {
   head?: string;
   base?: string;
   checks?: GateCheck[];
+  /** The diff's size, whether no check was configured, and the checks a replacement skipped. */
+  stats?: { files: number; added: number; removed: number };
+  none?: boolean;
+  skipped?: unknown[];
+  /** The attribution check's counts, and the regression, mutation, acceptance and criterion tests records when they ran. */
+  attribution?: unknown;
+  regression?: unknown;
+  mutation?: unknown;
+  acceptance?: unknown;
+  criterionTests?: unknown;
+  /** Set when the gate merged the base (merged), re-checked a merge (rechecked), or stopped on a base conflict (conflict). */
+  merged?: unknown;
+  rechecked?: boolean;
+  conflict?: boolean;
 }
 
 /**
@@ -45,33 +59,84 @@ export interface Job {
   issue?: number | string | null;
   url?: string | null;
   title?: string;
-  type?: string;
-  risk?: string;
+  type?: string | null;
+  risk?: string | null;
   stage?: string;
   round?: number;
   specRound?: number;
   gateFailures?: number;
   updatedAt?: string;
   history?: HistoryEntry[];
-  verdicts?: Record<string, Record<string, { verdict?: string }>>;
-  approval?: { decidedBy?: string };
+  verdicts?: Record<string, Record<string, JobVerdict>>;
+  /** The approval decision: who made it (the approver, a human, or code), what was recommended and why, and the round it is for. */
+  approval?: { decidedBy?: string; recommendation?: string | null; reason?: string; escalations?: unknown[]; round?: number; at?: string };
   planApproved?: boolean;
   mergedBy?: string;
-  pr?: { number?: number | null; url?: string | null };
+  pr?: { number?: number | null; url?: string | null; pushed?: { head: string; at: string } | null } | null;
   lastGate?: LastGate;
-  record?: { decisionAt?: string };
+  record?: JobRecordState;
   createdAt?: string;
   /** For a child of a local split: the parent job's id and the ticket's key. */
   parent?: string;
   ticket?: string;
   /** For a split parent: its tickets. */
-  tickets?: { key: string; title?: string; dependsOn?: string[] }[];
-  /** The job's worktree folder. */
-  worktree?: string;
+  tickets?: { key: string; title?: string; body?: string; dependsOn?: string[]; classification?: unknown }[];
+  /** The job's worktree folder; null for a finished job another instance shared and this one adopted or restored. */
+  worktree?: string | null;
   /** Who a job in needs-human waits on, and why it was blocked; both null once it moves on. */
   waitingFor?: string | null;
   blockedReason?: string | null;
+  /** The stage the job was in before its last move. */
+  prevStage?: string | null;
+  /** Whether the job owes the factory a lesson: 'pending', 'none', or what the learn command recorded. */
+  learn?: string | null;
+  /** The tracker claim this instance holds on the ticket (team.claim). */
+  claim?: JobClaim;
+  /** The job's branch, the base branch it was cut from, and the ref it merges into (origin/<base> for a job with a pull request). */
+  branch?: string;
+  base?: string;
+  baseRef?: string;
+  /** The failures recorded along the way (recordMistake), and the sloppy work code checks caught (recordSloppy). */
+  mistakes?: unknown[];
+  sloppyWork?: unknown[];
+  /** The spec rounds whose spec check was settled, each `{ round, how, at }`. */
+  settledSpecRounds?: unknown[];
+  /** How many times the job was rebuilt on a moved base. */
+  baseRounds?: number;
+  /** What the host said of the pull request at approve or merge (decideHostMerge), and the wait for its checks once a merge was approved. */
+  hostCheck?: { at: string; when: string; next: string; rule: string | null; reason: string | null; nextStep: string | null; blockers: string[]; note: string | null };
+  checksWait?: { by?: string; since?: string };
+  /** The size of the merged commit's tree (repoSizeFrom). */
+  repoSize?: { commit: string; files: number; lines: number; binary: number; at: string };
   [field: string]: unknown;
+}
+
+/** A reviewer's verdict on one round, as job.mjs records it: the commit it reviewed, and the findings it repeated on a fail. */
+export type JobVerdict = {
+  verdict?: string;
+  at?: string;
+  summary?: string;
+  commit?: string | null;
+  repeated?: unknown[];
+};
+
+/** A tracker claim a job holds: the instance that posted it and the nonce that names its comment. */
+export interface JobClaim {
+  instance: string;
+  nonce: string;
+}
+
+/** A job's published record, as job.mjs saves it in `job.record`. */
+export interface JobRecordState {
+  decisionAt?: string | null;
+  at?: string;
+  branch?: string;
+  commit?: string | null;
+  pushed?: boolean;
+  link?: string | null;
+  withheld?: unknown[];
+  pending?: boolean;
+  error?: string | null;
 }
 
 /** One entry of a pull request's check rollup, in GitHub's words. */

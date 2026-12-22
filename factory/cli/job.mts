@@ -344,9 +344,9 @@ import {
   jobDir,
   jobFiles,
   listJobIds,
-  listJobs,
+  listJobs as listJobFiles,
   loadConfig,
-  loadJob,
+  loadJob as findJobFile,
   loadLessons,
   readAtlas,
   readAtlasProseFile,
@@ -370,8 +370,153 @@ import {
 } from '../lib/env.mts';
 import { detectSetup, readCheckRun, readReports, resolveChecks, runChecks, tail } from '../lib/checks.mts';
 import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mts';
+import { dig, isOneOf, isPlain, isWhole, lookup, timeOf } from '../lib/core/values.mts';
+import type { Dirent, Stats } from 'node:fs';
+import type { Attempt, HostFeedback, OpenTicket, OpenedPull } from '../lib/hosts.mts';
+import type { Correction, PullFeedback } from '../lib/core/corrections.mts';
+import type { PickDecision, PickState, PlanCandidates, PlanRun, PlannerConfig } from '../lib/core/planner.mts';
+import type { GateCheck, HistoryEntry, Job, JobClaim, JobVerdict, LastGate } from '../lib/core/types.mts';
+import type { PendingIssue, ReadyTicket, TicketId } from '../lib/core/tickets.mts';
+import type { RecordFile } from '../lib/core/records.mts';
+import type { Config, SlopConfig, Surface } from '../lib/core/config-types.mts';
+import type { AttributedCommit, Attribution, CommitRecord, ConflictClassification, FileRecord, RefusedFile, RenderedFile, ReusedCheckRun, ScanResult } from '../lib/core/gate.mts';
+import type { AddedReviewer, AddedSurface, BranchCheck, ReplacementDecision, RerouteAdded, SizeReason } from '../lib/core/routing.mts';
+import type { CheckResult, CheckSpec } from '../lib/checks.mts';
+import type { RegressionPlan } from '../lib/core/regression.mts';
+import type { TestResults } from '../lib/core/results.mts';
+import type { DetectedSloppy, RepoSize, SpendCause, SpendGroup, SpendReport, SpendRules, SpendVerdict, UsageBucket, UsagePass } from '../lib/core/spend.mts';
+import type { BaseCheckDecision, BaseCheckFacts, HeadPinDecision, HostMergeDecision, HostPending } from '../lib/core/host.mts';
+import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/memory.mts';
+import type { AcceptedFields } from '../lib/core/plan.mts';
+import type { AtlasBuild, AtlasRefresh, JobAtlas, JobNotes, NoteChange, ProseChange, ProseRecord, ResearchNote } from '../lib/core/context.mts';
+import type { NextStep } from '../lib/core/next.mts';
+import type { EarlierGrillItems, RestatedItem, SpecScope } from '../lib/core/grill.mts';
+import type { PlanCaller, Probe } from '../lib/core/spec-checks.mts';
+import type { ShResult, Tracked } from '../lib/env.mts';
 
-const cfg = loadConfig();
+/** Sloppy work a code check caught, as detectedSloppy gives it. */
+type SloppyItem = DetectedSloppy;
+
+/** One run of the regression command, with its per-test results. */
+type RegressionRunResult = ShResult & { perTest: TestResults };
+
+/** The regression check's base run when the project's setup failed. */
+interface SetupFailed {
+  setupFailed: { cmd: string; code: number };
+}
+
+/** One shared job record as sharedRecords reads it: job and shared are null when unreadable. */
+interface SharedRecord {
+  id: string;
+  ref: string;
+  job: JobRecord | null;
+  shared: { instance?: unknown } | null;
+}
+
+/** A flag's value: the text after it, or true when it is bare. */
+type FlagValue = string | true;
+
+/** A flag's value as text: a bare flag reads as "true", as a template prints it. */
+const flagText = (v: FlagValue | undefined): string | undefined => (v === undefined ? undefined : String(v));
+
+/** One ticket of tickets.json as split reads it, once validateTickets has checked its shape. */
+interface SplitInput {
+  title: string;
+  body: string;
+  dependsOn: unknown[];
+  classification: unknown;
+}
+
+/** The command line as parseArgs reads it. */
+interface Args {
+  _: string[];
+  flags: Record<string, FlagValue>;
+  /** Every flag in command-line order; absent when a command is run on behalf of a ticket comment (quietly). */
+  repeated?: [string, FlagValue][];
+}
+
+/**
+ * A job as job.json holds it, once read. Every job.json this script writes has these fields from its first save
+ * (startJob); the others may be missing in a job an older factory wrote, and are read where they are used.
+ */
+/**
+ * The job's worktree folder. Only a finished job adopted or restored from another instance has none (null), and such
+ * a job never reaches a stage that works in one.
+ */
+function worktreeOf(job: JobRecord): string {
+  if (job.worktree === null) throw new Error(`Job ${job.id} has no worktree.`);
+  return job.worktree;
+}
+
+type JobRecord = Job & {
+  id: string; history: HistoryEntry[]; stage: string; worktree: string | null; branch: string; base: string; baseRef: string; round: number; specRound: number; gateFailures: number;
+  verdicts: Record<string, Record<string, JobVerdict>>; reviewers: StoredReviewer[]; usage: unknown[]; surfaces: unknown[];
+};
+
+/** A reviewer as a job stores it: its name, and the model it runs on. */
+interface StoredReviewer {
+  name: string;
+  model?: unknown;
+}
+
+/** Is `r` a reviewer as a job stores it? */
+const isStoredReviewer = (r: unknown): r is StoredReviewer => isPlain(r) && typeof r.name === 'string';
+
+/** Is `x` a job as job.json holds it? Only the fields JobRecord requires are checked; every other field is read where it is used. */
+function isJobRecord(x: unknown): x is JobRecord {
+  return isPlain(x) && typeof x.id === 'string' && Array.isArray(x.history) && typeof x.stage === 'string' && (typeof x.worktree === 'string' || x.worktree === null)
+    && typeof x.branch === 'string' && typeof x.base === 'string' && typeof x.baseRef === 'string' && typeof x.round === 'number' && typeof x.specRound === 'number'
+    && typeof x.gateFailures === 'number' && isPlain(x.verdicts) && Array.isArray(x.reviewers) && x.reviewers.every(isStoredReviewer)
+    && Array.isArray(x.usage) && Array.isArray(x.surfaces);
+}
+
+/** `x` read from a job.json, or a TypeError when it is not a job: the one place job state from disk is narrowed. */
+function asJob(x: unknown): JobRecord {
+  if (!isJobRecord(x)) throw new TypeError(`a job.json is not a job this script wrote: ${JSON.stringify(dig(x, 'id') ?? null)} lacks one of id, history, stage, worktree, branch, base, baseRef, round, specRound, gateFailures, verdicts, reviewers, usage and surfaces`);
+  return x;
+}
+
+/** A job as the list of all jobs gives it: any job.json with an id. The commands that read every job read each field where they use it. */
+type ListedJob = Job & { id: string };
+
+/** Is `x` a job.json the job list can hold: an object with a string id? */
+const isListedJob = (x: unknown): x is ListedJob => isPlain(x) && typeof x.id === 'string';
+
+/** Every job.json under factory/jobs (env's listJobs), or a TypeError naming one that has no id. */
+function listJobs(): ListedJob[] {
+  return listJobFiles().map((x) => {
+    if (!isListedJob(x)) throw new TypeError(`a job.json under factory/jobs has no id: ${JSON.stringify(dig(x, 'title') ?? null)}`);
+    return x;
+  });
+}
+
+/**
+ * The job a full id or an issue number names, as the job list holds it: for the commands that only read a job
+ * (status, next), which also show a record an earlier factory or a hand wrote with fewer fields.
+ */
+function loadListed(ref: unknown, jobs?: readonly ListedJob[]): ListedJob {
+  const job = jobs === undefined ? findJobFile(ref) : findJobFile(ref, jobs);
+  if (!isListedJob(job)) throw new TypeError(`a job.json under factory/jobs has no id: ${JSON.stringify(dig(job, 'title') ?? null)}`);
+  return job;
+}
+
+/** The job a full id or an issue number names (env's loadJob), narrowed to a job. */
+function loadJob(ref: unknown, jobs?: readonly ListedJob[]): JobRecord {
+  return asJob(jobs === undefined ? findJobFile(ref) : findJobFile(ref, jobs));
+}
+
+/**
+ * Is `x` the factory's config as loadConfig gives it: DEFAULT_CONFIG with factory.config.json laid over it? Only that it
+ * is an object is checked here; the blocks a wrong value would break are checked by the config problems below, which
+ * stop the script, and every other value is read as the file gives it, as before the script was typed.
+ */
+function isConfig(x: unknown): x is Config {
+  return isPlain(x);
+}
+
+const loaded = loadConfig();
+if (!isConfig(loaded)) throw new TypeError('factory/factory.config.json must hold one JSON object.');
+const cfg = loaded;
 const SELF = 'node factory/bin/job.mjs';
 // The gate's problem line when a function-contract finding blocks (#446).
 const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed without a valid contract block, or a contract tag names no criterion of spec.md (listed under "Function contracts"). Add the block the function-contracts skill describes; do not remove the export or the tag to get past the check.';
@@ -384,8 +529,8 @@ const DUPLICATION_PROBLEM = 'The diff copies code that already exists in the rep
  * worktree (the gate has found it clean and at the gated commit), each at most DUPLICATION_LIMITS.bytes; a file it
  * cannot read is left out. Writes nothing.
  */
-function duplicationTexts(wt, tracked) {
-  const out = Object.create(null);
+function duplicationTexts(wt: string, tracked: unknown): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
   for (const path of duplicationSourcePaths(tracked, cfg)) {
     try {
       const full = join(wt, path);
@@ -398,15 +543,17 @@ function duplicationTexts(wt, tracked) {
 const STRICT_PROBLEM = 'The changed TypeScript, C# or Python code is compiled or type-checked with safety checks off, or no check runs the checker (listed under "Compiler strictness"). Turn the settings on and fix what the checker then reports, or add a check that runs it. Do not weaken a setting; a human who must keep them off sets strictCompiler to flag or off in factory.config.json.';
 
 /** `{ _, flags, repeated }`: the words, each flag's last value (true when bare), and every flag occurrence as a `[flag, value]` pair in command-line order. */
-function parseArgs(argv) {
-  const out = { _: [], flags: {}, repeated: [] };
-  const set = (flag, value) => { out.flags[flag] = value; out.repeated.push([flag, value]); };
+function parseArgs(argv: readonly string[]): Args {
+  const repeated: [string, FlagValue][] = [];
+  const out: Args = { _: [], flags: {}, repeated };
+  const set = (flag: string, value: FlagValue): void => { out.flags[flag] = value; repeated.push([flag, value]); };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
+    const a = argv[i] ?? '';
+    const next = argv[i + 1];
     if (a.startsWith('--')) {
       const eq = a.indexOf('=');
       if (eq > 0) set(a.slice(2, eq), a.slice(eq + 1));
-      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) set(a.slice(2), argv[++i]);
+      else if (next !== undefined && !next.startsWith('--')) { set(a.slice(2), next); i++; }
       else set(a.slice(2), true);
     } else out._.push(a);
   }
@@ -414,9 +561,9 @@ function parseArgs(argv) {
 }
 
 // While a command runs on behalf of a ticket comment, its output is captured instead of printed.
-let sink = null;
-function fail(msg) { if (sink) throw new Error(msg); console.error(`ERROR: ${msg}`); process.exit(1); }
-function say(msg) { if (sink) sink.push(msg); else console.log(msg); }
+let sink: string[] | null = null;
+function fail(msg: string): never { if (sink) throw new Error(msg); console.error(`ERROR: ${msg}`); process.exit(1); }
+function say(msg: string): void { if (sink) sink.push(msg); else console.log(msg); }
 
 // Where tickets live and where pull requests are opened, as the config chooses; an unknown type stops every command here.
 const hostProblems = [...acceptanceConfigProblems(cfg), ...mutationConfigProblems(cfg), ...yieldConfigProblems(cfg), ...hostChoice(cfg).problems, ...teamConfigProblems(cfg), ...coordinatorConfigProblems(cfg), ...recordsConfigProblems(cfg), ...contractsConfigProblems(cfg), ...strictCompilerConfigProblems(cfg), ...duplicationConfigProblems(cfg), ...growthConfigProblems(cfg), ...evidenceConfigProblems(cfg), ...specSizeConfigProblems(cfg), ...learningConfigProblems(cfg), ...customReviewerProblems(cfg)];
@@ -426,22 +573,25 @@ if (hostProblems.length) fail(hostProblems.join(' '));
 const tracker = openTracker(cfg);
 const codeHost = openCodeHost(cfg);
 
-const LABEL_RUNNING = `${cfg.label}:running`;
-const LABEL_HUMAN = `${cfg.label}:needs-human`;
+const LABEL_RUNNING = `${dig(cfg, 'label')}:running`;
+const LABEL_HUMAN = `${dig(cfg, 'label')}:needs-human`;
+
+/** Is `stage` one of the stages a job ends in? */
+const isTerminal = (stage: unknown): boolean => isOneOf(TERMINAL, stage);
 
 /** Labels are how the ticket tracker shows a human, and any other factory, what a ticket is doing. */
-function label(job, add, remove = []) {
+function label(job: Job, add: readonly string[], remove: readonly string[] = []): void {
   if (!job.issue || !tracker.enabled) return;
   for (const l of remove) tracker.removeLabel(job.issue, l);
   for (const l of add) tracker.addLabel(job.issue, l);
 }
 
-function transition(job, stage, note) {
+function transition(job: JobRecord, stage: string, note?: string | null): void {
   const was = job.stage;
   if (stage === 'needs-human' && was !== 'needs-human') label(job, [LABEL_HUMAN]);
   if (was === 'needs-human' && stage !== 'needs-human') label(job, [], [LABEL_HUMAN]);
-  if (TERMINAL.includes(stage)) label(job, [], [LABEL_RUNNING, LABEL_HUMAN]);
-  if (TERMINAL.includes(stage) && job.claim) releaseClaim(job.issue, job.claim);
+  if (isTerminal(stage)) label(job, [], [LABEL_RUNNING, LABEL_HUMAN]);
+  if (isTerminal(stage) && job.claim && job.issue != null) releaseClaim(job.issue, job.claim);
   // A wait for the host's checks exists only while the job is in approve.
   if (was === 'approve' && stage !== 'approve') {
     delete job.checksWait;
@@ -452,7 +602,7 @@ function transition(job, stage, note) {
   job.history.push({ stage, at: new Date().toISOString(), ...(note ? { note } : {}), ...byWorker() });
   // A finished job that went wrong somewhere (mistakes or sloppy work) owes the factory a lesson.
   // A merged job that went cleanly is still sampled now and then, to catch what every agent missed.
-  if (TERMINAL.includes(stage)) job.learn = learnOnFinish(job, stage, cfg.memory.sampleCleanJobs);
+  if (isTerminal(stage)) job.learn = learnOnFinish(job, stage, Number(dig(cfg, 'memory', 'sampleCleanJobs')));
 }
 
 // ---------------------------------------------------------------- team claims (E6.1)
@@ -485,10 +635,10 @@ function instanceName() {
  * earliest live one, releasing it otherwise, so two instances racing for one ticket never both build it. Returns
  * `{ instance, nonce }`, or null with team.claim off or no tracker.
  */
-function takeClaim(issue) {
+function takeClaim(issue: TicketId): JobClaim | null {
   // Under a coordinator's lease (FACTORY_LEASE, set by worker.mjs) the coordinator owns the ticket: no tracker claim.
-  if (!cfg.team?.claim || !tracker.enabled || process.env.FACTORY_LEASE) return null;
-  const opts = () => ({ now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
+  if (!dig(cfg, 'team', 'claim') || !tracker.enabled || process.env.FACTORY_LEASE) return null;
+  const opts = () => ({ now: Date.now(), claimHours: claimHours() });
   const read = () => {
     const r = attempt(() => tracker.comments(issue));
     if (!r.ok) fail(`Could not read ticket ${ticketRef(issue)}'s comments to claim it: ${r.err}`);
@@ -507,14 +657,36 @@ function takeClaim(issue) {
   return fail(`Ticket ${ticketRef(issue)} was claimed by the factory instance ${holder?.instance ?? 'another instance'} first. Run queue again.`);
 }
 
+/** team.claimHours, as teamConfigProblems has checked it, or its default. */
+function claimHours(): number {
+  const hours = dig(cfg, 'team', 'claimHours');
+  return isWhole(hours) ? hours : DEFAULT_CLAIM_HOURS;
+}
+
 /** Posts the release of a claim; a failure is not thrown, and the claim goes stale after team.claimHours. */
-function releaseClaim(issue, claim) {
+function releaseClaim(issue: TicketId, claim: JobClaim): void {
   attempt(() => tracker.comment(issue, hostText(null, `**Factory** instance \`${claim.instance}\` releases this ticket.\n\n${releaseLine(claim.instance, claim.nonce)}`)));
 }
 
 // ---------------------------------------------------------------- job records (E1.1)
 
-const RECORDS = { ...RECORDS_DEFAULTS, ...(cfg.records ?? {}) };
+const RECORDS = recordsSettings(dig(cfg, 'records'));
+
+/** `records` in the config as recordsConfigProblems has checked it (a wrong one stopped the script above), over its defaults. */
+function recordsSettings(set: unknown): { enabled: boolean; branch: string } {
+  const enabled = dig(set, 'enabled');
+  const branch = dig(set, 'branch');
+  return { enabled: typeof enabled === 'boolean' ? enabled : RECORDS_DEFAULTS.enabled, branch: typeof branch === 'string' ? branch : RECORDS_DEFAULTS.branch };
+}
+
+/** What storeRecord gives. */
+interface StoredRecord {
+  ok: boolean;
+  commit: string | null;
+  changed: boolean;
+  pushed: boolean;
+  err: string;
+}
 
 /**
  * Puts `files` ([{ name, text }]) at jobs/<id>/ on the records branch, replacing that folder and keeping every other
@@ -522,19 +694,19 @@ const RECORDS = { ...RECORDS_DEFAULTS, ...(cfg.records ?? {}) };
  * and pushes without force, rebuilding on a lost race up to three times. A tree equal to the tip's writes no commit.
  * Never throws: returns { ok, commit, changed, pushed, err }.
  */
-function storeRecord(id, files, push) {
+function storeRecord(id: string, files: readonly RecordFile[], push: boolean): StoredRecord {
   const ref = `refs/heads/${RECORDS.branch}`;
   let err = '';
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       if (push) gitTry(['fetch', '-q', 'origin', `+${ref}:refs/remotes/origin/${RECORDS.branch}`]);
-      const remoteTip = push ? gitTry(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${RECORDS.branch}^{commit}`]) : { ok: false };
+      const remoteTip = push ? gitTry(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${RECORDS.branch}^{commit}`]) : { ok: false, code: null, out: '', err: '' };
       const localTip = gitTry(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
       const base = remoteTip.ok ? remoteTip.out : localTip.ok ? localTip.out : null;
-      const blob = (text) => gitIn(['hash-object', '-w', '--stdin'], text);
-      const tree = (entries) => gitIn(['mktree'], entries.length ? `${entries.join('\n')}\n` : '');
-      const listed = (spec) => { const r = gitTry(['ls-tree', spec]); return r.ok ? r.out.split('\n').filter(Boolean) : []; };
-      const named = (entry) => entry.split('\t')[1];
+      const blob = (text: string): string => gitIn(['hash-object', '-w', '--stdin'], text);
+      const tree = (entries: readonly string[]): string => gitIn(['mktree'], entries.length ? `${entries.join('\n')}\n` : '');
+      const listed = (spec: string): string[] => { const r = gitTry(['ls-tree', spec]); return r.ok ? r.out.split('\n').filter(Boolean) : []; };
+      const named = (entry: string): string | undefined => entry.split('\t')[1];
       const jobTree = tree(files.map((f) => `100644 blob ${blob(f.text)}\t${f.name}`));
       const jobs = tree([...(base ? listed(`${base}:jobs`) : []).filter((e) => named(e) !== id), `040000 tree ${jobTree}\t${id}`]);
       const root = tree([...(base ? listed(base) : [`100644 blob ${blob('# Factory job records\n\nOne folder per job under jobs/, published when the job reaches a decision. Never merged into the code.\n')}\tREADME.md`]).filter((e) => named(e) !== 'jobs'), `040000 tree ${jobs}\tjobs`]);
@@ -547,7 +719,7 @@ function storeRecord(id, files, push) {
       if (!push) return { ok: true, commit, changed: true, pushed: false, err: '' };
       const pushed = gitTry(['push', '-q', 'origin', `${commit}:${ref}`]);
       if (pushed.ok) return { ok: true, commit, changed: true, pushed: true, err: '' };
-      err = pushed.err.split('\n')[0];
+      err = pushed.err.split('\n')[0] ?? '';
     } catch (e) {
       return { ok: false, commit: null, changed: false, pushed: false, err: firstLine(e) };
     }
@@ -560,18 +732,19 @@ function storeRecord(id, files, push) {
  * request, or on the ticket of a finished job without one. Never throws and changes nothing else in the job; returns the
  * line for the command's output.
  */
-function publishRecord(job) {
-  const decision = job.history.findLast((h) => RECORD_STAGES.includes(h.stage));
+function publishRecord(job: JobRecord): string {
+  const decision = job.history.findLast((h) => typeof h.stage === 'string' && RECORD_STAGES.includes(h.stage));
   const at = new Date().toISOString();
   const push = Boolean(job.issue && codeHost.enabled && hasOrigin());
-  let line;
+  let line: string;
   try {
     const dir = jobDir(job.id);
-    const files = {};
+    const files: Record<string, string> = {};
     for (const name of existsSync(dir) ? readdirSync(dir).filter(isRecordFile) : []) {
       try { files[name] = readFileSync(join(dir, name), 'utf8'); } catch { /* unreadable: left out of the record */ }
     }
-    const link = push ? recordLink(job, RECORDS.branch, cfg.codeHost?.type) : null;
+    const hostType = dig(cfg, 'codeHost', 'type');
+    const link = push ? recordLink(job, RECORDS.branch, typeof hostType === 'string' ? hostType : undefined) : null;
     const where = link ?? `the branch ${RECORDS.branch} of this repository, at jobs/${job.id}/ (git show ${RECORDS.branch}:jobs/${job.id}/index.md)`;
     const built = buildRecord(job, files, { blank: (t) => hostText(job, t), scan: scanSecrets, where });
     const stored = storeRecord(job.id, built.files, push);
@@ -587,7 +760,7 @@ function publishRecord(job) {
   if (job.record.pushed) {
     try {
       if (job.pr) refreshPullBody(job);
-      else if (TERMINAL.includes(job.stage)) comment(job, `the job record is at ${job.record.link}`);
+      else if (isTerminal(job.stage)) comment(job, `the job record is at ${job.record.link}`);
     } catch (e) { line += ` The pull request or ticket was not updated: ${firstLine(e)}.`; }
   }
   return line;
@@ -596,7 +769,7 @@ function publishRecord(job) {
 // ---------------------------------------------------------------- shared job state (E6.2)
 
 /** Runs git with `input` on stdin; returns trimmed stdout, or throws with git's message. */
-function gitIn(args, input) {
+function gitIn(args: readonly string[], input: string): string {
   return execFileSync('git', args, { cwd: ROOT, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
@@ -606,16 +779,16 @@ function gitIn(args, input) {
  * the job's branch under refs/factory/work/<id> while it exists, so another instance can list the job and adopt it.
  * Never fails the command: a share that cannot be pushed is said and tried again at the job's next save.
  */
-function shareSaved() {
-  if (!cfg.team?.share || !hasOrigin()) return;
+function shareSaved(): void {
+  if (!dig(cfg, 'team', 'share') || !hasOrigin()) return;
   const saved = [...savedJobIds].filter((id) => isJobId(id) && existsSync(join(jobDir(id), 'job.json')));
   if (!saved.length) return;
   const instance = instanceName();
-  const push = [];
+  const push: string[] = [];
   for (const id of saved) {
-    const job = JSON.parse(readFileSync(join(jobDir(id), 'job.json'), 'utf8'));
+    const job = asJob(JSON.parse(readFileSync(join(jobDir(id), 'job.json'), 'utf8')));
     const roots = localRoots(job.worktree);
-    const entries = [];
+    const entries: string[] = [];
     for (const name of readdirSync(jobDir(id)).sort()) {
       if (!statSync(join(jobDir(id), name)).isFile()) continue;
       const raw = readFileSync(join(jobDir(id), name), 'utf8');
@@ -626,38 +799,40 @@ function shareSaved() {
     }
     const sharedBy = JSON.stringify({ instance, at: new Date().toISOString() }, null, 2);
     entries.push(`100644 blob ${gitIn(['hash-object', '-w', '--stdin'], `${sharedBy}\n`)}\tshared.json`);
-    const tree = gitIn(['mktree'], `${entries.sort((a, b) => a.split('\t')[1].localeCompare(b.split('\t')[1])).join('\n')}\n`);
+    const tree = gitIn(['mktree'], `${entries.sort((a, b) => String(a.split('\t')[1]).localeCompare(String(b.split('\t')[1]))).join('\n')}\n`);
     const commit = gitIn(['commit-tree', tree, '-m', `Factory job ${id} at ${job.stage}, shared by ${instance}`], '');
     gitTry(['update-ref', `${SHARE_REF}${id}`, commit]);
     push.push(`+${SHARE_REF}${id}:${SHARE_REF}${id}`);
     if (gitTry(['rev-parse', '--verify', '--quiet', `refs/heads/${job.branch}`]).ok) push.push(`+refs/heads/${job.branch}:${WORK_REF}${id}`);
     // A finished job's work ref goes: its branch is merged or dropped. A ref already gone is fine.
-    else if (TERMINAL.includes(job.stage)) gitTry(['push', '-q', 'origin', `:${WORK_REF}${id}`]);
+    else if (isTerminal(job.stage)) gitTry(['push', '-q', 'origin', `:${WORK_REF}${id}`]);
   }
   const pushed = gitTry(['push', '-q', 'origin', ...push]);
   if (!pushed.ok) say(`Could not share ${saved.join(', ')} with the team: ${pushed.err.split('\n')[0]}. The next save tries again.`);
 }
 
 /** JSON text with every string value's local roots blanked; text that is not JSON is blanked as text. */
-function blankJson(raw, roots) {
-  let value;
+function blankJson(raw: string, roots: readonly unknown[]): string {
+  let value: unknown;
   try { value = JSON.parse(raw); } catch { return blankRoots(raw, roots); }
-  const walk = (v) => (typeof v === 'string' ? blankRoots(v, roots) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+  const walk = (v: unknown): unknown => (typeof v === 'string' ? blankRoots(v, roots) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
   return `${JSON.stringify(walk(value), null, 2)}\n`;
 }
 
 /** Fetches every shared job record; returns `{ id, job, shared, ref }` for each, job and shared null when unreadable. */
-function sharedRecords() {
+function sharedRecords(): SharedRecord[] {
   const fetched = gitTry(['fetch', '-q', '--prune', 'origin', `+${SHARE_REF}*:${SHARE_REF}*`]);
   if (!fetched.ok) fail(`Could not fetch the team's jobs from origin: ${fetched.err.split('\n')[0]}`);
   const refs = gitTry(['for-each-ref', '--format=%(refname)', SHARE_REF]).out.split('\n').filter(Boolean);
-  const read = (spec) => { const r = gitTry(['show', spec]); try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; } };
+  const read = (spec: string): unknown => { const r = gitTry(['show', spec]); try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; } };
+  const readJob = (spec: string): JobRecord | null => { const job = read(spec); return isJobRecord(job) ? job : null; };
+  const readShared = (spec: string): { instance?: unknown } | null => { const shared = read(spec); return isPlain(shared) ? shared : null; };
   return refs.map((ref) => ref.slice(SHARE_REF.length)).filter(isJobId)
-    .map((id) => ({ id, ref: `${SHARE_REF}${id}`, job: read(`${SHARE_REF}${id}:job.json`), shared: read(`${SHARE_REF}${id}:shared.json`) }));
+    .map((id) => ({ id, ref: `${SHARE_REF}${id}`, job: readJob(`${SHARE_REF}${id}:job.json`), shared: readShared(`${SHARE_REF}${id}:shared.json`) }));
 }
 
 /** Every failure along the way is kept: this is the raw material the factory learns from. */
-function recordMistake(job, stage, kind, detail) {
+function recordMistake(job: JobRecord, stage: string | null | undefined, kind: string, detail: unknown): void {
   job.mistakes = job.mistakes || [];
   job.mistakes.push({ stage, kind, detail: String(detail || '').slice(0, 500), round: job.round, at: new Date().toISOString() });
 }
@@ -666,10 +841,10 @@ function recordMistake(job, stage, kind, detail) {
  * Sloppy work a code check caught (detectedSloppy's items), kept for the per-stage rate in stats. Never posted; no save.
  * With `oncePerRound`, an item whose kind already has an entry for job.round is dropped.
  */
-function recordSloppy(job, found, { oncePerRound = false } = {}) {
+function recordSloppy(job: JobRecord, found: readonly SloppyItem[], { oncePerRound = false }: { oncePerRound?: boolean } = {}): void {
   const at = new Date().toISOString();
-  const earlier = Array.isArray(job.sloppyWork) ? job.sloppyWork : [];
-  const seen = (kind) => oncePerRound && earlier.some((e) => e?.kind === kind && e.round === job.round);
+  const earlier: unknown[] = Array.isArray(job.sloppyWork) ? job.sloppyWork : [];
+  const seen = (kind: unknown): boolean => oncePerRound && earlier.some((e) => dig(e, 'kind') === kind && dig(e, 'round') === job.round);
   const entries = found.filter(({ kind }) => !seen(kind)).map(({ kind, detail }) => sloppyEntry(kind, { round: job.round, at, detail }));
   job.sloppyWork = [...earlier, ...entries];
 }
@@ -678,29 +853,29 @@ function recordSloppy(job, found, { oncePerRound = false } = {}) {
  * Refuses the command with `message` after recording `found` on the job as it is on disk, so nothing else the refused
  * command changed is saved. A record that cannot be saved is named after the message; the refusal stands either way.
  */
-function refuseSloppy(job, found, message) {
+function refuseSloppy(job: JobRecord, found: readonly SloppyItem[], message: string): never {
   try {
     const fresh = loadJob(job.id);
     recordSloppy(fresh, found);
     saveJob(fresh);
   } catch (e) {
-    fail(`${message}\nThe sloppy-work record could not be saved (${e.code || 'error'}).`);
+    fail(`${message}\nThe sloppy-work record could not be saved (${dig(e, 'code') || 'error'}).`);
   }
   fail(message);
 }
 
 /** Why a command that needs one of `stages` cannot run on this job, or null. */
-function stageRefusal(job, ...stages) {
-  return stages.includes(job.stage) ? null : `Job ${job.id} is in "${job.stage}", but this command needs: ${stages.join(' or ')}.\n${nextHint(job)}`;
+function stageRefusal(job: JobRecord, ...stages: string[]): string | null {
+  return stages.some((s) => s === job.stage) ? null : `Job ${job.id} is in "${job.stage}", but this command needs: ${stages.join(' or ')}.\n${nextHint(job)}`;
 }
 
-function requireStage(job, ...stages) {
+function requireStage(job: JobRecord, ...stages: string[]): void {
   const refused = stageRefusal(job, ...stages);
   if (refused) fail(refused);
 }
 
 /** Posts on the job's issue. Every factory comment goes through here, and its whole text through hostText; it never throws. */
-function comment(job, body) {
+function comment(job: Job, body: unknown): void {
   if (!job.issue || !cfg.comments || !tracker.enabled) return;
   tracker.comment(job.issue, hostText(job, `**Factory** (job \`${job.id}\`): ${String(body ?? '')}`));
 }
@@ -709,7 +884,7 @@ function comment(job, body) {
  * Tells the job's ticket about its pull request (linkPull) or its merge (resolve). A failure, a tracker that cannot
  * do it yet included, is said and never thrown: the pull request or the merge it reports is already settled.
  */
-function tellTicket(job, what, fn) {
+function tellTicket(job: Job, what: string, fn: () => void): void {
   if (!job.issue || !tracker.enabled) return;
   try {
     fn();
@@ -719,21 +894,21 @@ function tellTicket(job, what, fn) {
 }
 
 /** The folders that must not leave the machine: the checkout, any `more` (a job's worktree), the temp folder and the home folder. */
-function localRoots(...more) {
-  let home;
+function localRoots(...more: unknown[]): unknown[] {
+  let home: string | undefined;
   try { home = homedir(); } catch { /* no home folder can be found: there is no home root to blank */ }
   return [ROOT, ...more, tmpdir(), home];
 }
 
 /** Text as it may leave the machine: the local roots (the checkout, the job's worktree when there is a job, the temp and home folders) blanked to `<root>`. Every body job.mjs posts to the host goes through here, and test/core.test.mjs fails on one that does not. */
-function hostText(job, text) {
+function hostText(job: Job | null | undefined, text: unknown): string {
   return blankRoots(String(text ?? ''), localRoots(job?.worktree));
 }
 
 function hasOrigin() { return gitTry(['remote', 'get-url', 'origin']).ok; }
 
-function changedFiles(job) {
-  const r = gitTry(['diff', '--name-only', `${job.baseRef}...HEAD`], job.worktree);
+function changedFiles(job: JobRecord): string[] {
+  const r = gitTry(['diff', '--name-only', `${job.baseRef}...HEAD`], worktreeOf(job));
   return r.ok ? r.out.split(/\r?\n/).filter(Boolean) : [];
 }
 
@@ -741,28 +916,28 @@ function changedFiles(job) {
  * Every path the job's pinned head changes against the base, both sides of a rename, read in the main checkout so a
  * missing or broken worktree cannot hide a change. null when it cannot be read: approval then fails closed.
  */
-function touchedPaths(job) {
+function touchedPaths(job: Job): string[] | null {
   if (!job.baseRef || !job.lastGate?.head) return null;
   const r = gitRaw(['diff', '--name-only', '-z', '--no-renames', '--no-relative', '--no-color', '--no-ext-diff', `${job.baseRef}...${job.lastGate.head}`]);
   return r.ok ? r.out.split('\0').filter(Boolean) : null;
 }
 
 /** The product charter files on the base branch, read in the main checkout; null when the base cannot be listed. */
-function baseCharter(job) {
+function baseCharter(job: Job): string[] | null {
   if (!charterGlobs(cfg).length) return [];
   if (!job.baseRef) return null;
   const r = gitRaw(['ls-tree', '-r', '-z', '--full-tree', '--name-only', job.baseRef]);
   return r.ok ? charterFiles(r.out.split('\0').filter(Boolean), cfg) : null;
 }
 
-function cleanupWorktree(job) {
+function cleanupWorktree(job: JobRecord): void {
   if (job.worktree && existsSync(job.worktree)) gitTry(['worktree', 'remove', '--force', job.worktree]);
   gitTry(['worktree', 'prune']);
   gitTry(['branch', '-D', job.branch]);
 }
 
 /** Removes the regression check's base worktree at `path`, and prunes. Never throws: a folder left behind is removed by the next run. */
-function removeRegressionBase(path) {
+function removeRegressionBase(path: string): void {
   try { gitTry(['worktree', 'remove', '--force', path]); } catch { /* the next step removes the folder */ }
   try { rmSync(path, { recursive: true, force: true, maxRetries: 5 }); } catch { /* left for the next run's removal */ }
   try { gitTry(['worktree', 'prune']); } catch { /* the next run prunes again */ }
@@ -774,35 +949,35 @@ function removeRegressionBase(path) {
  * (`{ code, out, ms }`) or `{ setupFailed: { cmd, code } }`. The worktree is removed on every path; a git error throws
  * as git throws it, and a file that cannot be written throws a message that names no local path.
  */
-function regressionBase(job, mergeBase, gated, plan) {
+function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: RegressionPlan): RegressionRunResult | SetupFailed {
   const path = resolve(ROOT, cfg.worktreeDir, `${job.id}.base`);
   removeRegressionBase(path);
   git(['worktree', 'add', '--detach', path, mergeBase]);
   try {
     for (const file of plan.files) {
-      const bytes = execFileSync('git', ['cat-file', 'blob', `${gated}:${file}`], { cwd: job.worktree, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+      const bytes = execFileSync('git', ['cat-file', 'blob', `${gated}:${file}`], { cwd: worktreeOf(job), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
       try {
         mkdirSync(dirname(join(path, file)), { recursive: true });
         writeFileSync(join(path, file), bytes);
       } catch (e) {
-        throw new Error(`Could not lay the branch's test files over ${job.baseRef} at ${mergeBase.slice(0, 7)} for the regression check (${e.code || 'error'}).`);
+        throw new Error(`Could not lay the branch's test files over ${job.baseRef} at ${mergeBase.slice(0, 7)} for the regression check (${dig(e, 'code') || 'error'}).`);
       }
     }
     for (const cmd of cfg.setup === null ? detectSetup(path) : cfg.setup) {
       const r = sh(cmd, path);
       if (r.code !== 0) return { setupFailed: { cmd, code: r.code } };
     }
-    return regressionRun(plan.cmd, path);
+    return regressionRun(plan.cmd ?? '', path);
   } finally {
     removeRegressionBase(path);
   }
 }
 
 /** One run of the regression command in `dir`, with the per-test results read from its output or its `regression.results` reports. */
-function regressionRun(cmd, dir) {
+function regressionRun(cmd: string, dir: string | undefined): RegressionRunResult {
   const started = Date.now();
   const run = sh(cmd, dir);
-  return { ...run, perTest: readTestResults({ out: run.out, ...readReports(dir, cfg.regression?.results, started) }) };
+  return { ...run, perTest: readTestResults({ out: run.out, ...readReports(String(dir), dig(cfg, 'regression', 'results'), started) }) };
 }
 
 /**
@@ -811,34 +986,34 @@ function regressionRun(cmd, dir) {
  * to `<stem>-regression-<side>.log` in the job folder. Returns the decision, its gate file sections and `record`, the
  * gate record's `regression` entry (null for a job that is not a bug).
  */
-function regressionCheck(job, { gated, baseSha, nameStatus, stem }) {
+function regressionCheck(job: JobRecord, { gated, baseSha, nameStatus, stem }: { gated: string; baseSha: string; nameStatus: unknown; stem: string }) {
   const plan = regressionPlan({ type: job.type, nameStatus }, cfg);
-  let mergeBase = null;
-  let branchRun = null;
-  let baseRun = null;
+  let mergeBase: string | null = null;
+  let branchRun: RegressionRunResult | null = null;
+  let baseRun: RegressionRunResult | SetupFailed | null = null;
   if (plan.rule === 'run') {
-    branchRun = regressionRun(plan.cmd, job.worktree);
+    branchRun = regressionRun(plan.cmd ?? '', worktreeOf(job));
     if (branchRun.code === 0) {
-      mergeBase = git(['merge-base', gated, baseSha], job.worktree);
+      mergeBase = git(['merge-base', gated, baseSha], worktreeOf(job));
       baseRun = regressionBase(job, mergeBase, gated, plan);
     }
   }
   const roots = [job.worktree, resolve(ROOT, cfg.worktreeDir, `${job.id}.base`)];
   const decision = decideRegressionTest({ plan, branch: branchRun, base: baseRun, baseRef: job.baseRef, baseSha: mergeBase ?? baseSha, roots });
   const sections = decision.section ? [decision.section] : [];
-  const failed = decision.rule === 'fails-on-branch' ? ['branch', branchRun] : decision.rule === 'passes-on-base' ? ['base', baseRun] : null;
+  const failed: [string, RegressionRunResult | SetupFailed | null] | null = decision.rule === 'fails-on-branch' ? ['branch', branchRun] : decision.rule === 'passes-on-base' ? ['base', baseRun] : null;
   if (failed) {
     const [side, run] = failed;
     const name = `${stem}-regression-${side}.log`;
-    const out = String(run?.out ?? '');
+    const out = String(dig(run, 'out') ?? '');
     try { writeJobFile(job, name, out); }
-    catch (e) { throw new Error(`Could not write ${name} in the job folder (${e.code || 'error'}).`); }
+    catch (e) { throw new Error(`Could not write ${name} in the job folder (${dig(e, 'code') || 'error'}).`); }
     sections.push(renderCheckOutput({ cmd: plan.cmd, out }, join(jobDir(job.id), name)));
   }
-  const ran = (run) => (run ? { code: run.code, ms: run.ms } : null);
+  const ran = (run: RegressionRunResult | null): { code: number; ms: number } | null => (run ? { code: run.code, ms: run.ms } : null);
   const record = decision.rule === 'not-bug' ? null : {
     rule: decision.rule, files: plan.files, base: mergeBase, branch: ran(branchRun),
-    baseRun: baseRun?.setupFailed ? { setupFailed: baseRun.setupFailed } : ran(baseRun),
+    baseRun: baseRun && 'setupFailed' in baseRun ? { setupFailed: baseRun.setupFailed } : ran(baseRun),
     ...(decision.byTest?.judged && { byTest: { reproduced: decision.byTest.reproduced.length, missing: decision.byTest.missing.length } }),
   };
   return { decision, sections, record, files: plan.files };
@@ -850,17 +1025,17 @@ function regressionCheck(job, { gated, baseSha, nameStatus, stem }) {
  * behind). A mutant whose file is not a regular file inside the worktree, or no longer holds the line, is stale. A run
  * over its time limit (ten times the unmutated run, at least 30 seconds) counts as caught. Returns decideMutants' result.
  */
-function mutationCheck(job, { diff, nameStatus }) {
+function mutationCheck(job: JobRecord, { diff, nameStatus }: { diff: unknown; nameStatus: unknown }) {
   const plan = mutationPlan({ risk: job.risk, diff, nameStatus }, cfg);
   if (plan.rule !== 'run') return decideMutants({ plan });
-  const wt = resolve(job.worktree);
-  const first = sh(plan.cmd, wt);
+  const wt = resolve(worktreeOf(job));
+  const first = sh(plan.cmd ?? '', wt);
   if (first.code !== 0) return decideMutants({ plan, baseline: first.code });
   const limit = Math.max(30000, first.ms * 10);
   const results = plan.mutants.map((m) => {
     const path = resolve(wt, m.file);
     if (!path.startsWith(wt + sep)) return { outcome: 'stale' };
-    let original;
+    let original: Buffer;
     try {
       if (!lstatSync(path).isFile()) return { outcome: 'stale' };
       original = readFileSync(path);
@@ -872,7 +1047,7 @@ function mutationCheck(job, { diff, nameStatus }) {
     lines[m.line - 1] = mutatedLine(m);
     try {
       writeFileSync(path, lines.join(eol));
-      return { outcome: shWithin(plan.cmd, wt, limit).code === 0 ? 'survived' : 'killed' };
+      return { outcome: shWithin(plan.cmd ?? '', wt, limit).code === 0 ? 'survived' : 'killed' };
     } finally {
       writeFileSync(path, original);
     }
@@ -888,39 +1063,41 @@ function mutationCheck(job, { diff, nameStatus }) {
  * back, is not laid over and its run counts as not run. A failing run's output goes to `<stem>-acceptance-<n>.log`.
  * Returns decideAcceptance's result plus `logs`, the gate file sections showing failing output.
  */
-function acceptanceCheck(job, { noteText, stem }) {
+function acceptanceCheck(job: JobRecord, { noteText, stem }: { noteText: unknown; stem: string }) {
   const off = { ...decideAcceptance(null), logs: [] };
-  if (job.plan?.acceptance !== true || !Array.isArray(job.acceptance?.files)) return off;
-  const plan = acceptancePlan(job.acceptance.files, cfg);
+  const acceptedFiles = dig(job.acceptance, 'files');
+  if (dig(job.plan, 'acceptance') !== true || !Array.isArray(acceptedFiles)) return off;
+  const plan = acceptancePlan(acceptedFiles, cfg);
   if (plan.rule !== 'run') return { ...decideAcceptance({ plan }), logs: [] };
-  const wt = resolve(job.worktree);
-  const states = {};
-  const bytes = {};
-  for (const f of job.acceptance.files) {
+  const wt = resolve(worktreeOf(job));
+  const states: Record<string, string> = {};
+  const bytes: Record<string, Buffer> = {};
+  for (const f of acceptedFiles) {
     try {
       const b = readFileSync(join(jobDir(job.id), ACCEPTANCE_DIR, f));
       bytes[f] = b;
-      states[f] = sha256(b) === job.acceptance.hashes?.[f] ? 'ok' : 'changed';
+      states[f] = sha256(b) === dig(job.acceptance, 'hashes', f) ? 'ok' : 'changed';
     } catch { states[f] = 'missing'; }
   }
-  const logs = [];
+  const logs: string[] = [];
   const results = plan.runs.map((run, i) => {
-    const laid = [];
+    const laid: { path: string; original: Buffer | null }[] = [];
     try {
       for (const f of run.files) {
         const path = resolve(wt, f);
-        if (!path.startsWith(wt + sep) || !bytes[f]) return { error: 'not laid over' };
-        let original = null;
+        const laidBytes = bytes[f];
+        if (!path.startsWith(wt + sep) || !laidBytes) return { error: 'not laid over' };
+        let original: Buffer | null = null;
         try {
           const st = lstatSync(path);
           if (!st.isFile()) return { error: 'not laid over' };
           original = readFileSync(path);
-        } catch (e) { if (e.code !== 'ENOENT') return { error: 'not laid over' }; }
+        } catch (e) { if (dig(e, 'code') !== 'ENOENT') return { error: 'not laid over' }; }
         mkdirSync(dirname(path), { recursive: true });
         laid.push({ path, original });
-        writeFileSync(path, bytes[f]);
+        writeFileSync(path, laidBytes);
       }
-      const r = sh(run.cmd, wt);
+      const r = sh(run.cmd ?? '', wt);
       if (r.code !== 0) {
         const name = `${stem}-acceptance-${i + 1}.log`;
         try { writeJobFile(job, name, String(r.out ?? '')); logs.push(renderCheckOutput({ cmd: run.cmd, out: String(r.out ?? '') }, join(jobDir(job.id), name))); }
@@ -936,7 +1113,7 @@ function acceptanceCheck(job, { noteText, stem }) {
   return { ...decideAcceptance({ plan, results, disputed: acceptanceDisputes(noteText), files: states }), logs };
 }
 
-function blockJob(job, reason, waitingFor = null) {
+function blockJob(job: JobRecord, reason: string, waitingFor: string | null = null): void {
   transition(job, 'needs-human', reason);
   job.blockedReason = reason;
   job.waitingFor = waitingFor;
@@ -949,7 +1126,7 @@ const NEXT_CTX = { self: SELF, jobsDir: JOBS_DIR };
  * The retro hand-off for jobs waiting to be learned: for one job, its own lines as before batches existed; for more,
  * one retro over the batch, whose RESULT line names the jobs it covered. `jobs` holds the one job's record.
  */
-function retroHandoff(ids, jobs) {
+function retroHandoff(ids: readonly string[], jobs: readonly ListedJob[]): string {
   const job = ids.length === 1 ? jobs.find((j) => j.id === ids[0]) : null;
   return renderRetroHandoff({ ids, model: cfg.models.approver, ...(job && { jobDir: jobDir(job.id), worktree: job.worktree, round: job.round }) }, NEXT_CTX);
 }
@@ -958,7 +1135,7 @@ function retroHandoff(ids, jobs) {
  * The retro batch as the jobs stand now. A job is saved before its hint is shown, so an unreadable job list must not
  * fail the command that saved it: the batch is then read from this job alone.
  */
-function currentBatch(job) {
+function currentBatch(job: ListedJob): RetroBatch {
   try {
     return retroBatch(listJobs(), cfg);
   } catch {
@@ -967,7 +1144,7 @@ function currentBatch(job) {
 }
 
 /** What the orchestrator should do next for this job, as data (nextStep). `batch` is retroBatch's, if known. */
-function stepOf(job, batch) {
+function stepOf(job: ListedJob, batch?: RetroBatch | null): NextStep {
   return nextStep(job, {
     config: cfg,
     jobDir: jobDir(job.id),
@@ -979,14 +1156,14 @@ function stepOf(job, batch) {
 }
 
 /** What the orchestrator should do next for this job, as NEXT: prose. This is what makes the factory resumable. */
-function nextHint(job, batch) { return renderNextStep(stepOf(job, batch), NEXT_CTX); }
+function nextHint(job: ListedJob, batch?: RetroBatch | null): string { return renderNextStep(stepOf(job, batch), NEXT_CTX); }
 
 /**
  * The earlier spec check items every rendered brief lists: grill-<r>.md of each round that still counts, read here
  * (null when it cannot be read: missing, a directory, no permission) and parsed by earlierGrillItems. Never throws.
  */
-function earlierFor(job) {
-  const texts = {};
+function earlierFor(job: JobRecord): EarlierGrillItems {
+  const texts: Record<number, string | null> = {};
   for (const round of countedSpecRounds(job)) {
     try {
       texts[round] = readFileSync(join(jobDir(job.id), `grill-${round}.md`), 'utf8');
@@ -1001,12 +1178,12 @@ function earlierFor(job) {
  * The items of this round's spec check file that restate one an earlier settled round closed: grill-<r>.md and
  * spec-<r>.md of each settled round below job.specRound, read here, compared by restatedSettledItems. Never throws.
  */
-function settledFor(job, text, spec, open) {
-  const earlier = {};
-  const specs = {};
+function settledFor(job: JobRecord, text: unknown, spec: unknown, open: unknown): RestatedItem[] {
+  const earlier: Record<number, string | false | null> = {};
+  const specs: Record<number, string | false | null> = {};
   for (const record of Array.isArray(job.settledSpecRounds) ? job.settledSpecRounds : []) {
-    const r = record?.round;
-    if (!Number.isSafeInteger(r) || r < 1 || r >= job.specRound || Object.hasOwn(earlier, r)) continue;
+    const r = dig(record, 'round');
+    if (!isWhole(r) || !Number.isSafeInteger(r) || r < 1 || r >= job.specRound || Object.hasOwn(earlier, r)) continue;
     earlier[r] = jobText(job, `grill-${r}.md`);
     specs[r] = jobText(job, `spec-${r}.md`);
   }
@@ -1014,7 +1191,7 @@ function settledFor(job, text, spec, open) {
 }
 
 /** Appends to job.settledSpecRounds that spec round job.specRound's spec check was settled `how` ('accepted' or 'answered'). */
-function settleSpecRound(job, how) {
+function settleSpecRound(job: JobRecord, how: string): void {
   const earlier = Array.isArray(job.settledSpecRounds) ? job.settledSpecRounds : [];
   job.settledSpecRounds = [...earlier, { round: job.specRound, how, at: new Date().toISOString() }];
 }
@@ -1023,11 +1200,11 @@ function settleSpecRound(job, how) {
  * A job file's text, null when it does not exist, or false when it cannot be read (a directory, no permission).
  * Never throws.
  */
-function jobText(job, name) {
+function jobText(job: ListedJob, name: string): string | false | null {
   try {
     return readFileSync(join(jobDir(job.id), name), 'utf8');
   } catch (err) {
-    return err?.code === 'ENOENT' ? null : false;
+    return dig(err, 'code') === 'ENOENT' ? null : false;
   }
 }
 
@@ -1035,7 +1212,7 @@ function jobText(job, name) {
  * The round 2+ spec check's scope for the brief: the spec and the design now and as the previous round checked them,
  * read here and decided by decideSpecScope. Null outside stage grill or before spec round 2. Never throws.
  */
-function scopeFor(job) {
+function scopeFor(job: JobRecord): SpecScope | null {
   if (job.stage !== 'grill' || !(job.specRound >= 2)) return null;
   const since = job.specRound - 1;
   return decideSpecScope({
@@ -1047,29 +1224,38 @@ function scopeFor(job) {
 // ------------------------------------------------ lesson sets: the lessons a job reads, fixed when it is planned (#280)
 
 const LESSON_SET_FILE = 'lessons.json';
-const hasLessonSet = (job) => job.lessonSet !== undefined && job.lessonSet !== null;
+const hasLessonSet = (job: JobRecord) => job.lessonSet !== undefined && job.lessonSet !== null;
 
 /** Why a job's lesson set cannot be read, and how to repair it. */
-const unreadableSet = (id, reason) => `Job ${id}'s lesson set, factory/jobs/${id}/${LESSON_SET_FILE}, cannot be read: ${reason}. Repair it: unless the job already waits on a person, run ${SELF} block ${id}; then run ${SELF} feedback ${id} "<why>" --to intake, which clears the set, and the next intake accept makes a new one.`;
+const unreadableSet = (id: string, reason: string): string => `Job ${id}'s lesson set, factory/jobs/${id}/${LESSON_SET_FILE}, cannot be read: ${reason}. Repair it: unless the job already waits on a person, run ${SELF} block ${id}; then run ${SELF} feedback ${id} "<why>" --to intake, which clears the set, and the next intake accept makes a new one.`;
 
 /**
  * The lessons a job reads: `{ ok: true, lessons }` from its lesson set, or from the live memory for a job without one
  * (whose read error throws, as loadLessons does); `{ ok: false, problem }` when the set cannot be read. Never the live
  * memory in place of a set: a spec check would pass against a list its brief never showed.
  */
-function lessonsForJob(job) {
+function lessonsForJob(job: JobRecord): { ok: true; lessons: unknown } | { ok: false; problem: string } {
   if (!hasLessonSet(job)) return { ok: true, lessons: loadLessons() };
   const file = join(jobDir(job.id), LESSON_SET_FILE);
-  let text = null;
+  let text: string | null = null;
   // A link or a directory reads as missing: job.mjs writes a plain file, and following a link could hang on a pipe.
   try { if (lstatSync(file).isFile()) text = readFileSync(file, 'utf8'); } catch { /* missing */ }
   const read = readLessonSet(text, job.lessonSet);
   return read.ok ? read : { ok: false, problem: unreadableSet(job.id, read.reason) };
 }
 
+/**
+ * The lessons a brief lists: `lessons` when it is a list. The live memory may be anything its file holds; a brief from
+ * one that is not a list throws, as reading it as a list did before this script was typed.
+ */
+function briefLessons(lessons: unknown): readonly unknown[] {
+  if (!Array.isArray(lessons)) throw new TypeError('factory/memory/lessons.json is not a list of lessons.');
+  return lessons;
+}
+
 /** The job's lesson set made from the memory now, for `facts` (type and surfaces). Fails when the memory cannot be read. */
-function freezeLessons(facts) {
-  let lessons;
+function freezeLessons(facts: unknown): LessonSetFile {
+  let lessons: unknown;
   // A parse error names no path; any other read error's message does, so only its code is printed.
   try { lessons = loadLessons(); } catch (e) { fail(`factory/memory/lessons.json cannot be read, so the job's lesson set cannot be made: ${e instanceof SyntaxError ? e.message : errorCode(e)}`); }
   if (!Array.isArray(lessons)) fail('factory/memory/lessons.json is not a list of lessons, so the job\'s lesson set cannot be made.');
@@ -1077,7 +1263,7 @@ function freezeLessons(facts) {
 }
 
 /** Writes lessons.json and records its digest in job.lessonSet (job.json is the caller's to save). Returns null, or why it could not. */
-function writeLessonSet(job, set) {
+function writeLessonSet(job: JobRecord, set: LessonSetFile): string | null {
   try { writeJobFile(job, LESSON_SET_FILE, set.text); } catch (e) { return `Could not write ${LESSON_SET_FILE} in factory/jobs/${job.id}: ${errorCode(e)}.`; }
   job.lessonSet = { at: new Date().toISOString(), count: set.count, sha256: set.sha256 };
   return null;
@@ -1086,7 +1272,7 @@ function writeLessonSet(job, set) {
 const ATLAS_MD = 'atlas.md';
 
 /** Whether the job folder holds atlas.md as a regular file (lstat: a link or a directory is not). */
-function hasAtlasFile(job) {
+function hasAtlasFile(job: JobRecord) {
   try { return lstatSync(join(jobDir(job.id), ATLAS_MD)).isFile(); } catch { return false; }
 }
 
@@ -1098,17 +1284,17 @@ function hasAtlasFile(job) {
  * It also reads factory/memory/atlas-prose.json when it reads the atlas; a store that cannot be read gives atlas.md
  * without prose and one more sentence in the line, after the others.
  */
-function writeAtlasFile(job) {
-  let result;
+function writeAtlasFile(job: JobRecord): string {
+  let result: JobAtlas | { text: null; reason: 'error' };
   let proseNote = '';
   try {
     const stored = atlasLimit(cfg) === 0 ? undefined : readAtlas();
-    let current = [];
-    let prose = null;
+    let current: { path: string; sha256: string | null }[] = [];
+    let prose: ProseRecord[] | null = null;
     if (stored !== undefined) {
       const read = proseStore();
       if (read.modules) prose = read.modules;
-      else proseNote = `Recorded module prose was left out of atlas.md: factory/memory/atlas-prose.json cannot be read (${read.code ?? read.problem}).`;
+      else proseNote = `Recorded module prose was left out of atlas.md: factory/memory/atlas-prose.json cannot be read (${'code' in read ? read.code : read.problem}).`;
       if (!job.worktree) throw new Error('The job has no worktree.');
       current = trackedFileBytes(job.worktree, (files) => atlasModulePaths(files, cfg)).sources.map((s) => ({ path: s.path, sha256: atlasHash(s.bytes) }));
     }
@@ -1117,7 +1303,7 @@ function writeAtlasFile(job) {
     result = { text: null, reason: 'error' };
   }
   let removed = '';
-  try { unlinkSync(join(jobDir(job.id), ATLAS_MD)); } catch (e) { if (e?.code !== 'ENOENT') removed = `An earlier atlas.md could not be removed (${errorCode(e)}).`; }
+  try { unlinkSync(join(jobDir(job.id), ATLAS_MD)); } catch (e) { if (dig(e, 'code') !== 'ENOENT') removed = `An earlier atlas.md could not be removed (${errorCode(e)}).`; }
   let written = jobAtlasNote(result);
   if (typeof result.text === 'string') {
     try { writeJobFile(job, ATLAS_MD, result.text); } catch (e) { written = `atlas.md not written: it could not be written (${errorCode(e)}).`; }
@@ -1126,7 +1312,7 @@ function writeAtlasFile(job) {
 }
 
 /** The BRIEF_ROLES with a project guidelines file (#483), read from the job's worktree, or the main checkout before it has one. */
-function guidelineRoles(job) {
+function guidelineRoles(job: JobRecord) {
   const base = job.worktree && existsSync(job.worktree) ? job.worktree : ROOT;
   return BRIEF_ROLES.filter((role) => { try { return lstatSync(join(base, customGuidelinePath(role))).isFile(); } catch { return false; } });
 }
@@ -1134,7 +1320,7 @@ function guidelineRoles(job) {
 const PROFILE_MD = 'profile.md';
 
 /** Whether the job folder holds profile.md as a regular file (lstat: a link or a directory is not). */
-function hasProfileFile(job) {
+function hasProfileFile(job: JobRecord) {
   try { return lstatSync(join(jobDir(job.id), PROFILE_MD)).isFile(); } catch { return false; }
 }
 
@@ -1142,7 +1328,7 @@ function hasProfileFile(job) {
  * The tracked files at a commit as [{ path, bytes }], from one `git ls-tree -r -l`, or null when git cannot list them.
  * Submodules and links have no size and are left out.
  */
-function filesAt(ref) {
+function filesAt(ref: string): { path: string; bytes: number }[] | null {
   const r = gitTry(['ls-tree', '-r', '-l', '-z', '--full-tree', ref]);
   if (!r.ok) return null;
   return r.out.split('\0').flatMap((row) => {
@@ -1157,7 +1343,7 @@ function filesAt(ref) {
  * the base's last 50 commit subjects. A job folder that already holds it, a job with no base yet, or profile.maxBytes 0
  * writes nothing. Never throws: returns '' when it wrote profile.md or had nothing to write, else the report's line.
  */
-function writeProfileFile(job) {
+function writeProfileFile(job: JobRecord) {
   if (hasProfileFile(job) || !job.baseRef || profileLimit(cfg) === 0) return '';
   try {
     const files = filesAt(job.baseRef);
@@ -1175,13 +1361,13 @@ function writeProfileFile(job) {
 const NOTES_MD = 'notes.md';
 
 /** Whether the job folder holds notes.md as a regular file (lstat: a link or a directory is not). */
-function hasNotesFile(job) {
+function hasNotesFile(job: JobRecord) {
   try { return lstatSync(join(jobDir(job.id), NOTES_MD)).isFile(); } catch { return false; }
 }
 
 /** The store's notes for notes.md: { ok: true, notes }, or { ok: false, why }, why being " (<code>)" or ": <problem>". */
-function notesForBrief() {
-  let text;
+function notesForBrief(): { ok: true; notes: ResearchNote[] } | { ok: false; why: string } {
+  let text: string | null;
   try { text = readNotesFile(); } catch (e) { return { ok: false, why: ` (${errorCode(e)})` }; }
   const read = readNotes(text);
   return read.ok ? read : { ok: false, why: `: ${read.problem}` };
@@ -1193,8 +1379,8 @@ function notesForBrief() {
  * '' when it wrote notes.md or there is nothing to write, else the report's line: the read problem, the write failure
  * or jobNotesNote's sentence first, then the removal sentence, joined by one space, either alone when the other is empty.
  */
-function writeNotesFile(job) {
-  let result = { text: null, reason: 'off' };
+function writeNotesFile(job: JobRecord): string {
+  let result: JobNotes | { text: null; reason: 'off' | 'error' } = { text: null, reason: 'off' };
   let problem = '';
   try {
     if (notesLimit(cfg) !== 0) {
@@ -1207,7 +1393,7 @@ function writeNotesFile(job) {
     result = { text: null, reason: 'error' };
   }
   let removed = '';
-  try { unlinkSync(join(jobDir(job.id), NOTES_MD)); } catch (e) { if (e?.code !== 'ENOENT') removed = `An earlier notes.md could not be removed (${errorCode(e)}).`; }
+  try { unlinkSync(join(jobDir(job.id), NOTES_MD)); } catch (e) { if (dig(e, 'code') !== 'ENOENT') removed = `An earlier notes.md could not be removed (${errorCode(e)}).`; }
   let written = problem || jobNotesNote(result);
   if (typeof result.text === 'string') {
     try { writeJobFile(job, NOTES_MD, result.text); } catch (e) { written = `notes.md not written: it could not be written (${errorCode(e)}).`; }
@@ -1225,19 +1411,19 @@ function writeNotesFile(job) {
  * atlas.md, notes.md and the brief files are left as they are; atlas writeAtlasFile's line or ''; notes writeNotesFile's
  * line or ''.
  */
-function writeBrief(job) {
-  if (TERMINAL.includes(job.stage)) return { problem: null, atlas: '', notes: '' };
+function writeBrief(job: JobRecord): { problem: string | null; atlas: string; notes: string } {
+  if (isTerminal(job.stage)) return { problem: null, atlas: '', notes: '' };
   const read = lessonsForJob(job);
   if (!read.ok) return { problem: read.problem, atlas: '', notes: '' };
   const profile = writeProfileFile(job);
   const atlas = [profile, writeAtlasFile(job)].filter(Boolean).join(' ');
   const notes = writeNotesFile(job);
-  const briefs = renderBriefs(job, read.lessons, cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job));
+  const briefs = renderBriefs(job, briefLessons(read.lessons), cfg, baseCharter(job), earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job));
   for (const [name, text] of Object.entries(briefs)) writeJobFile(job, name, text);
   return { problem: null, atlas, notes };
 }
 
-function report(job, headline) {
+function report(job: JobRecord, headline: string): void {
   // A job over its spending cap is not handed its next agent stage: it waits for a human (budgetHold).
   const hold = budgetHold(job, cfg);
   if (hold) { blockJob(job, hold.reason, 'budget'); headline += `\n${hold.reason}`; }
@@ -1250,29 +1436,59 @@ function report(job, headline) {
 
 // ---------------------------------------------------------------- commands
 
-const commands = {};
+/** An issue as queue lists it: its id and title as the tracker gave them. */
+interface QueueIssue {
+  number: TicketId;
+  title: unknown;
+}
+
+/** Does a listed ticket have an id a ticket can have (a number or a string)? */
+const hasTicketId = <T extends { id: unknown }>(t: T): t is T & { id: TicketId } => typeof t.id === 'number' || typeof t.id === 'string';
+
+/** A ticket's labels as the tracker gave them, as a list: what is not a list holds none. */
+const labelsOf = (labels: unknown): unknown[] => (Array.isArray(labels) ? labels : []);
+
+/** The commands, by the name typed on the command line. */
+const commands: Record<string, (args: Args) => void> = {};
 
 /** Runs another command with its output captured, for work done on behalf of a ticket comment. */
-function quietly(name, args) {
-  const out = [];
+function quietly(name: string, args: Args): { ok: boolean; out: string } {
+  const out: string[] = [];
   sink = out;
-  try { commands[name](args); return { ok: true, out: out.join('\n') }; } catch (e) { return { ok: false, out: String(e.message) }; } finally { sink = null; }
+  try {
+    const command = commands[name];
+    if (command === undefined) throw new TypeError(`No command is named "${name}".`);
+    command(args);
+    return { ok: true, out: out.join('\n') };
+  } catch (e) { return { ok: false, out: String(dig(e, 'message')) }; } finally { sink = null; }
+}
+
+/** What readTracker did for a trusted ticket comment. */
+interface TrackerAction {
+  job: string;
+  by: unknown;
+  action: string;
+  ok: boolean;
+  result: string | undefined;
 }
 
 /**
  * A trusted human answered a waiting job, or vetoed a running pick, in a ticket comment: act on it. With `veto`, only a
  * reject is acted on, read from every comment after the job's first own comment; other commands are left unmarked.
  */
-function readTracker(job, veto = false) {
-  const r = attempt(() => tracker.comments(job.issue));
+function readTracker(job: JobRecord, veto = false): TrackerAction | null {
+  const issue = job.issue;
+  if (issue === null || issue === undefined) return null;
+  const r = attempt(() => tracker.comments(issue));
   if (!r.ok) return null;
   const comments = r.value;
+  const startsWith = (body: unknown, head: string): boolean => typeof body === 'string' && body.startsWith(head);
   // Only what was said after the factory last spoke on the ticket (for a veto, after its first comment for this job, so
   // a reject between two steps is not hidden). Going by position avoids trusting this machine's clock to agree with the tracker's.
-  const own = veto ? comments.findIndex((c) => c.body.startsWith(`**Factory** (job \`${job.id}\`)`)) : comments.findLastIndex((c) => c.body.startsWith('**Factory**'));
-  const since = Date.parse((veto ? job.history[0] : job.history.at(-1)).at);
+  const own = veto ? comments.findIndex((c) => startsWith(c.body, `**Factory** (job \`${job.id}\`)`)) : comments.findLastIndex((c) => startsWith(c.body, '**Factory**'));
+  const since = timeOf((veto ? job.history[0] : job.history.at(-1))?.at);
   for (const c of comments.slice(own + 1)) {
-    if (own < 0 && Date.parse(c.createdAt) <= since) continue;
+    if (own < 0 && timeOf(c.createdAt) <= since) continue;
     if (c.id === job.trackerSeen || !trustedComment(c, cfg)) continue;
     const cmd = parseTrackerCommand(c.body, cfg.tracker.commandPrefix);
     if (!cmd || (veto && cmd.action !== 'reject')) continue;
@@ -1283,7 +1499,7 @@ function readTracker(job, veto = false) {
     }
     seen.trackerSeen = c.id;
     saveJob(seen);
-    const args = { _: cmd.action === 'feedback' ? [job.id, cmd.text] : [job.id], flags: cmd.action === 'reject' ? { reason: cmd.text || 'Rejected on the ticket' } : {} };
+    const args: Args = { _: cmd.action === 'feedback' ? [job.id, cmd.text] : [job.id], flags: cmd.action === 'reject' ? { reason: cmd.text || 'Rejected on the ticket' } : {} };
     const done = quietly(cmd.action === 'approve' ? 'approve-human' : cmd.action, args);
     return { job: job.id, by: c.author, action: cmd.action, ok: done.ok, result: done.out.split('\n')[0] };
   }
@@ -1292,30 +1508,31 @@ function readTracker(job, veto = false) {
 
 commands.queue = () => {
   let jobs = listJobs();
-  const fromTracker = [];
-  if (tracker.enabled) for (const j of jobs.filter((x) => x.stage === 'needs-human' && x.issue)) { const t = readTracker(j); if (t) fromTracker.push(t); }
+  const fromTracker: TrackerAction[] = [];
+  if (tracker.enabled) for (const j of jobs.filter((x) => x.stage === 'needs-human' && x.issue)) { const t = readTracker(asJob(j)); if (t) fromTracker.push(t); }
   jobs = listJobs();
   const planner = plannerChoice(cfg);
   // The ticket veto of a running pick (#385): a reject on its issue stops it in any stage but approve.
-  const picked = planner.planner.enabled && tracker.enabled ? currentPick(jobs) : null;
-  if (picked?.issue && !TERMINAL.includes(picked.stage) && picked.stage !== 'approve') {
+  const pick = planner.planner.enabled && tracker.enabled ? currentPick(jobs) : null;
+  const picked = isJobRecord(pick) ? pick : null;
+  if (picked?.issue && !isTerminal(picked.stage) && picked.stage !== 'approve') {
     const t = readTracker(picked, true);
     if (t) { fromTracker.push(t); jobs = listJobs(); }
   }
   // A job resumed here after an interruption is held at its cap as report would hold it.
   for (const j of jobs) {
     const hold = budgetHold(j, cfg);
-    if (hold) { blockJob(j, hold.reason, 'budget'); saveJob(j); }
+    if (hold) { const held = asJob(j); blockJob(held, hold.reason, 'budget'); saveJob(held); }
   }
   const spend = instanceBudget(jobs, cfg);
   const spent = instanceStop(spend);
-  const active = jobs.filter((j) => !TERMINAL.includes(j.stage));
-  const running = jobs.filter(countsAsRunning);
+  const active = jobs.filter((j) => !isTerminal(j.stage));
+  const running = jobs.filter(countsAsRunning).map(asJob);
   // Local splits work with the tracker off: their tickets become local jobs once every dependency merged.
-  const pendingTickets = [];
-  const ticketCandidates = [];
-  const localBlocked = [];
-  const tracking = [];
+  const pendingTickets: { parent: string; key: string; title: string | undefined }[] = [];
+  const ticketCandidates: ReadyTicket[] = [];
+  const localBlocked: { parent: string; key: string; title: string | undefined; waitingOn: unknown }[] = [];
+  const tracking: { id: string; title: unknown; summary: unknown }[] = [];
   for (const p of jobs) {
     const s = localSplitStatus(p, jobs);
     if (!s?.open) continue;
@@ -1323,28 +1540,28 @@ commands.queue = () => {
     for (const t of s.tickets) {
       if (t.state === 'ready') {
         pendingTickets.push({ parent: p.id, key: t.key, title: t.title });
-        ticketCandidates.push({ parent: p.id, key: t.key, title: t.title, files: pathsIn(p.tickets.find((x) => x.key === t.key)?.body) });
+        ticketCandidates.push({ parent: p.id, key: t.key, title: t.title, files: pathsIn(p.tickets?.find((x) => x.key === t.key)?.body) });
       }
       if (t.state === 'waiting') localBlocked.push({ parent: p.id, key: t.key, title: t.title, waitingOn: t.waitingOn });
     }
   }
-  let pending = [];
-  const issueCandidates = [];
-  const blocked = [];
-  const claimedElsewhere = [];
-  let warning = null;
+  let pending: QueueIssue[] = [];
+  const issueCandidates: PendingIssue[] = [];
+  const blocked: (QueueIssue & { waitingOn: TicketId[] })[] = [];
+  const claimedElsewhere: QueueIssue[] = [];
+  let warning: string | null = null;
   if (tracker.enabled) {
     const r = attempt(() => tracker.readyTickets());
     if (r.ok) {
       const mine = new Set(active.map((j) => j.issue).filter(Boolean));
       const all = attempt(() => tracker.openTicketIds());
       const open = new Set(all.ok ? all.value : []);
-      const finished = new Set(jobs.filter((j) => TERMINAL.includes(j.stage)).map((j) => j.issue).filter(Boolean));
+      const finished = new Set(jobs.filter((j) => isTerminal(j.stage)).map((j) => j.issue).filter(Boolean));
       // In team mode each person's factory takes only the tickets assigned to them (E6.1); an unreadable list offers none.
-      const assigned = cfg.team?.assignedOnly ? attempt(() => tracker.assignedToMe()) : null;
+      const assigned = dig(cfg, 'team', 'assignedOnly') ? attempt(() => tracker.assignedToMe()) : null;
       if (assigned && !assigned.ok) warning = `Could not read the tickets assigned to you, so none is offered: ${assigned.err}`;
       const mineOnly = assigned ? new Set(assigned.ok ? assigned.value : []) : null;
-      for (const i of r.value.sort((a, b) => compareTicketIds(a.id, b.id))) {
+      for (const i of r.value.filter(hasTicketId).sort((a, b) => compareTicketIds(a.id, b.id))) {
         if (mine.has(i.id)) continue;
         if (mineOnly && !mineOnly.has(i.id)) continue;
         // The tracker's label search lags by a few seconds. For a ticket this factory already
@@ -1353,31 +1570,32 @@ commands.queue = () => {
           const now = attempt(() => tracker.ticketStatus(i.id));
           if (!now.ok) continue;
           const fresh = now.value;
-          if (!fresh.open || !fresh.labels.includes(cfg.label)) continue;
+          if (!fresh.open || !labelsOf(fresh.labels).includes(cfg.label)) continue;
           i.labels = fresh.labels;
         }
-        const entry = { number: i.id, title: i.title };
+        const entry: QueueIssue = { number: i.id, title: i.title };
         const waitingOn = parseDependencies(i.body).filter((d) => d !== i.id && open.has(d));
         // Another factory has this ticket. Two runs must never do the same work.
-        if (i.labels.includes(LABEL_RUNNING)) claimedElsewhere.push(entry);
+        if (labelsOf(i.labels).includes(LABEL_RUNNING)) claimedElsewhere.push(entry);
         else if (waitingOn.length) blocked.push({ ...entry, waitingOn });
         else {
           pending.push(entry);
-          issueCandidates.push({ ...entry, files: pathsIn(`${i.title}\n${i.body ?? ''}`) });
+          issueCandidates.push({ number: i.id, title: typeof i.title === 'string' ? i.title : undefined, files: pathsIn(`${i.title}\n${i.body ?? ''}`) });
         }
       }
     } else warning = `Could not read GitHub issues: ${r.err}`;
   }
-  if (running.length) {
+  const firstRunning = running[0];
+  if (firstRunning) {
     // A job started before role briefs existed has only brief.md until its next report: write the rest now; a job whose lesson set cannot be read is left as it is.
-    const names = Object.keys(renderBriefs(running[0], [], cfg, []));
+    const names = Object.keys(renderBriefs(firstRunning, [], cfg, []));
     for (const j of running) if (names.some((n) => !existsSync(join(jobDir(j.id), n)))) writeBrief(j);
   }
   const slots = Math.max(0, cfg.concurrency - running.length);
   // A running job's files: those its intake says it lands in, else those its issue names. Unreadable reads as none.
-  const readOrNull = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+  const readOrNull = (file: string): string | null => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
   const runningFiles = running.map((j) => {
-    const read = (name) => readOrNull(join(jobDir(j.id), name));
+    const read = (name: string): string | null => readOrNull(join(jobDir(j.id), name));
     return { id: j.id, files: filesJobNames({ intake: read('intake.md'), issue: read('issue.md') }) };
   });
   const plan = planStarts({ readyTickets: ticketCandidates, pendingIssues: issueCandidates, slots, running: runningFiles });
@@ -1397,7 +1615,7 @@ commands.queue = () => {
     freeSlots: slots,
     running: running.map((j) => { const step = stepOf(j); return { id: j.id, stage: j.stage, round: j.round, next: renderNextStep(step, NEXT_CTX), step, stalled: Object.hasOwn(stalled, j.id) }; }),
     ...(batch.pending ? { learnBatch } : {}),
-    toLearn: jobs.filter((j) => j.learn === 'pending').map((j) => ({ id: j.id, mistakes: j.mistakes.length, sloppy: sloppyTally(j).reduce((n, row) => n + row.count, 0), next: nextHint(j, batch) })),
+    toLearn: jobs.filter((j) => j.learn === 'pending').map(asJob).map((j) => ({ id: j.id, mistakes: j.mistakes?.length, sloppy: sloppyTally(j).reduce((n, row) => n + row.count, 0), next: nextHint(j, batch) })),
     ...(unfiled.length ? { lessonsWithoutTicket: unfiled } : {}),
     needsHuman: active.filter((j) => j.stage === 'needs-human').map((j) => ({ id: j.id, title: j.title, reason: j.blockedReason })),
     pendingIssues: pending,
@@ -1409,7 +1627,7 @@ commands.queue = () => {
     ...(plan.heldBack.length ? { heldBack: plan.heldBack } : {}),
     ...(spend.state === 'warn' || spend.state === 'stop' ? { budget: { state: spend.state, day: spend.day, month: spend.month, note: spent ?? 'Over the warning share of this checkout\'s budget.' } } : {}),
     ...(spend.problems.length ? { budgetProblems: spend.problems } : {}),
-    startNow: spent ? [] : plan.starts.map((st) => (st.number === undefined ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
+    startNow: spent ? [] : plan.starts.map((st) => (!('number' in st) ? `${SELF} create --parent ${st.parent} --ticket ${st.key}` : `${SELF} create ${st.number}`)),
     ...(warning ? { warning } : {}),
     ...(runner.state === 'held' ? { runner: { pid: runner.pid, since: runner.since } } : {}),
     ...(lastHeadless?.stopped ? { lastHeadlessRun: lastHeadless } : {}),
@@ -1419,10 +1637,10 @@ commands.queue = () => {
 };
 
 /** Lessons waiting for a check that have no tracker ticket, for queue. A memory that cannot be read lists none: queue never fails on it. */
-function lessonsWithoutTicket() {
-  let lessons;
+function lessonsWithoutTicket(): { id: unknown; title: string | undefined }[] {
+  let lessons: unknown;
   try { lessons = loadLessons(); } catch { return []; }
-  return lessonsToFile(lessons, cfg).map((l) => ({ id: l.id, title: promotionTicket(l, cfg).title }));
+  return lessonsToFile(lessons, cfg).map((l) => ({ id: l.id, title: promotionTicket(l, cfg)?.title }));
 }
 
 // ---------------------------------------------------------------- the backlog planner (#385)
@@ -1433,15 +1651,24 @@ const PLANS_DIR = join(ROOT, '.factory', 'plans');
 const RUN_NAME = /^P[1-9][0-9]{0,5}$/;
 const PLAN_USAGE = 'Usage: plan  |  plan apply <run, such as P1> [--no-setup]';
 const RANKING_MAX_BYTES = 262144;
-const runDir = (id) => join(PLANS_DIR, id);
-const shownPath = (path) => relative(ROOT, path).replaceAll('\\', '/');
-const readTextOrNull = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
-const unreadableRun = (id) => `Planning run ${id} has no readable plan.json; it is skipped.`;
-const plannerHandoff = (id) => renderPlannerHandoff({ run: id, dir: `.factory/plans/${id}`, model: cfg.models.planner }, NEXT_CTX);
+const runDir = (id: string): string => join(PLANS_DIR, id);
+const shownPath = (path: string): string => relative(ROOT, path).replaceAll('\\', '/');
+const readTextOrNull = (file: string): string | null => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
+const unreadableRun = (id: string): string => `Planning run ${id} has no readable plan.json; it is skipped.`;
+const plannerHandoff = (id: string): string => renderPlannerHandoff({ run: id, dir: `.factory/plans/${id}`, model: cfg.models.planner }, NEXT_CTX);
+
+/** The planning runs as planRuns reads them. */
+interface PlanRuns {
+  open: (PlanRun & { id: string }) | null;
+  last: (PlanRun & { id: string }) | null;
+  unreadable: string[];
+  applying: string[];
+  next: string;
+}
 
 /** A tracker error the planner prints or stores: one line, local folders blanked, at most 300 code units. */
-function trackerError(e) {
-  const text = e instanceof HostError ? e.err : e?.message ?? e;
+function trackerError(e: unknown): string {
+  const text = e instanceof HostError ? e.err : dig(e, 'message') ?? e;
   return hostText(null, String(text).replace(LINE_BREAKERS, ' ')).slice(0, 300);
 }
 
@@ -1450,15 +1677,16 @@ function trackerError(e) {
  * whose plan.json cannot be read, the ids whose folder holds apply.lock, and the next id. A missing .factory/plans, or one
  * that is not a folder, holds no runs; any other read error is thrown.
  */
-function planRuns() {
-  let entries = [];
+function planRuns(): PlanRuns {
+  let entries: Dirent[] = [];
   try {
     entries = readdirSync(PLANS_DIR, { withFileTypes: true });
   } catch (e) {
-    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+    const code = dig(e, 'code');
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw e;
   }
-  const ids = entries.filter((d) => d.isDirectory() && RUN_NAME.test(d.name)).map((d) => d.name).sort((a, b) => a.slice(1) - b.slice(1));
-  const runs = { open: null, last: null, unreadable: [], applying: [], next: `P${ids.length ? Number(ids.at(-1).slice(1)) + 1 : 1}` };
+  const ids = entries.filter((d) => d.isDirectory() && RUN_NAME.test(d.name)).map((d) => d.name).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const runs: PlanRuns = { open: null, last: null, unreadable: [], applying: [], next: `P${ids.length ? Number(String(ids.at(-1)).slice(1)) + 1 : 1}` };
   for (const id of ids) {
     if (existsSync(join(runDir(id), 'apply.lock'))) runs.applying.push(id);
     const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
@@ -1470,27 +1698,27 @@ function planRuns() {
 }
 
 /** The open run `id`'s record; throws when it cannot be read or is already closed. */
-function openRun(id) {
+function openRun(id: string): PlanRun {
   const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
   if (!run) throw new Error(`Planning run ${id} has no readable plan.json.`);
   if (run.state !== 'open') throw new Error(`Planning run ${id} is already closed (${run.state}).`);
   return run;
 }
 
-function writePlanRun(dir, record) {
+function writePlanRun(dir: string, record: PlanRun): void {
   const tmp = join(dir, `plan.json.${process.pid}.tmp`);
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
   renameSync(tmp, join(dir, 'plan.json'));
 }
 
 /** The agent's ranking.json in `dir`: `{ text }` to give readRanking (null when missing), or `{ problem }`. */
-function readRankingFile(dir) {
+function readRankingFile(dir: string): { text: string | null } | { problem: string } {
   const file = join(dir, 'ranking.json');
-  let st;
+  let st: Stats;
   try {
     st = statSync(file);
   } catch (e) {
-    return e.code === 'ENOENT' ? { text: null } : { problem: 'ranking.json cannot be read.' };
+    return dig(e, 'code') === 'ENOENT' ? { text: null } : { problem: 'ranking.json cannot be read.' };
   }
   if (!st.isFile() || st.size > RANKING_MAX_BYTES) return { problem: `ranking.json is larger than ${RANKING_MAX_BYTES} bytes or not a regular file.` };
   try {
@@ -1505,13 +1733,13 @@ function readRankingFile(dir) {
  * already there. Any other failure ends the command with no lock left. An exit handler removes the lock if a fail
  * inside the command exits before its finally runs; a command killed by a signal leaves it for a person to delete.
  */
-function holdLock(path) {
-  const cannot = (e) => fail(`Could not create ${shownPath(path)} (${errorCode(e)}).`);
+function holdLock(path: string): (() => void) | null {
+  const cannot = (e: unknown): never => fail(`Could not create ${shownPath(path)} (${errorCode(e)}).`);
   try { mkdirSync(dirname(path), { recursive: true }); } catch (e) { cannot(e); }
   try {
     writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
   } catch (e) {
-    if (e.code === 'EEXIST') return null;
+    if (dig(e, 'code') === 'EEXIST') return null;
     cannot(e);
   }
   const drop = () => rmSync(path, { force: true });
@@ -1520,14 +1748,14 @@ function holdLock(path) {
 }
 
 /** The planner's facts for an idle check: the candidates and the current pick, from one openTickets read. */
-function plannerFacts(planner, jobs, tickets) {
+function plannerFacts(planner: PlannerConfig, jobs: readonly ListedJob[], tickets: readonly OpenTicket[]): { pick: PickState | null; candidates: PlanCandidates } {
   return { pick: pickState({ jobs, tickets, label: cfg.label }), candidates: planCandidates({ tickets, jobs, planner, label: cfg.label }) };
 }
 
 /** queue's `planner` key and `plannerProblems`. The open issues are read only when the queue is idle and no run is open; queue never fails on a planner read. */
-function plannerQueue(choice, jobs, idle) {
+function plannerQueue(choice: { planner: PlannerConfig; problems: string[] }, jobs: readonly ListedJob[], idle: boolean): { key: unknown; problems: string[] } {
   if (!choice.planner.enabled) return { key: null, problems: choice.problems };
-  let runs;
+  let runs: PlanRuns;
   try {
     runs = planRuns();
   } catch (e) {
@@ -1536,9 +1764,9 @@ function plannerQueue(choice, jobs, idle) {
   const problems = [...runs.unreadable.map(unreadableRun), ...choice.problems];
   const facts = { planner: choice.planner, trackerOn: tracker.enabled, idle, forced: false, run: runs.open?.id ?? null, last: runs.last };
   let d = decidePlanner(facts);
-  let pick = null;
+  let pick: PickState | null = null;
   if (d.action === 'offer') {
-    let tickets;
+    let tickets: OpenTicket[];
     try {
       tickets = tracker.openTickets();
     } catch (e) {
@@ -1548,29 +1776,34 @@ function plannerQueue(choice, jobs, idle) {
     pick = read.pick;
     d = decidePlanner({ ...facts, pick, key: read.candidates.key });
   }
-  const keys = {
-    'run-open': () => ({ run: runs.open.id, next: plannerHandoff(runs.open.id) }),
-    'pick-open': () => ({ pick: { job: pick.job, issue: pick.issue, summary: pick.summary } }),
-    unchanged: () => ({ unchanged: runs.last.id }),
+  // decidePlanner says run-open only with an open run, pick-open only with a pick, and unchanged only with a last run.
+  const { open, last } = runs;
+  const shown = pick;
+  const keys: Record<string, () => unknown> = {
+    'run-open': () => (open ? { run: open.id, next: plannerHandoff(open.id) } : null),
+    'pick-open': () => (shown ? { pick: { job: shown.job, issue: shown.issue, summary: shown.summary } } : null),
+    unchanged: () => (last ? { unchanged: last.id } : null),
     'none-eligible': () => ({ eligible: 0 }),
     offer: () => ({ offer: `${SELF} plan` }),
   };
-  return { key: Object.hasOwn(keys, d.action) ? keys[d.action]() : null, problems };
+  const make = lookup(keys, d.action);
+  return { key: make ? make() : null, problems };
 }
 
 commands.plan = ({ _, flags }) => {
   if (_[0] === 'apply') {
-    if (_.length !== 2 || !RUN_NAME.test(_[1])) fail(PLAN_USAGE);
-    return applyPlan(_[1], flags);
+    const run = _[1];
+    if (_.length !== 2 || run === undefined || !RUN_NAME.test(run)) fail(PLAN_USAGE);
+    return applyPlan(run, flags);
   }
   if (_.length) fail(PLAN_USAGE);
   return startPlan();
 };
 
 /** plan: opens a planning run (backlog.md and plan.json in a new run folder), or shows the open one, or says why not. */
-function startPlan() {
+function startPlan(): void {
   const choice = plannerChoice(cfg);
-  let runs = null;
+  let runs: PlanRuns | null = null;
   if (choice.planner.enabled) {
     try { runs = planRuns(); } catch (e) { fail(`Could not read .factory/plans (${errorCode(e)}).`); }
   }
@@ -1579,13 +1812,13 @@ function startPlan() {
   if (off.action === 'off') return say(`Nothing to plan: ${off.why}.`);
   const lock = join(PLANS_DIR, 'plan.lock');
   const release = holdLock(lock);
-  if (!release) fail(`Planning run ${runs.next} is being created by another command (${shownPath(lock)}). If none is running, delete that file and run plan again.`);
+  if (!release) fail(`Planning run ${runs?.next} is being created by another command (${shownPath(lock)}). If none is running, delete that file and run plan again.`);
   try {
     runs = planRuns();
     const applying = runs.applying[0];
     if (applying) throw new Error(`Planning run ${applying} is being applied by another command (.factory/plans/${applying}/apply.lock). If none is running, delete that file and run plan again.`);
     if (runs.open) return say(`Planning run ${runs.open.id} is open.\n${plannerHandoff(runs.open.id)}`);
-    let tickets;
+    let tickets: OpenTicket[];
     try { tickets = tracker.openTickets(); } catch (e) { throw new Error(`Could not read open issues: ${trackerError(e)}`); }
     const jobs = listJobs();
     const { pick, candidates } = plannerFacts(choice.planner, jobs, tickets);
@@ -1620,7 +1853,7 @@ function startPlan() {
  * plan apply <run>: code picks from the agent's ranking among the run's candidates that are still eligible, closes the
  * run, creates the pick's job (waiting for a person unless planner.autoPick), comments on the issue and labels it.
  */
-function applyPlan(id, flags) {
+function applyPlan(id: string, flags: Args['flags']): PlanRun | undefined {
   openRun(id);
   const choice = plannerChoice(cfg);
   const { autoPick } = choice.planner;
@@ -1632,15 +1865,15 @@ function applyPlan(id, flags) {
   if (!release) fail(`Planning run ${id} is being applied by another command (${shownPath(lock)}). If none is running, delete that file and run plan apply again.`);
   try {
     const run = openRun(id);
-    const close = (decision, problems, over = {}) => {
+    const close = (decision: PickDecision, problems: readonly string[], over: Partial<PlanRun> = {}): PlanRun => {
       writeFileSync(join(dir, 'plan.md'), renderPlan({ run: id, decision, problems }));
       rmSync(join(dir, 'backlog.md'), { force: true });
-      const closed = { ...run, state: decision.pick ? 'picked' : 'none', appliedAt: new Date().toISOString(), pick: decision.pick?.issue ?? null, job: null, why: decision.why, ...over };
+      const closed: PlanRun = { ...run, state: decision.pick ? 'picked' : 'none', appliedAt: new Date().toISOString(), pick: decision.pick?.issue ?? null, job: null, why: decision.why, ...over };
       writePlanRun(dir, closed);
       if (!decision.pick) say(`Planning run ${id} closed with no pick: ${decision.why}.`);
       return closed;
     };
-    let tickets;
+    let tickets: OpenTicket[];
     try {
       tickets = tracker.openTickets();
     } catch (e) {
@@ -1648,7 +1881,7 @@ function applyPlan(id, flags) {
       return close({ pick: null, order: [], why: `could not read open issues: ${trackerError(e)}` }, [], { key: null });
     }
     const file = readRankingFile(dir);
-    const { ranking, problems } = file.problem ? { ranking: [], problems: [file.problem] } : readRanking(file.text, localRoots());
+    const { ranking, problems } = 'problem' in file ? { ranking: [], problems: [file.problem] } : readRanking(file.text, localRoots());
     const inRun = new Set(run.candidates.map((c) => c.issue));
     const eligible = planCandidates({ tickets, jobs: listJobs(), planner: choice.planner, label: cfg.label }).eligible.filter((e) => inRun.has(e.issue));
     const decision = decidePick({ eligible, ranking });
@@ -1657,9 +1890,11 @@ function applyPlan(id, flags) {
     const { issue } = decision.pick;
     say(`Planning run ${id} picked ${ticketRef(issue)}.${decision.why ? ` Code's rule: ${decision.why}.` : ''}`);
     const t = tickets.find((x) => x.id === issue);
+    // decidePick picks only among the eligible tickets, read from these open issues.
+    if (t === undefined) throw new TypeError(`The pick ${ticketRef(issue)} is not among the open issues.`);
     const url = t.url ?? null;
     const job = startJob({
-      issue, url, title: t.title, issueText: `# ${t.title}\n\n${url ? `${url}\n\n` : ''}${t.body || '(no description)'}`,
+      issue, url, title: typeof t.title === 'string' ? t.title : undefined, issueText: `# ${t.title}\n\n${url ? `${url}\n\n` : ''}${t.body || '(no description)'}`,
       setup: !flags['no-setup'], planned: null, extra: { pick: { plan: id, at: new Date().toISOString(), autoPick } },
       wait: autoPick ? null : { waitingFor: 'pick', reason: `Picked by planning run ${id}. Approve to start it, or reject to drop it.` },
     });
@@ -1672,25 +1907,49 @@ function applyPlan(id, flags) {
   }
 }
 
+/** A pre-scoped job's plan as startJob takes it: decideTicketIntake's stage and fields, the history note, and the intake.md text. */
+interface PlannedStart {
+  stage: string;
+  fields: AcceptedFields;
+  note: string;
+  intakeText: string;
+}
+
+/** What startJob takes. */
+interface StartInput {
+  issue: TicketId | null;
+  url: unknown;
+  title: string | undefined;
+  issueText: string;
+  setup: boolean;
+  planned?: PlannedStart | null;
+  extra?: Job;
+  wait?: { waitingFor: string; reason: string } | null;
+}
+
+/** A ticket's url as job.json keeps it: a string or null as the tracker gave it, and nothing (no key) for any other value. */
+const urlOf = (v: unknown): string | null | undefined => (typeof v === 'string' || v === null ? v : undefined);
+
 const CREATE_USAGE = 'Usage: create <issue-number>  |  create --title "..." [--body "..."]  |  create --parent <job> --ticket <key>';
 
 commands.create = ({ _, flags }) => {
   if (flags.parent !== undefined || flags.ticket !== undefined) return createTicketJob({ _, flags });
-  let issue = null;
-  let title = flags.title;
-  let body = flags.body || '';
-  let url = null;
-  let planned = null;
+  let issue: TicketId | null = null;
+  let title: unknown = flags.title;
+  let body: unknown = flags.body || '';
+  let url: unknown = null;
+  let planned: PlannedStart | null = null;
   if (_[0]) {
-    issue = ticketId(String(_[0]));
-    if (issue === null) fail(CREATE_USAGE);
+    const id = ticketId(String(_[0]));
+    if (id === null) fail(CREATE_USAGE);
+    issue = id;
     const jobs = listJobs();
-    const existing = jobs.find((j) => j.issue === issue && !TERMINAL.includes(j.stage));
-    if (existing) return report(existing, `Job already exists for issue ${ticketRef(issue)}.`);
-    ({ title, body, url } = tracker.ticket(issue));
-    planned = trackerChildPlan(issue, title, body, jobs);
+    const existing = jobs.find((j) => j.issue === id && !isTerminal(j.stage));
+    if (existing) return report(asJob(existing), `Job already exists for issue ${ticketRef(id)}.`);
+    ({ title, body, url } = tracker.ticket(id));
+    planned = trackerChildPlan(id, title, body, jobs);
   }
-  if (!title || title === true) fail(CREATE_USAGE);
+  if (!title || typeof title !== 'string') fail(CREATE_USAGE);
   startJob({ issue, url, title, issueText: `# ${title}\n\n${url ? `${url}\n\n` : ''}${body || '(no description)'}`, setup: !flags['no-setup'], planned });
 };
 
@@ -1698,7 +1957,7 @@ commands.create = ({ _, flags }) => {
  * A tracker split's child is planned from the classification its parent job recorded (decideTrackerChildIntake); any other
  * issue runs intake. The decision reads the jobs; the issue body gives only its Factory-Source key (sourceKeyOf) for the recurrence check.
  */
-function trackerChildPlan(issue, title, body, jobs) {
+function trackerChildPlan(issue: TicketId, title: unknown, body: unknown, jobs: readonly ListedJob[]): PlannedStart | null {
   const history = { self: { id: null, issue, sourceKey: sourceKeyOf(body) }, jobs, at: new Date().toISOString() };
   const decided = decideTrackerChildIntake(issue, jobs, cfg, history);
   if (!decided.skip) {
@@ -1715,7 +1974,7 @@ function trackerChildPlan(issue, title, body, jobs) {
 }
 
 /** create --parent <job> --ticket <key>: starts the local job for one ticket of a local split, once its dependencies merged. */
-function createTicketJob({ _, flags }) {
+function createTicketJob({ _, flags }: Args): void {
   const { parent: ref, ticket: key } = flags;
   if (_.length || typeof ref !== 'string' || typeof key !== 'string') fail(CREATE_USAGE);
   const parent = loadJob(ref);
@@ -1727,21 +1986,25 @@ function createTicketJob({ _, flags }) {
   if (!t) fail(`Job ${parent.id} has no ticket "${key}". Its tickets: ${status.tickets.map((x) => x.key).join(', ')}.`);
   if (t.child) {
     const child = jobs.find((j) => j.id === t.child);
+    // localSplitStatus names a child only when it found that job among these.
+    if (child === undefined) throw new TypeError(`Ticket "${key}"'s job ${t.child} is not among the jobs.`);
     const retry = child.stage === 'rejected' ? ' A rejected ticket is not retried; start a new job with create --title if it is still wanted.' : '';
-    return say(`Job already exists for ticket "${key}": ${child.id} (stage ${child.stage}).${retry}\n${nextHint(child)}`);
+    return say(`Job already exists for ticket "${key}": ${child.id} (stage ${child.stage}).${retry}\n${nextHint(asJob(child))}`);
   }
   if (t.state === 'waiting') {
-    const deps = t.waitingOn.map((d) => { const dep = byKey.get(d); return dep?.child ? `${d} (${dep.child}, ${jobs.find((j) => j.id === dep.child).stage})` : `${d} (not started)`; });
+    const deps = t.waitingOn.map((d) => { const dep = byKey.get(d); return dep?.child ? `${d} (${dep.child}, ${jobs.find((j) => j.id === dep.child)?.stage})` : `${d} (not started)`; });
     fail(`Ticket "${key}" cannot start yet: it waits on ${deps.join(', ')}.`);
   }
-  if (t.state === 'dropped') fail(`Ticket "${key}" will not start: it depends on "${t.droppedBecause}", which was ${byKey.get(t.droppedBecause).state}.`);
-  const entry = parent.tickets.find((x) => x.key === key);
+  if (t.state === 'dropped') fail(`Ticket "${key}" will not start: it depends on "${t.droppedBecause}", which was ${byKey.get(String(t.droppedBecause))?.state}.`);
+  const entry = parent.tickets?.find((x) => x.key === key);
+  // localSplitStatus read the ticket from these same tickets.
+  if (entry === undefined) throw new TypeError(`Job ${parent.id} has no ticket "${key}".`);
   const issueText = `# ${t.title}\n\n${entry.body}\n\n---\nPart of job ${parent.id} (${parent.title}), ticket "${key}".`;
   // A ticket the decompose agent rated is planned now; one without a usable rating runs intake.
   const history = { self: { id: null, issue: null, sourceKey: sourceKeyOf(issueText) }, jobs, at: new Date().toISOString() };
   const decided = decideTicketIntake(entry, cfg, history);
   if (!decided.skip && decided.problems) say(`Ticket "${key}" starts at intake: ${decided.problems.join(' ')}`);
-  const planned = decided.skip ? {
+  const planned: PlannedStart | null = decided.skip ? {
     stage: decided.stage,
     fields: decided.fields,
     note: `intake skipped: ticket "${key}" was pre-scoped by job ${parent.id}`,
@@ -1749,7 +2012,7 @@ function createTicketJob({ _, flags }) {
   } : null;
   startJob({
     issue: null, url: null, title: t.title, setup: !flags['no-setup'], planned, issueText,
-    extra: { parent: parent.id, ticket: key, dependsOn: entry.dependsOn.map((d) => byKey.get(d).child) },
+    extra: { parent: parent.id, ticket: key, dependsOn: (entry.dependsOn ?? []).map((d) => byKey.get(d)?.child) },
   });
 }
 
@@ -1760,7 +2023,7 @@ function createTicketJob({ _, flags }) {
  * With `wait` ({ waitingFor, reason }), the job is saved in needs-human from its first save, with prevStage intake: a planner pick waiting for approval.
  * Returns the job.
  */
-function startJob({ issue, url, title, issueText, setup, planned = null, extra = {}, wait = null }) {
+function startJob({ issue, url, title, issueText, setup, planned = null, extra = {}, wait = null }: StartInput): JobRecord {
   const spent = instanceStop(instanceBudget(listJobs(), cfg));
   if (spent) fail(spent);
   const lessons = planned ? freezeLessons(planned.fields) : null;
@@ -1770,9 +2033,9 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   for (let n = 2; existsSync(jobDir(id)); n++) id = `${idBase}-r${n}`;
   // The directory is the claim: two creates that picked the same id cannot both write it.
   mkdirSync(JOBS_DIR, { recursive: true });
-  let claimError = null;
+  let claimError: string | null = null;
   try { mkdirSync(jobDir(id)); } catch (e) { claimError = errorCode(e); }
-  if (claimError && claim) releaseClaim(issue, claim);
+  if (claimError && claim && issue !== null) releaseClaim(issue, claim);
   if (claimError === 'EEXIST') fail(`Job ${id} is being created by another command. Run queue again.`);
   if (claimError) fail(`Could not claim the job directory for ${id}: ${claimError}`);
   // baseRef is the ref the job will merge into: origin/<base> for a job that gets a pull request, the local base otherwise.
@@ -1788,17 +2051,17 @@ function startJob({ issue, url, title, issueText, setup, planned = null, extra =
   const wt = gitTry(['worktree', 'add', '-b', branch, worktree, baseRef]);
   if (!wt.ok) {
     try { rmdirSync(jobDir(id)); } catch { /* the claim is best-effort cleanup; the worktree error is what matters */ }
-    if (claim) releaseClaim(issue, claim);
+    if (claim && issue !== null) releaseClaim(issue, claim);
     fail(`Could not create worktree: ${wt.err}`);
   }
 
   const now = new Date().toISOString();
   const stage = wait ? 'needs-human' : planned ? planned.stage : 'intake';
-  const job = {
-    id, issue, url, title, source: issue ? 'issue' : 'local', sourceKey: sourceKeyOf(issueText), branch, base, baseRef, worktree,
+  const job: JobRecord = {
+    id, issue, url: urlOf(url), title, source: issue ? 'issue' : 'local', sourceKey: sourceKeyOf(issueText), branch, base, baseRef, worktree,
     stage, prevStage: wait ? 'intake' : null, waitingFor: wait ? wait.waitingFor : null, ...(wait ? { blockedReason: wait.reason } : {}), round: 1, baseRounds: 0, specRound: 1, risk: null, pain: null, surfaces: [], reviewers: [],
     type: null, plan: null, mistakes: [], learn: null, verdicts: {}, gateFailures: 0, gateSignatures: [], specSignatures: [], settledSpecRounds: [], specCheckRounds: [], reviewSignatures: [], sloppyWork: [], usage: [], pr: null, attribution: { exemptHead: null }, createdAt: now, updatedAt: now,
-    history: [{ ...(planned || wait ? { stage, at: now, note: wait ? wait.reason : planned.note } : { stage, at: now }), ...byWorker() }], ...planned?.fields, ...extra,
+    history: [{ ...(wait ? { stage, at: now, note: wait.reason } : planned ? { stage, at: now, note: planned.note } : { stage, at: now }), ...byWorker() }], ...planned?.fields, ...extra,
     ...(claim ? { claim } : {}),
   };
   if (lessons) {
@@ -1826,9 +2089,10 @@ commands.intake = ({ _, flags }) => {
   const jobs = listJobs();
   const job = loadJob(_[0], jobs);
   requireStage(job, 'intake');
-  const { decision, risk, reason } = flags;
+  const { decision, risk } = flags;
+  const reason = flagText(flags.reason);
   const pain = flags.pain || 'low';
-  if (!['accept', 'reject', 'needs-info', 'split'].includes(decision)) fail('--decision must be accept, reject, needs-info or split');
+  if (!isOneOf(['accept', 'reject', 'needs-info', 'split'], decision)) fail('--decision must be accept, reject, needs-info or split');
   if (decision === 'split') {
     transition(job, 'decompose', reason || 'Too big for one job');
     return report(job, 'Too big for one job. It will be split into tickets.');
@@ -1844,12 +2108,13 @@ commands.intake = ({ _, flags }) => {
     blockJob(job, `Intake needs more information: ${reason || 'see intake.md'}`, 'answers');
     return report(job, 'Blocked for more information.');
   }
-  if (!RISKS.includes(risk)) fail(`--risk must be one of ${RISKS.join(', ')}`);
+  if (!isOneOf(RISKS, risk)) fail(`--risk must be one of ${RISKS.join(', ')}`);
   const type = flags.type;
-  if (!TYPES.includes(type)) fail(`--type must be one of ${TYPES.join(', ')}`);
-  if (!['low', 'high'].includes(pain)) fail('--pain must be low or high');
-  const surfaces = String(flags.surfaces || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const unknown = surfaces.filter((s) => !SURFACES.includes(s));
+  if (!isOneOf(TYPES, type)) fail(`--type must be one of ${TYPES.join(', ')}`);
+  if (!isOneOf(['low', 'high'] as const, pain)) fail('--pain must be low or high');
+  const named = String(flags.surfaces || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const surfaces = named.filter((s): s is Surface => isOneOf(SURFACES, s));
+  const unknown = named.filter((s) => !isOneOf(SURFACES, s));
   if (unknown.length) fail(`Unknown surfaces: ${unknown.join(', ')}. Allowed: ${SURFACES.join(', ')}`);
   if (!existsSync(join(jobDir(job.id), 'intake.md'))) fail(`intake.md is missing from ${jobDir(job.id)}. The intake agent must write it before the job is accepted.`);
   // The plan is set now, so the lessons the job reads are fixed now; any earlier set is replaced.
@@ -1881,20 +2146,31 @@ commands.split = ({ _ }) => {
   requireStage(job, 'decompose');
   const file = join(jobDir(job.id), 'tickets.json');
   if (!existsSync(file)) fail(`tickets.json is missing from ${jobDir(job.id)}. The decompose agent must write it.`);
-  let tickets;
-  try { tickets = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { fail(`tickets.json is not valid JSON: ${e.message}`); }
+  let tickets: unknown;
+  try { tickets = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { fail(`tickets.json is not valid JSON: ${dig(e, 'message')}`); }
   const { problems, order } = validateTickets(tickets);
   if (problems.length) fail(`tickets.json needs fixing:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+  // validateTickets checked each ticket's shape: an object whose key, title and body read as text and whose dependsOn is a list.
+  const listed: readonly unknown[] = Array.isArray(tickets) ? tickets : [];
+  const ticketOf = (key: unknown): SplitInput => {
+    const t = listed.find((x) => dig(x, 'key') === key);
+    const dependsOn = dig(t, 'dependsOn');
+    return { title: String(dig(t, 'title')), body: String(dig(t, 'body')), dependsOn: Array.isArray(dependsOn) ? dependsOn : [], classification: dig(t, 'classification') };
+  };
   // validateTickets checked each classification; copy its four keys in their order, or none when it is absent.
-  const ratingOf = (c) => (c === undefined ? undefined : { type: c.type, risk: c.risk, pain: c.pain, surfaces: [...c.surfaces] });
+  const ratingOf = (c: unknown) => {
+    if (c === undefined) return undefined;
+    const surfaces = dig(c, 'surfaces');
+    return { type: dig(c, 'type'), risk: dig(c, 'risk'), pain: dig(c, 'pain'), surfaces: Array.isArray(surfaces) ? [...surfaces] : [] };
+  };
   if (!job.issue || !tracker.enabled) {
     // A tracker split that a tracker failure interrupted already filed issues: finishing it locally would build them twice.
     const filed = Object.values(job.children || {});
     if (filed.length) fail(`Job ${job.id} already filed tickets on the tracker (${filed.map(ticketRef).join(', ')}); finish the split with GitHub on.`);
     job.tickets = order.map((key) => {
-      const { title, body, dependsOn, classification } = tickets.find((x) => x.key === key);
+      const { title, body, dependsOn, classification } = ticketOf(key);
       const rated = ratingOf(classification);
-      return { key, title, body, dependsOn, ...(rated === undefined ? {} : { classification: rated }) };
+      return { key: String(key), title, body, dependsOn: dependsOn.map(String), ...(rated === undefined ? {} : { classification: rated }) };
     });
     transition(job, 'split', `split into ${order.length} local tickets`);
     cleanupWorktree(job);
@@ -1903,19 +2179,21 @@ commands.split = ({ _ }) => {
   // Created in dependency order, and remembered as we go (each number with its classification, in one save) so a retry never files a ticket twice.
   // A hand-edited children or childClassifications that is not an object is replaced, so the assignments below can
   // neither throw nor be lost. Ticket keys are read as own properties only: a key such as `constructor` is not inherited.
-  const plain = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
-  job.children = plain(job.children);
-  job.childClassifications = plain(job.childClassifications);
-  const issueOf = (k) => (Object.hasOwn(job.children, k) ? job.children[k] : undefined);
+  const plain = (v: unknown): Record<string, unknown> => (isPlain(v) ? v : {});
+  const children = plain(job.children);
+  job.children = children;
+  const classifications = plain(job.childClassifications);
+  job.childClassifications = classifications;
+  const issueOf = (k: unknown): unknown => (Object.hasOwn(children, String(k)) ? children[String(k)] : undefined);
   for (const key of order) {
-    if (filedChild(job.children, key) !== null) continue;
-    const t = tickets.find((x) => x.key === key);
+    if (filedChild(children, key) !== null) continue;
+    const t = ticketOf(key);
     const rated = ratingOf(t.classification);
     const deps = t.dependsOn.map((d) => ticketRef(issueOf(d)));
     const body = `${t.body.trim()}\n\n---\nPart of ${ticketRef(job.issue)}.${deps.length ? `\nDepends on ${deps.join(', ')}` : ''}`;
     const made = tracker.create({ title: t.title, labels: [cfg.label], body: hostText(job, body), parent: job.issue });
-    job.children[key] = made.id;
-    if (rated !== undefined) job.childClassifications[key] = rated;
+    children[String(key)] = made.id;
+    if (rated !== undefined) classifications[String(key)] = rated;
     saveJob(job);
   }
   comment(job, `too big for one job, so it was split into ${order.map((k) => ticketRef(issueOf(k))).join(', ')}. They are built in dependency order; this ticket stays open to track them.`);
@@ -1943,7 +2221,7 @@ commands['spec-done'] = ({ _ }) => {
   // One read of the worktree, shared by the Boundary probes check and the context pack.
   const read = worktreeSources(job.worktree, (files) => callerSourcePaths(files, cfg));
   const size = specSize(spec, cfg);
-  const failed = [
+  const failed = specFailures([
     { title: 'Boundary probes', lesson: 'L10', ...missingBoundaryProbes(spec, cfg, read.sources) },
     { title: 'I/O trace', lesson: 'L14', ...missingIoTrace(spec, cfg) },
     { title: 'Self-check', lesson: 'L39', scope: 'every spec with acceptance criteria', ...missingSelfCheck(spec) },
@@ -1964,7 +2242,7 @@ commands['spec-done'] = ({ _ }) => {
     { title: 'Spec pins', key: 'spec-pins', scope: 'every spec with acceptance criteria', ...missingSpecPins(spec, baseCoreExports(job)) },
     { title: 'Fresh test names', lesson: 'L121', scope: 'every spec that names a test file and declares a top-level const', ...missingFreshTestNames(spec, namedTestFiles(job, spec)) },
     { title: 'Spec size', key: 'spec-size', scope: 'every spec', problems: size.problems },
-  ].filter((c) => c.problems.length);
+  ]);
   if (failed.length) {
     const file = writeProbes(job, failed);
     const named = failed.map((c) => (c.lesson ? `the ${c.title} check (lesson ${c.lesson})` : `the ${c.title} check`));
@@ -1980,18 +2258,34 @@ commands['spec-done'] = ({ _ }) => {
   // Over budget but under the ceiling: accepted, and recorded once per spec round, so the retro and stats see it (#471).
   if (size.over) recordSloppy(job, [{ kind: 'spec-over-budget', detail: `${size.bytes} bytes, spec round ${job.specRound}` }]);
   const note = writeContextPack(job, spec, read);
-  if (job.plan ? job.plan.specCheck : cfg.specReview) {
+  if (job.plan ? dig(job.plan, 'specCheck') : cfg.specReview) {
     transition(job, 'grill');
     return report(job, `Spec written. It goes to the spec check next.${note}\n${sizeLine}`);
   }
   specAccepted(job, 'Spec written.' + note, sizeLine);
 };
 
+/** One spec check spec-done runs, as writeProbes prints it: anchors (and the helpers that reached them) or the specs it applies to. */
+interface SpecCheckRow {
+  title: string;
+  lesson?: string;
+  key?: string;
+  scope?: string;
+  anchors?: readonly string[];
+  via?: readonly PlanCaller[];
+  problems: readonly Probe[];
+}
+
+/** The spec checks that found problems. */
+function specFailures(checks: readonly SpecCheckRow[]): SpecCheckRow[] {
+  return checks.filter((c) => c.problems.length);
+}
+
 /**
  * What factory/lib/core.mts exports at the job's base, or null where the base has no such file (another project). A
  * base from before #559 has it as factory/lib/core.mjs, so a job started then still reads its base's names.
  */
-function baseCoreExports(job) {
+function baseCoreExports(job: JobRecord) {
   if (!job.baseRef) return null;
   for (const path of ['factory/lib/core.mts', 'factory/lib/core.mjs']) {
     const shown = gitRaw(['show', `${job.baseRef}:${path}`]);
@@ -2001,15 +2295,16 @@ function baseCoreExports(job) {
 }
 
 /** Whether the job's worktree already names `name` as a whole word under test/ or factory/: a fixture defined in code. */
-function definedInWorktree(job, name) {
-  return Boolean(job.worktree) && gitTry(['grep', '-q', '-w', '-F', '-e', name, '--', 'test', 'factory'], job.worktree).ok;
+function definedInWorktree(job: JobRecord, name: string): boolean {
+  return job.worktree ? gitTry(['grep', '-q', '-w', '-F', '-e', name, '--', 'test', 'factory'], job.worktree).ok : false;
 }
 
 /** The test files the spec names that exist in the job's worktree, as [{ path, text }]; one that cannot be read is skipped. */
-function namedTestFiles(job, spec) {
-  if (!job.worktree) return [];
+function namedTestFiles(job: JobRecord, spec: string): { path: string; text: string }[] {
+  const wt = job.worktree;
+  if (!wt) return [];
   return specTestPaths(spec).flatMap((path) => {
-    try { return [{ path, text: readFileSync(join(job.worktree, path), 'utf8') }]; } catch { return []; }
+    try { return [{ path, text: readFileSync(join(wt, path), 'utf8') }]; } catch { return []; }
   });
 }
 
@@ -2017,7 +2312,7 @@ function namedTestFiles(job, spec) {
  * Writes context.md, the context pack, for the accepted spec, or removes a stale one when no pack is built. Never
  * throws: returns '' when it wrote the pack, else the sentence that says why not, for spec-done's report.
  */
-function writeContextPack(job, spec, read) {
+function writeContextPack(job: JobRecord, spec: string, read: Tracked<{ text: string }>): string {
   const remove = () => { try { unlinkSync(join(jobDir(job.id), 'context.md')); } catch { /* none to remove, or cannot */ } };
   try {
     const pack = contextPack({ spec, files: read.files, sources: read.sources }, cfg);
@@ -2037,32 +2332,32 @@ function writeContextPack(job, spec, read) {
  * The tracked JavaScript and TypeScript sources of the job's worktree that the Plan caller rule reads, as
  * `[{ path, text }]`; `[]` without a worktree. A path that is not a regular file, or cannot be read, is skipped.
  */
-function callerSources(job) {
+function callerSources(job: JobRecord) {
   return worktreeSources(job.worktree, (files) => callerSourcePaths(files, cfg)).sources;
 }
 
 /** probes-<specRound>.md: one block per check that stops the spec (Boundary probes, I/O trace, Self-check, Tests that change, Never throws, Docs that change, Decision tables, Known gaps, Root cause). Returns the file name. */
-function writeProbes(job, checks) {
+function writeProbes(job: JobRecord, checks: readonly SpecCheckRow[]): string {
   const round = job.specRound || 1;
   const file = `probes-${round}.md`;
   // Only the Boundary probes check fails with no anchor fired: a spec that has the section is always checked.
   // A check without anchors (Self-check, Decision tables, Known gaps, Root cause) says which specs it applies to instead. An anchor the Plan reached through a helper says which.
-  const why = (via = []) => (a) => {
+  const why = (via: readonly PlanCaller[] = []) => (a: string): string => {
     const v = via.find((x) => x.anchor === a);
     return v ? `${a} (uses ${v.calls.join(', ')}, which the Plan names; ${v.path})` : a;
   };
-  const fired = ({ anchors, scope, via }) => (anchors ? `Anchors that fired: ${anchors.map(why(via)).join(', ') || 'none (the spec has a Boundary probes section, so it is checked)'}.` : `Applies to: ${scope}.`);
-  const block = ({ title, problems, ...check }) => `# ${title}, spec round ${round}: FAIL\n\n${fired(check)}\n\n## Problems\n\n${problems.map((p) => `- ${p.message}`).join('\n')}\n\nThe format is under "${title}" in \`.claude/agents/factory-spec.md\`.\n`;
+  const fired = ({ anchors, scope, via }: Omit<SpecCheckRow, 'title' | 'problems'>): string => (anchors ? `Anchors that fired: ${anchors.map(why(via)).join(', ') || 'none (the spec has a Boundary probes section, so it is checked)'}.` : `Applies to: ${scope}.`);
+  const block = ({ title, problems, ...check }: SpecCheckRow): string => `# ${title}, spec round ${round}: FAIL\n\n${fired(check)}\n\n## Problems\n\n${problems.map((p) => `- ${p.message}`).join('\n')}\n\nThe format is under "${title}" in \`.claude/agents/factory-spec.md\`.\n`;
   writeJobFile(job, file, checks.map(block).join('\n'));
   return file;
 }
 
 /** The text of the probes.knownGaps document in the job's worktree, or null: no usable path, no such regular file, or a read that fails. */
-function knownGapsText(job) {
+function knownGapsText(job: JobRecord): string | null {
   const path = knownGapsPath(cfg);
   if (path === null) return null;
   try {
-    const file = join(job.worktree, path);
+    const file = join(worktreeOf(job), path);
     return lstatSync(file).isFile() ? readFileSync(file, 'utf8') : null;
   } catch {
     return null;
@@ -2070,7 +2365,7 @@ function knownGapsText(job) {
 }
 
 /** Moves an accepted spec on to build, or to a plan review. `sizeLine`, when a non-empty string, is printed on its own line after the headline. */
-function specAccepted(job, headline, sizeLine) {
+function specAccepted(job: JobRecord, headline: string, sizeLine?: string): void {
   const size = typeof sizeLine === 'string' && sizeLine ? `\n${sizeLine}` : '';
   if (planReviewAhead(job, cfg)) {
     blockJob(job, planReviewReason(job), 'plan');
@@ -2081,8 +2376,8 @@ function specAccepted(job, headline, sizeLine) {
 }
 
 /** The step after an accepted, approved spec: the acceptance tests stage when the plan has it (#488), else the build. */
-function toBuild(job, note) {
-  transition(job, job.plan?.acceptance === true ? 'acceptance' : 'build', note);
+function toBuild(job: JobRecord, note?: string): void {
+  transition(job, dig(job.plan, 'acceptance') === true ? 'acceptance' : 'build', note);
 }
 
 const ACCEPTANCE_DIR = 'acceptance';
@@ -2091,12 +2386,12 @@ const ACCEPTANCE_DIR = 'acceptance';
  * The files under `<job dir>/acceptance/`, as `{ files, problems }`: each regular file's path relative to it with
  * forward slashes, sorted; anything else there (a link, a socket) is a problem. A folder that is missing gives none.
  */
-function acceptanceFolder(job) {
+function acceptanceFolder(job: JobRecord): { files: string[]; problems: string[] } {
   const root = join(jobDir(job.id), ACCEPTANCE_DIR);
-  const files = [];
-  const problems = [];
-  const walk = (dir, rel) => {
-    let entries;
+  const files: string[] = [];
+  const problems: string[] = [];
+  const walk = (dir: string, rel: string): void => {
+    let entries: Dirent[];
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       const path = rel ? `${rel}/${e.name}` : e.name;
@@ -2109,7 +2404,7 @@ function acceptanceFolder(job) {
   return { files: files.sort(), problems };
 }
 
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
 // The acceptance agent wrote its tests (#488): checks them and records each one's hash, which the gate compares
 // before it runs them, then moves the job on to the build.
@@ -2117,7 +2412,8 @@ commands['acceptance-done'] = ({ _ }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'acceptance');
   const { files, problems } = acceptanceFolder(job);
-  const taken = job.worktree ? files.filter((f) => existsSync(join(job.worktree, f))) : [];
+  const wt = job.worktree;
+  const taken = wt ? files.filter((f) => existsSync(join(wt, f))) : [];
   const all = [
     ...problems,
     ...acceptanceFileProblems(files, cfg),
@@ -2133,7 +2429,7 @@ commands['acceptance-done'] = ({ _ }) => {
 commands.grill = ({ _, flags }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'grill');
-  if (!['clear', 'revise', 'ask'].includes(flags.result)) fail('--result must be clear, revise or ask');
+  if (!isOneOf(['clear', 'revise', 'ask'], flags.result)) fail('--result must be clear, revise or ask');
   const file = 'grill-' + job.specRound + '.md';
   if (!existsSync(join(jobDir(job.id), file))) refuseSloppy(job, detectedSloppy('grill', { missing: true, specRound: job.specRound }), file + ' is missing from ' + jobDir(job.id) + '. The spec check agent must write it.');
   if (!existsSync(join(jobDir(job.id), 'spec.md'))) fail('spec.md is missing from ' + jobDir(job.id) + '. The spec check has nothing to check.');
@@ -2209,7 +2505,7 @@ commands.grill = ({ _, flags }) => {
   }
   const see = probeFile || file;
   if (next.stage === 'spec') {
-    job.specRound = next.specRound;
+    job.specRound = next.specRound ?? job.specRound;
     transition(job, 'spec', 'spec has gaps: see ' + see);
     return report(job, 'The spec has gaps the spec writer can close. It must address ' + see + '.');
   }
@@ -2221,7 +2517,7 @@ commands.grill = ({ _, flags }) => {
   if (next.waitingFor === 'answers') {
     const lead = next.exhausted ? 'The spec still has gaps after ' + job.specRound + ' attempts.' : 'The spec has open questions only a person can answer.';
     blockJob(job, lead + ' Answer the questions in ' + file + ', or approve to accept its recommended answers.', 'answers');
-    const why = '\nThe factory did not answer them itself because:\n' + next.held.map((h) => '- ' + h).join('\n');
+    const why = '\nThe factory did not answer them itself because:\n' + (next.held ?? []).map((h) => '- ' + h).join('\n');
     comment(job, 'the spec has open questions for a human. See ' + file + ' in the job folder.' + why);
     return report(job, 'Spec check found questions for a human.' + why);
   }
@@ -2232,8 +2528,8 @@ commands.grill = ({ _, flags }) => {
  * Each changed dependency manifest's text at the gated commit, for scanDiff's dependency rules. Read with gitRaw, so
  * leading blank lines keep their line numbers. A path git cannot show (deleted, a rename's old side) is left out.
  */
-function manifestTexts(wt, nameStatus) {
-  const out = Object.create(null);
+function manifestTexts(wt: string, nameStatus: string): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
   for (const path of changedPaths(nameStatus).filter((p) => isDependencyManifest(p))) {
     const r = gitRaw(['show', `HEAD:${path}`], wt);
     if (r.ok) out[path] = r.out;
@@ -2245,8 +2541,8 @@ function manifestTexts(wt, nameStatus) {
  * The text at `sha` of each path a document cites (citationBlobPaths), read in `cwd`: an Object.create(null) map. A path
  * git cannot show, or whose blob is over CITATION_LIMITS.bytes, is left out, so its citations are not judged.
  */
-function citedBlobs(sha, paths, cwd) {
-  const out = Object.create(null);
+function citedBlobs(sha: string, paths: readonly string[], cwd: string): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
   for (const path of paths) {
     const size = gitRaw(['cat-file', '-s', `${sha}:${path}`], cwd);
     if (!size.ok || !(Number(size.out.trim()) <= CITATION_LIMITS.bytes)) continue;
@@ -2257,8 +2553,8 @@ function citedBlobs(sha, paths, cwd) {
 }
 
 /** The branch's diff against job.baseRef at HEAD, its --name-status diff and its tracked files, read in the worktree with the gate's pinned flags. Writes nothing. */
-function branchView(job) {
-  const wt = job.worktree;
+function branchView(job: JobRecord) {
+  const wt = worktreeOf(job);
   const pinned = ['--no-color', '--no-ext-diff', '-M'];
   // Trimmed by gitTry: read for findings and anchor names only, never for line positions (L11).
   const diff = gitTry(['diff', ...pinned, '--src-prefix=a/', '--dst-prefix=b/', '--diff-algorithm=myers', `${job.baseRef}...HEAD`], wt).out;
@@ -2268,9 +2564,9 @@ function branchView(job) {
 }
 
 /** checkBuildNote over spec.md and build-<job.round>.md in the job folder, with view's diff and tracked files, and spec.md's text (null when missing). Writes nothing. */
-function noteEvidence(job, { diff, tracked }) {
+function noteEvidence(job: JobRecord, { diff, tracked }: { diff: string; tracked: string[] }) {
   const dir = jobDir(job.id);
-  const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
+  const read = (f: string): string | null => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
   const note = `build-${job.round}.md`;
   const spec = read('spec.md');
   const noteText = read(note);
@@ -2279,21 +2575,22 @@ function noteEvidence(job, { diff, tracked }) {
 }
 
 /** Has the job a record of where its attribution check starts? A job from before the check has none. */
-const hasAttribution = (job) => job.attribution !== null && typeof job.attribution === 'object' && !Array.isArray(job.attribution);
+const hasAttribution = (job: JobRecord) => job.attribution !== null && typeof job.attribution === 'object' && !Array.isArray(job.attribution);
 
 /** A job without that record starts it at its worktree HEAD: every commit already on the branch is exempt. */
-function adoptAttribution(job) {
-  if (!hasAttribution(job)) job.attribution = { exemptHead: git(['rev-parse', 'HEAD'], job.worktree) };
+function adoptAttribution(job: JobRecord) {
+  if (!hasAttribution(job)) job.attribution = { exemptHead: git(['rev-parse', 'HEAD'], worktreeOf(job)) };
 }
 
 /**
  * decideAttribution over the commits the job added up to `head` (past `attribution.exemptHead`, which must be a full
  * sha), as git reads their trailers. Throws when git cannot list them.
  */
-function readAttribution(job, head = 'HEAD') {
-  const exemptHead = hasAttribution(job) && typeof job.attribution.exemptHead === 'string' && SHA.test(job.attribution.exemptHead) ? job.attribution.exemptHead : null;
-  const list = (...refs) => {
-    const r = gitRaw(['log', '-z', `--format=${COMMIT_LOG_FORMAT}`, ...refs, `^${job.baseRef}`], job.worktree);
+function readAttribution(job: JobRecord, head = 'HEAD') {
+  const recorded = dig(job.attribution, 'exemptHead');
+  const exemptHead = hasAttribution(job) && typeof recorded === 'string' && SHA.test(recorded) ? recorded : null;
+  const list = (...refs: string[]): CommitRecord[] => {
+    const r = gitRaw(['log', '-z', `--format=${COMMIT_LOG_FORMAT}`, ...refs, `^${job.baseRef}`], worktreeOf(job));
     if (!r.ok) throw new Error(`Could not list the commits for the attribution check: ${tail(r.err, 5)}`);
     return commitRecords(r.out);
   };
@@ -2304,7 +2601,7 @@ function readAttribution(job, head = 'HEAD') {
   });
 }
 
-const attributionFailed = (a) => [...a.missing, ...a.foreign, ...a.badStage];
+const attributionFailed = (a: Attribution): AttributedCommit[] => [...a.missing, ...a.foreign, ...a.badStage];
 
 /**
  * The whole gate on the worktree's HEAD, written to `file`. No transition and no accounting: the caller decides.
@@ -2318,10 +2615,10 @@ const attributionFailed = (a) => [...a.missing, ...a.foreign, ...a.badStage];
  * For a bug job that reaches its checks it also runs the regression check (regressionPlan, decideRegressionTest) and returns record.regression.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  */
-function runGate(job, file, title, { intro = '', base, sections: first = [] } = {}) {
-  const wt = job.worktree;
-  const problems = [];
-  const sections = [...first];
+function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [] }: { intro?: string; base?: string; sections?: readonly string[] } = {}) {
+  const wt = worktreeOf(job);
+  const problems: string[] = [];
+  const sections: string[] = [...first];
   const dirty = git(['status', '--porcelain'], wt);
   if (dirty) problems.push(`Uncommitted changes in the worktree. Commit everything:\n\`\`\`\n${tail(dirty, 30)}\n\`\`\``);
   const ahead = Number(gitTry(['rev-list', '--count', `${job.baseRef}..HEAD`], wt).out || 0);
@@ -2346,11 +2643,11 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const mainChecks = resolveChecks(wt, cfg);
   const own = jobRules(cfg, branch.cfg, mainChecks);
   const ownError = branch.error || own.error;
-  const ownFindings = own.slop ? jobOnlyFindings(scan.findings, scanDiff(diff, nameStatus, { ...cfg, slop: own.slop }, deps).findings) : [];
+  const ownFindings = own.slop && isSlopConfig(own.slop) ? jobOnlyFindings(scan.findings, scanDiff(diff, nameStatus, { ...cfg, slop: own.slop }, deps).findings) : [];
   sections.push(...renderFindings({ main: scan.findings, job: ownFindings }));
 
   const dir = jobDir(job.id);
-  const read = (f, missing) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : missing);
+  const read = (f: string, missing: null): string | null => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : missing);
   const pr = read('pr.md', null);
   const prProblems = pr === null ? [`pr.md is missing from ${dir}.`] : validatePrDescription(pr);
   if (prProblems.length) {
@@ -2376,7 +2673,8 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   if (contracts.findings.some(isBlocking)) problems.push(CONTRACT_PROBLEM);
 
   // Strict compiler settings, under main's config: the settings files at the gated commit, and the checks that will run.
-  const branchChecks = Array.isArray(branch.cfg?.checks) ? branch.cfg.checks : [];
+  const branchChecksSet = dig(branch.cfg, 'checks');
+  const branchChecks: unknown[] = Array.isArray(branchChecksSet) ? branchChecksSet : [];
   const strictness = strictnessFindings({
     diff,
     files: citedBlobs(gated, strictSettingsPaths(diff, tracked, cfg), wt),
@@ -2396,44 +2694,53 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     if (duplicates.findings.some(isBlocking)) problems.push(DUPLICATION_PROBLEM);
   }
 
-  let checks = { results: [], pass: true, none: false };
-  let ownChecks = { results: [], pass: true };
-  const skipped = [];
-  let regression = null; // regressionCheck's result, when the gate reached its checks
+  let checks: { results: GateRun[]; pass: boolean; none: boolean } = { results: [], pass: true, none: false };
+  let ownChecks: { results: GateRun[]; pass: boolean } = { results: [], pass: true };
+  const skipped: { name: string | undefined; cmd: string; set: string; rule: string; replacedBy: string }[] = [];
+  let regression: ReturnType<typeof regressionCheck> | null = null; // regressionCheck's result, when the gate reached its checks
   const ranChecks = !problems.length; // true also when no check is configured: the gate then ran none, and showed it
   if (ranChecks) {
     // Main's checks in main's order; a replacement runs in its main check's place, and main's runs too only when the
     // replacement proves nothing (decideReplacement). The added checks run last. A check the builder's own checks.mjs
     // run already passed on this very commit, with a clean tree, is taken from that record (reusableCheckRun).
     const builderRun = readCheckRun(wt);
-    const run = (set, c) => {
+    const run = (set: string, c: CheckSpec): GateRun => {
       const reused = reusableCheckRun({ record: builderRun, head: gated, check: c });
-      if (!reused) return runChecks(wt, cfg, { set, checks: [c] }).results[0];
+      if (!reused) {
+        const result = runChecks(wt, cfg, { set, checks: [c] }).results[0];
+        if (result === undefined) throw new Error(`The check \`${c.cmd}\` gave no result.`);
+        return result;
+      }
       return { name: c.name, ...reused, set, perTest: readTestResults({ out: reused.out }), resultsConfigured: false, ...(Object.hasOwn(c, 'baselineMs') && { baselineMs: c.baselineMs }) };
     };
-    const ran = new Map(); // each branch check -> its result
-    const decisions = new Map(); // each replacement -> decideReplacement's answer
-    const mainRan = [];
-    const listed = []; // the `## Checks` lines: main's checks that ran, and a skipped check's replacement in its place
+    const ran = new Map<BranchCheck, GateRun>(); // each branch check -> its result
+    const decisions = new Map<BranchCheck, ReplacementDecision>(); // each replacement -> decideReplacement's answer
+    // Every branch check has run by the time this is called: the loops below run each one first.
+    const ranFor = (c: BranchCheck): GateRun => { const r = ran.get(c); if (r === undefined) throw new Error(`The check \`${c.cmd}\` did not run.`); return r; };
+    const mainRan: GateRun[] = [];
+    const listed: GateRun[] = []; // the `## Checks` lines: main's checks that ran, and a skipped check's replacement in its place
     for (const m of mainChecks) {
       const rep = own.checks.find((c) => c.replaces && c.replaces.name === m?.name);
       if (rep) {
-        ran.set(rep, run('job', rep));
-        decisions.set(rep, decideReplacement({ main: m, job: rep, result: ran.get(rep) }));
-        if (decisions.get(rep).skip) {
-          listed.push(ran.get(rep));
-          skipped.push({ name: m.name, cmd: m.cmd, set: 'main', rule: decisions.get(rep).rule, replacedBy: rep.cmd });
+        const result = run('job', rep);
+        ran.set(rep, result);
+        const decision = decideReplacement({ main: m, job: rep, result });
+        decisions.set(rep, decision);
+        if (decision.skip) {
+          listed.push(result);
+          skipped.push({ name: m.name, cmd: m.cmd, set: 'main', rule: decision.rule, replacedBy: rep.cmd });
           continue;
         }
       }
-      mainRan.push(run('main', m));
-      listed.push(mainRan.at(-1));
+      const result = run('main', m);
+      mainRan.push(result);
+      listed.push(result);
     }
     for (const c of own.checks) if (!ran.has(c)) ran.set(c, run('job', c));
     checks = { results: mainRan, pass: mainRan.every((r) => r.pass), none: mainChecks.length === 0 };
-    ownChecks = { results: own.checks.map((c) => ran.get(c)), pass: own.checks.every((c) => ran.get(c).pass) };
+    ownChecks = { results: own.checks.map(ranFor), pass: own.checks.every((c) => ranFor(c).pass) };
     // Under `## Checks (this job's config)`: the added checks and the replacements that did not stand in for main's.
-    const ownListed = own.checks.filter((c) => !decisions.get(c)?.skip).map((c) => ran.get(c));
+    const ownListed = own.checks.filter((c) => !decisions.get(c)?.skip).map(ranFor);
     if (checks.none) sections.push('## Checks\n\nWARNING: no checks are configured and none were detected. Add `checks` to factory/factory.config.json.');
     else sections.push(`## Checks\n\n${listed.map(renderCheck).join('\n')}`);
     for (const r of mainRan.filter((x) => !x.pass)) problems.push(`Check \`${r.cmd}\` failed with exit code ${r.code}.`);
@@ -2442,19 +2749,20 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
     const failed = [...listedFailed, ...ownListed.filter((x) => !x.pass)];
     const names = checkLogNames(file.replace(/\.md$/, ''), failed);
     const output = failed.map((r, i) => {
-      try { writeJobFile(job, names[i], String(r.out ?? '')); }
-      catch (e) { throw new Error(`Could not write ${names[i]} in the job folder (${e.code || 'error'}).`); }
-      return renderCheckOutput(r, join(dir, names[i]));
+      const name = String(names[i]);
+      try { writeJobFile(job, name, String(r.out ?? '')); }
+      catch (e) { throw new Error(`Could not write ${name} in the job folder (${dig(e, 'code') || 'error'}).`); }
+      return renderCheckOutput(r, join(dir, name));
     });
     sections.push(...output.slice(0, listedFailed.length));
-    if (decisions.size) sections.push(`## Checks replaced by this job's config\n\n${own.checks.filter((c) => decisions.has(c)).map((c) => decisions.get(c).line).join('\n')}`);
+    if (decisions.size) sections.push(`## Checks replaced by this job's config\n\n${own.checks.filter((c) => decisions.has(c)).map((c) => decisions.get(c)?.line).join('\n')}`);
     if (ownListed.length) sections.push(`## Checks (this job's config)\n\n${ownListed.map(renderCheck).join('\n')}`, ...output.slice(listedFailed.length));
     // Information only: a check that took over twice its baselineMs, or whose baselineMs is ignored. Never a problem.
     const pace = renderCheckPace([...listed, ...ownListed]);
     if (pace) sections.push(pace);
     // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
     regression = regressionCheck(job, { gated, baseSha, nameStatus, stem: file.replace(/\.md$/, '') });
-    if (!regression.decision.pass) problems.push(regression.decision.reason);
+    if (!regression.decision.pass) problems.push(regression.decision.reason ?? '');
     sections.push(...regression.sections);
   }
   // Criterion tests: each test the build note quotes for a criterion must be among the tests the checks ran, and pass.
@@ -2473,12 +2781,12 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
   const acceptance = ranChecks ? acceptanceCheck(job, { noteText, stem: file.replace(/\.md$/, '') }) : null;
   if (acceptance?.section) sections.push(acceptance.section, ...acceptance.logs);
-  if (acceptance && !acceptance.pass) problems.push(acceptance.reason);
+  if (acceptance && !acceptance.pass) problems.push(acceptance.reason ?? '');
 
   // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
   const mutation = ranChecks && !problems.length ? mutationCheck(job, { diff, nameStatus }) : null;
   if (mutation?.section) sections.push(mutation.section);
-  if (mutation && !mutation.pass) problems.push(mutation.reason);
+  if (mutation && !mutation.pass) problems.push(mutation.reason ?? '');
 
   const attribution = readAttribution(job, gated);
   const unattributed = attributionFailed(attribution);
@@ -2490,19 +2798,19 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   writeJobFile(job, file, [head, pass ? '' : `## Must fix\n\n${problems.map((p) => `- ${p}`).join('\n')}`, ...sections].filter(Boolean).join('\n\n'));
 
   // A check with a usable baseline keeps it in the record, and whether this run was slow against it.
-  const paceFields = (r) => {
+  const paceFields = (r: GateRun) => {
     const { state, baselineMs } = checkPace(r);
     return state === 'slow' || state === 'within' ? { baselineMs, slow: state === 'slow' } : {};
   };
-  const testCounts = (out) => {
+  const testCounts = (out: string) => {
     const summary = summarizeTestOutput(out);
     if (!summary) return null;
     const { failing, ...counts } = summary;
     return counts;
   };
   // What the per-test results held, as counts: the tests themselves stay in memory for this gate run only.
-  const perTestFields = (r) => (r.perTest?.tests ? { perTest: { source: r.perTest.source, ...r.perTest.counts } } : {});
-  const record = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...(r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
+  const perTestFields = (r: GateRun) => (r.perTest.tests ? { perTest: { source: r.perTest.source, ...r.perTest.counts } } : {});
+  const record: GateRecord = { round: job.round, stats: scan.stats, none: checks.none, checks: [...checks.results, ...ownChecks.results].map((r) => ({ name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests: testCounts(r.out), ...perTestFields(r), ...paceFields(r), ...('reused' in r && r.reused === true && { reused: true }) })), skipped, base: baseSha, head: gated, attribution: { checked: attribution.checked, exempt: attribution.exempt.length, failed: unattributed.length } };
   if (regression?.record) record.regression = regression.record;
   if (mutation?.record) record.mutation = mutation.record;
   if (acceptance?.record) record.acceptance = acceptance.record;
@@ -2514,7 +2822,7 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   const evidenceFile = `evidence-${job.round}.json`;
   const proof = evidenceRecord({ round: job.round, head: gated, base: baseSha, rows: evidence.rows, criteria, checks: [...checks.results, ...ownChecks.results], regression: regressionFacts });
   try { writeJobFile(job, evidenceFile, `${JSON.stringify(proof, null, 2)}\n`); }
-  catch (e) { throw new Error(`Could not write ${evidenceFile} in the job folder (${e.code || 'error'}).`); }
+  catch (e) { throw new Error(`Could not write ${evidenceFile} in the job folder (${dig(e, 'code') || 'error'}).`); }
   const runClaims = unbackedRunClaims({ document: 'build-note', text: noteText, checks: ranChecks ? record.checks : null });
   const cited = { document: 'build-note', text: noteText ?? '', files: tracked };
   const citations = ranChecks
@@ -2531,9 +2839,36 @@ function runGate(job, file, title, { intro = '', base, sections: first = [] } = 
   return { pass, problems, record, specProblem, files: changedPaths(nameStatus), failure, runClaims, citations };
 }
 
+/** One check's run as the gate keeps it: run here (runChecks), or taken from the builder's own passing run (reusableCheckRun). */
+type GateRun = CheckResult | (ReusedCheckRun & { name: string | undefined; set: string; perTest: TestResults; resultsConfigured: boolean; baselineMs?: unknown });
+
+/** What runGate gives: whether the gate passed, its problems and record, and what the gate command and the base check read of it. */
+type GateOutcome = ReturnType<typeof runGate>;
+
+/** The gate record a gate run saves as job.lastGate. The last four are there only when their check ran or had rows. */
+interface GateRecord {
+  round: number;
+  stats: ScanResult['stats'];
+  none: boolean;
+  checks: GateCheck[];
+  skipped: { name: string | undefined; cmd: string; set: string; rule: string; replacedBy: string }[];
+  base: string;
+  head: string;
+  attribution: { checked: number; exempt: number; failed: number };
+  regression?: unknown;
+  mutation?: unknown;
+  acceptance?: unknown;
+  criterionTests?: unknown;
+}
+
+/** jobRules' slop: main's slop block with the branch's own laid over it, which jobRules has read and checked. */
+function isSlopConfig(x: unknown): x is SlopConfig {
+  return isPlain(x);
+}
+
 /** What the gate needs to know about the base before its checks. An odd git error throws, and the job stays in gate. */
-function gateBaseFacts(job) {
-  const wt = job.worktree;
+function gateBaseFacts(job: JobRecord) {
+  const wt = worktreeOf(job);
   if (hasOrigin()) gitTry(['fetch', 'origin', job.base]);
   const target = git(['rev-parse', '--verify', `${job.baseRef}^{commit}`], wt);
   const contained = gitTry(['merge-base', '--is-ancestor', target, 'HEAD'], wt);
@@ -2544,7 +2879,7 @@ function gateBaseFacts(job) {
 }
 
 /** One more gate failure: back to the builder, or to a human when it repeats the last one or the brake is reached. */
-function gateFailed(job, file, note = '', facts = {}) {
+function gateFailed(job: JobRecord, file: string, note = '', facts: unknown = {}) {
   job.gateFailures += 1;
   const { signature, parts } = failureSignature(facts);
   const previous = Array.isArray(job.gateSignatures) ? job.gateSignatures : [];
@@ -2566,7 +2901,7 @@ function gateFailed(job, file, note = '', facts = {}) {
 const READABLE_MODES = ['100644', '100755'];
 
 /** A worktree file's text: null unless it is a regular file (a symlink is never followed) of valid UTF-8. Never throws. */
-function readWorktreeText(wt, path) {
+function readWorktreeText(wt: string, path: string): string | null {
   try {
     return lstatSync(join(wt, path)).isFile() ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(wt, path))) : null;
   } catch {
@@ -2578,21 +2913,23 @@ function readWorktreeText(wt, path) {
  * The conflict facts classifyBaseConflict reads, one per conflicted path in git's order: its stages' modes, and its
  * text only when both sides are regular files on disk (a symlink's target is never opened). Never throws.
  */
-function gateConflictFacts(wt) {
+function gateConflictFacts(wt: string): { path: string; stages: Record<string, string>; text: string | null }[] {
   const listed = gitRaw(['ls-files', '-u', '-z'], wt);
   if (!listed.ok) return [];
-  const stages = new Map();
+  const stages = new Map<string, Record<string, string>>();
   for (const record of listed.out.split('\0').filter(Boolean)) {
     const m = /^(\d{6}) ([0-9a-f]{40,64}) ([1-3])\t(.+)$/.exec(record);
     if (!m) return [];
-    if (!stages.has(m[4])) stages.set(m[4], {});
-    stages.get(m[4])[m[3]] = m[1];
+    const [, mode = '', , stage = '', path = ''] = m;
+    let held = stages.get(path);
+    if (!held) { held = {}; stages.set(path, held); }
+    held[stage] = mode;
   }
-  return [...stages].map(([path, s]) => ({ path, stages: s, text: READABLE_MODES.includes(s['2']) && READABLE_MODES.includes(s['3']) ? readWorktreeText(wt, path) : null }));
+  return [...stages].map(([path, s]) => ({ path, stages: s, text: READABLE_MODES.includes(String(s['2'])) && READABLE_MODES.includes(String(s['3'])) ? readWorktreeText(wt, path) : null }));
 }
 
 /** Which of `paths` the in-progress merge's index holds at stage 0, merged cleanly. [] on any git failure. */
-function stageZeroPaths(wt, paths) {
+function stageZeroPaths(wt: string, paths: readonly string[]): string[] {
   const listed = gitRaw(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...paths], wt);
   if (!listed.ok) return [];
   return listed.out.split('\0').flatMap((record) => /^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s.exec(record)?.[1] ?? []);
@@ -2604,9 +2941,9 @@ function stageZeroPaths(wt, paths) {
  * BENCH_COMMAND once, and completes the resolution from what it wrote (completeRegeneration).
  * Returns { ok: true, writes, stage, files } or { ok: false, why }; never throws, and never cleans up.
  */
-function regenerateBench(job, resolution) {
-  const wt = job.worktree;
-  const fails = (why) => ({ ok: false, why });
+function regenerateBench(job: JobRecord, resolution: ConflictClassification): { ok: true; headline: string; writes: { path: string; text: string }[]; stage: string[]; files: FileRecord[] } | { ok: false; why: string } {
+  const wt = worktreeOf(job);
+  const fails = (why: string): { ok: false; why: string } => ({ ok: false, why });
   try {
     for (const f of resolution.files) if (f.how === 'text') writeFileSync(join(wt, f.path), f.text);
   } catch {
@@ -2635,7 +2972,7 @@ function regenerateBench(job, resolution) {
  * Before a failed regeneration's merge is aborted: puts back, from the index, the files the gate may have rewritten
  * that git had merged cleanly, which `git merge --abort` would otherwise refuse or leave dirty. Never throws.
  */
-function restoreGateWrites(wt) {
+function restoreGateWrites(wt: string): void {
   const clean = stageZeroPaths(wt, [...BENCH_OUTPUTS, 'README.md']);
   if (clean.length) gitTry(['--literal-pathspecs', 'checkout', '--', ...clean], wt);
 }
@@ -2644,9 +2981,9 @@ function restoreGateWrites(wt) {
  * Writes the resolution of an in-progress merge of `target` (`writes`), stages `stage` and commits the merge with
  * `message`. Returns { ok: true }, or { ok: false, why } for the gate file; never throws, and never cleans up.
  */
-function resolveGateConflict(job, target, { writes, stage }, message) {
-  const wt = job.worktree;
-  const fails = (why) => ({ ok: false, why });
+function resolveGateConflict(job: JobRecord, target: string, { writes, stage }: { writes: readonly { path: string; text: string }[]; stage: readonly string[] }, message: string): { ok: true } | { ok: false; why: string } {
+  const wt = worktreeOf(job);
+  const fails = (why: string): { ok: false; why: string } => ({ ok: false, why });
   try {
     try {
       for (const w of writes) writeFileSync(join(wt, w.path), w.text);
@@ -2661,12 +2998,12 @@ function resolveGateConflict(job, target, { writes, stage }, message) {
     if (gitTry(['rev-parse', 'HEAD^2'], wt).out !== target) return fails('the commit is not a merge of the base');
     return { ok: true };
   } catch (e) {
-    return fails(`resolving it failed (${e.code || 'error'})`);
+    return fails(`resolving it failed (${dig(e, 'code') || 'error'})`);
   }
 }
 
 /** The files the classifier refused, for the gate file: the first ten with their reasons. */
-function refusedText(refused) {
+function refusedText(refused: readonly RefusedFile[]): string {
   if (!refused.length) return 'git listed no conflicted file';
   const shown = refused.slice(0, 10).map((r) => `\`${r.path}\` (${r.reason})`).join('; ');
   return refused.length > 10 ? `${shown}; and ${refused.length - 10} more` : shown;
@@ -2676,8 +3013,8 @@ function refusedText(refused) {
  * The base conflicts with the branch: undo the merge and send it back. Nobody erred, so no mistake is recorded.
  * `paths` are the conflicted paths read before any resolving; `tried` says why the gate did not resolve them itself.
  */
-function gateBaseConflict(job, file, target, m, { paths, tried } = {}) {
-  const wt = job.worktree;
+function gateBaseConflict(job: JobRecord, file: string, target: string, m: { out: string; err: string }, { paths, tried }: { paths?: readonly string[] | null; tried?: string | null } = {}): void {
+  const wt = worktreeOf(job);
   const conflicted = Array.isArray(paths) && paths.length ? paths : gitTry(['diff', '--name-only', '--diff-filter=U', '-z'], wt).out.split('\0').filter(Boolean);
   gitTry(['merge', '--abort'], wt); // fails harmlessly when git refused to start the merge
   const left = git(['status', '--porcelain'], wt);
@@ -2698,31 +3035,31 @@ function gateBaseConflict(job, file, target, m, { paths, tried } = {}) {
  * markers left in) to HEAD. Read untrimmed, so leading blank lines keep their line numbers. Null on any git failure.
  * A conflicted path whose text cannot be read is left out of `texts`, which brings back the full panel.
  */
-function resolutionFacts(job, target) {
-  const reviewed = job.reopened.reviewedHead;
-  if (!reviewed) return null;
-  const run = (args, codes = [0]) => {
-    const r = gitRaw(args, job.worktree);
+function resolutionFacts(job: JobRecord, target: string) {
+  const reviewed = dig(job.reopened, 'reviewedHead');
+  if (!reviewed || typeof reviewed !== 'string') return null;
+  const run = (args: string[], codes: (number | null)[] = [0]): string => {
+    const r = gitRaw(args, worktreeOf(job));
     if (!codes.includes(r.code)) throw new Error(r.err);
     return r.out;
   };
   try {
     run(['merge-base', '--is-ancestor', reviewed, 'HEAD']);
-    const [tree, ...rest] = run(['merge-tree', '--write-tree', '--name-only', '-z', reviewed, target], [0, 1]).split('\0');
+    const [tree = '', ...rest] = run(['merge-tree', '--write-tree', '--name-only', '-z', reviewed, target], [0, 1]).split('\0');
     const end = rest.indexOf('') < 0 ? rest.length : rest.indexOf('');
     const conflicted = [...new Set(rest.slice(0, end))];
     // Messages follow: <number of paths>, the paths, a stable conflict type, the message text.
-    const wholeFile = [];
+    const wholeFile: string[] = [];
     for (let i = end + 1; i < rest.length && rest[i];) {
       const n = Number(rest[i]);
       const paths = rest.slice(i + 1, i + 1 + n);
-      if (['CONFLICT (binary)', 'CONFLICT (modify/delete)'].includes(rest[i + 1 + n])) wholeFile.push(...paths);
+      if (['CONFLICT (binary)', 'CONFLICT (modify/delete)'].includes(String(rest[i + 1 + n]))) wholeFile.push(...paths);
       i += n + 3;
     }
     const diff = ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-renames'];
-    const texts = Object.create(null);
+    const texts: Record<string, string> = Object.create(null);
     for (const path of conflicted) {
-      const blob = gitRaw(['cat-file', 'blob', `${tree}:${path}`], job.worktree);
+      const blob = gitRaw(['cat-file', 'blob', `${tree}:${path}`], worktreeOf(job));
       if (blob.ok) texts[path] = blob.out;
     }
     return {
@@ -2738,11 +3075,11 @@ function resolutionFacts(job, target) {
 }
 
 /** The git facts decideReviewRanges reads for each reviewer's last reviewed commit. A failed git call gives null, never a throw. */
-function rangeFacts(last, gated) {
-  const facts = Object.create(null);
+function rangeFacts(last: Record<string, unknown>, gated: unknown): Record<string, { ancestor: boolean | null; merges: number | null }> {
+  const facts: Record<string, { ancestor: boolean | null; merges: number | null }> = Object.create(null);
   if (typeof gated !== 'string' || !SHA.test(gated)) return facts;
   for (const seen of Object.values(last)) {
-    const c = seen?.commit;
+    const c = dig(seen, 'commit');
     if (typeof c !== 'string' || !SHA.test(c) || c === gated || Object.hasOwn(facts, c)) continue;
     const m = gitTry(['rev-list', '--merges', '--count', `${c}..${gated}`]);
     facts[c] = { ancestor: isAncestor(c, gated), merges: m.ok && /^\d+$/.test(m.out) ? Number(m.out) : null };
@@ -2755,14 +3092,14 @@ function rangeFacts(last, gated) {
  * round failed at a readable commit, the failed reviewers' review files, the tree at the failed commit, the paths the
  * branch's own first-parent, non-merge commits changed since then (both rename sides) and their ancestry. Never throws.
  */
-function reworkScopeFacts(job) {
+function reworkScopeFacts(job: JobRecord) {
   const previous = job.verdicts?.[job.round - 1];
   const head = job.lastGate?.head ?? null;
   const failed = previous && typeof previous === 'object' ? Object.keys(previous).filter((name) => previous[name]?.verdict === 'fail') : [];
-  const commit = failed.length ? previous[failed[0]].commit : null;
+  const commit = failed.length ? dig(previous, String(failed[0]), 'commit') : null;
   if (typeof commit !== 'string' || !SHA.test(commit) || typeof head !== 'string' || !SHA.test(head)) return { previous, head };
-  const read = (name) => { try { return readFileSync(join(jobDir(job.id), `review-${job.round - 1}-${name}.md`), 'utf8'); } catch { return null; } };
-  const paths = (args) => { const r = gitRaw(args); return r.ok ? r.out.split('\0').filter(Boolean) : null; };
+  const read = (name: string): string | null => { try { return readFileSync(join(jobDir(job.id), `review-${job.round - 1}-${name}.md`), 'utf8'); } catch { return null; } };
+  const paths = (args: string[]): string[] | null => { const r = gitRaw(args); return r.ok ? r.out.split('\0').filter(Boolean) : null; };
   return {
     previous,
     head,
@@ -2773,6 +3110,25 @@ function reworkScopeFacts(job) {
   };
 }
 
+/** One entry of job.reroutes: what a passing gate added, and the lessons its new surfaces brought (or why they did not). */
+interface RerouteEntry {
+  round: number;
+  at: string;
+  gated: string | undefined;
+  surfaces: { name: string; paths: string[] }[];
+  reviewers: AddedReviewer[];
+  size?: SizeReason;
+  redesign?: string[];
+  lessons?: string[];
+  lessonsProblem?: string;
+}
+
+/** A value read as a list: what is not a list holds nothing. */
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Is `f` a resolved file as renderResolvedConflicts takes it? The gate's own resolution (classifyBaseConflict, completeRegeneration) made each one. */
+const isRenderedFile = (f: unknown): f is RenderedFile => isPlain(f) && typeof f.path === 'string' && isOneOf(['text', 'regenerate', 'headline'], f.how);
+
 /**
  * Adds the surfaces and reviewers the diff touches but the job's classification missed, and the simplification reviewer a large
  * diff brings (decideReroute, add-only), records them in job.reroutes (with size when the size rule fired), and, for an entry
@@ -2780,28 +3136,30 @@ function reworkScopeFacts(job) {
  * a problem is stored as the entry's lessonsProblem. Says what was added under "## Re-route" in the gate file. Returns what was added.
  * When decideReroute sets added.redesign, the entry records the surface names as redesign and the job is sent back to design (sendBackToDesign) before the lesson-set save, so any save that keeps the new surfaces keeps the return.
  */
-function applyReroute(job, file, files) {
-  const stats = job.lastGate.stats;
+function applyReroute(job: JobRecord, file: string, files: string[]): RerouteAdded {
+  const stats = job.lastGate?.stats;
   const lines = stats && typeof stats === 'object' ? stats.added + stats.removed : NaN;
   const d = decideReroute({ job, files, lines }, cfg);
   const { surfaces, reviewers, size, redesign } = d.added;
-  const entry = surfaces.length || reviewers.length
+  const entry: RerouteEntry | null = surfaces.length || reviewers.length
     ? {
-      round: job.round, at: new Date().toISOString(), gated: job.lastGate.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers,
+      round: job.round, at: new Date().toISOString(), gated: job.lastGate?.head, surfaces: surfaces.map((s) => ({ name: s.name, paths: s.paths.slice(0, 20) })), reviewers,
       ...(size && { size }), ...(redesign && { redesign: redesign.surfaces.map((s) => s.name) }),
     }
     : null;
   if (surfaces.length) job.surfaces = d.surfaces;
   if (entry) {
-    job.reroutes = job.reroutes || [];
-    job.reroutes.push(entry);
+    const reroutes: unknown[] = Array.isArray(job.reroutes) ? job.reroutes : [];
+    job.reroutes = reroutes;
+    reroutes.push(entry);
   }
-  if (reviewers.length) job.reviewers = d.reviewers;
-  if (d.stages) job.plan.stages = d.stages;
+  if (reviewers.length) job.reviewers = d.reviewers.filter(isStoredReviewer);
+  if (d.stages && isPlain(job.plan)) job.plan.stages = d.stages;
   const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
   writeJobFile(job, file, `${text}\n\n## Re-route\n\n${renderReroute(d.added)}`);
-  if (redesign) sendBackToDesign(job, entry.redesign);
-  if (surfaces.length && hasLessonSet(job)) {
+  if (redesign) sendBackToDesign(job, entry?.redesign ?? []);
+  // An entry is made whenever surfaces were added.
+  if (entry && surfaces.length && hasLessonSet(job)) {
     const problem = extendLessons(job, entry);
     if (problem) entry.lessonsProblem = problem;
   }
@@ -2813,10 +3171,10 @@ function applyReroute(job, file, files) {
  * plan, the spec round moved on when its spec check already ran, the gate's failure counters cleared, and the move to design.
  * The review round, verdicts and lastGate stay: no review was spent. In memory only; the caller saves.
  */
-function sendBackToDesign(job, names) {
+function sendBackToDesign(job: JobRecord, names: readonly string[]): void {
   job.planReview = true;
   job.planApproved = false;
-  if (job.plan && typeof job.plan === 'object' && !Array.isArray(job.plan)) {
+  if (isPlain(job.plan)) {
     job.plan.design = true;
     job.plan.specCheck = job.plan.specCheck === true || Boolean(cfg.specReview);
   }
@@ -2831,11 +3189,11 @@ function sendBackToDesign(job, names) {
  * re-route entry's lessons, and saves job.json at once, so the file and its digest are not left apart while the gate goes
  * on. Returns null, or why the set was not extended; never throws, so the gate always goes on.
  */
-function extendLessons(job, entry) {
+function extendLessons(job: JobRecord, entry: RerouteEntry): string | null {
   try {
     const read = lessonsForJob(job);
     if (!read.ok) return read.problem;
-    let memory;
+    let memory: unknown;
     try { memory = loadLessons(); } catch { return 'factory/memory/lessons.json cannot be read, so the job\'s lesson set was not extended.'; }
     if (!Array.isArray(memory)) return 'factory/memory/lessons.json is not a list of lessons, so the job\'s lesson set was not extended.';
     const set = extendLessonSet(read.lessons, memory, { type: job.type, surfaces: job.surfaces }, cfg);
@@ -2851,8 +3209,8 @@ function extendLessons(job, entry) {
 }
 
 /** The ticket comment for a gate re-route: the return to design, the reviewers the touched surfaces brought, and the one a large diff brought. */
-function rerouteComment(job, { surfaces, reviewers, size, redesign }) {
-  const named = (list) => list.map((s) => `${s.name} (${String(s.paths[0]).replace(LINE_BREAKERS, ' ')})`).join(', ');
+function rerouteComment(job: JobRecord, { surfaces, reviewers, size, redesign }: RerouteAdded): string {
+  const named = (list: readonly AddedSurface[]): string => list.map((s) => `${s.name} (${String(s.paths[0]).replace(LINE_BREAKERS, ' ')})`).join(', ');
   const touched = named(surfaces);
   const bySurface = reviewers.filter((r) => !size || r.name !== 'simplification').map((r) => r.name);
   const why = [
@@ -2860,21 +3218,23 @@ function rerouteComment(job, { surfaces, reviewers, size, redesign }) {
     ...(bySurface.length ? [`the build touches ${touched}, so ${bySurface.join(', ')} now review it`] : []),
     ...(size ? [`the diff has ${size.lines} changed lines, so simplification now reviews it`] : []),
   ];
-  return `${why.join(', and ')}, from round ${job.round}. Pipeline: ${(job.plan?.stages || []).join(' → ')}.`;
+  const stages = dig(job.plan, 'stages') || [];
+  return `${why.join(', and ')}, from round ${job.round}. Pipeline: ${(Array.isArray(stages) ? stages : []).join(' → ')}.`;
 }
 
 /** Decides who reviews this round and what each reads, records both, and says so at the end of the gate file the approver reads. */
-function recordPanel(job, file, target) {
-  const resolution = job.reopened?.round === job.round ? resolutionFacts(job, target) : null;
-  const panel = decidePanel({ reopened: job.reopened, previous: job.verdicts[job.round - 1] || {}, resolution }, job, cfg);
-  const gated = job.lastGate.head;
+function recordPanel(job: JobRecord, file: string, target: string): void {
+  const resolution = dig(job.reopened, 'round') === job.round ? resolutionFacts(job, target) : null;
+  const panel = decidePanel({ reopened: isPlain(job.reopened) ? job.reopened : undefined, previous: job.verdicts[job.round - 1] || {}, resolution }, job, cfg);
+  const gated = job.lastGate?.head;
   const last = lastReviewed(job.verdicts, panel.reviewers, job.round);
   const ranges = decideReviewRanges({ reviewers: panel.reviewers, verdicts: job.verdicts, round: job.round, gated, facts: rangeFacts(last, gated) });
-  job.panels = job.panels || {};
-  job.panels[String(job.round)] = { ...panel, ranges };
-  const rangeLine = (name) => {
+  const panels: Record<string, unknown> = isPlain(job.panels) ? job.panels : {};
+  job.panels = panels;
+  panels[String(job.round)] = { ...panel, ranges };
+  const rangeLine = (name: string): string => {
     const range = reviewRange(ranges, name);
-    return `Range for ${name}: ${range ? `${range} (delta since round ${last[name].round})` : `whole diff, ${job.baseRef}...HEAD (${ranges[name].rule})`}.`;
+    return `Range for ${name}: ${range ? `${range} (delta since round ${last[name]?.round})` : `whole diff, ${job.baseRef}...HEAD (${ranges[name]?.rule})`}.`;
   };
   const text = readFileSync(join(jobDir(job.id), file), 'utf8').trimEnd();
   writeJobFile(job, file, `${text}\n\n## Review panel\n\nRule: ${panel.rule}. Reviewers: ${panel.reviewers.join(', ')}. Reason: ${panel.reason}.\nBeyond the conflict: ${panel.beyond.join(', ') || 'none'}.\n${panel.reviewers.map(rangeLine).join('\n')}`);
@@ -2883,7 +3243,7 @@ function recordPanel(job, file, target) {
 commands.gate = ({ _ }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'build', 'gate');
-  if (!existsSync(job.worktree)) fail(`Worktree is missing: ${job.worktree}`);
+  if (job.worktree === null || !existsSync(job.worktree)) fail(`Worktree is missing: ${job.worktree}`);
   transition(job, 'gate');
   saveJob(job);
   adoptAttribution(job);
@@ -2892,26 +3252,31 @@ commands.gate = ({ _ }) => {
   const { target, facts } = gateBaseFacts(job);
   const unattributed = attributionFailed(readAttribution(job)).length;
   const merged = decideGateBase({ ...facts, unattributed }).next === 'merge';
-  let resolved = null;
+  let resolved: RenderedFile[] | null = null;
   let regenerated = false;
   if (merged) {
     // diff3 markers carry the base section, so the classifier can tell a name one side removed from one the other added.
     const message = withTrailers(`Merge ${job.baseRef} into ${job.branch}`, job.id, 'gate');
-    const m = gitTry(['-c', 'merge.conflictStyle=diff3', 'merge', '--no-ff', '-m', message, target], job.worktree);
+    const m = gitTry(['-c', 'merge.conflictStyle=diff3', 'merge', '--no-ff', '-m', message, target], worktreeOf(job));
     if (!m.ok) {
-      const conflicted = gateConflictFacts(job.worktree);
+      const conflicted = gateConflictFacts(worktreeOf(job));
       const paths = conflicted.map((f) => f.path);
-      const d = decideGateBase({ ...facts, merge: 'conflict', conflicted, bench: stageZeroPaths(job.worktree, BENCH_MARKERS) });
-      if (d.next === 'build') return gateBaseConflict(job, file, target, m, { paths, tried: refusedText(d.refused) });
+      const d = decideGateBase({ ...facts, merge: 'conflict', conflicted, bench: stageZeroPaths(worktreeOf(job), BENCH_MARKERS) });
+      if (d.next === 'build') return gateBaseConflict(job, file, target, m, { paths, tried: refusedText(d.refused ?? []) });
+      // A merge that conflicts is either sent back (build) or resolved by the gate.
+      if (d.next !== 'resolve') throw new Error(`The gate cannot go on from a conflicted merge with "${d.next}".`);
       regenerated = needsRegeneration(d.resolution.files);
       const list = d.resolution.files;
-      const done = regenerated ? regenerateBench(job, d.resolution) : { ok: true, writes: list.map(({ path, text }) => ({ path, text })), stage: list.map((f) => f.path), files: list };
+      // Without a regeneration every file is resolved as text (needsRegeneration).
+      const done = regenerated ? regenerateBench(job, d.resolution) : { ok: true as const, writes: list.flatMap((f) => (f.how === 'text' ? [{ path: f.path, text: f.text }] : [])), stage: list.map((f) => f.path), files: list };
       const r = done.ok ? resolveGateConflict(job, target, done, message) : done;
       if (!r.ok) {
-        if (regenerated) restoreGateWrites(job.worktree);
+        if (regenerated) restoreGateWrites(worktreeOf(job));
         return gateBaseConflict(job, file, target, m, { paths, tried: r.why });
       }
-      resolved = done.files;
+      if (!done.ok) return undefined;
+      const doneFiles: readonly unknown[] = done.files;
+      resolved = doneFiles.filter(isRenderedFile);
     }
   }
   const how = regenerated
@@ -2920,7 +3285,7 @@ commands.gate = ({ _ }) => {
   const intro = `The base moved: the factory merged ${job.baseRef} at ${target.slice(0, 7)} into the branch before the gate.\n\n${resolved ? `Its conflicts lay only in ${how} they are listed under "Base conflicts the gate resolved".\n\n` : ''}`;
   const sections = resolved ? [renderResolvedConflicts(resolved)] : [];
   const { pass, problems, record, specProblem, files, failure, runClaims, citations } = runGate(job, file, 'Gate', merged ? { intro, base: target, sections } : {});
-  const recordOf = (f) => (f.how === 'regenerate' ? { path: f.path, kind: f.kind, regenerated: true, conflicted: f.conflicted }
+  const recordOf = (f: RenderedFile) => (f.how === 'regenerate' ? { path: f.path, kind: f.kind, regenerated: true, conflicted: f.conflicted }
     : f.how === 'headline' ? { path: f.path, kind: f.kind, blocks: f.blocks.map(({ start, end }) => ({ start, end })), rewritten: f.rewritten.map((w) => w.line), headline: f.headline }
       : { path: f.path, kind: f.kind, blocks: f.blocks.map(({ start, end, resolved: names }) => ({ start, end, resolved: names })) });
   const resolvedRecord = resolved && { resolved: resolved.map(recordOf) };
@@ -2960,25 +3325,29 @@ commands.gate = ({ _ }) => {
   gateFailed(job, file, '', failure);
 };
 
-function prBody(job) {
+function prBody(job: JobRecord): string {
   const dir = jobDir(job.id);
-  const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8').trim() : '');
-  const fewer = (p) => (p?.rule === 'conflict-only' ? ` (conflict-only: ${p.reviewers.length === 1 ? 'one reviewer' : `${p.reviewers.length} reviewers`})` : '');
-  const rounds = Object.entries(job.verdicts).filter(([, v]) => Object.keys(v).length).map(([round, v]) => `- Round ${round}: ${Object.entries(v).map(([n, x]) => `${n} ${x.verdict}`).join(', ')}${fewer(job.panels?.[round])}`);
+  const read = (f: string): string => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8').trim() : '');
+  const fewer = (p: unknown): string => {
+    const count = listOf(dig(p, 'reviewers')).length;
+    return dig(p, 'rule') === 'conflict-only' ? ` (conflict-only: ${count === 1 ? 'one reviewer' : `${count} reviewers`})` : '';
+  };
+  const rounds = Object.entries(job.verdicts).filter(([, v]) => Object.keys(v).length).map(([round, v]) => `- Round ${round}: ${Object.entries(v).map(([n, x]) => `${n} ${x.verdict}`).join(', ')}${fewer(dig(job.panels, round))}`);
   const spec = read('spec.md');
-  const gate = job.lastGate || { checks: [] };
-  const sha = (s) => s.slice(0, 7);
+  const gate: LastGate = job.lastGate || { checks: [] };
+  const sha = (s: string): string => s.slice(0, 7);
   const when = !gate.head || !gate.base ? 'These ran on this exact commit before any reviewer saw it.'
     : gate.rechecked ? `These ran on this exact commit (${sha(gate.head)}) after the factory merged ${job.baseRef} at ${sha(gate.base)} into the branch. The reviewers saw the branch before that merge, which brought in only the base's own commits.`
-      : gate.merged ? `These ran on this exact commit (${sha(gate.head)}), after the factory merged ${job.baseRef} at ${sha(gate.merged.base)} into the branch, before any reviewer saw it.`
+      : gate.merged ? `These ran on this exact commit (${sha(gate.head)}), after the factory merged ${job.baseRef} at ${sha(String(dig(gate.merged, 'base')))} into the branch, before any reviewer saw it.`
       : `These ran on this exact commit (${sha(gate.head)}, checked against ${job.baseRef} at ${sha(gate.base)}) before any reviewer saw it.`;
-  const ran = gate.checks.length
-    ? gate.checks.map((c) => `| \`${c.cmd}\`${c.set === 'job' ? " (this job's config)" : ''} | ${c.pass ? 'passed' : 'FAILED'} | ${formatDuration(c.ms)} |`)
+  const gateChecks = gate.checks ?? [];
+  const ran = gateChecks.length
+    ? gateChecks.map((c) => `| \`${c.cmd}\`${c.set === 'job' ? " (this job's config)" : ''} | ${c.pass ? 'passed' : 'FAILED'} | ${formatDuration(c.ms)} |`)
     : ['| (no checks configured) | - | - |'];
   ran.push(...skippedCheckRows(gate.skipped));
-  let proof = null;
+  let proof: { text: string } | null = null;
   try { proof = renderEvidenceSummary(JSON.parse(read(`evidence-${gate.round ?? job.round}.json`) || 'null')); } catch { /* an unreadable record leaves the section out */ }
-  const fold = (title, body) => (body ? `<details><summary>${title}</summary>\n\n${body.length > 20000 ? `${body.slice(0, 20000)}\n\n(truncated)` : body}\n\n</details>` : '');
+  const fold = (title: string, body: string): string => (body ? `<details><summary>${title}</summary>\n\n${body.length > 20000 ? `${body.slice(0, 20000)}\n\n(truncated)` : body}\n\n</details>` : '');
   return [
     finishPrDescription(read('pr.md')),
     `### Checks the factory ran\n\n${when}\n\n| Check | Result | Time |\n|---|---|---|\n${ran.join('\n')}`,
@@ -2988,7 +3357,7 @@ function prBody(job) {
     '---',
     job.issue ? closingLine(job.issue) : '',
     '> This pull request was written and reviewed by AI agents in the software factory. A human owns the decision to ship it.',
-    `**Kind:** ${job.type} | **Risk:** ${job.risk} | **Touches:** ${job.surfaces.join(', ') || 'nothing flagged'} | **Review rounds:** ${job.round} | **Gate failures:** ${job.gateFailures}`,
+    `**Kind:** ${job.type} | **Risk:** ${job.risk} | **Touches:** ${listOf(job.surfaces).join(', ') || 'nothing flagged'} | **Review rounds:** ${job.round} | **Gate failures:** ${job.gateFailures}`,
     fold('Builder notes', read(`build-${job.round}.md`)),
     fold('Design', read('design.md')),
     fold('Spec', spec),
@@ -2996,10 +3365,10 @@ function prBody(job) {
 }
 
 /** One job's `budget:` line for status: what it charged and its agent runs since its last grant, against its limits. */
-function budgetLine(job) {
+function budgetLine(job: ListedJob) {
   const b = jobBudget(job, cfg);
   if (b.state === 'off') return null;
-  const amount = (n) => budgetAmount(n, b.unit).replace(' weighted tokens', '');
+  const amount = (n: unknown): string => budgetAmount(n, b.unit).replace(' weighted tokens', '');
   const parts = [
     b.cap === null ? null : `${amount(b.windowSpent)} of ${amount(b.cap).replace('~', '')}${b.unit === 'tokens' ? ' weighted tokens' : ''}`,
     b.runs.cap === null ? null : `${b.runs.count} of ${b.runs.cap} agent runs`,
@@ -3008,34 +3377,41 @@ function budgetLine(job) {
 }
 
 /** Re-renders the open pull request's body from the job folder. */
-function refreshPullBody(job) {
-  codeHost.updatePull(job.pr.number, { body: hostText(job, prBody(job)) });
+function refreshPullBody(job: JobRecord): void {
+  codeHost.updatePull(job.pr?.number, { body: hostText(job, prBody(job)) });
 }
 
-function openPr(job) {
+function openPr(job: JobRecord): void {
   if (!job.issue || !codeHost.enabled || !hasOrigin()) return;
-  const push = gitTry(['push', '-u', 'origin', job.branch], job.worktree);
+  const push = gitTry(['push', '-u', 'origin', job.branch], worktreeOf(job));
   if (!push.ok) throw Object.assign(new Error(`git push failed: ${push.err}`), { push: true, detail: push.err });
   // What was pushed, and when: a head pushed moments ago may have checks the host has not reported yet (decideHostMerge).
   const at = new Date().toISOString();
-  const recordPush = () => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); job.pr.pushed = head.ok ? { head: head.out, at } : null; };
-  if (job.pr) { recordPush(); refreshPullBody(job); return; }
-  job.pr = codeHost.openPull({ head: job.branch, base: job.base, title: pullTitle(job.title, job.issue), body: hostText(job, prBody(job)) });
-  recordPush();
-  tellTicket(job, 'link the pull request', () => tracker.linkPull(job.issue, { url: job.pr.url, number: job.pr.number, title: pullTitle(job.title, job.issue) }));
+  const recordPush = (pr: NonNullable<Job['pr']>): void => { const head = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]); pr.pushed = head.ok ? { head: head.out, at } : null; };
+  if (job.pr) { recordPush(job.pr); refreshPullBody(job); return; }
+  const pr = pullOf(codeHost.openPull({ head: job.branch, base: job.base, title: pullTitle(job.title, job.issue), body: hostText(job, prBody(job)) }));
+  job.pr = pr;
+  recordPush(pr);
+  const issue = job.issue;
+  tellTicket(job, 'link the pull request', () => tracker.linkPull(issue, { url: String(pr.url), number: pr.number, title: pullTitle(job.title, issue) }));
+}
+
+/** An opened pull request as job.pr keeps it: the host's url and number, each null when the host gave none of that type. */
+function pullOf(opened: OpenedPull): NonNullable<Job['pr']> {
+  return { url: typeof opened.url === 'string' ? opened.url : null, number: typeof opened.number === 'number' ? opened.number : null };
 }
 
 /** The clock and the push record decideHostMerge needs; `since` is when the wait for the host's checks began. */
-const waitFacts = (job, since = job.checksWait?.since ?? null) => ({ now: Date.now(), pushed: job.pr?.pushed ?? null, since });
+const waitFacts = (job: JobRecord, since: unknown = dig(job.checksWait, 'since') ?? null) => ({ now: Date.now(), pushed: job.pr?.pushed ?? null, since });
 
 commands.verdict = ({ _, flags }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'review');
   const [, name, verdict] = _;
-  if (!job.reviewers.some((r) => r.name === name)) fail(`"${name}" is not a reviewer on this job. Reviewers: ${job.reviewers.map((r) => r.name).join(', ')}`);
+  if (name === undefined || !job.reviewers.some((r) => r.name === name)) fail(`"${name}" is not a reviewer on this job. Reviewers: ${job.reviewers.map((r) => r.name).join(', ')}`);
   const panel = roundReviewers(job);
   if (!panel.some((r) => r.name === name)) fail(`"${name}" is not on the round ${job.round} review panel. Reviewers this round: ${panel.map((r) => r.name).join(', ')}`);
-  if (!['pass', 'fail'].includes(verdict)) fail('Verdict must be pass or fail');
+  if (!isOneOf(['pass', 'fail'], verdict)) fail('Verdict must be pass or fail');
   const file = `review-${job.round}-${name}.md`;
   if (!existsSync(join(jobDir(job.id), file))) refuseSloppy(job, detectedSloppy('verdict', { missing: true, reviewer: name }), `${file} is missing from ${jobDir(job.id)}. The reviewer must write its findings there first.`);
   const text = readFileSync(join(jobDir(job.id), file), 'utf8');
@@ -3047,7 +3423,7 @@ commands.verdict = ({ _, flags }) => {
     const claims = unbackedRunClaims({ document: 'review', text, checks: job.lastGate?.checks ?? null });
     if (claims.length) refuseSloppy(job, detectedSloppy('run-claims', { document: 'review', reviewer: name, claims }), `${file} cannot be recorded: its "What I checked" says something ran with nothing to show it did:\n${claims.map((c) => `- line ${c.line} claims ${c.kind === 'tests' ? 'tests' : 'a command'} ran: give the count, the exit code or a printed line of your own run in the same item, or a fenced block of its output right after it`).join('\n')}\nRe-run the ${name} reviewer.`);
     const head = job.lastGate?.head;
-    if (typeof head === 'string' && !job.lastGate.conflict) {
+    if (typeof head === 'string' && !job.lastGate?.conflict) {
       const tree = gitRaw(['ls-tree', '-r', '-z', '--full-tree', '--name-only', head]);
       const cited = { document: 'review', text, files: tree.ok ? tree.out.split('\0').filter(Boolean) : null };
       const contradicted = contradictedCitations({ ...cited, changed: touchedPaths(job), blobs: citedBlobs(head, citationBlobPaths(cited), ROOT) });
@@ -3058,33 +3434,36 @@ commands.verdict = ({ _, flags }) => {
 
   if (verdict === 'fail') recordMistake(job, 'build', `review-fail:${name}`, flags.summary === true ? file : flags.summary || file);
   const result = afterReviews(job, cfg);
-  if (result.record) job.reviewSignatures = [...(Array.isArray(job.reviewSignatures) ? job.reviewSignatures : []), result.record];
+  if ('record' in result && result.record) job.reviewSignatures = [...(Array.isArray(job.reviewSignatures) ? job.reviewSignatures : []), result.record];
   if (!result.done) return report(job, `Recorded ${name}: ${verdict}. Waiting on: ${result.pending.join(', ')}.`);
-  const summary = Object.entries(job.verdicts[job.round]).map(([n, v]) => `${n} ${v.verdict}`).join(', ');
+  const summary = Object.entries(job.verdicts[job.round] ?? {}).map(([n, v]) => `${n} ${v.verdict}`).join(', ');
   if (result.stage === 'approve') {
     // A passing round ends the problem, as a passing gate does: a later failed round compares with nothing.
     job.reviewSignatures = [];
     clearCodeDecision(job);
     try { openPr(job); } catch (e) {
       // A push the remote refused may mean the branch moved during review: decide it like a moved head.
-      const remote = e.push && job.pr ? remoteHead(job) : null;
-      const d = remote !== null && !(remote && isAncestor(remote, job.lastGate.head) === true) ? pinRemote(job, remote) : null;
-      if (d && d.next !== 'merge') return report(job, moveHead(job, d, false, `Push refused: ${tail(e.detail, 5)} `));
-      blockJob(job, `All reviews passed but the pull request could not be opened: ${e.message}`, 'approval');
+      const remote = dig(e, 'push') && job.pr ? remoteHead(job) : null;
+      const d = remote !== null && !(remote && isAncestor(remote, String(job.lastGate?.head)) === true) ? pinRemote(job, remote) : null;
+      if (d && d.next !== 'merge') return report(job, moveHead(job, d, false, `Push refused: ${tail(String(dig(e, 'detail')), 5)} `));
+      blockJob(job, `All reviews passed but the pull request could not be opened: ${dig(e, 'message')}`, 'approval');
       return report(job, 'Could not open the pull request.');
     }
     delete job.hostCheck;
     let host = '';
     if (job.pr && codeHost.enabled) {
       const view = hostFacts(job);
-      let h = decideHostMerge(view, job.lastGate.head, 'approve', waitFacts(job, null), cfg);
+      let h = decideHostMerge(view, job.lastGate?.head, 'approve', waitFacts(job, null), cfg);
       if (h.next === 'head-moved') {
         const d = pinRemote(job);
         if (d.next !== 'merge') return report(job, moveHead(job, d, false));
         h = { next: 'merge', note: "the host's view was stale" };
       }
-      job.hostCheck = { at: new Date().toISOString(), when: 'approve', next: h.next, rule: h.rule ?? null, reason: h.reason ?? null, nextStep: h.nextStep ?? null, blockers: h.blockers ?? [], note: h.note ?? null };
-      host = h.next === 'wait' ? ` The host will refuse the merge: ${h.reason}`
+      // A wait carries the host's rule and reason; a merge carries at most a note.
+      const held = h.next === 'wait' || h.next === 'pending' ? h : null;
+      const note = h.next === 'merge' ? h.note : undefined;
+      job.hostCheck = { at: new Date().toISOString(), when: 'approve', next: h.next, rule: held?.rule ?? null, reason: held?.reason ?? null, nextStep: held?.nextStep ?? null, blockers: held?.blockers ?? [], note: note ?? null };
+      host = held && h.next === 'wait' ? ` The host will refuse the merge: ${held.reason}`
         : h.next === 'pending' ? " The host's checks are still running; the merge will wait for them." : view === null ? ' The host could not be read.' : '';
     }
     transition(job, 'approve');
@@ -3094,7 +3473,7 @@ commands.verdict = ({ _, flags }) => {
     escalateByRules(job, approver.reasons);
     return report(job, 'All reviewers passed. Escalated to a human by the rules; the approver did not run.');
   }
-  if (result.stall) {
+  if (result.stage === 'needs-human' && result.stall) {
     recordSloppy(job, detectedSloppy('review-loop', { rules: result.stall.rules, failed: result.failed }));
     blockJob(job, result.reason);
     return report(job, 'Review FAILED the same way twice: not converging.');
@@ -3114,47 +3493,47 @@ commands.verdict = ({ _, flags }) => {
  * approval as decided by code, and wait for a human. A decision.md that cannot be written is noted, not fatal: the
  * pull request is already pushed, and the outcome (a human) does not depend on the file.
  */
-function escalateByRules(job, reasons) {
+function escalateByRules(job: JobRecord, reasons: string[]): void {
   let note = '';
-  try { writeJobFile(job, 'decision.md', renderCodeDecision(job, reasons)); } catch (e) { note = ` decision.md could not be written (${e.code || 'error'}).`; }
+  try { writeJobFile(job, 'decision.md', renderCodeDecision(job, reasons)); } catch (e) { note = ` decision.md could not be written (${dig(e, 'code') || 'error'}).`; }
   job.approval = { decidedBy: 'code', recommendation: null, reason: '', escalations: reasons, round: job.round, at: new Date().toISOString() };
   blockJob(job, `Approval needed: ${reasons.join('. ')}. The approver did not run: the rules already need a human.${note}${job.pr ? ` Review ${job.pr.url}` : ''}`, 'approval');
 }
 
 /** A file's text, or '' when it is missing or unreadable (a directory included). */
-function readJobText(file) {
+function readJobText(file: string): string {
   try { return readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
 /** Removes an earlier round's code-written decision.md and its record, so neither outlives the round that wrote them. */
-function clearCodeDecision(job) {
+function clearCodeDecision(job: JobRecord): void {
   const file = join(jobDir(job.id), 'decision.md');
   if (isCodeDecision(readJobText(file))) try { unlinkSync(file); } catch { /* the next verdict tries again */ }
   if (job.approval?.decidedBy === 'code') delete job.approval;
 }
 
-const short = (sha) => String(sha).slice(0, 7);
+const short = (sha: unknown): string => String(sha).slice(0, 7);
 
 /** git merge-base --is-ancestor: exit 0 true, 1 false, anything else null. */
-function isAncestor(a, b) {
+function isAncestor(a: string, b: string): boolean | null {
   const r = gitTry(['merge-base', '--is-ancestor', a, b]);
   return r.code === 0 ? true : r.code === 1 ? false : null;
 }
 
 /** The pull request as the host sees it; null with no pull request, GitHub off, or an answer that is not JSON. */
-function hostFacts(job) {
+function hostFacts(job: JobRecord): unknown {
   return job.pr && codeHost.enabled ? codeHost.pull(job.pr.number) : null;
 }
 
 /** The remote branch's head, fetched into its tracking ref only (never the job's branch); '' when it cannot be read. */
-function remoteHead(job) {
+function remoteHead(job: JobRecord): string {
   const ref = `refs/remotes/origin/${job.branch}`;
-  const r = gitTry(['fetch', 'origin', `+refs/heads/${job.branch}:${ref}`]).ok ? gitTry(['rev-parse', '--verify', `${ref}^{commit}`]) : { ok: false };
+  const r = gitTry(['fetch', 'origin', `+refs/heads/${job.branch}:${ref}`]).ok ? gitTry(['rev-parse', '--verify', `${ref}^{commit}`]) : { ok: false, out: '' };
   return r.ok ? r.out : '';
 }
 
 /** decideHeadPin with the remote branch's real head, read when the host shows a commit other than the pinned one. */
-function pinRemote(job, remote = remoteHead(job)) {
+function pinRemote(job: JobRecord, remote: string = remoteHead(job)): HeadPinDecision {
   const pinned = job.lastGate?.head ?? null;
   const l = gitTry(['rev-parse', '--verify', `${job.branch}^{commit}`]);
   const moved = remote && remote !== pinned ? remote : l.ok ? l.out : '';
@@ -3162,16 +3541,16 @@ function pinRemote(job, remote = remoteHead(job)) {
 }
 
 /** In tryMerge: when the host shows another head and the fetched remote confirms it moved, act on it (a headline). */
-function hostMoved(job, h) {
+function hostMoved(job: JobRecord, h: HostMergeDecision): string | null {
   const d = h.next === 'head-moved' ? pinRemote(job) : null;
   return d && d.next !== 'merge' ? moveHead(job, d, true) : null;
 }
 
 /** The branch moved after review and descends from the reviewed head: fast-forward the worktree to it and gate it as a new round, with the last build note carried forward. Throws before changing anything when that cannot be done. */
-function reGate(job, d) {
-  const [wt, reviewed, from] = [job.worktree, job.lastGate.head, job.round];
+function reGate(job: JobRecord, d: Extract<HeadPinDecision, { next: 'gate' }>): string {
+  const [wt, reviewed, from] = [worktreeOf(job), job.lastGate?.head, job.round];
   const dirty = git(['status', '--porcelain'], wt);
-  const ff = dirty ? { ok: false, err: `uncommitted changes:\n${dirty}` } : git(['rev-parse', 'HEAD'], wt) === d.sha ? { ok: true } : gitTry(['merge', '--ff-only', d.sha], wt);
+  const ff = dirty ? { ok: false, err: `uncommitted changes:\n${dirty}` } : git(['rev-parse', 'HEAD'], wt) === d.sha ? { ok: true, err: '' } : gitTry(['merge', '--ff-only', d.sha], wt);
   if (!ff.ok) throw new Error(`Could not fast-forward the worktree to ${short(d.sha)}: ${tail(ff.err, 20)}`);
   const note = join(jobDir(job.id), `build-${from}.md`);
   const shas = `Reviewed head: ${reviewed}.\nNew head: ${d.sha}.`;
@@ -3185,19 +3564,27 @@ function reGate(job, d) {
 }
 
 /** Acts on a decideHeadPin outcome other than merge: re-gate, or wait for a person. Only a wait inside tryMerge keeps prevStage 'approve', so approve-human retries it; on the verdict path the job never reached approve. */
-function moveHead(job, d, inMerge, prefix = '') {
+function moveHead(job: JobRecord, d: Extract<BaseCheckDecision, { next: 'gate' | 'human' }>, inMerge: boolean, prefix = ''): string {
   try {
     if (d.next === 'gate') return reGate(job, d);
     blockJob(job, `${prefix}${d.reason}`, 'approval');
   } catch (e) {
-    blockJob(job, `Re-gate failed: ${e.message} Send it back with feedback, or reject it.`, 'approval');
+    blockJob(job, `Re-gate failed: ${dig(e, 'message')} Send it back with feedback, or reject it.`, 'approval');
   }
   if (inMerge) job.prevStage = 'approve';
   return 'The branch moved after review, and a person must decide.';
 }
 
+/** Why the host will not merge yet: a decideHostMerge wait, or one job.mjs makes after the host's merge call. */
+interface HostHold {
+  rule: string;
+  reason: string;
+  nextStep: string;
+  blockers?: string[];
+}
+
 /** The host will not merge yet: wait in 'host', so approve-human retries the merge once the host condition changes. */
-function waitHost(job, h) {
+function waitHost(job: JobRecord, h: HostHold): string {
   const nextStep = h.nextStep.replace('<id>', job.id);
   job.hostCheck = { at: new Date().toISOString(), when: 'merge', next: 'wait', rule: h.rule, reason: h.reason, nextStep, blockers: h.blockers ?? [], note: null };
   blockJob(job, `${h.reason} Next: ${nextStep}`, 'host');
@@ -3209,7 +3596,7 @@ function waitHost(job, h) {
  * The merge is approved and only the host's checks are still running: wait in approve, where `merge <id>` merges once
  * they pass. A first entry records who approved and when the wait began; a re-entry keeps both, so the deadline holds.
  */
-function enterChecksWait(job, by, h) {
+function enterChecksWait(job: JobRecord, by: string, h: HostPending): string {
   const first = !waitingOnChecks(job);
   const checks = h.blockers.join(', ');
   if (first) {
@@ -3226,7 +3613,7 @@ function enterChecksWait(job, by, h) {
  * Records a merge the host or git has made. `files` is read before a local merge removes the worktree. It stores
  * filesChanged and the first 300 changed paths (filesRecord).
  */
-function recordMerged(job, by, files = changedFiles(job)) {
+function recordMerged(job: JobRecord, by: string, files: string[] = changedFiles(job)): string {
   measureRepo(job);
   cleanupWorktree(job);
   if (job.pr && codeHost.enabled) gitTry(['push', 'origin', '--delete', job.branch]);
@@ -3234,12 +3621,14 @@ function recordMerged(job, by, files = changedFiles(job)) {
   Object.assign(job, filesRecord(files));
   transition(job, 'merged', `merged by ${by}`);
   comment(job, `merged (${by === 'human' ? 'approved by a human' : 'auto-merged by the factory'}).`);
-  tellTicket(job, 'mark the ticket done', () => tracker.resolve(job.issue, { url: job.pr?.url ?? null }));
+  const issue = job.issue;
+  // tellTicket calls this only for a job with a ticket.
+  tellTicket(job, 'mark the ticket done', () => { if (issue) tracker.resolve(issue, { url: job.pr?.url ?? null }); });
   return `Merged (${by}).`;
 }
 
 /** The landed commit's body: mergeMessage over the branch's non-merge commits from `pinned` not on the base, oldest first, read in the main checkout. Throws when git does. */
-function landedBody(job, pinned) {
+function landedBody(job: JobRecord, pinned: string): string {
   const commits = commitRecords(git(['log', '-z', '--no-merges', '--reverse', `--format=${COMMIT_LOG_FORMAT}`, pinned, `^${job.baseRef}`]));
   return mergeMessage({ jobId: job.id, commits });
 }
@@ -3248,16 +3637,16 @@ function landedBody(job, pinned) {
  * Sets job.repoSize to the size of the merged commit's tree (repoSizeFrom), read from the object store before the
  * worktree is cleaned up. Measuring must never block recording a merge: any failure leaves the key unset.
  */
-function measureRepo(job) {
+function measureRepo(job: JobRecord): void {
   try {
     const head = job.lastGate?.head;
     const size = treeSize(head);
-    if (size) job.repoSize = { commit: head, ...size, at: new Date().toISOString() };
+    if (size && head) job.repoSize = { commit: head, ...size, at: new Date().toISOString() };
   } catch { /* no size is recorded; the merge is */ }
 }
 
 /** repoSizeFrom's count of the tree at commit `head`, read from the object store; null when it cannot be read. Never throws. */
-function treeSize(head) {
+function treeSize(head: unknown): RepoSize | null {
   try {
     if (typeof head !== 'string' || !head) return null;
     // The empty tree's id, from git so it holds for SHA-1 and SHA-256 repositories alike; stdin is empty.
@@ -3271,52 +3660,53 @@ function treeSize(head) {
 }
 
 /** The size the approval rules read for growth.budget (#510): the gated head's tree, measured only while the budget is on. */
-const budgetSize = (job) => (sizeBudget(cfg) === null ? null : treeSize(job.lastGate?.head));
+const budgetSize = (job: JobRecord) => (sizeBudget(cfg) === null ? null : treeSize(job.lastGate?.head));
 
 /** Merges exactly the pinned head (job.lastGate.head), with mergeMessage as the landed commit's body (none for the rebase method), and records it only once the host or git says it merged. */
-function doMerge(job, by) {
+function doMerge(job: JobRecord, by: string): string {
   const pinned = job.lastGate?.head;
   if (!pinned) throw new Error('No reviewed commit is recorded, so nothing can be merged.');
   const body = landedBody(job, pinned);
-  if (job.pr && codeHost.enabled) {
-    const m = attempt(() => codeHost.merge(job.pr.number, { method: cfg.approval.mergeMethod, head: pinned, body: hostText(job, body) }));
+  const pr = job.pr;
+  if (pr && codeHost.enabled) {
+    const m = attempt(() => codeHost.merge(pr.number, { method: cfg.approval.mergeMethod, head: pinned, body: hostText(job, body) }));
     const view = hostFacts(job);
     const h = decideHostMerge(view, pinned, 'merge', waitFacts(job), cfg);
-    if (m.ok) return h.merged ? recordMerged(job, by) : waitHost(job, { rule: 'host-queued', reason: `The host queued the merge (state ${view?.state ?? 'unknown'}); it has not merged yet.`, nextStep: HOST_NEXT_STEP['host-queued'] });
+    if (m.ok) return h.next === 'merge' && h.merged ? recordMerged(job, by) : waitHost(job, { rule: 'host-queued', reason: `The host queued the merge (state ${dig(view, 'state') ?? 'unknown'}); it has not merged yet.`, nextStep: HOST_NEXT_STEP['host-queued'] });
     // Refused: a moved head, running checks or a host rule explains it; otherwise the host's own words do.
     if (h.next === 'pending') return enterChecksWait(job, by, h);
-    return hostMoved(job, h) ?? waitHost(job, h.next === 'wait' ? h : { rule: 'host-refused', reason: tail(m.err, 20), nextStep: HOST_NEXT_STEP['host-refused'] });
+    return hostMoved(job, h) ?? waitHost(job, h.next === 'wait' ? h : { rule: 'host-refused', reason: tail(m.ok ? '' : m.err, 20), nextStep: HOST_NEXT_STEP['host-refused'] });
   }
   const current = git(['branch', '--show-current']);
   if (current !== job.base) throw new Error(`The main checkout is on "${current}", not "${job.base}". Switch to ${job.base} and retry.`);
   const files = changedFiles(job);
-  if (existsSync(job.worktree)) gitTry(['worktree', 'remove', '--force', job.worktree]);
+  if (job.worktree !== null && existsSync(job.worktree)) gitTry(['worktree', 'remove', '--force', job.worktree]);
   const m = gitTry(['merge', '--no-ff', '-m', `Merge ${job.branch}: ${job.title}\n\n${body}`, pinned]);
   if (!m.ok) { gitTry(['merge', '--abort']); throw new Error(`git merge failed: ${m.err || m.out}`); }
   return recordMerged(job, by, files);
 }
 
 /** What the base check needs from git. Any git error throws, and the job is blocked rather than merged. */
-function baseFacts(job) {
+function baseFacts(job: JobRecord): { target: string; facts: BaseCheckFacts & { gatedHead: string | null; head: string } } {
   if (job.baseRef.startsWith('origin/')) gitTry(['fetch', 'origin', job.base]);
   const target = git(['rev-parse', '--verify', `${job.baseRef}^{commit}`]);
   const head = git(['rev-parse', '--verify', `${job.branch}^{commit}`]);
   const contained = gitTry(['merge-base', '--is-ancestor', target, head]);
   if (contained.code !== 0 && contained.code !== 1) throw new Error(`git merge-base failed: ${contained.err}`);
-  const worktree = Boolean(job.worktree) && existsSync(job.worktree);
+  const worktree = job.worktree ? existsSync(job.worktree) : false;
   const gatedHead = job.lastGate?.head || null;
   const keepsPinned = gatedHead && head !== gatedHead ? isAncestor(gatedHead, head) : null;
   return { target, facts: { gatedHead, head, keepsPinned, baseInHead: contained.code === 0, worktree, merge: null, checks: null } };
 }
 
 /** The base moved: merge its tip into the branch and run the whole gate on the result, then decide again. */
-function recheckBase(job, target, facts) {
-  const wt = job.worktree;
+function recheckBase(job: JobRecord, target: string, facts: BaseCheckFacts): { d: BaseCheckDecision; run: GateOutcome | null } {
+  const wt = worktreeOf(job);
   const file = `base-${job.round}.md`;
   const moved = `The base branch moved: ${job.baseRef} is at ${target.slice(0, 7)}, which the gated branch did not contain.`;
   adoptAttribution(job);
   const m = gitTry(['merge', '--no-ff', '-m', withTrailers(`Merge ${job.baseRef} into ${job.branch}`, job.id, 'approve'), target], wt);
-  let run = null;
+  let run: GateOutcome | null = null;
   if (!m.ok) {
     gitTry(['merge', '--abort'], wt); // fails harmlessly when git refused to start the merge
     writeJobFile(job, file, `# Base check, round ${job.round}: FAIL\n\n${moved} Merging it into the branch failed.\n\nChecked against ${job.baseRef} at ${target.slice(0, 7)}.\n\n## Must fix\n\n- Merge ${job.baseRef} into the branch and resolve the conflicts, then make the gate pass on the result.\n\n### Output of \`git merge\`\n\n\`\`\`\n${tail(`${m.out}\n${m.err}`.trim())}\n\`\`\``);
@@ -3330,40 +3720,41 @@ function recheckBase(job, target, facts) {
  * merges what the human was shown, update the pull request, and wait for a human. A failed push is added to the
  * reason, never put in its place.
  */
-function holdNewSkip(job, d, run, target) {
+function holdNewSkip(job: JobRecord, d: Extract<BaseCheckDecision, { reason: string }>, run: GateOutcome | null, target: string): string {
+  if (!run) throw new Error('The base check skipped a new check without running the gate.');
   job.lastGate = { ...run.record, rechecked: true };
   transition(job, job.stage, `base moved: merged ${target.slice(0, 7)} and re-checked`);
   saveJob(job);
   let pushed = '';
-  try { openPr(job); } catch (e) { pushed = String(e.message).trim(); }
+  try { openPr(job); } catch (e) { pushed = String(dig(e, 'message')).trim(); }
   blockJob(job, `${d.reason} See base-${job.round}.md.${pushed ? ` The pull request could not be updated: ${pushed}.` : ''}`, 'approval');
   job.prevStage = 'approve';
   return 'The base check skipped a new check: a human must approve the merge.';
 }
 
 /** Merges only what was checked and reviewed: the pinned head, after the base check (see decideBaseCheck) and, with a pull request, the host's own read (see decideHostMerge). A moved head re-gates; a host that will refuse waits. */
-function tryMerge(job, by) {
+function tryMerge(job: JobRecord, by: string): void {
   try {
     const hosted = Boolean(job.pr && codeHost.enabled);
     let view = hostFacts(job);
     if (hosted) {
       // Read first: a queued merge that has landed is recorded, and a moved remote head is decided before the base check.
       const h = decideHostMerge(view, job.lastGate?.head, 'merge', waitFacts(job), cfg);
-      if (h.merged) return report(job, recordMerged(job, by));
+      if (h.next === 'merge' && h.merged) return report(job, recordMerged(job, by));
       const moved = hostMoved(job, h);
       if (moved) return report(job, moved);
     }
     const { target, facts } = baseFacts(job);
     let d = decideBaseCheck(facts, job, cfg);
-    let run = null;
+    let run: GateOutcome | null = null;
     if (d.next === 'recheck') ({ d, run } = recheckBase(job, target, facts));
-    if (d.rule === 'base-new-skip') return report(job, holdNewSkip(job, d, run, target));
+    if ('rule' in d && d.rule === 'base-new-skip') return report(job, holdNewSkip(job, d, run, target));
     if (d.next === 'build') {
       const file = `base-${job.round}.md`;
       // Why the next round exists, and the head every reviewer passed: the gate reads both to pick its panel.
       job.reopened = { round: d.round, rule: d.rule, reviewedHead: facts.gatedHead, base: target };
       job.round = d.round;
-      if (d.baseRounds !== undefined) job.baseRounds = d.baseRounds;
+      if ('baseRounds' in d) job.baseRounds = d.baseRounds;
       job.blockedReason = null;
       job.waitingFor = null;
       transition(job, 'build', `base moved: see ${file}`);
@@ -3379,13 +3770,13 @@ function tryMerge(job, by) {
       view = hostFacts(job);
     }
     if (hosted) {
-      const h = decideHostMerge(view, job.lastGate.head, 'merge', waitFacts(job), cfg);
+      const h = decideHostMerge(view, job.lastGate?.head, 'merge', waitFacts(job), cfg);
       const stop = hostMoved(job, h) ?? (h.next === 'wait' ? waitHost(job, h) : h.next === 'pending' ? enterChecksWait(job, by, h) : null);
       if (stop) return report(job, stop);
     }
     return report(job, doMerge(job, by));
   } catch (e) {
-    blockJob(job, `Merge failed: ${String(e.stderr || e.message).trim()}`, 'approval');
+    blockJob(job, `Merge failed: ${String(dig(e, 'stderr') || dig(e, 'message')).trim()}`, 'approval');
     job.prevStage = 'approve';
     return report(job, 'Merge failed.');
   }
@@ -3394,21 +3785,22 @@ function tryMerge(job, by) {
 commands.approve = ({ _, flags }) => {
   const job = loadJob(_[0]);
   requireStage(job, 'approve');
-  if (waitingOnChecks(job)) fail(`Job ${job.id} is waiting for the host's checks, and its merge is already approved (by ${job.checksWait.by}). Run: ${SELF} merge ${job.id}`);
-  if (!['merge', 'escalate'].includes(flags.decision)) fail('--decision must be merge or escalate');
+  if (waitingOnChecks(job)) fail(`Job ${job.id} is waiting for the host's checks, and its merge is already approved (by ${job.checksWait?.by}). Run: ${SELF} merge ${job.id}`);
+  if (!isOneOf(['merge', 'escalate'], flags.decision)) fail('--decision must be merge or escalate');
   const decision = join(jobDir(job.id), 'decision.md');
   if (!existsSync(decision)) fail(`decision.md is missing from ${jobDir(job.id)}. The approver must write it before its recommendation is recorded.`);
   if (isCodeDecision(readJobText(decision))) fail('decision.md was written by the factory, not the approver. The approver must write its own decision.md before its recommendation is recorded.');
   const verdict = decideApproval({ job, recommendation: flags.decision, files: touchedPaths(job), size: budgetSize(job) }, cfg);
-  job.approval = { decidedBy: 'approver', round: job.round, recommendation: flags.decision, reason: flags.reason === true ? '' : flags.reason || '', escalations: verdict.reasons, at: new Date().toISOString() };
+  const reason = flags.reason === true ? '' : flags.reason || '';
+  job.approval = { decidedBy: 'approver', round: job.round, recommendation: flags.decision, reason, escalations: verdict.reasons, at: new Date().toISOString() };
   if (verdict.merge) return tryMerge(job, 'factory');
-  const why = [...verdict.reasons, job.approval.reason].filter(Boolean).join('. ');
+  const why = [...verdict.reasons, reason].filter(Boolean).join('. ');
   blockJob(job, `Approval needed: ${why}.${job.pr ? ` Review ${job.pr.url}` : ''}`, 'approval');
   report(job, 'Escalated to a human.');
 };
 
 /** Why `merge` cannot run this job, or null. It never fails itself, so a run can also ask it of the job it reloads. */
-function mergeRefusal(job) {
+function mergeRefusal(job: JobRecord): string | null {
   const stage = stageRefusal(job, 'approve');
   if (stage) return stage;
   if (!waitingOnChecks(job)) return `Job ${job.id} is not waiting for the host's checks, so there is nothing to merge.\n${nextHint(job)}`;
@@ -3416,40 +3808,40 @@ function mergeRefusal(job) {
   return null;
 }
 
-const mergeLockPath = (job) => join(jobDir(job.id), 'merge.lock');
-const readMergeLock = (job) => { try { return readFileSync(mergeLockPath(job), 'utf8'); } catch { return ''; } };
+const mergeLockPath = (job: JobRecord) => join(jobDir(job.id), 'merge.lock');
+const readMergeLock = (job: JobRecord): string => { try { return readFileSync(mergeLockPath(job), 'utf8'); } catch { return ''; } };
 
 /**
  * Takes the job's merge.lock, so two `merge` runs never wait for one job at once: { held: false } when this run now
  * holds it, { held: true, at } when a live run does. A lock that is unreadable, old, or names a dead process (or this
  * run's own pid, which the operating system may have reused) is stale and is replaced.
  */
-function takeMergeLock(job) {
-  const create = () => {
-    let fd;
-    try { fd = openSync(mergeLockPath(job), 'wx'); } catch (e) { if (e.code === 'EEXIST') return false; throw e; }
+function takeMergeLock(job: JobRecord): { held: false } | { held: true; at: string } {
+  const create = (): boolean => {
+    let fd: number;
+    try { fd = openSync(mergeLockPath(job), 'wx'); } catch (e) { if (dig(e, 'code') === 'EEXIST') return false; throw e; }
     try { writeFileSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } finally { closeSync(fd); }
     return true;
   };
-  const heldBy = (text) => {
-    let at;
-    try { at = JSON.parse(text).at; } catch { /* an unreadable lock: when its run started is unknown */ }
+  const heldBy = (text: string): { held: true; at: string } => {
+    let at: unknown;
+    try { at = dig(JSON.parse(text), 'at'); } catch { /* an unreadable lock: when its run started is unknown */ }
     return { held: true, at: typeof at === 'string' ? at.replace(LINE_BREAKERS, ' ').slice(0, 40) : 'at an unknown time' };
   };
-  const alive = (pid) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const alive = (pid: number): boolean => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return dig(e, 'code') === 'EPERM'; } };
   if (create()) return { held: false };
   const text = readMergeLock(job);
   if (mergeLockHeld(text, Date.now(), alive)) return heldBy(text);
-  try { unlinkSync(mergeLockPath(job)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { unlinkSync(mergeLockPath(job)); } catch (e) { if (dig(e, 'code') !== 'ENOENT') throw e; }
   return create() ? { held: false } : heldBy(readMergeLock(job));
 }
 
 /** Removes the job's merge.lock only while it still names this run; never throws. */
-function dropMergeLock(job) {
-  try { if (JSON.parse(readMergeLock(job)).pid === process.pid) unlinkSync(mergeLockPath(job)); } catch { /* another run's lock, or none: leave it */ }
+function dropMergeLock(job: JobRecord): void {
+  try { if (dig(JSON.parse(readMergeLock(job)), 'pid') === process.pid) unlinkSync(mergeLockPath(job)); } catch { /* another run's lock, or none: leave it */ }
 }
 
-const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const sleep = (ms: number): void => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /**
  * An approved merge waits for the host's checks: watch them for one slice (at most HOST_WATCH_SLICE_MS, never past the
@@ -3466,21 +3858,22 @@ commands.merge = ({ _ }) => {
       + `NEXT: another merge run is already waiting for this job's checks (started ${lock.at}). Advance other jobs; run ${SELF} merge ${job.id} again once that run has ended.`);
   }
   try {
-    const { since, by } = job.checksWait;
+    // mergeRefusal passed, so the job waits on checks and checksWait is there (waitingOnChecks).
+    const { since, by } = job.checksWait ?? {};
     const end = Date.now() + hostWaitSlice({ now: Date.now(), since }, cfg);
     while (Date.now() < end) {
       const t0 = Date.now();
       // Only passes time: what decides is a fresh read of the host, never how the code host's check watch ended.
-      codeHost.watchChecks(job.pr.number, { intervalSeconds: HOST_POLL_MS / 1000, timeoutMs: Math.max(1, end - t0) });
+      codeHost.watchChecks(job.pr?.number, { intervalSeconds: HOST_POLL_MS / 1000, timeoutMs: Math.max(1, end - t0) });
       if (decideHostMerge(hostFacts(job), job.lastGate?.head, 'merge', waitFacts(job), cfg).next !== 'pending') break;
       const spent = Date.now() - t0;
       if (spent < HOST_POLL_MS) sleep(Math.min(HOST_POLL_MS - spent, end - Date.now()));
     }
     const fresh = loadJob(job.id);
-    if (mergeRefusal(fresh) || fresh.checksWait.since !== since || fresh.checksWait.by !== by) {
+    if (mergeRefusal(fresh) || fresh.checksWait?.since !== since || fresh.checksWait?.by !== by) {
       return say(`The job changed while merge was waiting; nothing was merged.\n[${fresh.id}] stage=${fresh.stage} round=${fresh.round}\n${nextHint(fresh)}`);
     }
-    return tryMerge(fresh, fresh.checksWait.by);
+    return tryMerge(fresh, String(fresh.checksWait?.by));
   } finally {
     dropMergeLock(job);
   }
@@ -3491,7 +3884,7 @@ commands.merge = ({ _ }) => {
  * itself ('factory'): the spec writer gets them as feedback-<n>.md, with the protected-path reasons the factory
  * `waived` listed for the spec's decisions table. Returns n.
  */
-function acceptRecommendations(job, by, waived) {
+function acceptRecommendations(job: JobRecord, by: string, waived?: readonly string[] | null): number {
   const n = jobFiles(job.id).filter((f) => f.startsWith('feedback-')).length + 1;
   const grill = 'grill-' + job.specRound + '.md';
   writeJobFile(job, 'feedback-' + n + '.md', by === 'human'
@@ -3517,7 +3910,8 @@ commands['approve-human'] = ({ _ }) => {
     job.budgetGrants = [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, cfg)];
     job.blockedReason = null;
     job.waitingFor = null;
-    transition(job, job.prevStage, 'budget raised by a human');
+    // blockJob moved the job to needs-human, so prevStage names the stage it left.
+    transition(job, String(job.prevStage), 'budget raised by a human');
     comment(job, 'spending cap raised by a human. Continuing.');
     return report(job, 'Budget raised: the job continues with a fresh cap.');
   }
@@ -3548,7 +3942,7 @@ commands.feedback = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const text = _.slice(1).join(' ').trim();
   if (!text) fail('Usage: feedback <job> "<what the human said>" [--to <stage>]');
-  if (TERMINAL.includes(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
+  if (isTerminal(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
   const n = jobFiles(job.id).filter((f) => f.startsWith('feedback-')).length + 1;
   writeJobFile(job, `feedback-${n}.md`, `# Human feedback ${n}\n\nGiven while the job was in: ${job.stage}${job.blockedReason ? ` (${job.blockedReason})` : ''}\n\n${text}`);
   // Guidance on a pick waiting to start corrects nothing the factory did, so it is no mistake.
@@ -3558,7 +3952,7 @@ commands.feedback = ({ _, flags }) => {
   if (job.waitingFor === 'budget') job.budgetGrants = [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, cfg)];
   const prev = job.prevStage;
   const to = flags.to || (prev === 'approve' || prev === 'review' || prev === 'gate' ? 'build' : prev === 'grill' ? 'spec' : prev);
-  if (!['intake', 'design', 'spec', 'acceptance', 'build'].includes(to)) fail(`Cannot resume into "${to}". Use --to intake, design, spec, acceptance or build.`);
+  if (!isOneOf(['intake', 'design', 'spec', 'acceptance', 'build'], to)) fail(`Cannot resume into "${to}". Use --to intake, design, spec, acceptance or build.`);
   // Back to intake, the job is planned again: its next accept makes a new lesson set (this also repairs a broken one).
   if (to === 'intake') job.lessonSet = null;
   if (to === 'build' && (prev === 'approve' || prev === 'review')) job.round += 1;
@@ -3579,15 +3973,15 @@ commands.feedback = ({ _, flags }) => {
 
 commands.block = ({ _, flags }) => {
   const job = loadJob(_[0]);
-  if (TERMINAL.includes(job.stage) || job.stage === 'needs-human') fail(`Job ${job.id} is ${job.stage}.`);
-  blockJob(job, flags.reason && flags.reason !== true ? flags.reason : 'Blocked by an agent. See the job files.');
+  if (isTerminal(job.stage) || job.stage === 'needs-human') fail(`Job ${job.id} is ${job.stage}.`);
+  blockJob(job, typeof flags.reason === 'string' && flags.reason ? flags.reason : 'Blocked by an agent. See the job files.');
   report(job, 'Blocked.');
 };
 
 commands.reject = ({ _, flags }) => {
   const job = loadJob(_[0]);
-  if (TERMINAL.includes(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
-  const reason = flags.reason && flags.reason !== true ? flags.reason : 'Rejected';
+  if (isTerminal(job.stage)) fail(`Job ${job.id} is already ${job.stage}.`);
+  const reason = typeof flags.reason === 'string' && flags.reason ? flags.reason : 'Rejected';
   if (job.pr && codeHost.enabled) codeHost.closePull(job.pr.number);
   transition(job, 'rejected', reason);
   cleanupWorktree(job);
@@ -3604,23 +3998,23 @@ const META_MAX_BYTES = 65536;
 // The transcript's key, from its path alone: `<session>/subagents/[...]/agent-<id>.jsonl` is a subagent
 // run, `<session>.jsonl` the main session. Read with basename/dirname so either separator works on Windows.
 // Ids of any other shape are refused, so the key stored in job.json is always a short opaque id.
-function transcriptKey(file) {
+function transcriptKey(file: string): { session: string; agent: string | null } | null {
   const base = basename(file);
-  const ids = (key) => (TRANSCRIPT_ID.test(key.session) && (key.agent === null || TRANSCRIPT_ID.test(key.agent)) ? key : null);
+  const ids = (key: { session: string; agent: string | null }): { session: string; agent: string | null } | null => (TRANSCRIPT_ID.test(key.session) && (key.agent === null || TRANSCRIPT_ID.test(key.agent)) ? key : null);
   const agent = /^agent-(.+)\.jsonl$/.exec(base);
   if (agent) {
     for (let dir = dirname(resolve(file)); dirname(dir) !== dir; dir = dirname(dir)) {
-      if (basename(dir) === 'subagents') return ids({ session: basename(dirname(dir)), agent: agent[1] });
+      if (basename(dir) === 'subagents') return ids({ session: basename(dirname(dir)), agent: agent[1] ?? '' });
     }
     return null;
   }
   const main = /^(.+)\.jsonl$/.exec(base);
-  return main && base !== 'journal.jsonl' ? ids({ session: main[1], agent: null }) : null;
+  return main && base !== 'journal.jsonl' ? ids({ session: main[1] ?? '', agent: null }) : null;
 }
 
 // The bytes of `file` when it is a regular file (not a link, folder or device) of at most `max` bytes, else null.
 // Never throws, and says nothing: a missing or odd file only means a value is recorded as unknown.
-function regularFileBytes(file, max = Infinity) {
+function regularFileBytes(file: string, max = Infinity): Buffer | null {
   try {
     const st = lstatSync(file);
     return st.isFile() && st.size <= max ? readFileSync(file) : null;
@@ -3628,18 +4022,18 @@ function regularFileBytes(file, max = Infinity) {
 }
 
 // The agent type a subagent transcript's `agent-<id>.meta.json` names, or undefined. Only that field is read.
-function metaAgentType(transcript, agent) {
+function metaAgentType(transcript: string, agent: string): unknown {
   const bytes = regularFileBytes(join(dirname(transcript), `agent-${agent}.meta.json`), META_MAX_BYTES);
   if (!bytes) return undefined;
   try {
-    const meta = JSON.parse(bytes.toString('utf8'));
-    return meta !== null && typeof meta === 'object' && !Array.isArray(meta) && Object.hasOwn(meta, 'agentType') ? meta.agentType : undefined;
+    const meta: unknown = JSON.parse(bytes.toString('utf8'));
+    return isPlain(meta) && Object.hasOwn(meta, 'agentType') ? meta.agentType : undefined;
   } catch { return undefined; }
 }
 
 // Who ran the agent: resolveRunIdentity over the flags, the transcript's values and the hash of the stage's brief.
 // Each warning is printed; nothing else is.
-function runIdentityFor(job, flags, transcript) {
+function runIdentityFor(job: JobRecord, flags: Record<string, FlagValue>, transcript: { agentType: unknown; version: unknown } | null) {
   const brief = briefFileFor(flags.stage);
   const bytes = brief && regularFileBytes(join(JOBS_DIR, job.id, brief));
   const { identity, warnings } = resolveRunIdentity({
@@ -3652,7 +4046,7 @@ function runIdentityFor(job, flags, transcript) {
 }
 
 // A bucket's cost; one with unpriced tokens beside a priced part is marked, never shown as complete.
-const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${Object.keys(b.unpriced).length ? ' + unpriced' : ''}`);
+const fmtCost = (b: UsageBucket): string => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${Object.keys(b.unpriced).length ? ' + unpriced' : ''}`);
 
 // Records what an agent run, or the orchestrator's own session, spent. With --transcript, only the
 // messages after the newest record of the same transcript are counted, so nothing is charged twice.
@@ -3672,21 +4066,22 @@ commands.usage = ({ _, flags }) => {
     saveJob(job);
     return say(`Recorded ${tokens} tokens for ${flags.stage}.`);
   }
-  const key = flags.transcript === true ? null : transcriptKey(flags.transcript);
+  const transcript = flagText(flags.transcript) ?? '';
+  const key = flags.transcript === true ? null : transcriptKey(transcript);
   if (!key) fail(`${USAGE_HELP}\nThe transcript's name is not one this command reads: expected <session>.jsonl or <session>/subagents/agent-<id>.jsonl, with ids of letters, digits, _ and - only.`);
-  let text;
+  let text: string;
   // Only the file name and the error code: the folder holds the user's home folder name.
-  try { text = readFileSync(flags.transcript, 'utf8'); } catch (e) { fail(`Cannot read transcript ${basename(flags.transcript)}: ${e.code || 'unreadable'}`); }
+  try { text = readFileSync(transcript, 'utf8'); } catch (e) { fail(`Cannot read transcript ${basename(transcript)}: ${dig(e, 'code') || 'unreadable'}`); }
   const parsed = parseTranscriptUsage(text.split(/\r?\n/));
   if (!parsed.usageLines) fail('no usage found in transcript; has the format changed?');
   if (parsed.skipped) say(`Warning: skipped ${parsed.skipped} transcript lines that are not JSON or whose id, model or time is not of the expected shape; their usage is not counted.`);
   const mark = findMark(listJobs(), key.session, key.agent);
   const { messages, fallback, noTime } = sliceAfterMark(parsed.messages, mark);
   if (noTime) fail('The last recorded message of this transcript is no longer in it, and its time is unknown; nothing recorded.');
-  if (fallback) say(`Warning: the last recorded message is no longer in the transcript; counting messages after ${mark.lastAt}.`);
+  if (fallback) say(`Warning: the last recorded message is no longer in the transcript; counting messages after ${mark?.lastAt}.`);
   if (!messages.length) return say(mark ? `No new usage since ${mark.lastAt}.` : 'No new usage in the transcript.');
-  const agentType = key.agent === null ? undefined : metaAgentType(flags.transcript, key.agent);
-  const identity = runIdentityFor(job, flags, { agentType, version: messages.at(-1).version });
+  const agentType = key.agent === null ? undefined : metaAgentType(transcript, key.agent);
+  const identity = runIdentityFor(job, flags, { agentType, version: messages.at(-1)?.version });
   // What the slice's tool calls read into context, by kind (#472): sizes and kinds only, never the text.
   const context = transcriptContext(text.split(/\r?\n/), new Set(messages.map((m) => m.id)), [ROOT]);
   const records = usageRecords(messages, { stage: flags.stage, ...key, ms, identity, context, now });
@@ -3698,22 +4093,23 @@ commands.usage = ({ _, flags }) => {
 
 // The cost of each pass of the spec and build stages, numbered within its stage, e.g. `  passes: build 1 ~$0.40,
 // 2 continued ~$0.20`; null unless some stage has two passes or more.
-function passesLine(job) {
+function passesLine(job: ListedJob): string | null {
   const passes = usagePasses(job.usage, cfg.pricing);
-  const byStage = RESUME_STAGES.map((stage) => [stage, passes.filter((p) => p.stage === stage)]).filter(([, list]) => list.length);
+  const byStage = RESUME_STAGES.map((stage): [string, UsagePass[]] => [stage, passes.filter((p) => p.stage === stage)]).filter(([, list]) => list.length);
   if (!byStage.some(([, list]) => list.length > 1)) return null;
-  const pass = (p, i) => `${i + 1}${p.kind === 'first' ? '' : ` ${p.kind}`} ${fmtCost(p)}`;
+  const pass = (p: UsagePass, i: number): string => `${i + 1}${p.kind === 'first' ? '' : ` ${p.kind}`} ${fmtCost(p)}`;
   return `  passes: ${byStage.map(([stage, list]) => `${stage} ${list.map(pass).join(', ')}`).join('; ')}`;
 }
 
 // One job's spend, as `status` prints it: lines with nothing to show are left out.
-function usageLines(job) {
+function usageLines(job: ListedJob): string[] {
   const { total, byStage, byModel, byCli } = summarizeUsage(job.usage, cfg.pricing);
   const lines = changedLines(job);
-  const spent = (buckets) => Object.entries(buckets).filter(([, b]) => b.messages > 0).map(([name, b]) => `${name} ${fmtCost(b)}`).join(', ');
-  const out = [];
+  const spent = (buckets: Record<string, UsageBucket>): string => Object.entries(buckets).filter(([, b]) => b.messages > 0).map(([name, b]) => `${name} ${fmtCost(b)}`).join(', ');
+  const out: string[] = [];
   if (total.cost !== null) {
-    const asOf = cfg.pricing?.asOf ? ` (pricing ${cfg.pricing.asOf})` : '';
+    const pricingAsOf = dig(cfg.pricing, 'asOf');
+    const asOf = pricingAsOf ? ` (pricing ${pricingAsOf})` : '';
     const per = lines ? ` · ~$${(total.cost / lines).toFixed(3)} per changed line (${lines})` : '';
     out.push(`cost:   ${fmtCost(total)} at standard rates${asOf}${per}`);
   }
@@ -3742,8 +4138,8 @@ function usageLines(job) {
 const JOB_DIR_NAME = /^[A-Za-z0-9._-]+$/;
 
 // The size in bytes of each job's brief.md, null when it is missing or not a regular file; by job id, as own keys.
-function briefBytes(jobs) {
-  const size = (id) => {
+function briefBytes(jobs: readonly Job[]): Record<string, number | null> {
+  const size = (id: string): number | null => {
     try {
       const st = lstatSync(join(jobDir(id), 'brief.md'));
       return st.isFile() ? st.size : null;
@@ -3751,27 +4147,27 @@ function briefBytes(jobs) {
       return null;
     }
   };
-  const ids = jobs.map((j) => j?.id).filter((id) => typeof id === 'string' && JOB_DIR_NAME.test(id) && id !== '.' && id !== '..');
+  const ids = jobs.map((j) => j?.id).filter((id): id is string => typeof id === 'string' && JOB_DIR_NAME.test(id) && id !== '.' && id !== '..');
   return Object.fromEntries(ids.map((id) => [id, size(id)]));
 }
 
 // The one overspend report status and stats both read.
-const spendReport = (jobs) => explainSpend(jobs, cfg.pricing, { briefBytes: briefBytes(jobs) });
+const spendReport = (jobs: readonly Job[]): SpendReport => explainSpend(jobs, cfg.pricing, { briefBytes: briefBytes(jobs) });
 
-const usd = (n) => `~$${n.toFixed(2)}`;
-const fmtTokenCount = (n) => fmtTokens(Math.round(n));
-const fmtShare = (n) => (n === null ? 'none' : `${Math.round(n * 100)}%`);
+const usd = (n: number): string => `~$${n.toFixed(2)}`;
+const fmtTokenCount = (n: number): string => fmtTokens(Math.round(n));
+const fmtShare = (n: number | null): string => (n === null ? 'none' : `${Math.round(n * 100)}%`);
 const NOT_JUDGED_TEXT = { 'no-usage': 'no usage recorded', legacy: 'usage holds legacy records', unpriced: 'usage not fully priced' };
 
 // What a spend group is, after "<N> merged <type> jobs".
-function groupText({ band, fallback }) {
+function groupText({ band, fallback }: SpendGroup): string {
   const sized = band !== 'unsized';
   if (!fallback) return sized ? ` of ${band} size` : ' with no recorded size';
   return sized ? ` (any size: too few ${band} ones)` : ' (any size: this job has no recorded size)';
 }
 
 // One cause of an overspent job, after its number.
-function causeText(c) {
+function causeText(c: SpendCause): string {
   switch (c.kind) {
     case 'stage': return `${c.stage} stage ${usd(c.cost)} against ${usd(c.norm)} (+$${c.excess.toFixed(2)}): ${c.visits} visits, passes ${c.passes.first} first, ${c.passes.fresh} fresh, ${c.passes.continued} continued`;
     case 'spec-rounds': return `spec rounds: ${c.rounds} against ${c.norm} (+${c.extra})`;
@@ -3788,23 +4184,25 @@ function causeText(c) {
 }
 
 // One job's overspend verdict, as `status` prints it under its usage; `rules` are those of the report it came from.
-function spendLines(verdict, rules) {
+function spendLines(verdict: SpendVerdict | null | undefined, rules: SpendRules): string[] {
   if (!verdict) return [];
   const { status, why, group, cost, median } = verdict;
-  if (status === 'not-judged') return [`spend:  not judged, ${NOT_JUDGED_TEXT[why]}`];
+  if (verdict.status === 'not-judged') return [`spend:  not judged, ${NOT_JUDGED_TEXT[verdict.why]}`];
   if (why === 'no-type') return ['spend:  no norm, the job has no type'];
-  if (why === 'too-few') return [`spend:  no norm, only ${group.jobs} merged ${group.type} jobs to compare with (fewer than ${rules.minGroup})`];
+  if (why === 'too-few') return [`spend:  no norm, only ${group?.jobs} merged ${group?.type} jobs to compare with (fewer than ${rules.minGroup})`];
+  // explainSpend gives a judged job its group, cost and median.
+  if (!group || cost === null || median === null) return [];
   const of = `${usd(median)} of ${group.jobs} merged ${group.type} jobs${groupText(group)}`;
   if (status === 'within') return [`spend:  within the norm, ${usd(cost)} against a median ${of}`];
   const ratio = median > 0 ? `is ${(cost / median).toFixed(1)}x the median` : 'is above the median';
   return [
-    `spend:  overspent, ${usd(cost)} ${ratio} ${of}, ${usd(verdict.excess)} over${verdict.finished ? '' : ' so far'}`,
+    `spend:  overspent, ${usd(cost)} ${ratio} ${of}, ${usd(Number(verdict.excess))} over${verdict.finished ? '' : ' so far'}`,
     ...verdict.causes.map((c, i) => `  ${i + 1}. ${causeText(c)}`),
   ];
 }
 
 commands.next = ({ _, flags }) => {
-  const job = loadJob(_[0]);
+  const job = loadListed(_[0]);
   if (flags.json === true) return say(JSON.stringify({ id: job.id, stage: job.stage, round: job.round, step: stepOf(job) }));
   say(`[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`);
 };
@@ -3812,13 +4210,13 @@ commands.next = ({ _, flags }) => {
 commands.status = ({ _, flags }) => {
   if (_[0]) {
     const jobs = listJobs();
-    const job = loadJob(_[0], jobs);
+    const job = loadListed(_[0], jobs);
     if (flags.json) return say(JSON.stringify(job, null, 2));
     const d = stageDurations(job);
     const report = spendReport(jobs);
     say([
       `${job.id}: ${job.title}`,
-      `stage=${job.stage} round=${job.round} risk=${job.risk || '?'} surfaces=${job.surfaces.join(',') || '-'} gateFailures=${job.gateFailures}`,
+      `stage=${job.stage} round=${job.round} risk=${job.risk || '?'} surfaces=${listOf(job.surfaces).join(',') || '-'} gateFailures=${job.gateFailures}`,
       job.url ? `issue: ${job.url}` : null,
       job.pr ? `pr:    ${job.pr.url}` : null,
       `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
@@ -3831,7 +4229,9 @@ commands.status = ({ _, flags }) => {
     ].filter(Boolean).join('\n'));
     return;
   }
-  commands.list({ flags });
+  const list = commands.list;
+  if (!list) throw new TypeError('No command is named "list".');
+  list({ _: [], flags });
 };
 
 commands.list = ({ flags }) => {
@@ -3840,8 +4240,8 @@ commands.list = ({ flags }) => {
   if (!jobs.length) return say('No jobs yet.');
   const stalled = stalledJobs(jobs);
   for (const j of jobs) {
-    const line = `${j.stage.padEnd(12)} ${j.id.padEnd(44)} risk=${(j.risk || '?').padEnd(6)} round=${j.round}${j.stage === 'needs-human' ? `  <- ${j.blockedReason}` : ''}`;
-    const mark = Object.hasOwn(stalled, j.id) ? stalled[j.id] : null;
+    const line = `${String(j.stage).padEnd(12)} ${j.id.padEnd(44)} risk=${(j.risk || '?').padEnd(6)} round=${j.round}${j.stage === 'needs-human' ? `  <- ${j.blockedReason}` : ''}`;
+    const mark = Object.hasOwn(stalled, j.id) ? stalled[j.id] ?? null : null;
     say(mark ? `${line}  stalled? ${formatDuration(mark.inStageMs)} in ${mark.stage}, typical ${formatDuration(mark.typicalMs)}` : line);
   }
 };
@@ -3850,10 +4250,11 @@ commands.stats = ({ flags }) => {
   // Checked before anything is read, so a bad date fails fast whatever state the jobs are in.
   const split = flags.split === undefined ? null : splitTime(flags.split);
   if (flags.split !== undefined && split === null) fail('stats --split takes a date: YYYY-MM-DD, or a UTC time such as 2026-12-01T09:30:00Z.');
-  const lessons = loadLessons();
+  const lessons = briefLessons(loadLessons());
   const promoted = lessonsToPromote(lessons, cfg).map((l) => {
-    const { state, kind, issue } = promotionOf(l, cfg);
-    return { id: l.id, seen: l.seen, text: l.text, state, kind, issue };
+    // lessonsToPromote gives only lessons that have a promotion.
+    const p = promotionOf(l, cfg);
+    return { id: l.id, seen: l.seen, text: l.text, state: p?.state, kind: p?.kind, issue: p?.issue };
   });
   const lessonsLanded = lessons.filter((l) => promotionOf(l, cfg)?.state === 'landed').length;
   const jobs = listJobs();
@@ -3893,23 +4294,25 @@ commands['note-check'] = ({ _ }) => {
 
 commands.brief = ({ _, flags }) => {
   const role = flags.role ?? null;
-  if (role !== null && !BRIEF_ROLES.includes(role)) fail(`--role must be one of: ${BRIEF_ROLES.join(', ')}. Omit --role for the full brief.`);
+  if (role !== null && (typeof role !== 'string' || !BRIEF_ROLES.includes(role))) fail(`--role must be one of: ${BRIEF_ROLES.join(', ')}. Omit --role for the full brief.`);
   const job = loadJob(_[0]);
   const read = lessonsForJob(job);
   if (!read.ok) fail(read.problem);
-  say(renderBrief(job, read.lessons, cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job)));
+  say(renderBrief(job, briefLessons(read.lessons), cfg, baseCharter(job), role, earlierFor(job), scopeFor(job), hasAtlasFile(job), hasNotesFile(job), hasProfileFile(job), guidelineRoles(job)));
 };
 
 /** `atlas [--full]`: refresh the repo atlas of the main checkout's tracked files in .factory/atlas.json, or rebuild it whole with --full. Touches no job. */
 commands.atlas = ({ flags }) => {
   if (atlasLimit(cfg) === 0) return say('The atlas is off (atlas.maxBytes is 0): nothing was built or written.');
-  let picked = [];
+  let picked: string[] = [];
   const tracked = trackedFileBytes(ROOT, (files) => (picked = atlasModulePaths(files, cfg)));
   // Any value of --full forces the full build, and the stored file is then never read.
   const full = flags.full !== undefined;
-  const built = full ? buildAtlas(tracked, cfg) : refreshAtlas(readAtlas(), tracked, cfg);
-  if (built.reason === 'error') fail('The atlas could not be built; nothing was written.');
-  let saved;
+  const refreshed: AtlasRefresh | null = full ? null : refreshAtlas(readAtlas(), tracked, cfg);
+  const built: AtlasBuild = refreshed ?? buildAtlas(tracked, cfg);
+  // A build without the error reason has its atlas and text.
+  if (built.reason === 'error' || built.atlas === null || built.text === null) fail('The atlas could not be built; nothing was written.');
+  let saved: string;
   try { saved = saveAtlas(built.text); } catch (e) { fail(`Could not write .factory/atlas.json (${errorCode(e)}); the atlas on disk was not changed.`); }
   const { entries } = built.atlas;
   // An entry is read as JavaScript or TypeScript exactly when buildAtlas or refreshAtlas gave it names or withheld them.
@@ -3917,8 +4320,8 @@ commands.atlas = ({ flags }) => {
   const names = entries.reduce((sum, e) => sum + (e.names?.length ?? 0), 0);
   say(`Atlas ${saved}: .factory/atlas.json. Entries: ${entries.length}, read as JavaScript or TypeScript: ${sources}, names: ${names}.`);
   if (full) say('Full rebuild (--full).');
-  else if (built.mode === 'incremental') say(`Reused: ${built.reused}, rebuilt: ${built.rebuilt}, dropped: ${built.dropped}, callers re-read: ${built.relinked}.`);
-  else say(built.why === 'no-atlas' ? 'Full rebuild (no atlas).' : 'Full rebuild (the atlas on disk could not be read).');
+  else if (refreshed?.mode === 'incremental') say(`Reused: ${refreshed.reused}, rebuilt: ${refreshed.rebuilt}, dropped: ${refreshed.dropped}, callers re-read: ${refreshed.relinked}.`);
+  else say(refreshed?.why === 'no-atlas' ? 'Full rebuild (no atlas).' : 'Full rebuild (the atlas on disk could not be read).');
   const skipped = picked.length - entries.length;
   if (skipped > 0) say(`Skipped tracked paths that are not regular files or could not be read: ${skipped}.`);
   for (const w of built.withheld) say(`Withheld by the secrets scan: ${w.path} (${w.rules.join(', ')}).`);
@@ -3930,13 +4333,14 @@ commands.atlas = ({ flags }) => {
  * sentence when refreshAtlas could not build it (nothing is written) or anything threw (git, a read, saveAtlas).
  * Never throws, never fails the command, and touches no job state or tracker.
  */
-function refreshAtlasFile() {
+function refreshAtlasFile(): string {
   try {
     if (atlasLimit(cfg) === 0) return '';
     const previous = readAtlas();
     if (previous === undefined) return '';
     const built = refreshAtlas(previous, trackedFileBytes(ROOT, (files) => atlasModulePaths(files, cfg)), cfg);
-    if (built.reason === 'error') return ' The repo atlas was not refreshed: it could not be built.';
+    // A build without the error reason has its text.
+    if (built.reason === 'error' || built.text === null) return ' The repo atlas was not refreshed: it could not be built.';
     saveAtlas(built.text);
     return '';
   } catch (e) {
@@ -3948,11 +4352,11 @@ const NOTE_USAGE = `Usage: note add --topic <topic> --fact "<fact>" --source "<u
        note update <id> [--fact "..."] [--source "..."] [--fresh-days <1-3650|default>]   (at least one)
        note verify <id>   |   note remove <id>   |   note list   |   note show <id|topic>`;
 // The flags each note action takes; an action not listed here is not one.
-const NOTE_FLAGS = { add: ['topic', 'fact', 'source', 'fresh-days', 'job'], update: ['fact', 'source', 'fresh-days'], verify: [], remove: [], list: [], show: [] };
+const NOTE_FLAGS: Record<string, string[]> = { add: ['topic', 'fact', 'source', 'fresh-days', 'job'], update: ['fact', 'source', 'fresh-days'], verify: [], remove: [], list: [], show: [] };
 
 /** The notes in factory/memory/notes.json, or an Error that says why they cannot be read. Takes no lock: a write replaces the file whole. */
-function readNoteStore() {
-  let text;
+function readNoteStore(): ResearchNote[] {
+  let text: unknown;
   try { text = readNotesFile(); } catch (e) { throw new Error(`factory/memory/notes.json cannot be read (${errorCode(e)}). Nothing was changed.`); }
   const read = readNotes(text);
   if (!read.ok) throw new Error(`factory/memory/notes.json cannot be read: ${read.problem}. Nothing was changed. Fix the file by hand, or restore it with git checkout factory/memory/notes.json.`);
@@ -3963,7 +4367,7 @@ function readNoteStore() {
  * Reads the store, applies change(notes) (a core operation returning { notes, note }) and saves the result, all under
  * the notes lock. Every refusal is thrown, never passed to fail, whose exit would skip the lock's release.
  */
-function changeNoteStore(change) {
+function changeNoteStore(change: (notes: ResearchNote[]) => NoteChange): ResearchNote {
   return withNotesLock(() => {
     const result = change(readNoteStore());
     try { saveNotes(notesText(result.notes)); } catch (e) { throw new Error(`Could not write factory/memory/notes.json (${errorCode(e)}); the store was not changed.`); }
@@ -3972,15 +4376,16 @@ function changeNoteStore(change) {
 }
 
 /** --fresh-days as core reads it: null for default, a number for digits, else the text, which core refuses. */
-const freshDaysFlag = (v) => (v === 'default' ? null : /^[0-9]+$/.test(v) ? Number(v) : v);
+const freshDaysFlag = (v: FlagValue): number | FlagValue | null => (v === 'default' ? null : /^[0-9]+$/.test(String(v)) ? Number(v) : v);
 
 /** `note`: research notes, facts from outside sources kept with their source and when they were last verified (#320). */
 commands.note = ({ _, flags }) => {
-  const [action, ...words] = _;
-  if (!Object.hasOwn(NOTE_FLAGS, action)) fail(NOTE_USAGE);
+  const [action = '', ...words] = _;
+  const allowed = lookup(NOTE_FLAGS, action);
+  if (!allowed) fail(NOTE_USAGE);
   if (words.length !== (action === 'add' || action === 'list' ? 0 : 1)) fail(NOTE_USAGE);
   const given = Object.keys(flags);
-  const stray = given.find((f) => !NOTE_FLAGS[action].includes(f));
+  const stray = given.find((f) => !allowed.includes(f));
   if (stray) fail(`note ${action} does not take --${stray}.`);
   const bare = given.find((f) => flags[f] === true);
   if (bare) fail(`--${bare} needs a value.`);
@@ -3988,7 +4393,7 @@ commands.note = ({ _, flags }) => {
   const job = flags.job === undefined ? undefined : loadJob(flags.job).id;
   const now = new Date().toISOString();
   const [ref] = words;
-  const until = (note) => noteFreshness(note, now, cfg).staleAt.slice(0, 10);
+  const until = (note: ResearchNote): string => String(noteFreshness(note, now, cfg).staleAt).slice(0, 10);
   if (action === 'list') return say(renderNoteList(readNoteStore(), now, cfg));
   if (action === 'show') {
     const found = findNotes(readNoteStore(), ref, now, cfg);
@@ -4004,7 +4409,7 @@ commands.note = ({ _, flags }) => {
     const note = changeNoteStore((notes) => addNote(notes, input, now, cfg));
     return say(`Added note ${note.id} (fresh until ${until(note)}).`);
   }
-  const changes = {};
+  const changes: Record<string, unknown> = {};
   if (flags.fact !== undefined) changes.fact = flags.fact;
   if (flags.source !== undefined) changes.source = flags.source;
   if (flags['fresh-days'] !== undefined) changes.freshDays = freshDaysFlag(flags['fresh-days']);
@@ -4015,31 +4420,32 @@ commands.note = ({ _, flags }) => {
 const PROSE_USAGE = `Usage: prose set <path> --purpose "<one line>" [--convention "<one line>"]... [--job <job>]
        prose remove <path>`;
 // The flags each prose action takes; an action not listed here is not one.
-const PROSE_FLAGS = { set: ['purpose', 'convention', 'job'], remove: [] };
+const PROSE_FLAGS: Record<string, string[]> = { set: ['purpose', 'convention', 'job'], remove: [] };
 const PROSE_NAME = 'factory/memory/atlas-prose.json';
 
 /** The module prose records, or `{ modules: null, code }` when the file cannot be read, or `{ modules: null, problem }` when readAtlasProse refuses it. Never throws. */
-function proseStore() {
-  let text;
+function proseStore(): { modules: ProseRecord[] } | { modules: null; code: string } | { modules: null; problem: string } {
+  let text: string | null;
   try { text = readAtlasProseFile(); } catch (e) { return { modules: null, code: errorCode(e) }; }
   const read = readAtlasProse(text);
   return read.ok ? { modules: read.modules } : { modules: null, problem: read.problem };
 }
 
 /** The tracked atlas modules under `root` (`git ls-files -z`), or an Error naming `where` and git's exit status, never its stderr. */
-function proseModules(root, where) {
-  let files;
+function proseModules(root: string, where: string): string[] {
+  let files: string[];
   try {
     files = git(['ls-files', '-z'], root).split('\0').filter(Boolean);
   } catch (e) {
-    const why = typeof e?.status === 'number' ? `git exited with ${e.status}` : errorCode(e);
+    const status = dig(e, 'status');
+    const why = typeof status === 'number' ? `git exited with ${status}` : errorCode(e);
     throw new Error(`Could not list the tracked files of ${where} (${why}); nothing was recorded.`);
   }
   return atlasModulePaths(files, cfg);
 }
 
 /** The atlasHash of the module at `path` under `root`, or an Error saying it is not a regular file or cannot be read. */
-function proseStamp(root, path) {
+function proseStamp(root: string, path: string): string | null {
   const file = join(root, path);
   const shown = prosePathShown(path);
   let regular = false;
@@ -4052,11 +4458,13 @@ function proseStamp(root, path) {
  * Reads the prose store, applies change(modules) (a core operation returning { modules, record }) and saves the
  * result, all under the store's lock. Every refusal is thrown, never passed to fail, whose exit would skip the lock's release.
  */
-function changeProseStore(change) {
+function changeProseStore(change: (modules: ProseRecord[]) => ProseChange): ProseRecord {
   return withFileLock(PROSE_FILE, 'prose', () => {
     const read = proseStore();
-    if (read.code) throw new Error(`${PROSE_NAME} cannot be read (${read.code}). Nothing was changed.`);
-    if (read.problem) throw new Error(`${PROSE_NAME} cannot be read: ${read.problem}. Nothing was changed. Fix the file by hand, or restore it with git checkout ${PROSE_NAME}.`);
+    if ('code' in read && read.code) throw new Error(`${PROSE_NAME} cannot be read (${read.code}). Nothing was changed.`);
+    if ('problem' in read && read.problem) throw new Error(`${PROSE_NAME} cannot be read: ${read.problem}. Nothing was changed. Fix the file by hand, or restore it with git checkout ${PROSE_NAME}.`);
+    // proseStore gives modules whenever it gives no code or problem.
+    if (read.modules === null) throw new Error(`${PROSE_NAME} cannot be read. Nothing was changed.`);
     const result = change(read.modules);
     try { saveAtlasProse(atlasProseText(result.modules)); } catch (e) { throw new Error(`Could not write ${PROSE_NAME} (${errorCode(e)}); the store was not changed.`); }
     return result.record;
@@ -4065,10 +4473,11 @@ function changeProseStore(change) {
 
 /** `prose`: module prose, a purpose line and conventions for one atlas module, stamped with its file's hash (#323). Touches no job state. */
 commands.prose = ({ _, flags, repeated = [] }) => {
-  const [action, ...words] = _;
-  if (!Object.hasOwn(PROSE_FLAGS, action) || words.length !== 1) fail(PROSE_USAGE);
+  const [action = '', ...words] = _;
+  const allowed = lookup(PROSE_FLAGS, action);
   const [path] = words;
-  const stray = repeated.find(([flag]) => !PROSE_FLAGS[action].includes(flag));
+  if (!allowed || path === undefined || words.length !== 1) fail(PROSE_USAGE);
+  const stray = repeated.find(([flag]) => !allowed.includes(flag));
   if (stray) fail(`prose ${action} does not take --${stray[0]}.`);
   const bare = repeated.find(([, value]) => value === true);
   if (bare) fail(`--${bare[0]} needs a value.`);
@@ -4085,17 +4494,18 @@ commands.prose = ({ _, flags, repeated = [] }) => {
     try { folder = typeof job.worktree === 'string' && job.worktree !== '' && lstatSync(job.worktree).isDirectory(); } catch { /* gone */ }
     if (!folder) fail(`Job ${job.id} has no worktree; run prose set without --job to describe the main checkout's file.`);
   }
-  const root = job ? job.worktree : ROOT;
+  // The check above leaves only a job whose worktree is a folder.
+  const root = job && typeof job.worktree === 'string' ? job.worktree : ROOT;
   const record = changeProseStore((modules) => {
     const modulePaths = proseModules(root, job ? `job ${job.id}'s worktree` : 'the main checkout');
     const sha256 = modulePaths.includes(path) ? proseStamp(root, path) : null;
     const conventions = repeated.filter(([flag]) => flag === 'convention').map(([, value]) => value);
     return setAtlasProse(modules, { path, sha256, purpose: flags.purpose, conventions, job: job?.id ?? null, modulePaths }, new Date().toISOString());
   });
-  return say(`Recorded prose for ${path} (stamped ${record.sha256.slice(0, 12)}).`);
+  return say(`Recorded prose for ${path} (stamped ${String(record.sha256).slice(0, 12)}).`);
 };
 
-const csv = (v) => (v && v !== true ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : []);
+const csv = (v: unknown): string[] => (v && v !== true ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : []);
 
 const LESSON_USAGE = `Usage: lesson add --text "<what to do differently>" [--agents ${LESSON_AGENTS.join(',')}] [--types ${TYPES.join(',')}] [--surfaces <csv>] [--kind <k>] [--draft "<the check>"] [--job <job>]
        lesson edit <id> [--text "..."] [--agents <csv>] [--types <csv>] [--surfaces <csv>]
@@ -4103,69 +4513,73 @@ const LESSON_USAGE = `Usage: lesson add --text "<what to do differently>" [--age
        lesson draft <id> [--kind <k>] [--draft "<the check>"]   |   lesson landed <id> --check "<what and where>" | --reopen   |   lesson file   |   lesson unarchive <id>`;
 
 // The flags each lesson action reads a value from: given with no value, they are refused before anything is saved.
-const LESSON_VALUE_FLAGS = { add: ['kind', 'draft'], seen: ['kind', 'draft'], draft: ['kind', 'draft'], landed: ['check'] };
+const LESSON_VALUE_FLAGS: Record<string, string[]> = { add: ['kind', 'draft'], seen: ['kind', 'draft'], draft: ['kind', 'draft'], landed: ['check'] };
 
 /** `lesson edit`: only the flags given change, and --job is refused because an edit is not a sighting. */
-function editLessonCommand(id, flags) {
+function editLessonCommand(id: string | undefined, flags: Record<string, FlagValue>): void {
   if (!id) fail(LESSON_USAGE);
   if (Object.hasOwn(flags, 'job')) fail('lesson edit does not take --job: an edit is not a sighting (use lesson seen).');
   if (flags.text === true) fail('--text needs a value.');
   for (const key of ['agents', 'types', 'surfaces']) if (flags[key] === true) fail(`--${key} needs a value; give "" to clear it.`);
-  const changes = {};
+  const changes: Record<string, unknown> = {};
   if (Object.hasOwn(flags, 'text')) changes.text = flags.text;
   for (const key of ['agents', 'types', 'surfaces']) if (Object.hasOwn(flags, key)) changes[key] = csv(flags[key]);
-  const r = editLesson(loadLessons(), id, changes);
+  const r = editLesson(briefLessons(loadLessons()), id, changes);
   saveLessons(r.lessons, renderLessons(r.lessons, cfg));
   say(`Edited lesson ${id} (seen=${r.lesson.seen} kept).`);
 }
 
 /** `lesson unarchive`: a hand restore. --job is refused because bringing a lesson back is not a sighting. */
-function unarchiveLessonCommand(id, flags) {
+function unarchiveLessonCommand(id: string | undefined, flags: Record<string, FlagValue>): void {
   if (!id) fail(LESSON_USAGE);
   if (Object.hasOwn(flags, 'job')) fail('lesson unarchive does not take --job: bringing a lesson back is not a sighting (use lesson seen).');
   saveMemory(unarchiveLesson(loadLessons(), id, undefined, cfg).lessons);
   say(`Lesson ${id} is back in briefs of jobs planned from now on.`);
 }
 
-const saveMemory = (lessons) => saveLessons(lessons, renderLessons(lessons, cfg));
-const firstLine = (e) => String(e?.stderr || e?.message || e).trim().split(/\r?\n/)[0];
+const saveMemory = (lessons: readonly unknown[]): void => saveLessons(lessons, renderLessons(lessons, cfg));
+const firstLine = (e: unknown): string => String(dig(e, 'stderr') || dig(e, 'message') || e).trim().split(/\r?\n/)[0] ?? '';
 
 /** The `{ draft }` promotion change that --kind and --draft ask for, or null when neither is given. */
-function draftChange(flags) {
-  const draft = {};
+function draftChange(flags: Record<string, FlagValue>): { draft: Record<string, unknown> } | null {
+  const draft: Record<string, unknown> = {};
   if (Object.hasOwn(flags, 'kind')) draft.kind = flags.kind;
   if (Object.hasOwn(flags, 'draft')) draft.text = flags.draft;
   return Object.keys(draft).length ? { draft } : null;
 }
 
 /** --kind and --draft on a sighting: refused, before anything is saved, unless the sighting left the lesson waiting. */
-function sightingDraft(lessons, id, change) {
+function sightingDraft(lessons: readonly unknown[], id: unknown, change: unknown): unknown[] {
   try {
     return changePromotion(lessons, id, change, cfg).lessons;
   } catch (e) {
-    return fail(e.baseState ? `${e.message} Run it without --kind and --draft.` : e.message);
+    return fail(dig(e, 'baseState') ? `${dig(e, 'message')} Run it without --kind and --draft.` : String(dig(e, 'message')));
   }
 }
 
 /** What a sighting says: the plain count, or that the lesson now waits for a check, or that its landed check missed. */
-function sightingLine(lesson) {
+function sightingLine(lesson: unknown): string {
   const p = promotionOf(lesson, cfg);
-  if (p?.state === 'landed') return `Lesson ${lesson.id} has gone wrong ${lesson.seen} times, though its check landed (${p.check}). Say in the retro why the check did not catch it.`;
-  const count = `Lesson ${lesson.id} has now gone wrong ${lesson.seen} times.`;
+  const [id, seen] = [dig(lesson, 'id'), dig(lesson, 'seen')];
+  if (p?.state === 'landed') return `Lesson ${id} has gone wrong ${seen} times, though its check landed (${p.check}). Say in the retro why the check did not catch it.`;
+  const count = `Lesson ${id} has now gone wrong ${seen} times.`;
   return p ? `${count} Advice is not working: it now waits for a check (${p.kind}), and the spec check must answer it on every job whose brief carries it.` : count;
 }
 
 /** `lesson list`: the lessons not archived, then the archived ones under their own line, each in memory order. */
-function lessonList(lessons) {
+function lessonList(lessons: readonly unknown[]): string {
   if (!lessons.length) return 'No lessons yet.';
-  const entry = (l, tail = '') => `${l.id}  seen=${l.seen}  [${l.agents.join(',')}]${l.types.length ? ` types=${l.types.join(',')}` : ''}${l.surfaces.length ? ` surfaces=${l.surfaces.join(',')}` : ''}${promotionNote(l)}${tail}\n     ${l.text}`;
+  const entry = (l: unknown, tail = ''): string => {
+    const [types, surfaces] = [listOf(dig(l, 'types')), listOf(dig(l, 'surfaces'))];
+    return `${dig(l, 'id')}  seen=${dig(l, 'seen')}  [${listOf(dig(l, 'agents')).join(',')}]${types.length ? ` types=${types.join(',')}` : ''}${surfaces.length ? ` surfaces=${surfaces.join(',')}` : ''}${promotionNote(l)}${tail}\n     ${dig(l, 'text')}`;
+  };
   const archived = lessons.filter((l) => isArchived(l, cfg));
   const live = lessons.filter((l) => !archived.includes(l)).map((l) => entry(l));
   const gone = archived.length ? ['Archived (left out of new briefs):', ...archived.map((l) => entry(l, `  archived ${archivedDay(l)}`))] : [];
   return [...live, ...gone].join('\n');
 }
 
-function promotionNote(lesson) {
+function promotionNote(lesson: unknown): string {
   const p = promotionOf(lesson, cfg);
   if (!p) return '';
   if (p.state === 'landed') return `  landed: ${p.check}`;
@@ -4173,14 +4587,16 @@ function promotionNote(lesson) {
 }
 
 /** A waiting lesson's ticket as it leaves the machine: local roots blanked through hostText in the text and draft before the title is cut, then in the whole. */
-function trackerTicket(lesson) {
-  const blank = (s) => hostText(null, s);
+function trackerTicket(lesson: unknown): PromotionTicket {
+  const blank = (s: unknown): string => hostText(null, s);
   const t = promotionTicket(lesson, cfg, blank);
+  // Only a lesson waiting for a check is filed or edited, and such a lesson has a ticket.
+  if (!t) throw new Error('the lesson is not waiting for a check');
   return { ...t, title: blank(t.title), body: blank(t.body) };
 }
 
 /** The tracker issue for a ticket: the one its Factory-Source line finds, else one filed now. Throws when either fails. */
-function ticketIssue(ticket, labels) {
+function ticketIssue(ticket: PromotionTicket, labels: readonly string[]): { issue: TicketId; found: boolean } {
   const search = attempt(() => tracker.findBySource(ticket.key, 'all'));
   if (!search.ok) throw new Error(search.err || 'the search failed');
   const found = search.value;
@@ -4189,7 +4605,7 @@ function ticketIssue(ticket, labels) {
     return { issue: found.id, found: true };
   }
   for (const l of labels) tracker.ensureLabel(l);
-  const made = attempt(() => tracker.create({ title: ticket.title, labels: labels, body: hostText(null, ticket.body) }));
+  const made = attempt(() => tracker.create({ title: ticket.title, labels: [...labels], body: hostText(null, ticket.body) }));
   if (!made.ok) throw new Error(made.err || 'issue create failed');
   const issue = made.value.id;
   if (!isTicketId(issue)) throw new Error(`issue create printed no issue number (${String(made.value.url).split('/').pop()})`);
@@ -4200,10 +4616,10 @@ function ticketIssue(ticket, labels) {
  * Files one tracker ticket for each lesson waiting for a check that has none, saving each number as soon as it is
  * known so an interruption never files twice. Silent with the tracker off or no origin. Never throws; a failure is one line.
  */
-function fileLessonTickets(lessons) {
+function fileLessonTickets(lessons: readonly unknown[]): void {
   if (!lessonsToFile(lessons, cfg).length || !tracker.enabled || !hasOrigin()) return;
   const labels = [cfg.collect.label, ...(cfg.collect.autoQueue === true ? [cfg.label] : [])];
-  let current = lessons;
+  let current: readonly unknown[] = lessons;
   for (const lesson of lessonsToFile(lessons, cfg)) {
     try {
       const { issue, found } = ticketIssue(trackerTicket(lesson), labels);
@@ -4217,10 +4633,10 @@ function fileLessonTickets(lessons) {
 }
 
 /** The lesson's filed ticket shows its current draft and count. A failure is one line; it never throws. */
-function updateLessonTicket(lesson) {
+function updateLessonTicket(lesson: unknown): void {
   const issue = promotionOf(lesson, cfg)?.issue;
   if (!issue || !tracker.enabled || !hasOrigin()) return;
-  const failed = (why) => say(`Could not update ticket ${ticketRef(issue)} for lesson ${lesson.id}: ${firstLine(why)}.`);
+  const failed = (why: unknown): void => say(`Could not update ticket ${ticketRef(issue)} for lesson ${dig(lesson, 'id')}: ${firstLine(why)}.`);
   try {
     const t = trackerTicket(lesson);
     const r = attempt(() => tracker.edit(issue, { title: t.title, body: hostText(null, t.body) }));
@@ -4234,10 +4650,10 @@ commands.lesson = ({ _, flags }) => {
   const [action, id] = _;
   if (action === 'edit') return editLessonCommand(id, flags);
   if (action === 'unarchive') return unarchiveLessonCommand(id, flags);
-  let lessons = loadLessons();
+  let lessons: readonly unknown[] = briefLessons(loadLessons());
   const job = flags.job && flags.job !== true ? loadJob(flags.job) : undefined;
-  for (const flag of Object.hasOwn(LESSON_VALUE_FLAGS, action) ? LESSON_VALUE_FLAGS[action] : []) if (flags[flag] === true) fail(`--${flag} needs a value.`);
-  const find = (lessonId) => lessons.find((l) => l.id === lessonId);
+  for (const flag of lookup(LESSON_VALUE_FLAGS, String(action)) ?? []) if (flags[flag] === true) fail(`--${flag} needs a value.`);
+  const find = (lessonId: unknown): unknown => lessons.find((l) => dig(l, 'id') === lessonId);
   if (action === 'list') return say(lessonList(lessons));
   if (action === 'add' || action === 'seen') {
     const change = draftChange(flags);
@@ -4248,7 +4664,7 @@ commands.lesson = ({ _, flags }) => {
       const agents = csv(flags.agents);
       const r = addLesson(lessons, { text: flags.text, agents: agents.length ? agents : ['all'], types: csv(flags.types), surfaces: csv(flags.surfaces), job: job?.id }, undefined, cfg);
       ({ lessons, duplicate, unarchived } = r);
-      lessonId = r.lesson.id;
+      lessonId = String(r.lesson.id);
     } else ({ lessons, unarchived } = markSeen(lessons, id, job?.id, undefined, cfg));
     if (change) lessons = sightingDraft(lessons, lessonId, change);
     saveMemory(lessons);
@@ -4260,7 +4676,7 @@ commands.lesson = ({ _, flags }) => {
     // A job still waiting to be learned has its tickets filed and edited once, by its `learned`.
     if (defersLessonTickets(job)) {
       const owed = lessonsToFile(lessons, cfg).length > 0 || Boolean(change && promotionOf(lesson, cfg)?.issue);
-      if (owed && tracker.enabled && hasOrigin()) say(`Ticket filing for lesson(s) waits for learned (job ${job.id} is waiting to be learned).`);
+      if (owed && tracker.enabled && hasOrigin()) say(`Ticket filing for lesson(s) waits for learned (job ${job?.id} is waiting to be learned).`);
       return;
     }
     if (change) updateLessonTicket(lesson);
@@ -4280,7 +4696,7 @@ commands.lesson = ({ _, flags }) => {
     if (!id || reopen === Object.hasOwn(flags, 'check')) fail(LESSON_USAGE);
     lessons = changePromotion(lessons, id, reopen ? { reopen: true } : { landed: { check: flags.check } }, cfg).lessons;
     saveMemory(lessons);
-    say(reopen ? `Lesson ${id} waits for a check again.` : `Lesson ${id}'s check landed: ${promotionOf(find(id), cfg).check}. Jobs planned from now on are no longer held to it; jobs planned while it waited still answer it.`);
+    say(reopen ? `Lesson ${id} waits for a check again.` : `Lesson ${id}'s check landed: ${promotionOf(find(id), cfg)?.check}. Jobs planned from now on are no longer held to it; jobs planned while it waited still answer it.`);
     return fileLessonTickets(lessons);
   }
   if (action === 'file') {
@@ -4292,7 +4708,7 @@ commands.lesson = ({ _, flags }) => {
   if (action === 'remove') {
     const gone = find(id);
     if (!gone) fail(`No lesson ${id}`);
-    lessons = lessons.filter((l) => l.id !== id);
+    lessons = lessons.filter((l) => dig(l, 'id') !== id);
     saveMemory(lessons);
     const issue = promotionOf(gone, cfg)?.issue;
     return say(issue ? `Removed lesson ${id}. Its ticket ${ticketRef(issue)} stays open; close it if the check is no longer wanted.` : `Removed lesson ${id}.`);
@@ -4311,17 +4727,17 @@ const CORRECTION_LOG = '%H%x1f%cI%x1f%s%x1f%(trailers:key=Factory-Job,valueonly,
  * learn to pending, which sends it back to the retro. Reads git only; a job git cannot read is skipped. Returns
  * [{ id, fresh }], the jobs with new corrections.
  */
-function scanCorrections(jobs, now = new Date().toISOString()) {
-  const found = [];
-  const shown = new Map();
-  const showDiff = (sha) => {
+function scanCorrections(jobs: readonly ListedJob[], now: string = new Date().toISOString()): { id: string; fresh: Correction[] }[] {
+  const found: { id: string; fresh: Correction[] }[] = [];
+  const shown = new Map<string, string | null>();
+  const showDiff = (sha: string): string | null | undefined => {
     if (!shown.has(sha)) { const r = gitRaw(['show', '--no-color', '--no-ext-diff', '--no-renames', '--format=', '-U0', sha]); shown.set(sha, r.ok ? r.out : null); }
     return shown.get(sha);
   };
   for (const job of jobs) {
     const scope = correctionScope(job, now, cfg);
     if (!scope.open || !job.baseRef) continue;
-    const d = gitRaw(['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `${job.lastGate.base}...${job.lastGate.head}`]);
+    const d = gitRaw(['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U0', `${job.lastGate?.base}...${job.lastGate?.head}`]);
     if (!d.ok) continue;
     const added = jobAddedLines(d.out);
     const paths = Object.keys(added);
@@ -4329,16 +4745,16 @@ function scanCorrections(jobs, now = new Date().toISOString()) {
     const log = gitTry(['log', '--no-merges', '-n', '200', `--since=${scope.since}`, `--until=${scope.until}`, `--format=${CORRECTION_LOG}`, job.baseRef, '--', ...paths.map((p) => `:(literal)${p}`)]);
     if (!log.ok) continue;
     const commits = log.out.split('\x1e').map((rec) => rec.replace(/^\s+/, '')).filter(Boolean).reverse().map((rec) => {
-      const [sha, at, subject, trailer] = rec.split('\x1f');
+      const [sha = '', at, subject, trailer] = rec.split('\x1f');
       const factoryJob = (trailer ?? '').trim() || null;
       return { sha, at, subject, factoryJob, diff: factoryJob ? null : showDiff(sha) };
     });
     const { corrections } = findCorrections(added, commits);
-    const seen = new Set((Array.isArray(job.corrections) ? job.corrections : []).map((c) => c?.sha));
+    const seen = new Set((Array.isArray(job.corrections) ? job.corrections : []).map((c: unknown) => dig(c, 'sha')));
     const fresh = corrections.filter((c) => !seen.has(c.sha));
     if (!fresh.length) continue;
     job.corrections = [...(Array.isArray(job.corrections) ? job.corrections : []), ...fresh];
-    for (const c of fresh) recordMistake(job, 'build', 'human-correction', `${c.sha.slice(0, 12)} changed ${c.lines} line(s) this job added, in ${c.files.join(', ')}`);
+    for (const c of fresh) recordMistake(asJob(job), 'build', 'human-correction', `${c.sha.slice(0, 12)} changed ${c.lines} line(s) this job added, in ${c.files.join(', ')}`);
     job.learn = 'pending';
     saveJob(job);
     found.push({ id: job.id, fresh });
@@ -4347,7 +4763,7 @@ function scanCorrections(jobs, now = new Date().toISOString()) {
 }
 
 /** The report line for scanCorrections' result: one line per job with new corrections, or that none were found. */
-function correctionLines(found) {
+function correctionLines(found: readonly { id: string; fresh: readonly Correction[] }[]): string {
   if (!found.length) return 'No new human corrections of merged jobs.';
   return found.map(({ id, fresh }) => `Job ${id}: ${fresh.length} human correction(s) recorded (${fresh.map((c) => c.sha.slice(0, 12)).join(', ')}); it goes back to the retro.`).join('\n');
 }
@@ -4360,21 +4776,21 @@ function correctionLines(found) {
  * it, rewritten), and by setting the job's learn to pending, which sends it back to the retro. A host that cannot read
  * comments, or a read that fails, skips the job. Returns [{ id, fresh }], the jobs with new feedback.
  */
-function scanReviewComments(jobs, now = new Date().toISOString()) {
-  const found = [];
+function scanReviewComments(jobs: readonly ListedJob[], now: string = new Date().toISOString()): { id: string; fresh: PullFeedback[] }[] {
+  const found: { id: string; fresh: PullFeedback[] }[] = [];
   if (!codeHost.enabled || typeof codeHost.pullFeedback !== 'function') return found;
   for (const job of jobs) {
     if (!reviewCommentScope(job, now, cfg).open) continue;
-    let read;
-    try { read = attempt(() => codeHost.pullFeedback(job.pr.number)); } catch { continue; } // output it cannot parse
+    let read: Attempt<HostFeedback>;
+    try { read = attempt(() => codeHost.pullFeedback(job.pr?.number)); } catch { continue; } // output it cannot parse
     if (!read.ok) continue;
     const all = pullFeedback(read.value, cfg);
-    const seen = new Set((Array.isArray(job.reviewComments) ? job.reviewComments : []).map((c) => c?.id));
+    const seen = new Set((Array.isArray(job.reviewComments) ? job.reviewComments : []).map((c: unknown) => dig(c, 'id')));
     const fresh = all.filter((c) => !seen.has(c.id));
     if (!fresh.length) continue;
     job.reviewComments = [...(Array.isArray(job.reviewComments) ? job.reviewComments : []), ...fresh.map(({ id, kind, at }) => ({ id, kind, at }))];
     writeJobFile(job, 'pr-comments.md', renderPullFeedback(all));
-    for (const c of fresh) recordMistake(job, 'review', 'human-review-comment', `${c.kind}${c.path ? ` on ${c.path}` : ''}: ${c.text.replace(/\s+/g, ' ').slice(0, 120)}`);
+    for (const c of fresh) recordMistake(asJob(job), 'review', 'human-review-comment', `${c.kind}${c.path ? ` on ${c.path}` : ''}: ${c.text.replace(/\s+/g, ' ').slice(0, 120)}`);
     job.learn = 'pending';
     saveJob(job);
     found.push({ id: job.id, fresh });
@@ -4383,7 +4799,7 @@ function scanReviewComments(jobs, now = new Date().toISOString()) {
 }
 
 /** The report line for scanReviewComments' result, or '' when there is nothing new. */
-function reviewCommentLines(found) {
+function reviewCommentLines(found: readonly { id: string; fresh: readonly unknown[] }[]): string {
   return found.map(({ id, fresh }) => `Job ${id}: ${fresh.length} pull request comment(s) from people recorded in pr-comments.md; it goes back to the retro.`).join('\n');
 }
 
@@ -4407,12 +4823,13 @@ commands.learn = ({ _ }) => {
 const LEARNED_USAGE = 'Usage: learned <job> [<job> ...]  |  learned --pending';
 
 /** The jobs `learned` marks: the ones named, each once, or with --pending the batch `learn` offers. Refuses all or none. */
-function jobsToMarkLearned(_, flags, jobs) {
+function jobsToMarkLearned(_: readonly string[], flags: Record<string, FlagValue>, jobs: readonly ListedJob[]): JobRecord[] {
   if (Object.hasOwn(flags, 'pending')) {
     if (_.length || flags.pending !== true) fail(LEARNED_USAGE);
     const { ids } = retroBatch(jobs, cfg, true);
     if (!ids.length) fail('Nothing waiting to be learned.');
-    return ids.map((id) => jobs.find((j) => j.id === id));
+    // retroBatch picks its ids from these jobs.
+    return ids.flatMap((id) => jobs.filter((j) => j.id === id).slice(0, 1)).map(asJob);
   }
   if (!_.length) fail(LEARNED_USAGE);
   // loadJob returns the listed record itself, so a job named twice (by id or by issue number) is one entry here.
@@ -4435,7 +4852,7 @@ commands.learned = ({ _, flags }) => {
   const ids = learned.map((j) => j.id);
   say(`Recorded: the factory has learned from ${ids.join(', ')}. Commit factory/memory and factory/LESSONS.md so the lessons are shared.`);
   // The jobs are saved: a broken memory only means no lesson tickets are filed this time.
-  let lessons;
+  let lessons: unknown;
   try {
     lessons = loadLessons();
   } catch (e) {
@@ -4446,7 +4863,7 @@ commands.learned = ({ _, flags }) => {
     const names = retired.archived.map((a) => a.id).join(', ');
     lessons = retired.lessons;
     try {
-      saveMemory(lessons);
+      saveMemory(briefLessons(lessons));
       say(`Archived ${retired.archived.length} lesson(s) no job sighted in the last ${retired.after} finished jobs they apply to: ${names}. They stay in factory/memory/lessons.json and leave the briefs of jobs planned from now on; a sighting or lesson unarchive <id> brings one back.`);
     } catch (e) {
       say(`Could not save factory/memory/lessons.json and factory/LESSONS.md after archiving ${names}: ${errorCode(e)}. Run node factory/bin/job.mjs lesson list to see what was saved; the next learned archives any that were not.`);
@@ -4454,7 +4871,7 @@ commands.learned = ({ _, flags }) => {
   }
   // Lesson commands for these jobs edited no ticket, so each one sighted in them is re-written once here.
   for (const lesson of lessonsToRefresh(lessons, ids, cfg)) updateLessonTicket(lesson);
-  fileLessonTickets(lessons);
+  fileLessonTickets(briefLessons(lessons));
 };
 
 // team: every job any instance shared, whoever started it, with its stage and who last moved it.
@@ -4481,20 +4898,22 @@ commands.adopt = ({ _, flags }) => {
   const job = record.job;
   const me = instanceName();
   let claim = null;
-  if (job.issue && cfg.team?.claim && tracker.enabled && !process.env.FACTORY_LEASE && !TERMINAL.includes(job.stage)) {
-    const read = attempt(() => tracker.comments(job.issue));
-    if (!read.ok) fail(`Could not read ticket ${ticketRef(job.issue)}'s comments to take its claim: ${read.err}`);
-    const holder = claimHolder(read.value, { now: Date.now(), claimHours: cfg.team.claimHours ?? DEFAULT_CLAIM_HOURS });
-    if (holder && holder.instance !== me && !flags.force) fail(`Ticket ${ticketRef(job.issue)} is claimed by the factory instance ${holder.instance}. If it has stopped, run adopt ${id} --force to take the job over.`);
-    if (holder) releaseClaim(job.issue, holder);
-    claim = takeClaim(job.issue);
+  const issue = job.issue;
+  if (issue && dig(cfg, 'team', 'claim') && tracker.enabled && !process.env.FACTORY_LEASE && !isTerminal(job.stage)) {
+    const read = attempt(() => tracker.comments(issue));
+    if (!read.ok) fail(`Could not read ticket ${ticketRef(issue)}'s comments to take its claim: ${read.err}`);
+    const holder = claimHolder(read.value, { now: Date.now(), claimHours: claimHours() });
+    if (holder && holder.instance !== me && !flags.force) fail(`Ticket ${ticketRef(issue)} is claimed by the factory instance ${holder.instance}. If it has stopped, run adopt ${id} --force to take the job over.`);
+    if (holder) releaseClaim(issue, holder);
+    claim = takeClaim(issue);
   }
-  const live = placeShared(record);
-  job.adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
+  const live = placeShared(record, job);
+  const adoptedFrom = { instance: record.shared?.instance ?? null, at: new Date().toISOString() };
+  job.adoptedFrom = adoptedFrom;
   if (claim) job.claim = claim;
   else delete job.claim;
   saveJob(job);
-  report(job, `Adopted job ${id} from ${job.adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
+  report(job, `Adopted job ${id} from ${adoptedFrom.instance ?? 'another instance'}${live ? `, on branch ${job.branch}` : ''}.`);
 };
 
 /**
@@ -4502,9 +4921,9 @@ commands.adopt = ({ _, flags }) => {
  * and cuts its worktree at this checkout's path; sets record.job.worktree to match. Returns whether the job is running.
  * The caller saves the job.
  */
-function placeShared(record) {
-  const { id, job } = record;
-  const live = !TERMINAL.includes(job.stage);
+function placeShared(record: SharedRecord, job: JobRecord): boolean {
+  const { id } = record;
+  const live = !isTerminal(job.stage);
   if (live) {
     const fetched = gitTry(['fetch', '-q', 'origin', `+${WORK_REF}${id}:refs/heads/${job.branch}`]);
     if (!fetched.ok) fail(`Could not fetch the work of ${id}: ${fetched.err.split('\n')[0]}`);
@@ -4527,14 +4946,17 @@ function placeShared(record) {
  * jobs keep their claims: they are this instance's own.
  */
 commands.restore = () => {
-  if (!cfg.team?.share) fail('restore needs team.share on: it reads the jobs this instance shared on origin.');
+  if (!dig(cfg, 'team', 'share')) fail('restore needs team.share on: it reads the jobs this instance shared on origin.');
   if (!hasOrigin()) fail('restore reads the jobs shared on origin, and this checkout has no origin remote.');
   const me = instanceName();
   const here = new Set(listJobIds());
   const mine = sharedRecords().filter((r) => r.job && r.shared?.instance === me && !here.has(r.id));
   for (const record of mine) {
-    placeShared(record);
-    saveJob(record.job);
+    // The filter kept only records with a job.
+    const job = record.job;
+    if (!job) continue;
+    placeShared(record, job);
+    saveJob(job);
   }
   say(mine.length ? `Restored ${mine.length} job(s) of ${me}: ${mine.map((r) => r.id).join(', ')}.` : `Nothing to restore: every job ${me} shared is here.`);
 };
@@ -4545,7 +4967,7 @@ commands.record = ({ _, flags }) => {
   const jobs = flags.pending ? listJobs().filter((j) => j.record?.pending) : [loadJob(_[0])];
   if (!flags.pending && !_[0]) fail(`Usage: ${SELF} record <job> | record --pending`);
   if (!jobs.length) return say('No record is pending.');
-  for (const job of jobs) say(`[${job.id}] ${publishRecord(job)}`);
+  for (const job of jobs) say(`[${job.id}] ${publishRecord(asJob(job))}`);
 };
 
 commands.help = () => say(`Factory job control. The only writer of factory/jobs/<id>/job.json.
@@ -4589,7 +5011,8 @@ commands.help = () => say(`Factory job control. The only writer of factory/jobs/
   next <job> [--json] | status [job] | list`);
 
 const [cmd = 'help', ...rest] = process.argv.slice(2);
-if (!Object.hasOwn(commands, cmd)) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
-try { commands[cmd](parseArgs(rest)); } catch (e) { fail(String(e.stderr || e.message).trim()); }
+const command = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
+if (!command) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
+try { command(parseArgs(rest)); } catch (e) { fail(String(dig(e, 'stderr') || dig(e, 'message')).trim()); }
 // A job saved by this command is shared after it, once, whatever the command (team.share).
 shareSaved();

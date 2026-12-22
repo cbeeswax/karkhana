@@ -132,7 +132,7 @@ export interface StepBase {
   round: number | undefined;
   specRound: number | undefined;
   jobDir: string;
-  worktree: string | undefined;
+  worktree: string | null | undefined;
 }
 
 /** The reviewers of a round, run side by side. */
@@ -265,7 +265,7 @@ const THEN_FLAGS: Readonly<Record<string, string>> = {
 /** Where an agent works, as the context line names it. */
 interface WhereFields {
   jobDir?: string | undefined;
-  worktree?: string | undefined;
+  worktree?: string | null | undefined;
   round?: number | undefined;
   specRound?: number | undefined;
 }

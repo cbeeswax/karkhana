@@ -12,12 +12,9 @@ import { MIN_NODE, nodeProblem } from '../factory/bin/node-version.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const PROGRAMS = ['checks', 'collect', 'coordinator', 'guard', 'job', 'release', 'run', 'serve', 'skills', 'sync-agents', 'worker'];
-// The programs still in JavaScript, which their launchers load as .mjs. TEMPORARY (#562): job.mjs is being typed on
-// its own branch; this entry goes when the branches are combined.
-const UNTYPED_PROGRAMS = ['job'];
 // [launcher, the version check as it imports it, the program it loads]
 const LAUNCHERS = [
-  ...PROGRAMS.map((n) => [`factory/bin/${n}.mjs`, './node-version.mjs', `../cli/${n}.${UNTYPED_PROGRAMS.includes(n) ? 'mjs' : 'mts'}`]),
+  ...PROGRAMS.map((n) => [`factory/bin/${n}.mjs`, './node-version.mjs', `../cli/${n}.mts`]),
   ['factory/dashboard/server.mjs', '../bin/node-version.mjs', './app.mts'],
   ['install.mjs', './factory/bin/node-version.mjs', './factory/cli/install.mts'],
 ];
