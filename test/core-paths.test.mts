@@ -22,6 +22,18 @@ import {
   noAudit,
   reroute,
 } from './core-shared.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { Reroute } from '../factory/lib/core/routing.mts';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import { untyped } from './untyped.mts';
+
+/** mergeConfig returns unknown; these tests pass its result as a config, so it is checked to be a whole one first. */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+const merged = (base: Config, over: unknown): Config => {
+  const m = mergeConfig(base, over);
+  assert.ok(isConfig(m), 'mergeConfig gives a whole config');
+  return m;
+};
 
 
 test('slugify makes short, safe ids', () => {
@@ -58,7 +70,7 @@ test('charter: an invalid list falls back to the default, [] turns it off, a pro
     assert.deepEqual(charterFiles(['PRODUCT.md'], { charter }), ['PRODUCT.md'], JSON.stringify(charter));
   }
   assert.deepEqual(charterFiles(['PRODUCT.md'], { charter: [] }), []);
-  const vision = mergeConfig(DEFAULT_CONFIG, { charter: ['VISION.md'] });
+  const vision = merged(DEFAULT_CONFIG, { charter: ['VISION.md'] });
   assert.deepEqual(charterFiles(['VISION.md', 'PRODUCT.md'], vision), ['VISION.md']);
   assert.equal(globToRegExp('PRODUCT.md').flags, '', 'the shared matcher stays case-sensitive');
   assert.deepEqual(decideApproval({ job: { id: 'j1', risk: 'low', lastGate: { none: false } }, recommendation: 'merge', files: ['FACTORY/x.js'] }, noAudit), { merge: true, reasons: [] });
@@ -72,7 +84,7 @@ test('front page: the default list and frontPageGlobs falls back on an invalid v
   assert.deepEqual(frontPageGlobs({ frontPage: ['docs/index.md'] }), ['docs/index.md']);
   assert.deepEqual(frontPageGlobs({ frontPage: [] }), []);
   for (const c of [null, [null], { frontPage: 'README.md' }, { frontPage: ['README.md', 7] }, { frontPage: [''] }, { frontPage: null }]) {
-    assert.deepEqual(frontPageGlobs(c), ['README.md'], JSON.stringify(c));
+    assert.deepEqual(untyped(frontPageGlobs, c), ['README.md'], JSON.stringify(c));
   }
 });
 
@@ -82,15 +94,15 @@ test('front page: frontPageFiles matches root globs case-insensitively and never
   assert.deepEqual(frontPageFiles([]), []);
   for (const p of [null, [null], 'README.md']) assert.deepEqual(frontPageFiles(p), [], JSON.stringify(p));
   assert.deepEqual(frontPageFiles(['README.md'], null), ['README.md']);
-  assert.deepEqual(frontPageFiles(['README.md'], [null]), ['README.md']);
+  assert.deepEqual(untyped(frontPageFiles, ['README.md'], [null]), ['README.md']);
   assert.deepEqual(frontPageFiles(['README.md'], { frontPage: [] }), []);
   assert.deepEqual(frontPageFiles(['./README.md', 'README.md ']), []);
   const BS = String.fromCharCode(92);
   assert.deepEqual(frontPageFiles(['docs' + BS + 'index.md'], { frontPage: ['docs/index.md'] }), ['docs' + BS + 'index.md']);
   for (const v of [undefined, null, true, 0, 'x', [], {}, [null], [{}], { frontPage: [{}] }, { frontPage: { a: 1 } }]) {
-    assert.doesNotThrow(() => frontPageGlobs(v), JSON.stringify(v));
-    assert.doesNotThrow(() => frontPageFiles(v, v), JSON.stringify(v));
-    assert.doesNotThrow(() => frontPageFiles(['README.md'], v), JSON.stringify(v));
+    assert.doesNotThrow(() => untyped(frontPageGlobs, v), JSON.stringify(v));
+    assert.doesNotThrow(() => untyped(frontPageFiles, v, v), JSON.stringify(v));
+    assert.doesNotThrow(() => untyped(frontPageFiles, ['README.md'], v), JSON.stringify(v));
   }
 });
 
@@ -111,7 +123,7 @@ test('changedPaths: every path column of --name-status, once each, git quoting u
 });
 
 test('decideReroute: boundary probes beyond the spec table', () => {
-  const pass = (d, names) => assert.deepEqual(addedNames(d), names);
+  const pass = (d: Reroute, names: string[]) => assert.deepEqual(addedNames(d), names);
   pass(reroute(['package.json', 'package.json']), ['security']);
   assert.deepEqual(reroute(['package.json', 'package.json']).added.surfaces, [{ name: 'deps', paths: ['package.json'] }]);
   for (const files of [[], 'package.json', ['package.json.bak', 'src/authority.txt'], [''], [42, null], ['pkg/.github/workflows/ci.yml'], [' package.json']]) pass(reroute(files), []);
@@ -120,10 +132,13 @@ test('decideReroute: boundary probes beyond the spec table', () => {
   for (const ns of ['M\t"src/\\303\\251.css"', 'M\t"a\\"b.css"']) pass(reroute(changedPaths(ns)), ['ux', 'ui']);
   pass(reroute(changedPaths('M\t"package.json')), []);
   const opus = reroute(['package.json'], { reviewers: [{ name: 'code', model: 'opus' }, { name: 'qa', model: 'sonnet' }] });
-  assert.deepEqual(opus.reviewers.map((r) => r.model), ['opus', 'sonnet', 'sonnet']);
-  const sp = (surfacePaths) => ({ ...cfg, surfacePaths });
-  pass(reroute(['package.json'], {}, sp(undefined)), []);
+  assert.deepEqual(opus.reviewers.map((r) => dig(r, 'model')), ['opus', 'sonnet', 'sonnet']);
+  const sp = (surfacePaths: Config['surfacePaths']): Config => ({ ...cfg, surfacePaths });
+  // A config whose surfacePaths is undefined is what the Config type refuses, so it is built through untyped.
+  const noSurfacePaths = untyped(sp, undefined);
+  assert.ok(isConfig(noSurfacePaths));
+  pass(reroute(['package.json'], {}, noSurfacePaths), []);
   pass(reroute(['package.json'], {}, sp({ deps: ['**/package.json', '**/package.json'] })), ['security']);
-  pass(reroute(['bench/run.js'], {}, mergeConfig(cfg, { surfacePaths: { perf: ['**/bench/**'] } })), ['performance']);
-  pass(reroute(['manifest.txt'], {}, mergeConfig(cfg, { surfacePaths: { deps: ['**/manifest.txt'] } })), ['security']);
+  pass(reroute(['bench/run.js'], {}, merged(cfg, { surfacePaths: { perf: ['**/bench/**'] } })), ['performance']);
+  pass(reroute(['manifest.txt'], {}, merged(cfg, { surfacePaths: { deps: ['**/manifest.txt'] } })), ['security']);
 });

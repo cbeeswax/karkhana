@@ -58,7 +58,7 @@ test('renderPullFeedback quotes each piece under what it is; reviewCommentScope 
   assert.ok(!md.includes('## 4.'));
   assert.ok(renderPullFeedback(null).endsWith('None.\n'));
 
-  const job = (stage, at) => ({ stage, pr: { number: 5 }, history: [{ stage, at }] });
+  const job = (stage: string, at: string) => ({ stage, pr: { number: 5 }, history: [{ stage, at }] });
   const now = '2026-12-10T00:00:00Z';
   assert.deepEqual(reviewCommentScope(job('merged', '2026-12-01T00:00:00Z'), now, DEFAULT_CONFIG), { open: true, since: '2026-12-01T00:00:00Z', until: '2026-12-15T00:00:00.000Z' });
   assert.equal(reviewCommentScope(job('rejected', '2026-12-01T00:00:00Z'), now, DEFAULT_CONFIG).open, true, 'a rejected pull request is read too');

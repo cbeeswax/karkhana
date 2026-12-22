@@ -40,26 +40,26 @@ import {
   const NL = String.fromCharCode(10);
   const CR = String.fromCharCode(13);
   const BS = String.fromCharCode(92);
-  const lines = (...l) => l.join(NL);
+  const lines = (...l: string[]): string => l.join(NL);
   // A review whose `Where:` lines start at line 5.
-  const REVIEW = (...wheres) => lines('# Review, round 1: FAIL', '', '## Findings', '### [major] A finding', ...wheres.map((w) => '- **Where:** ' + w), '- **Repeats:** no', '');
+  const REVIEW = (...wheres: string[]): string => lines('# Review, round 1: FAIL', '', '## Findings', '### [major] A finding', ...wheres.map((w) => '- **Where:** ' + w), '- **Repeats:** no', '');
   // A build note whose "What changed" items start at line 4.
-  const NOTE_CHANGED = (...items) => lines('# Build, round 1', '', '## What changed', ...items, '');
+  const NOTE_CHANGED = (...items: string[]): string => lines('# Build, round 1', '', '## What changed', ...items, '');
   // A build note whose Acceptance criteria lines start at line 4.
-  const NOTE_AC = (...items) => lines('# Build, round 1', '', '## Acceptance criteria', ...items, '');
+  const NOTE_AC = (...items: string[]): string => lines('# Build, round 1', '', '## Acceptance criteria', ...items, '');
   const BLOB3 = lines('one', 'two', 'three', '');
   const FILES = ['src/a.js', 'docs/read-me.md', 'README.md', 'test/a.test.js', 'src/big.js'];
   const CHANGED = ['src/a.js', 'src/gone.js'];
   const BLOBS = { 'src/a.js': BLOB3, 'docs/read-me.md': BLOB3, 'README.md': '# demo', 'test/a.test.js': "test('reads a', () => {});" };
   const APOS = String.fromCharCode(39);
-  const ITEM = (path, why) => '- ' + '`' + path + '`' + ': ' + why;
-  const PROVEN = (path, names) => '- AC1: met. Proven by ' + '`' + path + '`' + ' (' + names + ').';
-  const cite = (document, text) => documentCitations({ document, text });
-  const judge = (document, text, over = {}) => contradictedCitations({ document, text, files: FILES, changed: CHANGED, blobs: BLOBS, ...over });
-  const P = (line, path, from, to) => (from === undefined ? { line, claim: 'path', path } : { line, claim: 'path', path, from, to });
-  const C = (line, path) => ({ line, claim: 'change', path });
-  const T = (line, path, test) => ({ line, claim: 'test', path, test });
-  const at = (line, rule) => ({ line, rule });
+  const ITEM = (path: string, why: string): string => '- ' + '`' + path + '`' + ': ' + why;
+  const PROVEN = (path: string, names: string): string => '- AC1: met. Proven by ' + '`' + path + '`' + ' (' + names + ').';
+  const cite = (document: unknown, text: unknown) => documentCitations({ document, text });
+  const judge = (document: unknown, text: unknown, over: Record<string, unknown> = {}) => contradictedCitations({ document, text, files: FILES, changed: CHANGED, blobs: BLOBS, ...over });
+  const P = (line: number, path: string, from?: number, to?: number) => (from === undefined ? { line, claim: 'path', path } : { line, claim: 'path', path, from, to });
+  const C = (line: number, path: string) => ({ line, claim: 'change', path });
+  const T = (line: number, path: string, test: string) => ({ line, claim: 'test', path, test });
+  const at = (line: number, rule: string) => ({ line, rule });
   const ODD_ARGS = [null, undefined, [null], 'x', 7];
 
   const REVIEW_READ = lines('# Review, round 1: FAIL', '', 'Where: src/a.js:1', '', '## Findings', 'Where: src/b.js', '### [major] One',
@@ -88,7 +88,7 @@ import {
   });
 
   test('documentCitations: the path grammar (#244 AC2)', () => {
-    const rows = [
+    const rows: [string, unknown[]][] = [
       ['src/a.js', [P(5, 'src/a.js')]],
       ['src/a.js:12', [P(5, 'src/a.js', 12, 12)]],
       ['src/a.js:3-9', [P(5, 'src/a.js', 3, 9)]],
@@ -150,13 +150,13 @@ import {
   });
 
   test('contradictedCitations: the review rules (#244 AC6)', () => {
-    const one = (w, over) => judge('review', REVIEW(w), over);
+    const one = (w: string, over?: Record<string, unknown>) => judge('review', REVIEW(w), over);
     for (const w of ['src/a.js:3', 'src/gone.js:99', 'b/src/a.js:3', 'docs/read-me.md', 'src/big.js:999']) assert.deepEqual(one(w), [], w);
     for (const w of ['src/a.js:4', 'src/a.js:0', 'src/a.js:3-2', 'src/a.js:2-4', 'a/src/a.js:4']) assert.deepEqual(one(w), [at(5, 'line-out-of-range')], w);
     for (const w of ['src/missing.js', 'src/missing.js:1', 'src/new.js (to be created)']) assert.deepEqual(one(w), [at(5, 'path-missing')], w);
     assert.deepEqual(judge('review', REVIEW('src/missing.js', 'src/a.js:9')), [at(5, 'path-missing'), at(6, 'line-out-of-range')]);
     assert.deepEqual(one('src/missing.js src/missing.js'), [at(5, 'path-missing'), at(5, 'path-missing')]);
-    const counts = [['a', 1], ['a' + NL, 1], ['a' + NL + NL, 2], ['a' + CR + NL + 'b' + CR + NL, 2], ['a' + CR + 'b', 1]];
+    const counts: [string, number][] = [['a', 1], ['a' + NL, 1], ['a' + NL + NL, 2], ['a' + CR + NL + 'b' + CR + NL, 2], ['a' + CR + 'b', 1]];
     for (const [B, count] of counts) {
       const over = { blobs: { 'src/a.js': B } };
       assert.deepEqual(one(`src/a.js:${count}`, over), [], JSON.stringify(B));
@@ -201,36 +201,40 @@ import {
   });
 
   test('documentCitations and contradictedCitations run in linear time (#244 AC9)', () => {
-    const both = (document, text, over = {}) => () => {
+    const both = (document: string, text: string, over: Record<string, unknown> = {}) => () => {
       documentCitations({ document, text });
       contradictedCitations({ document, text, files: FILES, changed: CHANGED, blobs: BLOBS, ...over });
     };
-    const judged = (document, text, over) => () => judge(document, text, over);
-    const findings = (body) => lines('## Findings', '### [major] x', body);
-    const growing = (size) => {
+    const judged = (document: string, text: string, over: Record<string, unknown>) => () => judge(document, text, over);
+    const findings = (body: string): string => lines('## Findings', '### [major] x', body);
+    const growing = (size: number): string => {
       let s = '';
       for (let n = 1; s.length < size; n++) s += '`'.repeat(n) + 'x';
       return s;
     };
-    const part = (size, by) => Math.floor(size / by);
+    const part = (size: number, by: number): number => Math.floor(size / by);
     const shapes = {
-      g1: (size) => both('review', REVIEW(growing(size))),
-      g2: (size) => both('review', REVIEW('a/'.repeat(part(size, 2)) + 'b.js')),
-      g3: (size) => both('review', REVIEW('src/a.js:1 '.repeat(part(size, 11)))),
-      g4: (size) => both('review', findings(('- **Where:** src/a.js:1' + NL).repeat(part(size, 24)))),
-      g5: (size) => both('review', findings(lines('- ' + ' '.repeat(size) + 'x', '- ' + ' '.repeat(size) + 'x'))),
-      g6: (size) => both('review', REVIEW(')'.repeat(size) + 'x', '('.repeat(size) + 'src/a.js')),
-      g8: (size) => both('build-note', NOTE_CHANGED(...Array.from({ length: part(size, 16) }, () => ITEM('src/a.js', 'x')))),
-      g9: (size) => both('build-note', NOTE_AC(PROVEN('test/a.test.js', '"a"' + ', "a"'.repeat(part(size, 5))).slice(0, -2))),
-      g10: (size) => both('review', findings(('```' + NL + '- **Where:** src/a.js' + NL).repeat(part(size, 25)))),
-      g11: (size) => judged('review', REVIEW('src/a.js:1'), { blobs: { 'src/a.js': ('x' + NL).repeat(part(size, 2)) } }),
-      g12a: (size) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', '"' + 'a'.repeat(199) + 'b"')), { blobs: { 'test/a.test.js': 'a'.repeat(size) } }),
-      g12b: (size) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', '"' + 'a'.repeat(199) + 'b"')), { blobs: { 'test/a.test.js': BS.repeat(size) } }),
-      g13: (size) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', Array.from({ length: part(size, 8) }, () => '"zz"').join(', '))),
+      g1: (size: number) => both('review', REVIEW(growing(size))),
+      g2: (size: number) => both('review', REVIEW('a/'.repeat(part(size, 2)) + 'b.js')),
+      g3: (size: number) => both('review', REVIEW('src/a.js:1 '.repeat(part(size, 11)))),
+      g4: (size: number) => both('review', findings(('- **Where:** src/a.js:1' + NL).repeat(part(size, 24)))),
+      g5: (size: number) => both('review', findings(lines('- ' + ' '.repeat(size) + 'x', '- ' + ' '.repeat(size) + 'x'))),
+      g6: (size: number) => both('review', REVIEW(')'.repeat(size) + 'x', '('.repeat(size) + 'src/a.js')),
+      g8: (size: number) => both('build-note', NOTE_CHANGED(...Array.from({ length: part(size, 16) }, () => ITEM('src/a.js', 'x')))),
+      g9: (size: number) => both('build-note', NOTE_AC(PROVEN('test/a.test.js', '"a"' + ', "a"'.repeat(part(size, 5))).slice(0, -2))),
+      g10: (size: number) => both('review', findings(('```' + NL + '- **Where:** src/a.js' + NL).repeat(part(size, 25)))),
+      g11: (size: number) => judged('review', REVIEW('src/a.js:1'), { blobs: { 'src/a.js': ('x' + NL).repeat(part(size, 2)) } }),
+      g12a: (size: number) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', '"' + 'a'.repeat(199) + 'b"')), { blobs: { 'test/a.test.js': 'a'.repeat(size) } }),
+      g12b: (size: number) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', '"' + 'a'.repeat(199) + 'b"')), { blobs: { 'test/a.test.js': BS.repeat(size) } }),
+      g13: (size: number) => judged('build-note', NOTE_AC(PROVEN('test/a.test.js', Array.from({ length: part(size, 8) }, () => '"zz"').join(', '))),
         { blobs: { 'test/a.test.js': BS.repeat(size) } }),
     };
     for (const [label, make] of Object.entries(shapes)) assertLinear(label, make);
-    for (let t = 0; t < 8; t++) assertLinear(`g7 tail ${t}`, (size) => both('review', REVIEW(hostileTails(size)[t])));
+    for (let t = 0; t < 8; t++) assertLinear(`g7 tail ${t}`, (size: number) => {
+      const tail = hostileTails(size)[t];
+      assert.ok(tail !== undefined);
+      return both('review', REVIEW(tail));
+    });
     assertLinear('citations source', (size) => {
       const contradicted = Array.from({ length: size }, (_, i) => ({ line: i + 1, rule: 'path-missing' }));
       return () => detectedSloppy('citations', { document: 'review', reviewer: 'code', contradicted });
@@ -238,9 +242,9 @@ import {
   });
 
   test('detectedSloppy citations: one entry per file, counting the contradicted citations (#244 AC11)', () => {
-    const lineAt = (rule, ...ls) => ls.map((line) => ({ line, rule }));
-    const note = (contradicted) => detectedSloppy('citations', { document: 'build-note', contradicted });
-    const review = (reviewer, contradicted) => detectedSloppy('citations', { document: 'review', reviewer, contradicted });
+    const lineAt = (rule: string, ...ls: number[]) => ls.map((line) => ({ line, rule }));
+    const note = (contradicted: unknown) => detectedSloppy('citations', { document: 'build-note', contradicted });
+    const review = (reviewer: unknown, contradicted: unknown) => detectedSloppy('citations', { document: 'review', reviewer, contradicted });
     assert.deepEqual(note([...lineAt('change-not-in-diff', 5), ...lineAt('test-not-in-file', 8)]), [{ kind: 'citation-contradicted', detail: '2 citations, lines 5, 8' }]);
     assert.deepEqual(review('code', [...lineAt('path-missing', 5), ...lineAt('line-out-of-range', 5)]),
       [{ kind: 'review-citation-contradicted', detail: 'code: 2 citations, lines 5, 5' }]);
@@ -261,6 +265,7 @@ import {
       assert.deepEqual(detectedSloppy('citations', facts), [], String(facts));
     }
     for (const [found] of [note(lineAt('test-not-in-file', 3)), review('code', twenty)]) {
+      assert.ok(found);
       const entry = sloppyEntry(found.kind, { round: 1, at: 'T', detail: found.detail });
       assert.deepEqual([entry.kind, entry.detail], [found.kind, found.detail]);
     }
@@ -276,8 +281,8 @@ import {
   });
 
   test('citations: every row of the spec\'s Boundary probes table (#244)', () => {
-    const AC = (file, name) => PROVEN(file, '"' + name + '"');
-    const rows = [
+    const AC = (file: string, name: string): string => PROVEN(file, '"' + name + '"');
+    const rows: ['review' | 'changed' | 'proven', string[], Record<string, unknown>, unknown[]][] = [
       ['review', [], {}, []],
       ['review', ['src/a.js:1-3', 'src/a.js:1-3'], {}, []],
       ['review', ['src/a.js:1-3 src/b.js:1-1'], {}, [at(5, 'path-missing')]],

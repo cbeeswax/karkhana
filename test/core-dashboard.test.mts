@@ -24,8 +24,8 @@ import {
 // ---------------------------------------------------------------- the dashboard's summary and settings
 
 const DB_NOW = Date.parse('2026-12-14T12:00:00Z');
-const dbRec = (at, output) => ({ source: 'transcript', model: 'claude-opus-5-5', input: 0, output, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, stage: 'build', recordedAt: at });
-const dbJob = (id, stage, created, ended, o = {}) => ({ id, title: id, stage, createdAt: created, round: 1, gateFailures: 0, usage: [],
+const dbRec = (at: string, output: number) => ({ source: 'transcript', model: 'claude-opus-5-5', input: 0, output, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, stage: 'build', recordedAt: at });
+const dbJob = (id: string, stage: string, created: string, ended: string | null, o: Record<string, unknown> = {}) => ({ id, title: id, stage, createdAt: created, round: 1, gateFailures: 0, usage: [],
   history: [{ stage: 'intake', at: created }, ...(ended ? [{ stage, at: ended }] : [])], ...o });
 const DB_JOBS = [
   dbJob('a', 'merged', '2026-12-10T10:00:00Z', '2026-12-10T12:00:00Z', { mergedBy: 'approver', usage: [dbRec('2026-12-10T11:00:00Z', 1e6)] }),
@@ -89,9 +89,9 @@ test('formatConfig: the same value as JSON, short parts on one line, and the sam
 });
 
 test('every top-level config key the factory reads is known to the settings check, so a valid config always saves', () => {
-  const known = new Set([...Object.keys(DEFAULT_CONFIG), ...CONFIG_KEYS_BEYOND_DEFAULTS]);
-  const unknown = new Set();
-  const walk = (dir) => {
+  const known = new Set<string | undefined>([...Object.keys(DEFAULT_CONFIG), ...CONFIG_KEYS_BEYOND_DEFAULTS]);
+  const unknown = new Set<string>();
+  const walk = (dir: string): void => {
     for (const f of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, f.name);
       if (f.isDirectory()) walk(p);

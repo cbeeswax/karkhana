@@ -26,26 +26,32 @@ test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse 
   s = r.state;
   assert.deepEqual(heartbeat(s, 'L1', 'b', 1000, 60), { error: 'lease L1 belongs to another worker' });
   assert.deepEqual(heartbeat(s, 'L9', 'a', 1000, 60), { error: 'lease L9 is not live: it lapsed or was released' });
-  ({ state: s } = heartbeat(s, 'L1', 'a', 30_000, 60, '7-add-a'));
-  assert.equal(s.tickets['7'].until, 90_000);
+  const beat = heartbeat(s, 'L1', 'a', 30_000, 60, '7-add-a');
+  assert.ok('state' in beat);
+  s = beat.state;
+  assert.equal(s.tickets['7']?.until, 90_000);
   // A ticket no longer ready leaves the queue unless someone holds it.
   s = refreshQueue(s, [7, 'PROJ-2'], 40_000);
   assert.deepEqual(coordinatorView(s).map((x) => x.ticket), [7, 'PROJ-2']);
-  assert.equal(expireLeases(s, 89_999).tickets['7'].state, 'leased');
+  assert.equal(expireLeases(s, 89_999).tickets['7']?.state, 'leased');
   s = expireLeases(s, 90_000);
-  assert.deepEqual([s.tickets['7'].state, s.tickets['7'].lapsedFrom, s.tickets['7'].jobId], ['queued', 'a', '7-add-a']);
+  assert.deepEqual([s.tickets['7']?.state, s.tickets['7']?.lapsedFrom, s.tickets['7']?.jobId], ['queued', 'a', '7-add-a']);
   r = leaseNext(s, 'b', 91_000, 60);
   assert.deepEqual(r.lease, { lease: 'L2', ticket: 7, jobId: '7-add-a', until: 151_000 }, 'the next lease resumes the job');
   s = r.state;
   assert.deepEqual(releaseLease(s, 'L1', 'a', 92_000, { stage: 'merged' }), { error: 'lease L1 is not live: it lapsed or was released' }, 'a dead worker cannot release a lease it lost');
   const held = s;
-  const ended = (stage) => releaseLease(held, 'L2', 'b', 92_000, { stage, jobId: '7-add-a' });
+  const ended = (stage: unknown) => {
+    const out = releaseLease(held, 'L2', 'b', 92_000, { stage, jobId: '7-add-a' });
+    assert.ok('to' in out);
+    return out;
+  };
   assert.deepEqual([ended('merged').to, ended('rejected').to, ended('needs-human').to, ended('build').to, ended(null).to], ['done', 'done', 'waiting', 'queued', 'queued']);
   s = ended('needs-human').state;
-  assert.equal(expireLeases(s, 92_000 + 29 * 60_000, 30).tickets['7'].state, 'waiting');
-  assert.equal(expireLeases(s, 92_000 + 30 * 60_000, 30).tickets['7'].state, 'queued', 'a waiting ticket is looked at again for a reply');
+  assert.equal(expireLeases(s, 92_000 + 29 * 60_000, 30).tickets['7']?.state, 'waiting');
+  assert.equal(expireLeases(s, 92_000 + 30 * 60_000, 30).tickets['7']?.state, 'queued', 'a waiting ticket is looked at again for a reply');
   s = ended('merged').state;
-  assert.equal(refreshQueue(s, [7], 100_000).tickets['7'].state, 'done', 'a finished ticket is not queued again');
+  assert.equal(refreshQueue(s, [7], 100_000).tickets['7']?.state, 'done', 'a finished ticket is not queued again');
   assert.deepEqual(leaseNext(s, 'b', 0, 60, (x) => x.id !== 'PROJ-2').lease, null, 'allow can refuse every queued ticket');
   assert.deepEqual(coordinatorState({ tickets: { 1: 'x', 2: { id: 2 } }, nextLease: -1 }), { tickets: { 2: { id: 2 } }, nextLease: 1 });
   assert.deepEqual(coordinatorConfigProblems({ coordinator: { url: 'http://hub:8090', leaseSeconds: 300 } }), []);
@@ -57,7 +63,7 @@ test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse 
 });
 
 test('coordinator: worker tokens, permissions by stage, model and label, and the workers block (#140)', () => {
-  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
   const workers = { a: { tokenSha256: sha('token-of-a'), stages: ['review'], models: ['sonnet'] }, b: { tokenSha256: sha('token-of-b') } };
   assert.deepEqual(workerAuth({ workers, shared: 'ignored' }, 'a', 'token-of-a'), { ok: true, permissions: { stages: ['review'], models: ['sonnet'] } });
   assert.deepEqual(workerAuth({ workers }, 'b', 'token-of-b'), { ok: true, permissions: null });

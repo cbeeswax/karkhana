@@ -18,6 +18,7 @@ import {
   note,
   ok,
 } from './core-shared.mts';
+import { dig } from '../factory/lib/core/values.mts';
 
 
 test('acceptanceConfigProblems and acceptanceWanted: on only when well formed, for a feature, bug or refactor at or above minRisk', () => {
@@ -75,17 +76,20 @@ test('decideAcceptance: a failing test flags or blocks by mode, a disputed one g
   assert.equal(pass.section, '## Acceptance tests\n\nAll 2 acceptance test runs pass.\n\n| Files | Result |\n|---|---|\n| `test/a.test.js` | pass |\n| `test/b.test.js` | pass |');
   const flagged = decideAcceptance({ plan, results: [{ code: 1 }, { code: 0 }], files: ok });
   assert.deepEqual([flagged.pass, flagged.failed, flagged.reason], [true, ['test/a.test.js'], null]);
+  assert.ok(flagged.section !== null);
   assert.ok(flagged.section.includes('`test/a.test.js` fails: the build does not do what the spec\'s criteria say') && flagged.section.includes('Reviewers: treat each as a failed acceptance criterion.'), flagged.section);
   const blocked = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 1 }, { error: 'not laid over' }], files: ok });
   assert.deepEqual([blocked.pass, blocked.failed, blocked.reason], [false, ['test/a.test.js', 'test/b.test.js'], 'Acceptance tests: 2 files written from the spec fail on this build (listed under "Acceptance tests").']);
+  assert.ok(blocked.section !== null);
   assert.ok(blocked.section.endsWith('| `test/a.test.js` | fail |\n| `test/b.test.js` | did not run |'), blocked.section);
   // A disputed failure never blocks; the reviewers judge it.
   const disputed = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 1 }, { code: 0 }], disputed: ['test/a.test.js'], files: ok });
-  assert.deepEqual([disputed.pass, disputed.failed, disputed.disputed, disputed.record.disputed], [true, [], ['test/a.test.js'], 1]);
+  assert.deepEqual([disputed.pass, disputed.failed, disputed.disputed, dig(disputed.record, 'disputed')], [true, [], ['test/a.test.js'], 1]);
+  assert.ok(disputed.section !== null);
   assert.ok(disputed.section.includes('| `test/a.test.js` | fail, disputed in the build note |'), disputed.section);
   // A file changed after it was accepted blocks under block even when every run passes.
   const changed = decideAcceptance({ plan: { ...plan, mode: 'block' }, results: [{ code: 0 }, { code: 0 }], files: { 'test/a.test.js': 'changed', 'test/b.test.js': 'ok' } });
-  assert.deepEqual([changed.pass, changed.reason, changed.record.changed], [false, 'Acceptance tests: 1 changed after it was accepted (listed under "Acceptance tests").', 1]);
+  assert.deepEqual([changed.pass, changed.reason, dig(changed.record, 'changed')], [false, 'Acceptance tests: 1 changed after it was accepted (listed under "Acceptance tests").', 1]);
   // A missing result never passes.
   assert.deepEqual(decideAcceptance({ plan, results: [], files: ok }).failed, ['test/a.test.js', 'test/b.test.js']);
   assert.deepEqual(decideAcceptance({ plan: { rule: 'off' } }), { pass: true, rule: 'off', failed: [], disputed: [], reason: null, section: null, record: null });

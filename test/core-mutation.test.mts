@@ -13,12 +13,13 @@ import {
   at,
   cfg,
 } from './core-shared.mts';
+import type { Mutant } from '../factory/lib/core/mutation.mts';
 
 
 // ---------------------------------------------------------------- the mutation check (#487)
 
-const muDiff = (...files) => files.map(([path, lines, isNew = false]) => [`diff --git a/${path} b/${path}`, ...(isNew ? ['new file mode 100644', '--- /dev/null'] : [`--- a/${path}`]), `+++ b/${path}`, `@@ -${isNew ? '0,0' : '1,1'} +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')).join('\n') + '\n';
-const muShow = (ms) => ms.map((m) => `${m.file}:${m.line} ${mutatedLine(m)}`);
+const muDiff = (...files: [path: string, lines: string[], isNew?: boolean][]): string => files.map(([path, lines, isNew = false]) => [`diff --git a/${path} b/${path}`, ...(isNew ? ['new file mode 100644', '--- /dev/null'] : [`--- a/${path}`]), `+++ b/${path}`, `@@ -${isNew ? '0,0' : '1,1'} +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n')).join('\n') + '\n';
+const muShow = (ms: Mutant[]): string[] => ms.map((m) => `${m.file}:${m.line} ${mutatedLine(m)}`);
 const MU_CFG = { ...DEFAULT_CONFIG, regression: { cmd: 'node --test {files}', paths: null }, mutation: { mode: 'flag', minRisk: 'medium', max: 5 } };
 
 test('mutantsOf: one rewrite per added code line, first in operator order; comments, strings, tests, generated and unknown languages left alone', () => {
@@ -59,7 +60,7 @@ test('mutationConfigProblems: the default and a missing key are fine; each bad f
 test('mutationPlan: runs only when on, at risk, with a {files} command, a test file and a mutant; otherwise says why', () => {
   const diff = muDiff(['src/a.js', ['export const ok = (x) => x > 0;']]);
   const nameStatus = 'M\tsrc/a.js\nA\ttest/a.test.js\n';
-  const at = (over = {}, cfg = MU_CFG) => mutationPlan({ risk: 'medium', diff, nameStatus, ...over }, cfg);
+  const at = (over: Record<string, unknown> = {}, cfg: unknown = MU_CFG) => mutationPlan({ risk: 'medium', diff, nameStatus, ...over }, cfg);
   const run = at();
   assert.deepEqual([run.rule, run.mode, run.cmd, run.files, muShow(run.mutants)], ['run', 'flag', 'node --test test/a.test.js', ['test/a.test.js'], ['src/a.js:1 export const ok = (x) => x >= 0;']]);
   assert.equal(at({}, DEFAULT_CONFIG).rule, 'off');
@@ -77,16 +78,19 @@ test('decideMutants: survivors flag or block by mode, a failing baseline proves 
   const plan = mutationPlan({ risk: 'high', diff: muDiff(['src/a.js', ['const a = x > 0;', 'const b = y === 1;']]), nameStatus: 'A\ttest/a.test.js\n' }, MU_CFG);
   const flagged = decideMutants({ plan, baseline: 0, results: [{ outcome: 'survived' }, { outcome: 'killed' }] });
   assert.deepEqual([flagged.pass, flagged.rule, flagged.survived.map((m) => m.line), flagged.reason, flagged.record], [true, 'run', [1], null, { rule: 'run', mode: 'flag', killed: 1, survived: 1, stale: 0 }]);
+  assert.ok(flagged.section !== null);
   assert.ok(flagged.section.startsWith('## Mutants\n\n1 of 2 mutants survived: the test files (`test/a.test.js`) still pass with this change to the code.'), flagged.section);
   assert.ok(flagged.section.endsWith('| `src/a.js:1` | `>` to `>=` | survived: no test failed |\n| `src/a.js:2` | `===` to `!==` | killed |'), flagged.section);
   const blocked = decideMutants({ plan: { ...plan, mode: 'block' }, baseline: 0, results: [{ outcome: 'survived' }, { outcome: 'survived' }] });
   assert.deepEqual([blocked.pass, blocked.reason], [false, 'Mutation check: 2 mutants of the added code survived the test files (listed under "Mutants").']);
+  assert.ok(blocked.section !== null);
   assert.ok(!blocked.section.includes('Reviewers:'));
   // A missing or unknown result is stale, never a survivor.
   assert.deepEqual(decideMutants({ plan, baseline: 0, results: [{ outcome: 'maybe' }] }).record, { rule: 'run', mode: 'flag', killed: 0, survived: 0, stale: 2 });
   assert.deepEqual(decideMutants({ plan, baseline: 1, results: [] }).record, { rule: 'baseline-failed' });
   assert.equal(decideMutants({ plan, baseline: null }).rule, 'baseline-failed');
   const caught = decideMutants({ plan, baseline: 0, results: [{ outcome: 'killed' }, { outcome: 'killed' }] });
+  assert.ok(caught.section !== null);
   assert.ok(caught.section.startsWith('## Mutants\n\nAll 2 mutants were caught by the test files.'));
   assert.deepEqual(decideMutants({ plan: { rule: 'off' } }), { pass: true, rule: 'off', survived: [], reason: null, section: null, record: null });
   for (const junk of [null, {}, { plan: 'x' }]) assert.equal(decideMutants(junk).section, null);

@@ -173,15 +173,15 @@ const RUN1_COUNTS = { tests: 9, pass: 3, fail: 4, skipped: 1, todo: 1, cancelled
 test('summarizeTestOutput reads counts and failing names from the spec and TAP reporters', () => {
   assert.deepEqual(summarizeTestOutput(RUN1), { format: 'node-spec', ...RUN1_COUNTS, failing: RUN1_NAMES });
   assert.deepEqual(summarizeTestOutput(RUN2), { format: 'node-tap', ...RUN1_COUNTS, failing: RUN1_NAMES });
-  assert.deepEqual(summarizeTestOutput(RUN3).failing, []);
-  assert.deepEqual(summarizeTestOutput(RUN4).failing, []);
+  assert.deepEqual(summarizeTestOutput(RUN3)?.failing, []);
+  assert.deepEqual(summarizeTestOutput(RUN4)?.failing, []);
   assert.deepEqual(summarizeTestOutput(RUN3), { format: 'node-spec', tests: 1, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0, failing: [] });
 });
 
 test('summarizeTestOutput accepts only one complete column-0 summary block', () => {
   const lone = RUN2.replace('# Subtest: passes', '# fail 0\n# Subtest: passes');
   assert.deepEqual(summarizeTestOutput(lone), summarizeTestOutput(RUN2), 'a lone logged `# fail 0` is ignored');
-  assert.equal(summarizeTestOutput(RUN3.replace('ℹ duration_ms 656.5', 'ℹ duration_ms 656')).tests, 1, 'an integer duration stays in the block');
+  assert.equal(summarizeTestOutput(RUN3.replace('ℹ duration_ms 656.5', 'ℹ duration_ms 656'))?.tests, 1, 'an integer duration stays in the block');
   const nulls = {
     empty: '', undefined, null: null, number: 42, 'no summary': 'garbage\nok 1 - x', 'the output twice': `${RUN1}\n${RUN1}`,
     'no fail': RUN4.replace('# fail 0\n', ''), 'tests twice': RUN4.replace('# tests 1', '# tests 1\n# tests 1'),
@@ -192,18 +192,18 @@ test('summarizeTestOutput accepts only one complete column-0 summary block', () 
 });
 
 test('summarizeTestOutput ignores BOM, colour codes, CRLF and an npm preamble', () => {
-  const variants = (text) => [String.fromCharCode(0xfeff) + text, text.replace(/^(ℹ|✖|✔) /gm, '\x1b[34m$1 \x1b[39m'), text.replace(/\n/g, '\r\n'), `\n> project@1.0.0 test\n> node --test test/\n\n${text}`];
+  const variants = (text: string) => [String.fromCharCode(0xfeff) + text, text.replace(/^(ℹ|✖|✔) /gm, '\x1b[34m$1 \x1b[39m'), text.replace(/\n/g, '\r\n'), `\n> project@1.0.0 test\n> node --test test/\n\n${text}`];
   for (const fixture of [RUN1, RUN3]) for (const v of variants(fixture)) assert.deepEqual(summarizeTestOutput(v), summarizeTestOutput(fixture));
 });
 
 test('summarizeTestOutput gives no names when it cannot read exactly the failing tests', () => {
-  for (const text of [RUN5, RUN5_TAP, RUN6, RUN6_TAP]) assert.equal(summarizeTestOutput(text).failing, null);
+  for (const text of [RUN5, RUN5_TAP, RUN6, RUN6_TAP]) assert.equal(summarizeTestOutput(text)?.failing, null);
   assert.deepEqual(summarizeTestOutput(RUN5_TAP), { format: 'node-tap', tests: 3, pass: 2, fail: 0, cancelled: 1, skipped: 0, todo: 0, failing: null });
   const oneMissing = RUN1.replace('test at t\\a.test.mjs:3:1\n✖ fails plainly (0.6ms)\n', '');
   assert.notEqual(oneMissing, RUN1);
-  assert.equal(summarizeTestOutput(oneMissing).failing, null);
-  assert.equal(summarizeTestOutput(RUN1.replace('✖ failing tests:', '✖ failing tests:\n✖ failing tests:')).failing, null, 'two failing sections');
-  assert.equal(summarizeTestOutput(RUN2.replace('not ok 2 - fails plainly', 'not ok 2 - fails plainly # WHAT')).failing, null, 'an unknown directive');
+  assert.equal(summarizeTestOutput(oneMissing)?.failing, null);
+  assert.equal(summarizeTestOutput(RUN1.replace('✖ failing tests:', '✖ failing tests:\n✖ failing tests:'))?.failing, null, 'two failing sections');
+  assert.equal(summarizeTestOutput(RUN2.replace('not ok 2 - fails plainly', 'not ok 2 - fails plainly # WHAT'))?.failing, null, 'an unknown directive');
 });
 
 test('summarizeTestOutput has only the counts the output printed', () => {
@@ -223,16 +223,17 @@ test('failureSignature names the failing node tests, without durations, stacks o
   assert.equal(sig({ checks: [check(noisy)] }), sig({ checks: [check(RUN1)] }));
   assert.deepEqual(failureSignature({ checks: [check(RUN1)] }).parts, ['check main `npm test` exit 1: tests fails plainly | inner bad | name with - dash # hash | t\\c.test.mjs']);
   assert.notEqual(sig({ checks: [check(RUN1.replaceAll('inner bad', 'inner worse'))] }), sig({ checks: [check(RUN1)] }));
-  const twoWorks = (failing) => [
+  const twoWorks = (failing: number) => [
     '▶ a', '  ✖ works (1ms)', '✖ a (2ms)', '▶ b', `  ${failing === 2 ? '✖' : '✔'} works (1ms)`, `${failing === 2 ? '✖' : '✔'} b (2ms)`,
     'ℹ tests 2', 'ℹ suites 2', `ℹ pass ${2 - failing}`, `ℹ fail ${failing}`, 'ℹ cancelled 0', 'ℹ skipped 0', 'ℹ todo 0', 'ℹ duration_ms 5', '',
     '✖ failing tests:', '', 'test at t\\a.test.mjs:2:3', '✖ works (1ms)', '  Error: x',
     ...(failing === 2 ? ['', 'test at t\\a.test.mjs:5:3', '✖ works (1ms)', '  Error: y'] : []),
   ].join('\n');
-  assert.deepEqual(summarizeTestOutput(twoWorks(2)).failing, ['works', 'works']);
-  assert.deepEqual(summarizeTestOutput(twoWorks(1)).failing, ['works']);
+  assert.deepEqual(summarizeTestOutput(twoWorks(2))?.failing, ['works', 'works']);
+  assert.deepEqual(summarizeTestOutput(twoWorks(1))?.failing, ['works']);
   assert.notEqual(sig({ checks: [check(twoWorks(2))] }), sig({ checks: [check(twoWorks(1))] }));
   const rooted = failureSignature({ roots: ['C:\\work\\a'], checks: [check(RUN1.replaceAll('✖ t\\c.test.mjs', '✖ C:\\work\\a\\t\\c.test.mjs'))] }).parts[0];
+  assert.ok(rooted !== undefined);
   assert.match(rooted, /<root>\\t\\c\.test\.mjs/);
   assert.ok(!rooted.includes('C:\\work\\a'));
 });

@@ -10,6 +10,7 @@ import {
   RATES,
   split,
 } from './core-shared.mts';
+import { dig } from '../factory/lib/core/values.mts';
 
 
 test('priceRecord prices each token kind, and a missing or invalid rate is unpriced, never 0', () => {
@@ -33,5 +34,5 @@ test('the default pricing prices the published models and leaves haiku unpriced'
   assert.deepEqual(priceRecord(split({ model: 'claude-sonnet-5-5', output: 1e6 }), pricing), { cost: 10 });
   assert.deepEqual(priceRecord(split({ model: 'claude-fable-5-2', input: 1e6 }), pricing), { cost: 8 });
   assert.equal(priceRecord(split({ model: 'claude-haiku-5-5', input: 1 }), pricing).cost, null);
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { pricing: {} }).pricing, pricing, 'an empty project pricing keeps the defaults');
+  assert.deepEqual(dig(mergeConfig(DEFAULT_CONFIG, { pricing: {} }), 'pricing'), pricing, 'an empty project pricing keeps the defaults');
 });

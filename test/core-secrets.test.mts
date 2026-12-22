@@ -19,7 +19,7 @@ import {
 
 
 test('blankRoots: Windows and POSIX roots in either slash form or case', () => {
-  const cases = [
+  const cases: [string[], string, string][] = [
     [['C:\\Users\\Ann\\proj'], 'see C:\\Users\\Ann\\proj\\x.txt', 'see <root>\\x.txt'],
     [['C:\\Users\\Ann\\proj'], 'see C:/Users/Ann/proj/x.txt', 'see <root>/x.txt'],
     [['C:\\Users\\Ann\\proj'], 'see c:\\users\\ann\\PROJ\\x.txt', 'see <root>\\x.txt'],

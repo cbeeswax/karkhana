@@ -8,6 +8,7 @@ import {
   serveConfigProblems,
   verifyWebhook,
 } from '../factory/lib/core.mts';
+import type { WebhookVerdict } from '../factory/lib/core/serve.mts';
 import {
   sig,
 } from './core-shared.mts';
@@ -33,7 +34,8 @@ test('serve: the config check, which webhook calls are genuine, and when the nex
   assert.deepEqual(verifyWebhook({ 'x-gitlab-token': secret }, body, secret), { ok: true, from: 'gitlab' });
   assert.deepEqual(verifyWebhook({ authorization: `Bearer ${secret}` }, body, secret), { ok: true, from: 'bearer' });
   assert.deepEqual(verifyWebhook({ authorization: 'Basic abc' }, body, secret), { ok: false, reason: 'no signature, GitLab token or bearer token' });
-  for (const weak of [undefined, '', 'short']) assert.match(verifyWebhook({ authorization: `Bearer ${weak}` }, body, weak).reason, /^the webhook is off/);
+  const reasonOf = (v: WebhookVerdict): string => (v.ok ? '' : v.reason);
+  for (const weak of [undefined, '', 'short']) assert.match(reasonOf(verifyWebhook({ authorization: `Bearer ${weak}` }, body, weak)), /^the webhook is off/);
   assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: false }), 600_000 - 1000);
   assert.equal(nextPassDelay({ lastStart: 0, now: 1000, intervalMinutes: 10, woken: true }), MIN_PASS_GAP_MS - 1000);
   assert.equal(nextPassDelay({ lastStart: 0, now: 700_000, intervalMinutes: 10, woken: false }), 0, 'a pass that ran past the interval starts the next at once');

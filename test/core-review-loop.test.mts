@@ -26,7 +26,7 @@ test('round reviewers: the recorded panel, in intake order, never empty', () => 
 });
 
 test('reviewRange: a printed range only for a well-formed delta record', () => {
-  const ranges = (entry) => ({ code: entry });
+  const ranges = (entry: unknown) => ({ code: entry });
   assert.equal(reviewRange(ranges({ rule: 'delta', from: A, to: B }), 'code'), `${A}..${B}`);
   for (const [label, r] of [
     ['reviewer no ranges recorded', undefined],
@@ -45,7 +45,7 @@ test('reviewRange: a printed range only for a well-formed delta record', () => {
 
 test('decideLoopStall compares the current round with the last record only (#151, AC5)', () => {
   const last = { round: 1, checked: 'a'.repeat(16), failure: 'b'.repeat(16), repeated: [] };
-  const cur = (over) => ({ round: 2, checked: 'c'.repeat(16), failure: 'd'.repeat(16), repeated: [], ...over });
+  const cur = (over: Record<string, unknown>) => ({ round: 2, checked: 'c'.repeat(16), failure: 'd'.repeat(16), repeated: [], ...over });
   const none = { stall: false, rules: [] };
   for (const previous of [undefined, null, {}, 'x', [], [null]]) assert.deepEqual(decideLoopStall(previous, cur({ repeated: ['gap 1'] })), none, JSON.stringify(previous));
   for (const current of [null, undefined, [], 'x']) assert.deepEqual(decideLoopStall([last], current), none, JSON.stringify(current));
@@ -54,7 +54,7 @@ test('decideLoopStall compares the current round with the last record only (#151
   assert.deepEqual(decideLoopStall([last], cur({ checked: last.checked })), { stall: true, rules: ['unchanged'] });
   assert.deepEqual(decideLoopStall([last], cur({ failure: last.failure })), { stall: true, rules: ['same-failure'] });
   assert.deepEqual(decideLoopStall([last], { ...last, round: 2, repeated: ['gap 1'] }), { stall: true, rules: ['repeated', 'unchanged', 'same-failure'] });
-  const rows = [
+  const rows: [string, unknown, unknown][] = [
     ['checked both null', [{ ...last, checked: null }], cur({ checked: null })],
     ['checked both empty', [{ ...last, checked: '' }], cur({ checked: '' })],
     ['failure both empty', [{ ...last, failure: '' }], cur({ failure: '' })],
@@ -67,7 +67,7 @@ test('decideLoopStall compares the current round with the last record only (#151
 });
 
 test('renderLoopStall says what keeps failing with code-made words only (#151, AC6, AC19)', () => {
-  const spec = (over) => ({ round: 2, checked: 'a'.repeat(16), failure: '', repeated: [], ...over });
+  const spec = (over: Record<string, unknown>) => ({ round: 2, checked: 'a'.repeat(16), failure: '', repeated: [], ...over });
   const one = { round: 1 };
   assert.equal(renderLoopStall('spec', spec({ repeated: ['G1.1'] }), one, ['repeated'], ['grill-2.md']),
     'The spec check in round 2 found the same problems as round 1, so the spec is not converging: G1.1 is not closed. See grill-2.md.');
@@ -76,7 +76,7 @@ test('renderLoopStall says what keeps failing with code-made words only (#151, A
   const review = { round: 3, checked: `abc1234${'f'.repeat(33)}`, failure: '', repeated: ['code finding 1', 'security finding 2'], failed: ['code', 'security'] };
   assert.equal(renderLoopStall('review', review, { round: 2 }, ['repeated', 'unchanged'], ['review-3-code.md', 'review-3-security.md']),
     'Review round 3 failed the same way as round 2, so the rework is not converging: code finding 1 and security finding 2 are marked as not fixed; the reviewers saw the same commit (abc1234) as in round 2. See review-3-code.md, review-3-security.md.');
-  const labels = (list) => renderLoopStall('spec', spec({ repeated: list }), one, ['repeated'], []);
+  const labels = (list: string[]) => renderLoopStall('spec', spec({ repeated: list }), one, ['repeated'], []);
   assert.match(labels(['G1.1', 'G1.2', 'Q1.1']), /: G1\.1, G1\.2 and Q1\.1 are not closed\.$/);
   assert.match(labels(['a', 'b', 'c', 'd', 'e', 'f', 'g']), /: a, b, c, d, e and 2 more are not closed\.$/);
   assert.match(labels(['code\nfinding 1']), /: code finding 1 is not closed/);
@@ -91,7 +91,7 @@ test('renderLoopStall says what keeps failing with code-made words only (#151, A
 test('decideLoopStall: reworded needs equal substance, different spec text and the same probe result (#246 AC7)', () => {
   const last = { round: 1, checked: 'a'.repeat(16), substance: 's'.repeat(16), failure: '', repeated: [] };
   const b = 'b'.repeat(16);
-  const cur = (over) => ({ round: 2, checked: 'c'.repeat(16), substance: 's'.repeat(16), failure: '', repeated: [], ...over });
+  const cur = (over: Record<string, unknown>) => ({ round: 2, checked: 'c'.repeat(16), substance: 's'.repeat(16), failure: '', repeated: [], ...over });
   assert.deepEqual(decideLoopStall([last], cur({})), { stall: true, rules: ['reworded'] });
   assert.deepEqual(decideLoopStall([last], cur({ checked: last.checked })), { stall: true, rules: ['unchanged'] });
   assert.deepEqual(decideLoopStall([last], cur({ repeated: ['gap 1'] })), { stall: true, rules: ['repeated', 'reworded'] });

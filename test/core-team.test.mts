@@ -17,8 +17,8 @@ import {
 
 
 test('team: the earliest live claim holds a ticket, a release frees it, silence makes it stale, and the team block is checked (#135)', () => {
-  const at = (h) => new Date(Date.UTC(2026, 11, 14, h)).toISOString();
-  const c = (h, body) => ({ body, createdAt: at(h) });
+  const at = (h: number): string => new Date(Date.UTC(2026, 11, 14, h)).toISOString();
+  const c = (h: number, body: string) => ({ body, createdAt: at(h) });
   const now = Date.parse(at(12));
   assert.equal(claimHolder([], { now }), null);
   assert.equal(claimHolder(null, { now }), null);
@@ -29,7 +29,7 @@ test('team: the earliest live claim holds a ticket, a release frees it, silence 
   assert.equal(claimHolder([c(1, 'quoting: Factory-Claim: x y z')], { now }), null, 'a claim is a whole line');
   assert.equal(claimHolder(race, { now: Date.parse(at(3)) + 73 * 3_600_000 }), null, 'stale after 72 hours of silence');
   assert.equal(claimHolder(race, { now: Date.parse(at(3)) + 2 * 3_600_000, claimHours: 1 }), null);
-  assert.equal(claimHolder([{ body: claimLine('a', 'n') }], { now }).instance, 'a', 'an unreadable time never makes a claim stale');
+  assert.equal(claimHolder([{ body: claimLine('a', 'n') }], { now })?.instance, 'a', 'an unreadable time never makes a claim stale');
   assert.deepEqual([isInstanceName('bob-desk.2'), isInstanceName('bob desk'), isInstanceName(''), isInstanceName('x'.repeat(65))], [true, false, false, false]);
   assert.deepEqual(teamConfigProblems({}), []);
   assert.deepEqual(teamConfigProblems({ team: { claim: true, claimHours: 24, assignedOnly: false } }), []);

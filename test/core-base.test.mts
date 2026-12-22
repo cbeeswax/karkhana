@@ -20,6 +20,7 @@ test('hostChoice shows a type that holds a line breaker on one line (#129 AC4)',
   assert.deepEqual(hostChoice({ tracker: { type: separator } }).problems, ['tracker.type must be one of: github, fake, jira, gitlab, azure (it is "git hub").']);
   const feed = `git${String.fromCharCode(10)}hub`;
   const [problem] = hostChoice({ tracker: { type: feed } }).problems;
+  assert.ok(problem !== undefined);
   assert.ok(problem.includes(`git${String.fromCharCode(92)}nhub`), problem);
   assert.equal(problem.search(LINE_BREAKERS), -1, problem);
 });

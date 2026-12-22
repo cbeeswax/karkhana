@@ -47,7 +47,7 @@ test('go: requires are flagged in any state and inside require blocks; other dir
 
 test('go: a module replaced by a local path is flagged but does not count; other replaces leave it counting', () => {
   const req = '+require example.com/x v1.0.0';
-  const countsWith = (...lines) => depsOf('go.mod', lines).map((d) => d.counts);
+  const countsWith = (...lines: string[]) => depsOf('go.mod', lines).map((d) => d.counts);
   for (const replace of ['replace example.com/x => ../x', 'replace example.com/x v1.0.0 => ./x', 'replace example.com/x => /abs/x', 'replace Example.com/X => ../x']) {
     assert.deepEqual(countsWith(req, `+${replace}`), [false], replace);
     assert.deepEqual(countsWith(` ${replace}`, req), [false], replace);
