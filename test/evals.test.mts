@@ -16,7 +16,7 @@ import { dig, isPlain } from '../factory/lib/core/values.mts';
 import * as fx from './eval-fixtures.mts';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
-const COPIED = ['evals/eval.mts', 'factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mts', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
+const COPIED = ['evals/eval.mts', 'factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url), { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.mts')).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mts', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
 const lesson = (id: string, text: string, at: string) => ({ id, text, agents: ['grill'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: at, updatedAt: at });
 const LESSONS = `${JSON.stringify([lesson('L1', 'Old lesson about null rows.', '2026-11-01T00:00:00.000Z'), lesson('L2', 'New lesson about sorted lists.', '2026-12-05T00:00:00.000Z')], null, 2)}\n`;
 const TRANSCRIPT = [
