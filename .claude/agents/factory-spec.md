@@ -107,7 +107,7 @@ When the spec changes what a function returns or what a config list holds (a new
 
 | Name | Where | Change |
 |---|---|---|
-| `probes.anchors` | `test/core-spec-checks.test.mts` | `READERS` ends with `'missingDecisionTables'` |
+| `probes.anchors` | `test/core-spec-anchors.test.mts` | `READERS` ends with `'missingDecisionTables'` |
 | `CHECK_KINDS` | none | `grep -rn CHECK_KINDS test bench/cases` finds one pin, which this spec keeps |
 
 - One row per test or bench line that changes. Name holds, in a code span, the function, constant or config key whose output changes. Where holds the file in a code span; a `:line` may follow, but lines drift as the build edits the file. Change gives the line's new expected value.

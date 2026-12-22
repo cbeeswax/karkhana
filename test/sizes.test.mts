@@ -18,12 +18,6 @@ const OVERSIZED: Record<string, number> = {
   'factory/cli/job.mts': 5018,
   'factory/lib/core.mts': 692,
   'test/job.test.mts': 12618,
-  'test/core-spec-checks.test.mts': 3932,
-  'test/core-spend.test.mts': 2356,
-  'test/core-gate.test.mts': 2297,
-  'test/core-context.test.mts': 1864,
-  'test/core-routing.test.mts': 1727,
-  'test/core-shared.mts': 1666,
 };
 
 /** Every `.mts` and `.mjs` file under `dir`, as paths from the repository root with forward slashes. */
