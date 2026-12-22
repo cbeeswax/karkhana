@@ -1,10 +1,11 @@
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docFiles, docProblems, flowchartLabels, frontPageProblems, mermaidBlocks, mermaidBodies } from './docs-check.mjs';
+import { docFiles, docProblems, flowchartLabels, frontPageProblems, mermaidBlocks, mermaidBodies } from './docs-check.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -15,7 +16,7 @@ for (const rel of docFiles(root)) {
 }
 
 /** A throwaway directory holding `files` (path to text), removed after the test. */
-function fixture(t, files) {
+function fixture(t: TestContext, files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'docs-check-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const [path, text] of Object.entries(files)) {
@@ -69,7 +70,7 @@ test('docs: docProblems names broken diagrams, then dead, wrong-case and outside
   writeFileSync(join(dir, 'README.md'), fixed.join('\n'));
   assert.deepEqual(docProblems(dir, 'README.md'), []);
   assert.deepEqual(docProblems(dir, 'docs/Guide.md'), []);
-  const one = (text, rel = 'README.md') => {
+  const one = (text: string, rel = 'README.md') => {
     writeFileSync(join(dir, rel), text);
     return docProblems(dir, rel);
   };
@@ -84,7 +85,7 @@ test('docs: docProblems names broken diagrams, then dead, wrong-case and outside
 
 test('docs: boundary probes for relative links and reference definitions', (t) => {
   const dir = fixture(t, { LICENSE: 'x', 'docs/a.md': '', 'docs/my file.md': '' });
-  const check = (text) => {
+  const check = (text: string) => {
     writeFileSync(join(dir, 'README.md'), text);
     return docProblems(dir, 'README.md');
   };
@@ -107,7 +108,7 @@ test('docs: boundary probes for relative links and reference definitions', (t) =
   assert.deepEqual(check('[a](LICENSE\\))'), ['README.md: line 1: "LICENSE)" does not exist.']);
 });
 
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const scorecardHeadline = () => read('bench/SCORECARD.md').split(/\r?\n/).find((l) => l.startsWith('Planted problems detected: '));
 
 test('docs: README.md is a front page: size, at most one flowchart, the scorecard headline, no hand-copied count', () => {
@@ -115,7 +116,7 @@ test('docs: README.md is a front page: size, at most one flowchart, the scorecar
 });
 
 /** The first non-blank line after the closing fence of the mermaid block that opens at `open` in `lines`. */
-const lineAfterFence = (lines, open) => lines.slice(lines.indexOf('```', open + 1) + 1).find((l) => l.trim());
+const lineAfterFence = (lines: readonly string[], open: number): string | undefined => lines.slice(lines.indexOf('```', open + 1) + 1).find((l) => l.trim());
 
 const FACTORY_LINE = /^!\[([^\]]+)\]\(docs\/images\/factory-line\.svg\)$/;
 
@@ -153,14 +154,14 @@ test('docs: README.md shows the factory line picture, then a line that points to
   const fileLines = text.split(/\r?\n/);
   const at = fileLines.findIndex((l) => FACTORY_LINE.test(l));
   assert.ok(at > fileLines.indexOf('## How it works'), 'the picture sits under ## How it works');
-  const alt = FACTORY_LINE.exec(fileLines[at])[1];
+  const alt = FACTORY_LINE.exec(fileLines[at] ?? '')?.[1] ?? '';
   const flow = [
     'GitHub issues', 'Sentry errors', 'inbox notes', 'any command', 'intake', 'design', 'spec', 'build', 'GATE', 'reviews', 'approve', 'base check',
     'merged', 'spec check', 'gaps', 'fails', 'builder', 'reject', 'answers questions', 'approves the plan', 'risk', 'protected paths', 'spot-check',
     'which tests ran', 'lesson',
   ];
   assert.deepEqual(flow.filter((words) => !alt.includes(words)), [], 'the alt text describes the whole flow');
-  const after = fileLines.slice(at + 1).find((l) => l.trim());
+  const after = fileLines.slice(at + 1).find((l) => l.trim()) ?? '';
   assert.ok(after.includes('](docs/how-it-works.md)'), after);
   assert.match(after, /\bdesign\b/i);
   assert.match(after, /\bspec check\b/i);
@@ -175,18 +176,18 @@ test('docs: docs/how-it-works.md opens with the detailed flowchart, short labels
   const open = fileLines.indexOf('```mermaid');
   const firstSection = fileLines.findIndex((l) => l.startsWith('## '));
   assert.ok(title >= 0 && title < open && open < firstSection, 'the flowchart sits under the title and before the first ## heading');
-  const { nodes } = flowchartLabels(bodies[0]);
+  const { nodes } = flowchartLabels(bodies[0] ?? []);
   assert.equal(nodes.size, 27);
   for (const [id, label] of nodes) {
     assert.notEqual(label, null, id);
-    assert.ok(label.length <= 16, `${id}: "${label}" is over 16 characters`);
+    assert.ok((label ?? '').length <= 16, `${id}: "${label}" is over 16 characters`);
   }
   const renamed = {
     sources: 'Sentry and inbox', triage: 'triage ticket', issue: 'factory issue', chat: 'task in chat', design: 'design',
     grill: 'spec check', answers: 'answer questions', plan: 'approve plan', merge: 'approve merge',
   };
   for (const [id, label] of Object.entries(renamed)) assert.equal(nodes.get(id), label, id);
-  const legend = lineAfterFence(fileLines, open);
+  const legend = lineAfterFence(fileLines, open) ?? '';
   assert.match(legend, /^Purple: where work comes from\. /);
   assert.ok(legend.includes("Design and the spec check run only when the job's plan needs them."), legend);
 });
@@ -199,10 +200,10 @@ test('docs: README.md links every docs page and factory/DESIGN.md', () => {
 
 // A front page with no problem, for fixtures: a title, a flowchart and the headline. H is any headline; the helper is told it.
 const H = 'Planted problems detected: 9 of 9; false positives: 0 of 1; replay findings: 0';
-const valid = (...extra) => ['# Software Factory', '', '```mermaid', 'flowchart TD', '  a --> b', '```', '', H, '', ...extra].join('\n');
+const valid = (...extra: string[]): string => ['# Software Factory', '', '```mermaid', 'flowchart TD', '  a --> b', '```', '', H, '', ...extra].join('\n');
 // Extra lines that bring valid() to exactly n words (in a fence, on one line) or n lines (blank, then one word to end on).
-const words = (n) => ['```text', Array(n - valid().match(/\S+/g).length - 2).fill('w').join(' '), '```'];
-const lines = (n) => [...Array(n - valid().split('\n').length - 1).fill(''), 'end'];
+const words = (n: number): string[] => ['```text', Array<string>(n - (valid().match(/\S+/g) ?? []).length - 2).fill('w').join(' '), '```'];
+const lines = (n: number): string[] => [...Array<string>(n - valid().split('\n').length - 1).fill(''), 'end'];
 
 test('docs: frontPageProblems with nothing, and with one problem of each kind', () => {
   assert.deepEqual(frontPageProblems('', H), ['README.md has the benchmark headline 0 times; it needs exactly one.']);
@@ -221,7 +222,7 @@ test('docs: frontPageProblems with nothing, and with one problem of each kind', 
 });
 
 test('docs: boundary cases for frontPageProblems', () => {
-  const check = (text, headline = H) => frontPageProblems(text, headline);
+  const check = (text: string, headline = H) => frontPageProblems(text, headline);
   const pass = {
     'no title': valid().replace('# Software Factory\n', ''),
     'two titles': `# Software Factory\n${valid()}`,
@@ -230,7 +231,7 @@ test('docs: boundary cases for frontPageProblems', () => {
     '160 lines': valid(...lines(160)),
     '1500 words': valid(...words(1500)),
     '400 characters': valid(`${'x'.repeat(396)}[ab](${'t'.repeat(98)})`),
-    'long table': valid('| a | b |', '|---|---|', ...Array(100).fill(`| ${'y'.repeat(8)} | ${'z'.repeat(8)} |`)),
+    'long table': valid('| a | b |', '|---|---|', ...Array<string>(100).fill(`| ${'y'.repeat(8)} | ${'z'.repeat(8)} |`)),
     'CRLF': valid('Some prose.').replace(/\n/g, '\r\n'),
     'a titled link target': valid(`${'x'.repeat(396)}[ab](${'t'.repeat(80)} "A title")`),
     'a count inside a fence': valid('```text', '104 small fixtures', '```'),
@@ -239,8 +240,8 @@ test('docs: boundary cases for frontPageProblems', () => {
     'a picture instead of a diagram': valid().replace('```mermaid\nflowchart TD\n  a --> b\n```', '![The line](docs/images/line.png)'),
   };
   for (const [name, text] of Object.entries(pass)) assert.deepEqual(check(text), [], name);
-  assert.equal(pass['400 characters'].split('\n')[9].length, 500, 'the raw paragraph is 500 characters');
-  const hold = {
+  assert.equal(pass['400 characters'].split('\n')[9]?.length, 500, 'the raw paragraph is 500 characters');
+  const hold: Record<string, [string, string[]]> = {
     'two diagrams': [valid('```mermaid', 'flowchart LR', '  c --> d', '```'), ['README.md has 2 mermaid blocks; it may have one.']],
     'untyped diagram': [valid().replace('```mermaid', '```'), ['README.md line 3: a fence with no language; draw diagrams in mermaid.']],
     'other first line': [valid().replace('flowchart TD', 'graph TD'), ['README.md: the mermaid block starts with "graph TD", not flowchart LR or flowchart TD.']],

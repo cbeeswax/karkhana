@@ -1,6 +1,6 @@
 // Fixtures for the stack preset tests (#117, #369, #370, #371, #372): a Rails app's, a Django project's, a .NET project's, a Java project's and a Go module's files, as StackFacts and as the config, stack lines and next step each preset gives for them. Every text fixture is its lines joined with LF, with a final LF.
 const LF = String.fromCharCode(10);
-const lines = (...ls) => ls.join(LF) + LF;
+const lines = (...ls: string[]): string => ls.join(LF) + LF;
 export const APP_RB = 'require_relative "boot"' + LF;
 export const DB_YML = lines('test:', '  adapter: sqlite3', '  database: storage/test.sqlite3');
 export const PACKWERK_YML = lines('include:', '  - "**/*.rb"');
@@ -58,7 +58,7 @@ export const DJANGO_PYPROJECT_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'py
 export const DJANGO_PIPFILE_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'Pipfile': lines(...DJANGO_PIPFILE_LINES) }, dirs: [] };
 export const DJANGO_LOCK_FACTS = { files: { 'manage.py': DJANGO_MANAGE, 'uv.lock': lines(...DJANGO_LOCK_LINES) }, dirs: [] };
 // The config fixtures: one per installer, and one with none.
-const pkg = (name, version) => ['[[package]]', `name = "${name}"`, `version = "${version}"`, ''];
+const pkg = (name: string, version: string): string[] => ['[[package]]', `name = "${name}"`, `version = "${version}"`, ''];
 export const DJANGO_UV_PYPROJECT = lines('[project]', 'name = "shop"', 'requires-python = ">=3.12"', 'dependencies = [', '    "django>=5.1",', '    "psycopg[binary]>=3.2",', ']', '', '[dependency-groups]', 'dev = [', '    "pytest-django>=4.9",', '    "ruff>=0.8",', ']', '', '[tool.ruff]', 'line-length = 100');
 export const DJANGO_UV_LOCK = lines('version = 1', 'requires-python = ">=3.12"', '', ...pkg('django', '5.1.4'), ...pkg('psycopg', '3.2.3'), ...pkg('pytest', '8.3.4'), ...pkg('pytest-django', '4.9.0'), ...pkg('ruff', '0.8.4'));
 export const DJANGO_UV = { files: { 'manage.py': DJANGO_MANAGE, 'pyproject.toml': DJANGO_UV_PYPROJECT, 'uv.lock': DJANGO_UV_LOCK }, dirs: [] };
@@ -97,9 +97,9 @@ export const DJANGO_STEP = [
 ];
 // .NET (#370). A .sln writes its project paths with backslashes; they are built from BS, so no source line holds an escape.
 const BS = String.fromCharCode(92);
-const win = (path) => path.split('/').join(BS);
+const win = (path: string): string => path.split('/').join(BS);
 const CSHARP = '{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}';
-export const dotnetSlnLine = (label, path, guid) => `Project("${CSHARP}") = "${label}", "${win(path)}", "${guid}"`;
+export const dotnetSlnLine = (label: string, path: string, guid: string): string => `Project("${CSHARP}") = "${label}", "${win(path)}", "${guid}"`;
 export const DOTNET_WEB = 'src/Shop.Web/Shop.Web.csproj';
 export const DOTNET_DATA = 'src/Shop.Data/Shop.Data.csproj';
 export const DOTNET_TESTS = 'tests/Shop.Tests/Shop.Tests.csproj';
@@ -115,7 +115,7 @@ export const DOTNET_SLN_LINES = [
   'Global',
   'EndGlobal',
 ];
-export const dotnetCsproj = (sdk, ...items) => lines(`<Project Sdk="${sdk}">`, '  <PropertyGroup>', '    <TargetFramework>net8.0</TargetFramework>', '  </PropertyGroup>', '  <ItemGroup>', ...items, '  </ItemGroup>', '</Project>');
+export const dotnetCsproj = (sdk: string, ...items: string[]): string => lines(`<Project Sdk="${sdk}">`, '  <PropertyGroup>', '    <TargetFramework>net8.0</TargetFramework>', '  </PropertyGroup>', '  <ItemGroup>', ...items, '  </ItemGroup>', '</Project>');
 export const DOTNET_DATA_LINES = ['<Project Sdk="Microsoft.NET.Sdk">', '  <PropertyGroup>', '    <TargetFramework>net8.0</TargetFramework>', '  </PropertyGroup>', '  <ItemGroup>', '    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />', '  </ItemGroup>', '</Project>'];
 export const DOTNET_WEB_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk.Web', '    <ProjectReference Include="../Shop.Data/Shop.Data.csproj" />');
 export const DOTNET_TESTS_CSPROJ = dotnetCsproj('Microsoft.NET.Sdk', '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />', '    <PackageReference Include="xunit" Version="2.9.2" />');
@@ -123,7 +123,7 @@ export const DOTNET_SOLUTION = { files: { 'Shop.sln': lines(...DOTNET_SLN_LINES)
 export const DOTNET_ESCALATE = ['**/Migrations/**'];
 // The .NET regression check (#467): the whole suite, VSTest's TRX logger, the C# test file names.
 export const DOTNET_REGRESSION_PATHS = ['**/*Tests.cs', '**/*Test.cs', '**/*.Tests/**/*.cs', '**/*.Test/**/*.cs', '**/tests/**/*.cs', '**/test/**/*.cs'];
-export const dotnetRegression = (test) => ({ cmd: `${test} --logger trx --results-directory .factory/regression-trx`, paths: DOTNET_REGRESSION_PATHS, results: '.factory/regression-trx' });
+export const dotnetRegression = (test: string): { cmd: string; paths: string[]; results: string } => ({ cmd: `${test} --logger trx --results-directory .factory/regression-trx`, paths: DOTNET_REGRESSION_PATHS, results: '.factory/regression-trx' });
 export const DOTNET_SOLUTION_CONFIG = { approval: { escalatePaths: DOTNET_ESCALATE }, setup: ['dotnet restore'], checks: [{ name: 'test', cmd: 'dotnet test' }], regression: dotnetRegression('dotnet test') };
 export const DOTNET_PROJECT = { files: { 'Api.csproj': dotnetCsproj('Microsoft.NET.Sdk.Web') }, dirs: [] };
 export const DOTNET_SLNX = lines('<Solution>', '  <Folder Name="/src/">', `    <Project Path="${DOTNET_WEB}" />`, `    <Project Path="${DOTNET_DATA}" />`, '  </Folder>', '  <Folder Name="/tests/">', `    <Project Path="${DOTNET_TESTS}" />`, '  </Folder>', '</Solution>');

@@ -1,4 +1,4 @@
-// The agent eval set's fixtures (#158), shared by test/core.test.mjs and test/evals.test.mjs, as the spec writes them.
+// The agent eval set's fixtures (#158), shared by test/core.test.mjs and test/evals.test.mts, as the spec writes them.
 import { summarizeEvalRun } from '../factory/lib/core.mts';
 
 export const CASE_G = {
@@ -61,7 +61,7 @@ export const RUN_INPUT = {
   ],
 };
 
-const hashed = (hash) => Object.fromEntries(Object.entries(RUN_INPUT.cases).map(([id, c]) => [id, { ...c, hash, at: '2026-12-01T00:00:00.000Z' }]));
+const hashed = (hash: string) =>Object.fromEntries(Object.entries(RUN_INPUT.cases).map(([id, c]) => [id, { ...c, hash, at: '2026-12-01T00:00:00.000Z' }]));
 export const RUN_A = {
   format: 1, run: 'run-a', startedAt: '2026-12-01T00:00:00.000Z', finishedAt: '2026-12-01T01:00:00.000Z', head: 'abcdef'.repeat(6) + 'abcd', dirty: false, model: null,
   attemptsPerCase: 1, cases: hashed('h1'), attempts: RUN_INPUT.attempts, totals: summarizeEvalRun(RUN_INPUT),
@@ -69,25 +69,39 @@ export const RUN_A = {
 export const RUN_B = { ...RUN_A, run: 'run-b', startedAt: '2026-12-02T00:00:00.000Z', attemptsPerCase: 2, cases: { ...RUN_A.cases, 'qa-clean': { ...RUN_A.cases['qa-clean'], hash: 'h2' } } };
 
 // Model trial fixtures (#159): three finished runs of the same four cases, three attempts each.
-export const TRIAL_CASES = {
+/** A case as a finished run file lists it. */
+interface TrialCase {
+  hash: string;
+  stage: string;
+  kind: string;
+  agent: string;
+  at: string;
+  expected: string[];
+}
+/** An attempt's outcome as trialAttempt takes it: caught keys, false alarms, verdict right and, optionally, status. */
+type Got = [caught: string[], alarms: number, right: boolean, status?: string];
+
+export const TRIAL_CASES: Record<string, TrialCase> = {
   'grill-clean': { hash: 'h-gc', stage: 'grill', kind: 'clean', agent: 'factory-grill', at: '2026-12-01T00:00:00.000Z', expected: [] },
   'grill-demo': { hash: 'h-gd', stage: 'grill', kind: 'planted', agent: 'factory-grill', at: '2026-12-01T00:00:00.000Z', expected: ['missing-null-row', 'order-unstated'] },
   'qa-clean': { hash: 'h-qc', stage: 'review', kind: 'clean', agent: 'factory-reviewer-qa', at: '2026-12-01T00:00:00.000Z', expected: [] },
   'qa-demo': { hash: 'h-qd', stage: 'review', kind: 'planted', agent: 'factory-reviewer-qa', at: '2026-12-01T00:00:00.000Z', expected: ['pending-untested'] },
 };
 /** One attempt as finish writes it. `got` is [caught keys, false alarms, verdict right, status]; status defaults to scored. */
-export function trialAttempt(id, k, model, got) {
+export function trialAttempt(id: string, k: number, model: string, got: Got) {
   const [caught, alarms, right, status = 'scored'] = got;
+  const trial = TRIAL_CASES[id];
+  if (!trial) throw new Error(`no trial case ${id}`);
   return {
     case: id, k, status, verdict: { expected: null, got: null, right },
-    caught, missed: TRIAL_CASES[id].expected.filter((key) => !caught.includes(key)), findings: caught.length + alarms, unmatched: 0, falseAlarms: alarms, formatProblems: 0,
-    identity: { agent: TRIAL_CASES[id].agent, model, cli: 'claude-code', cliVersion: '2.0.0', briefHash: `brief-${id}`, agentHash: `agent-${TRIAL_CASES[id].agent}`, overlayHash: 'overlay-1' },
+    caught, missed: trial.expected.filter((key) => !caught.includes(key)), findings: caught.length + alarms, unmatched: 0, falseAlarms: alarms, formatProblems: 0,
+    identity: { agent: trial.agent, model, cli: 'claude-code', cliVersion: '2.0.0', briefHash: `brief-${id}`, agentHash: `agent-${trial.agent}`, overlayHash: 'overlay-1' },
     tokens: null,
   };
 }
 /** A finished run file of TRIAL_CASES; `rows` maps each case id to its three attempts' `got` (see trialAttempt). */
-export function trialRun(run, model, attemptModel, rows) {
-  const attempts = Object.keys(rows).flatMap((id) => rows[id].map((got, i) => trialAttempt(id, i + 1, attemptModel, got)));
+export function trialRun(run: string, model: string, attemptModel: string, rows: Record<string, Got[]>) {
+  const attempts = Object.entries(rows).flatMap(([id, gots]) => gots.map((got, i) => trialAttempt(id, i + 1, attemptModel, got)));
   return {
     format: 1, run, startedAt: '2026-12-02T00:00:00.000Z', finishedAt: '2026-12-02T01:00:00.000Z', head: 'c'.repeat(40), dirty: false,
     model, attemptsPerCase: 3, cases: TRIAL_CASES, attempts, totals: summarizeEvalRun({ cases: TRIAL_CASES, attempts }),

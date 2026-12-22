@@ -11,17 +11,37 @@ import {
   decideApproval,
   mergeConfig,
 } from '../factory/lib/core.mts';
-import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
-import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
-import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mjs';
-import { JAVA_FLYWAY_PATHS, JAVA_MAVEN, JAVA_STACK_LINES, JAVA_STEP } from './stack-fixtures.mjs';
-import { GO_GOOSE, GO_PLAIN, GO_STACK_LINES, GO_STEP } from './stack-fixtures.mjs';
+import { dig, isObject, isPlain } from '../factory/lib/core/values.mts';
+import { untyped } from './untyped.mts';
+import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mts';
+import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mts';
+import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mts';
+import { JAVA_FLYWAY_PATHS, JAVA_MAVEN, JAVA_STACK_LINES, JAVA_STEP } from './stack-fixtures.mts';
+import { GO_GOOSE, GO_PLAIN, GO_STACK_LINES, GO_STEP } from './stack-fixtures.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const installer = join(root, 'install.mjs');
-const configPath = (dir) => join(dir, 'factory', 'factory.config.json');
+const configPath = (dir: string) => join(dir, 'factory', 'factory.config.json');
 
-function withRepo(fn) {
+/** `v`, asserted to be a plain object. */
+function obj(v: unknown): Record<string, unknown> {
+  assert.ok(isPlain(v), 'a plain object');
+  return v;
+}
+
+/** JSON text that must hold an object, parsed. */
+const plain = (text: string): Record<string, unknown> => obj(JSON.parse(text));
+
+/** `v` as a list, after asserting it is one. */
+function list(v: unknown): unknown[] {
+  assert.ok(Array.isArray(v), 'a list');
+  return v;
+}
+
+/** What `{ ...v }` spreads: `v` when it is an object, else nothing, as a spread of undefined or null gives. */
+const spreadable = (v: unknown): object => (isObject(v) ? v : {});
+
+function withRepo(fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'factory-install-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -30,80 +50,80 @@ function withRepo(fn) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const install = (dir) => execFileSync(process.execPath, [installer, dir, '--no-labels', '--no-hook', '--no-skills'], { stdio: 'pipe' });
+const install = (dir: string) => execFileSync(process.execPath, [installer, dir, '--no-labels', '--no-hook', '--no-skills'], { stdio: 'pipe' });
 
 test('a new install gets the default lesson cap, not the cap this repository sets for itself', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  assert.equal(own.memory.maxLessonsInBrief, 40);
-  assert.ok(own.slop.generated.includes('evals/cases/**'));
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  assert.equal(dig(own, 'memory', 'maxLessonsInBrief'), 40);
+  assert.ok(list(dig(own, 'slop', 'generated')).includes('evals/cases/**'));
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
-    assert.equal(cfg.memory.maxLessonsInBrief, DEFAULT_CONFIG.memory.maxLessonsInBrief);
-    assert.equal(cfg.memory.promoteAfter, own.memory.promoteAfter);
-    assert.deepEqual([cfg.checks, cfg.slop.ignorePaths], [[], []]);
-    assert.deepEqual(cfg.slop.generated, own.slop.generated.filter((g) => g !== 'evals/cases/**'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
+    assert.equal(dig(cfg, 'memory', 'maxLessonsInBrief'), DEFAULT_CONFIG.memory.maxLessonsInBrief);
+    assert.equal(dig(cfg, 'memory', 'promoteAfter'), dig(own, 'memory', 'promoteAfter'));
+    assert.deepEqual([cfg.checks, dig(cfg, 'slop', 'ignorePaths')], [[], []]);
+    assert.deepEqual(dig(cfg, 'slop', 'generated'), list(dig(own, 'slop', 'generated')).filter((g) => g !== 'evals/cases/**'));
   });
 });
 
 test('a new install leaves the Never throws check off, though this repository opts in (lesson L78)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  assert.equal(own.probes.throwClaims.length, 7);
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  assert.equal(list(dig(own, 'probes', 'throwClaims')).length, 7);
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.probes, undefined);
   });
 });
 
 test('a new install leaves the Docs that change check off, though this repository opts in (lesson L51)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  assert.deepEqual(own.probes.docAnchors, ['job.mjs', 'decideLoopStall', 'decideFastLane']);
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  assert.deepEqual(dig(own, 'probes', 'docAnchors'), ['job.mjs', 'decideLoopStall', 'decideFastLane']);
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.probes, undefined);
   });
 });
 
 test('a new install leaves the Known gaps check off, though this repository opts in (lesson L119)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  assert.equal(own.probes.knownGaps, 'factory/DESIGN.md');
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  assert.equal(dig(own, 'probes', 'knownGaps'), 'factory/DESIGN.md');
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.probes, undefined);
   });
 });
 
 test('a new install leaves the regression check off, though this repository sets its command (#109 AC1)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
+  const own = plain(readFileSync(configPath(root), 'utf8'));
   assert.deepEqual(own.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs'] });
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.regression, undefined);
   });
 });
 
 test('a new install gets no model evidence, though this repository records its model trials (#159 AC15)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  const isPlain = (v: unknown): boolean => v !== null && typeof v === 'object' && !Array.isArray(v);
   assert.ok(isPlain(own.modelEvidence));
   assert.equal(Object.hasOwn(DEFAULT_CONFIG, 'modelEvidence'), false);
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(cfg.modelEvidence, undefined);
   });
 });
 
 test('a new install leaves the backlog planner off, though this repository turns it on (#385 AC1)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
+  const own = plain(readFileSync(configPath(root), 'utf8'));
   assert.deepEqual(own.planner, { enabled: true, autoPick: false, roadmap: 146 });
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.equal(Object.hasOwn(cfg, 'planner'), false);
   });
 });
@@ -138,60 +158,61 @@ test('a new install gets the function-contracts skill even with --no-skills, and
   withRepo((dir) => {
     install(dir);
     assert.ok(readFileSync(join(dir, skill)).equals(readFileSync(join(root, skill))));
-    assert.equal(Object.hasOwn(JSON.parse(readFileSync(configPath(dir), 'utf8')), 'contracts'), false);
+    assert.equal(Object.hasOwn(plain(readFileSync(configPath(dir), 'utf8')), 'contracts'), false);
   });
-  const plugin = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const plugin = plain(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8'));
   assert.ok(!JSON.stringify(plugin).includes('function-contracts'), 'the plugin manifest stays as it is');
 });
 
 test('a new install gets no gardener source, though this repository scans itself (#113)', () => {
-  const own = JSON.parse(readFileSync(configPath(root), 'utf8'));
-  assert.deepEqual(own.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }, { type: 'gardener', keep: ['bench/cases/**'] }]);
+  const own = plain(readFileSync(configPath(root), 'utf8'));
+  assert.deepEqual(dig(own, 'collect', 'sources'), [{ type: 'inbox', dir: 'factory/inbox' }, { type: 'gardener', keep: ['bench/cases/**'] }]);
   withRepo((dir) => {
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
-    assert.deepEqual(cfg.collect.sources, [{ type: 'inbox', dir: 'factory/inbox' }]);
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual(dig(cfg, 'collect', 'sources'), [{ type: 'inbox', dir: 'factory/inbox' }]);
   });
 });
 
 // ------------------------------------------------ stack presets (#117)
 /** A stack's repo: the fixture's files at their paths, and a `test` folder holding an empty .keep when its dirs list one. */
-function writeFacts(dir, facts) {
+function writeFacts(dir: string, facts: { files: Record<string, string>; dirs: string[] }): void {
   for (const [rel, text] of Object.entries(facts.files)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
   if (facts.dirs.includes('test')) { mkdirSync(join(dir, 'test'), { recursive: true }); writeFileSync(join(dir, 'test', '.keep'), ''); }
 }
-const installText = (dir) => install(dir).toString('utf8');
-const outputLines = (text) => text.split(/\r?\n/);
+const installText = (dir: string): string => install(dir).toString('utf8');
+const outputLines = (text: string): string[] => text.split(/\r?\n/);
 /** The lines after `Agent skills:`, up to the blank line that ends the block. */
-const afterSkills = (text) => {
+const afterSkills = (text: string): string[] => {
   const ls = outputLines(text);
   const from = ls.findIndex((l) => l.startsWith('Agent skills:')) + 1;
   return ls.slice(from, ls.indexOf('', from));
 };
-const emptyConfig = () => {
-  let cfg;
-  withRepo((dir) => { install(dir); cfg = JSON.parse(readFileSync(configPath(dir), 'utf8')); });
+const emptyConfig = (): Record<string, unknown> => {
+  let cfg: Record<string, unknown> = {};
+  withRepo((dir) => { install(dir); cfg = plain(readFileSync(configPath(dir), 'utf8')); });
   return cfg;
 };
-const template = () => JSON.parse(readFileSync(configPath(root), 'utf8'));
-const protectedReasons = (written, file = 'db/migrate/20240101000000_create_users.rb') => decideApproval({ job: { id: 'job-1', risk: 'low', type: 'feature' }, recommendation: 'merge', files: [file] },
-  mergeConfig(DEFAULT_CONFIG, written)).reasons.filter((r) => r.startsWith('Touches protected paths'));
+const template = () => plain(readFileSync(configPath(root), 'utf8'));
+// The merged config is unknown, as a config read from a file is, so decideApproval is called through untyped.
+const protectedReasons = (written: unknown, file = 'db/migrate/20240101000000_create_users.rb') => list(dig(untyped(decideApproval, { job: { id: 'job-1', risk: 'low', type: 'feature' }, recommendation: 'merge', files: [file] },
+  mergeConfig(DEFAULT_CONFIG, written)), 'reasons')).filter((r) => typeof r === 'string' && r.startsWith('Touches protected paths'));
 
 test('a new install of a Rails app gets the Rails preset and prints what it added (#117 AC16, AC17)', () => {
   const empty = emptyConfig();
   withRepo((dir) => {
     writeFacts(dir, RAILS_FULL);
     const out = installText(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, RAILS_FULL_CONFIG.checks);
     assert.deepEqual(cfg.setup, RAILS_FULL_CONFIG.setup);
-    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, ...RAILS_ESCALATE]);
+    assert.deepEqual(dig(cfg, 'approval', 'escalatePaths'), [...list(dig(template(), 'approval', 'escalatePaths')), ...RAILS_ESCALATE]);
     assert.deepEqual(cfg.regression, { cmd: 'bundle exec rspec {files}', paths: ['spec/**/*_spec.rb'] });
-    assert.deepEqual(cfg.slop.rules, [SAFETY_RULE]);
-    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...c.approval, escalatePaths: null }, slop: { ...c.slop, rules: null } });
+    assert.deepEqual(dig(cfg, 'slop', 'rules'), [SAFETY_RULE]);
+    const rest = (c: Record<string, unknown>) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...spreadable(c.approval), escalatePaths: null }, slop: { ...spreadable(c.slop), rules: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), RAILS_STACK_LINES);
     const ls = outputLines(out);
@@ -206,10 +227,10 @@ test('a new install of a minitest Rails app gets the test check and its regressi
   withRepo((dir) => {
     writeFacts(dir, RAILS_MINITEST);
     install(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, [{ name: 'test', cmd: 'bundle exec rails test' }]);
     assert.deepEqual(cfg.regression, { cmd: 'bundle exec rails test {files}', paths: ['test/**/*_test.rb'] });
-    assert.equal(Object.hasOwn(cfg.slop, 'rules'), false);
+    assert.equal(Object.hasOwn(obj(cfg.slop), 'rules'), false);
   });
 });
 
@@ -228,8 +249,8 @@ test('an existing config in a Rails app is left alone and no Stack line is print
 
 test('an empty repo and a Ruby gem with a dummy app get the default config (#117 AC20)', () => {
   const empty = emptyConfig();
-  assert.deepEqual([empty.checks, empty.setup, empty.regression, empty.slop.rules], [[], null, undefined, undefined]);
-  assert.deepEqual(empty.approval.escalatePaths, template().approval.escalatePaths);
+  assert.deepEqual([empty.checks, empty.setup, empty.regression, dig(empty, 'slop', 'rules')], [[], null, undefined, undefined]);
+  assert.deepEqual(dig(empty, 'approval', 'escalatePaths'), dig(template(), 'approval', 'escalatePaths'));
   withRepo((dir) => {
     const out = installText(dir);
     assert.deepEqual(afterSkills(out), ['Stack: none detected']);
@@ -238,7 +259,7 @@ test('an empty repo and a Ruby gem with a dummy app get the default config (#117
   withRepo((dir) => {
     writeFacts(dir, { files: { 'Gemfile': 'gem "rails"\n', 'Gemfile.lock': RAILS_LOCK, 'test/dummy/config/application.rb': APP_RB }, dirs: [] });
     assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+    assert.deepEqual(plain(readFileSync(configPath(dir), 'utf8')), empty);
   });
 });
 
@@ -260,10 +281,10 @@ test('a new install of a Django project gets the Django preset, and a plain Pyth
   withRepo((dir) => {
     writeFacts(dir, DJANGO_UV);
     const out = installText(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
-    assert.deepEqual([cfg.checks, cfg.setup, cfg.regression, cfg.slop.rules], [DJANGO_UV_CONFIG.checks, DJANGO_UV_CONFIG.setup, DJANGO_UV_CONFIG.regression, DJANGO_UV_CONFIG.slop.rules]);
-    assert.deepEqual(cfg.approval.escalatePaths, template().approval.escalatePaths);
-    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, slop: { ...c.slop, rules: null } });
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
+    assert.deepEqual([cfg.checks, cfg.setup, cfg.regression, dig(cfg, 'slop', 'rules')], [DJANGO_UV_CONFIG.checks, DJANGO_UV_CONFIG.setup, DJANGO_UV_CONFIG.regression, DJANGO_UV_CONFIG.slop.rules]);
+    assert.deepEqual(dig(cfg, 'approval', 'escalatePaths'), dig(template(), 'approval', 'escalatePaths'));
+    const rest = (c: Record<string, unknown>) => ({ ...c, checks: null, setup: null, regression: null, slop: { ...spreadable(c.slop), rules: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), DJANGO_STACK_LINES);
     const ls = outputLines(out);
@@ -274,7 +295,7 @@ test('a new install of a Django project gets the Django preset, and a plain Pyth
   withRepo((dir) => {
     writeFacts(dir, PLAIN_PYTHON);
     assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+    assert.deepEqual(plain(readFileSync(configPath(dir), 'utf8')), empty);
   });
 });
 
@@ -284,20 +305,20 @@ test('install.mjs says why a new project may start with a regression command (#1
 });
 
 // ------------------------------------------------ stack presets (#370): .NET, with the projects a root solution lists
-const dotnetLines = (...ls) => ls.join('\n') + '\n';
+const dotnetLines = (...ls: string[]): string => ls.join('\n') + '\n';
 const MIGRATION = 'src/Shop.Data/Migrations/20240101000000_AddOrderNote.cs';
-const DATA_SLN = (path) => dotnetLines(...DOTNET_SLN_HEAD, dotnetSlnLine('Data', path, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E65}'), 'EndProject', 'Global', 'EndGlobal');
+const DATA_SLN = (path: string): string => dotnetLines(...DOTNET_SLN_HEAD, dotnetSlnLine('Data', path, '{6D3A1C52-1E0B-4F5E-9C1D-2A1B3C4D5E65}'), 'EndProject', 'Global', 'EndGlobal');
 
 test('a new install of a .NET solution reads the projects it lists and sends EF Core migrations to a human (#370 AC14 a)', () => {
   const empty = emptyConfig();
   withRepo((dir) => {
     writeFacts(dir, DOTNET_SOLUTION);
     const out = installText(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual([cfg.checks, cfg.setup], [DOTNET_SOLUTION_CONFIG.checks, DOTNET_SOLUTION_CONFIG.setup]);
-    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/Migrations/**']);
+    assert.deepEqual(dig(cfg, 'approval', 'escalatePaths'), [...list(dig(template(), 'approval', 'escalatePaths')), '**/Migrations/**']);
     assert.deepEqual(cfg.regression, DOTNET_SOLUTION_CONFIG.regression);
-    const rest = (c) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
+    const rest = (c: Record<string, unknown>) => ({ ...c, checks: null, setup: null, regression: null, approval: { ...spreadable(c.approval), escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), DOTNET_STACK_LINES);
     const ls = outputLines(out);
@@ -313,12 +334,12 @@ test('a lone root .csproj gets setup and a build check, and a .sln without its h
     writeFacts(dir, DOTNET_PROJECT);
     const out = installText(dir);
     assert.deepEqual(afterSkills(out), ['Stack: .NET (preset applied)', '  setup: dotnet restore', '  check build: dotnet build']);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')).approval.escalatePaths, template().approval.escalatePaths);
+    assert.deepEqual(dig(plain(readFileSync(configPath(dir), 'utf8')), 'approval', 'escalatePaths'), dig(template(), 'approval', 'escalatePaths'));
   });
   withRepo((dir) => {
     writeFacts(dir, { files: { 'Shop.sln': 'not a solution\n' }, dirs: [] });
     assert.deepEqual(afterSkills(installText(dir)), ['Stack: none detected']);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+    assert.deepEqual(plain(readFileSync(configPath(dir), 'utf8')), empty);
   });
 });
 
@@ -332,7 +353,7 @@ test('a listed project reached through a link to a folder outside the repository
       symlinkSync(outside, join(dir, 'ext'), 'junction');
       const out = installText(dir);
       assert.deepEqual(afterSkills(out), ['Stack: .NET (preset applied)', '  setup: dotnet restore', '  check build: dotnet build']);
-      assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')).approval.escalatePaths, template().approval.escalatePaths);
+      assert.deepEqual(dig(plain(readFileSync(configPath(dir), 'utf8')), 'approval', 'escalatePaths'), dig(template(), 'approval', 'escalatePaths'));
     });
     withRepo((dir) => {
       writeFileSync(join(dir, 'Shop.sln'), DATA_SLN('ext/Data/Data.csproj'));
@@ -346,16 +367,16 @@ test('a listed project reached through a link to a folder outside the repository
 });
 
 test('a Rails app with a stray project file in a subfolder installs as before (#370 AC14 e)', () => {
-  let alone;
+  let alone: unknown;
   withRepo((dir) => {
     writeFacts(dir, RAILS_FULL);
     install(dir);
-    alone = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    alone = plain(readFileSync(configPath(dir), 'utf8'));
   });
   withRepo((dir) => {
     writeFacts(dir, { files: { ...RAILS_FULL.files, 'NOTES.md': '# notes\n', 'docs/Tools.csproj': DOTNET_WEB_CSPROJ }, dirs: RAILS_FULL.dirs });
     const out = installText(dir);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), alone);
+    assert.deepEqual(plain(readFileSync(configPath(dir), 'utf8')), alone);
     assert.deepEqual(afterSkills(out), RAILS_STACK_LINES);
   });
 });
@@ -367,11 +388,11 @@ test('a new install of a Maven project gets the Java preset and sends Flyway mig
   withRepo((dir) => {
     writeFacts(dir, JAVA_MAVEN);
     const out = installText(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, [{ name: 'test', cmd: './mvnw -B test' }]);
-    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, ...JAVA_FLYWAY_PATHS]);
+    assert.deepEqual(dig(cfg, 'approval', 'escalatePaths'), [...list(dig(template(), 'approval', 'escalatePaths')), ...JAVA_FLYWAY_PATHS]);
     assert.deepEqual(cfg.regression, { cmd: './mvnw -B test', paths: ['**/src/test/**'], results: 'target/surefire-reports' });
-    const rest = (c) => ({ ...c, checks: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
+    const rest = (c: Record<string, unknown>) => ({ ...c, checks: null, regression: null, approval: { ...spreadable(c.approval), escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), JAVA_STACK_LINES);
     const ls = outputLines(out);
@@ -388,11 +409,11 @@ test('a new install of a Go module gets the Go preset, and a Rails app with a go
   withRepo((dir) => {
     writeFacts(dir, GO_GOOSE);
     const out = installText(dir);
-    const cfg = JSON.parse(readFileSync(configPath(dir), 'utf8'));
+    const cfg = plain(readFileSync(configPath(dir), 'utf8'));
     assert.deepEqual(cfg.checks, [{ name: 'vet', cmd: 'go vet ./...' }, { name: 'golangci-lint', cmd: 'golangci-lint run' }, { name: 'test', cmd: 'go test ./...' }]);
-    assert.deepEqual(cfg.approval.escalatePaths, [...template().approval.escalatePaths, '**/migration/**']);
+    assert.deepEqual(dig(cfg, 'approval', 'escalatePaths'), [...list(dig(template(), 'approval', 'escalatePaths')), '**/migration/**']);
     assert.deepEqual(cfg.regression, { cmd: 'go test -json ./...', paths: ['**/*_test.go'] });
-    const rest = (c) => ({ ...c, checks: null, regression: null, approval: { ...c.approval, escalatePaths: null } });
+    const rest = (c: Record<string, unknown>) => ({ ...c, checks: null, regression: null, approval: { ...spreadable(c.approval), escalatePaths: null } });
     assert.deepEqual(rest(cfg), rest(empty));
     assert.deepEqual(afterSkills(out), GO_STACK_LINES);
     const ls = outputLines(out);
@@ -404,6 +425,6 @@ test('a new install of a Go module gets the Go preset, and a Rails app with a go
     writeFacts(dir, { files: { ...RAILS_FULL.files, ...GO_PLAIN.files }, dirs: RAILS_FULL.dirs });
     const out = installText(dir);
     assert.deepEqual(afterSkills(out), ['Stack: found rails, go; no preset applied']);
-    assert.deepEqual(JSON.parse(readFileSync(configPath(dir), 'utf8')), empty);
+    assert.deepEqual(plain(readFileSync(configPath(dir), 'utf8')), empty);
   });
 });

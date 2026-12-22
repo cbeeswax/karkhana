@@ -483,14 +483,14 @@ import {
   TRIAL_BASE,
   TRIAL_CAND,
   TRIAL_LOSE,
-} from './eval-fixtures.mjs';
+} from './eval-fixtures.mts';
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mjs';
-import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mjs';
-import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mjs';
-import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
-import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj, dotnetRegression } from './stack-fixtures.mjs';
-import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS, JAVA_LIQUIBASE_PATHS, JAVA_MAVEN, JAVA_NOTE, JAVA_PLAIN_GRADLE, JAVA_POM, MVNW } from './stack-fixtures.mjs';
-import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from './stack-fixtures.mjs';
+import { PRICING, TL1, TL1_FILES } from './timeline-fixtures.mts';
+import { APP_RB, GEMFILE_FACTS, MINI_LINES, PROBE_FACTS, PROBE_LINES, PROBE_LOCK, RAILS_BARE, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_MINITEST, RAILS_NOTE, RAILS_STACK_LINES, RAILS_STEP, RUBOCOP_YML } from './stack-fixtures.mts';
+import { DJANGO_BARE, DJANGO_LOCK_FACTS, DJANGO_LOCK_LINES, DJANGO_MANAGE, DJANGO_NOTE, DJANGO_PIP, DJANGO_PIPENV, DJANGO_PIPFILE_FACTS, DJANGO_PIPFILE_LINES, DJANGO_POETRY, DJANGO_PYPROJECT_FACTS, DJANGO_PYPROJECT_LINES, DJANGO_REQ_FACTS, DJANGO_REQ_LINES, DJANGO_RULES, DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_TEST_PATHS, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mts';
+import { DOTNET_CENTRAL, DOTNET_CENTRAL_CONFIG, DOTNET_DATA, DOTNET_DATA_LINES, DOTNET_ESCALATE, DOTNET_GLOBAL_MTP, DOTNET_NOTE, DOTNET_PROJECT, DOTNET_PROPS_LINES, DOTNET_SLN_HEAD, DOTNET_SLN_LINES, DOTNET_SLNX, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_TESTS, DOTNET_UNITY, DOTNET_WEB, DOTNET_WEB_CSPROJ, dotnetCsproj, dotnetRegression } from './stack-fixtures.mts';
+import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS, JAVA_LIQUIBASE_PATHS, JAVA_MAVEN, JAVA_NOTE, JAVA_PLAIN_GRADLE, JAVA_POM, MVNW } from './stack-fixtures.mts';
+import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from './stack-fixtures.mts';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
 // core.mts re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
@@ -6756,7 +6756,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'factory/lib/env.mts ./core.mts',
     'test/bench.test.mts ../factory/lib/core.mts',
     'test/core.test.mjs ../factory/lib/core.mts',
-    'test/dashboard.test.mjs ../factory/lib/core.mts',
+    'test/dashboard.test.mts ../factory/lib/core.mts',
     'test/job.test.mjs ../factory/lib/core.mts',
   ];
   assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mts and env.mts import was checked');

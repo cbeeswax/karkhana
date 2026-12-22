@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mermaidBlocks } from '../docs-check.mjs';
+import { mermaidBlocks } from '../docs-check.mts';
 
 export const PINS = { mermaid: '11.17.2', '@mermaid-js/parser': '1.2.1', jsdom: '26.1.0' };
 /** Bump when the install procedure changes: it is part of the cache folder's name. */

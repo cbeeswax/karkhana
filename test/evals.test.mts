@@ -12,11 +12,12 @@ import {
   renderEvalResults,
   summarizeEvalRun,
 } from '../factory/lib/core.mts';
-import * as fx from './eval-fixtures.mjs';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+import * as fx from './eval-fixtures.mts';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
 const COPIED = ['evals/eval.mts', 'factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).map((f) => `factory/lib/core/${f}`), 'factory/lib/linear-match.mts', 'factory/factory.config.json', 'factory/REVIEW_CONTRACT.md', '.claude/agents/factory-grill.md', '.claude/agents/factory-reviewer-qa.md'];
-const lesson = (id, text, at) => ({ id, text, agents: ['grill'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: at, updatedAt: at });
+const lesson = (id: string, text: string, at: string) => ({ id, text, agents: ['grill'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: at, updatedAt: at });
 const LESSONS = `${JSON.stringify([lesson('L1', 'Old lesson about null rows.', '2026-11-01T00:00:00.000Z'), lesson('L2', 'New lesson about sorted lists.', '2026-12-05T00:00:00.000Z')], null, 2)}\n`;
 const TRANSCRIPT = [
   '{"type":"assistant","timestamp":"2026-12-01T00:00:00.000Z","message":{"id":"msg-1","model":"m-test","usage":{"input_tokens":3,"output_tokens":2,"cache_read_input_tokens":1,"cache_creation_input_tokens":0}}}',
@@ -24,20 +25,33 @@ const TRANSCRIPT = [
 ].join('\n');
 const GATE = ['# Gate, round 1: PASS', '', `Gated commit: ${'a'.repeat(40)}.`, 'Checked against origin/main at 1234567.', 'Range for qa: whole diff, origin/main...HEAD (first-review).', ''].join('\n');
 
-const git = (dir, ...args) => {
+/** JSON text that must hold an object, parsed. */
+function plain(text: string): Record<string, unknown> {
+  const v: unknown = JSON.parse(text);
+  assert.ok(isPlain(v), 'a JSON object');
+  return v;
+}
+
+/** `v` as a list, after asserting it is one. */
+function list(v: unknown): unknown[] {
+  assert.ok(Array.isArray(v), 'a list');
+  return v;
+}
+
+const git = (dir: string, ...args: string[]): string => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
-const write = (dir, path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); };
-const writeCase = (dir, id, files, change = () => {}) => {
-  const c = JSON.parse(files['case.json']);
+const write = (dir: string, path: string, text: string | Buffer) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+const writeCase = (dir: string, id: string, files: Record<string, string>, change: (c: Record<string, unknown>) => void = () => {}) => {
+  const c = plain(files['case.json'] ?? '');
   change(c);
   for (const [path, text] of Object.entries({ ...files, 'case.json': JSON.stringify({ ...c, id }, null, 2) })) write(dir, `evals/cases/${id}/${path}`, text);
 };
 
 /** A throwaway repository: B on main, X on side (job.mjs lines 100 to 120 changed), C on main adding the two cases (and grill-bad when asked). */
-function makeRepo({ bad = false } = {}) {
+function makeRepo({ bad = false }: { bad?: boolean } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-evals-')));
   git(dir, 'init', '-q');
   git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -64,13 +78,13 @@ function makeRepo({ bad = false } = {}) {
   return { dir, B, X, C: git(dir, 'rev-parse', 'HEAD') };
 }
 
-const runner = (dir) => (...args) => {
+const runner = (dir: string) => (...args: string[]) => {
   const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mts'), ...args], { cwd: dir, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr, lines: r.stdout.split(/\r?\n/).filter(Boolean) };
 };
-const runJson = (dir, run) => JSON.parse(readFileSync(join(dir, '.factory', 'evals', run, 'run.json'), 'utf8'));
-const attemptDir = (dir, run, a) => join(dir, '.factory', 'evals', run, a);
-const worktrees = (dir) => git(dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9).replace(/\\/g, '/'));
+const runJson = (dir: string, run: string) => plain(readFileSync(join(dir, '.factory', 'evals', run, 'run.json'), 'utf8'));
+const attemptDir = (dir: string, run: string, a: string) => join(dir, '.factory', 'evals', run, a);
+const worktrees = (dir: string) => git(dir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9).replace(/\\/g, '/'));
 
 test('eval runner: check, start, record, finish, compare and clean on the main path (#158 AC25 to AC31)', () => {
   const { dir, B, C } = makeRepo();
@@ -79,7 +93,7 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     assert.deepEqual([ev('check').code, ev('check').lines.at(-1)], [0, '2 case(s) checked, no problems.']);
     assert.deepEqual([ev('check', 'grill-tiny', 'grill-tiny').code, ev('check', 'grill-tiny', 'grill-tiny').lines], [0, ['1 case(s) checked, no problems.']]);
     assert.deepEqual(ev('check', 'nope').lines, ['nope: missing-case: no folder evals/cases/nope.']);
-    const refusals = [
+    const refusals: [string[], string][] = [
       [['Bad_Name'], 'Run name Bad_Name must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'], [[], 'Run name undefined must match EVAL_ID: lower-case letters, digits and "-", 3 to 48 characters.'],
       [['r-x', '--attempts', '0'], '--attempts must be a whole number from 1 to 10.'], [['r-x', '--attempts', '11'], '--attempts must be a whole number from 1 to 10.'],
       [['r-x', '--model', 'a b'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'], [['r-x', '--model'], '--model must be a model name of letters, digits, ".", "_", ":" and "-".'],
@@ -94,14 +108,14 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
 
     const started = ev('start', 'r-one', '--attempts', '2');
     const cfg = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(dir, 'factory', 'factory.config.json'), 'utf8')));
-    const next = (id, k, agent, model, range = '') => {
+    const next = (id: string, k: number, agent: string, model: unknown, range = '') => {
       const A = `.factory/evals/r-one/${id}.${k}`;
       return `NEXT: delegate to agent ${agent} (model ${model}) with the prompt "Job eval-r-one-${id}-${k}. Job dir: ${A}/job. Worktree: ${A}/worktree (both relative to the repository root). Round: 1. Spec round: 1.${range} Follow your agent instructions." then: node evals/eval.mts record r-one ${id}.${k} --transcript <that agent run's transcript file> --cli <cli> --cli-version <version>`;
     };
-    assert.deepEqual([started.code, started.lines], [0, [1, 2].map((k) => next('grill-tiny', k, 'factory-grill', cfg.models.grill))
-      .concat([1, 2].map((k) => next('qa-tiny', k, 'factory-reviewer-qa', cfg.models.reviewer.medium, ' Review range: whole diff.')))]);
+    assert.deepEqual([started.code, started.lines], [0, [1, 2].map((k) => next('grill-tiny', k, 'factory-grill', dig(cfg, 'models', 'grill')))
+      .concat([1, 2].map((k) => next('qa-tiny', k, 'factory-reviewer-qa', dig(cfg, 'models', 'reviewer', 'medium'), ' Review range: whole diff.')))]);
     const run = runJson(dir, 'r-one');
-    assert.deepEqual([run.head, run.dirty, run.attempts.map((a) => `${a.case}.${a.k}:${a.prepared}`)], [C, false, ['grill-tiny.1:true', 'grill-tiny.2:true', 'qa-tiny.1:true', 'qa-tiny.2:true']]);
+    assert.deepEqual([run.head, run.dirty, list(run.attempts).map((a) => `${dig(a, 'case')}.${dig(a, 'k')}:${dig(a, 'prepared')}`)], [C, false, ['grill-tiny.1:true', 'grill-tiny.2:true', 'qa-tiny.1:true', 'qa-tiny.2:true']]);
     const qaJob = join(attemptDir(dir, 'r-one', 'qa-tiny.1'), 'job');
     const C1 = git(join(attemptDir(dir, 'r-one', 'qa-tiny.1'), 'worktree'), 'rev-parse', 'HEAD');
     assert.deepEqual(readFileSync(join(qaJob, 'gate-1.md'), 'utf8').split('\n').slice(2, 5), [`Gated commit: ${C1}.`, `Checked against ${B} at ${B.slice(0, 7)}.`, `Range for qa: whole diff, ${B}...HEAD (first-review).`]);
@@ -122,19 +136,19 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
     assert.deepEqual(ev('record', 'r-one', 'grill-tiny.2').lines, ['grill-tiny.2: unreadable; caught 0 of 2; 0 finding(s); verdict none (wrong).']);
     rmSync(join(attemptDir(dir, 'r-one', 'grill-tiny.2'), 'score.json'));
     writeFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'job', 'grill-1.md'), fx.GRILL_OUT);
-    const score = () => JSON.parse(readFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'score.json'), 'utf8'));
+    const score = () => plain(readFileSync(join(attemptDir(dir, 'r-one', 'grill-tiny.1'), 'score.json'), 'utf8'));
     ev('record', 'r-one', 'grill-tiny.1', '--model', 'm b', '--tokens', '42');
-    assert.equal(score().identity.model, 'unknown');
+    assert.equal(dig(score(), 'identity', 'model'), 'unknown');
     ev('record', 'r-one', 'grill-tiny.1', '--model', 'm1', '--tokens', '42');
-    assert.deepEqual([score().tokens.total, score().identity.model], [42, 'm1']);
+    assert.deepEqual([dig(score(), 'tokens', 'total'), dig(score(), 'identity', 'model')], [42, 'm1']);
     write(dir, '.factory/transcript.jsonl', TRANSCRIPT);
     const recorded = ev('record', 'r-one', 'grill-tiny.1', '--transcript', join(dir, '.factory', 'transcript.jsonl'), '--cli', 'claude-code', '--cli-version', '2.0.0');
     assert.deepEqual(recorded.lines, ['grill-tiny.1: scored; caught 2 of 2; 2 finding(s); verdict revise (right).']);
-    assert.deepEqual([score().tokens, score().identity.model, score().identity.cli], [{ input: 3, output: 2, cacheRead: 1, cacheWrite: 0, total: 6 }, 'm-test', 'claude-code']);
+    assert.deepEqual([score().tokens, dig(score(), 'identity', 'model'), dig(score(), 'identity', 'cli')], [{ input: 3, output: 2, cacheRead: 1, cacheWrite: 0, total: 6 }, 'm-test', 'claude-code']);
 
     assert.equal(ev('finish', 'r-one').code, 0);
-    const done = JSON.parse(readFileSync(join(dir, 'evals', 'runs', 'r-one.json'), 'utf8'));
-    assert.deepEqual(done.attempts.map((a) => a.status), ['scored', 'not-run', 'not-run', 'not-run']);
+    const done = plain(readFileSync(join(dir, 'evals', 'runs', 'r-one.json'), 'utf8'));
+    assert.deepEqual(list(done.attempts).map((a) => dig(a, 'status')), ['scored', 'not-run', 'not-run', 'not-run']);
     assert.deepEqual(done.totals, summarizeEvalRun({ cases: done.cases, attempts: done.attempts }));
     assert.equal(readFileSync(join(dir, 'evals', 'RESULTS.md'), 'utf8'), renderEvalResults([done]));
     const finished = 'Run r-one is already finished: evals/runs/r-one.json exists.';
@@ -156,22 +170,22 @@ test('eval runner: check, start, record, finish, compare and clean on the main p
 test('eval runner: the other start, record and finish branches (#158 AC26 to AC31)', () => {
   const { dir } = makeRepo({ bad: true });
   const ev = runner(dir);
-  const edit = (run, change) => { const r = runJson(dir, run); change(r); writeFileSync(join(dir, '.factory', 'evals', run, 'run.json'), JSON.stringify(r)); };
+  const edit = (run: string, change: (r: Record<string, unknown>) => void) => { const r = runJson(dir, run); change(r); writeFileSync(join(dir, '.factory', 'evals', run, 'run.json'), JSON.stringify(r)); };
   try {
     const bad = ev('start', 'r-bad', '--cases', 'grill-bad');
-    assert.deepEqual([bad.code, bad.lines[0].startsWith('grill-bad: base-missing: '), existsSync(join(dir, '.factory', 'evals', 'r-bad'))], [1, true, false]);
+    assert.deepEqual([bad.code, bad.lines[0]?.startsWith('grill-bad: base-missing: '), existsSync(join(dir, '.factory', 'evals', 'r-bad'))], [1, true, false]);
     assert.equal(ev('start', 'r-two', '--cases', 'grill-tiny,grill-tiny').lines.filter((l) => l.startsWith('NEXT:')).length, 1);
     const order = ev('start', 'r-ord', '--cases', 'qa-tiny,grill-tiny').lines;
-    assert.ok(order[0].includes(' record r-ord grill-tiny.1 ') && order[1].includes(' record r-ord qa-tiny.1 '));
+    assert.ok(order[0]?.includes(' record r-ord grill-tiny.1 ') && order[1]?.includes(' record r-ord qa-tiny.1 '));
 
     write(dir, join('.factory', 'evals', 'r-two', 'grill-tiny.1', 'score.json'), '{"status":"scored"}');
-    edit('r-two', (r) => { r.attempts[0].prepared = false; r.attempts[0].reason = 'worktree: gone'; });
+    edit('r-two', (r) => { const a = list(r.attempts)[0]; assert.ok(isPlain(a)); a.prepared = false; a.reason = 'worktree: gone'; });
     assert.deepEqual(ev('record', 'r-two', 'grill-tiny.1').lines, ['Attempt grill-tiny.1 was not prepared: worktree: gone']);
     ev('finish', 'r-two');
-    assert.equal(JSON.parse(readFileSync(join(dir, 'evals', 'runs', 'r-two.json'), 'utf8')).attempts[0].status, 'unprepared');
+    assert.equal(dig(list(plain(readFileSync(join(dir, 'evals', 'runs', 'r-two.json'), 'utf8')).attempts)[0], 'status'), 'unprepared');
     write(dir, join('.factory', 'evals', 'r-ord', 'grill-tiny.1', 'score.json'), '{');
     assert.ok(ev('finish', 'r-ord').lines.includes('Warning: grill-tiny.1/score.json cannot be read; the attempt counts as not run.'));
-    assert.equal(JSON.parse(readFileSync(join(dir, 'evals', 'runs', 'r-ord.json'), 'utf8')).attempts[0].status, 'not-run');
+    assert.equal(dig(list(plain(readFileSync(join(dir, 'evals', 'runs', 'r-ord.json'), 'utf8')).attempts)[0], 'status'), 'not-run');
 
     write(dir, 'notes.txt', 'x');
     ev('start', 'r-dirty', '--cases', 'grill-tiny');
@@ -190,7 +204,7 @@ test('eval runner: the other start, record and finish branches (#158 AC26 to AC3
 
     const reason = 'overlay: ENOENT: no such file or directory, copyfile <path> -> <path>';
     renameSync(join(dir, 'factory', 'REVIEW_CONTRACT.md'), join(dir, 'contract.md'));
-    assert.deepEqual([ev('start', 'r-gone', '--cases', 'qa-tiny').lines, runJson(dir, 'r-gone').attempts[0].reason], [[`UNPREPARED: qa-tiny.1: ${reason}`], reason]);
+    assert.deepEqual([ev('start', 'r-gone', '--cases', 'qa-tiny').lines, dig(list(runJson(dir, 'r-gone').attempts)[0], 'reason')], [[`UNPREPARED: qa-tiny.1: ${reason}`], reason]);
     renameSync(join(dir, 'contract.md'), join(dir, 'factory', 'REVIEW_CONTRACT.md'));
     ev('start', 'r-keep', '--cases', 'grill-tiny,qa-tiny');
     assert.equal(ev('finish', 'r-keep', '--keep').code, 0);
@@ -206,7 +220,7 @@ test('eval runner: the other start, record and finish branches (#158 AC26 to AC3
 test('eval runner: check reports each problem with a case (#158 AC25)', () => {
   const { dir, B, X } = makeRepo();
   const ev = runner(dir);
-  const files = (id) => Object.fromEntries(readdirSync(join(dir, 'evals', 'cases', id), { recursive: true })
+  const files = (id: string) => Object.fromEntries(readdirSync(join(dir, 'evals', 'cases', id), { recursive: true, encoding: 'utf8' })
     .filter((p) => p.endsWith('.md') || p.endsWith('.json') || p.endsWith('.patch')).map((p) => [p.replace(/\\/g, '/'), readFileSync(join(dir, 'evals', 'cases', id, p), 'utf8')]));
   try {
     git(dir, 'checkout', '-q', 'side');
@@ -228,7 +242,7 @@ test('eval runner: check reports each problem with a case (#158 AC25)', () => {
     writeCase(dir, 'qa-junk', { ...qa, 'change.patch': 'not a patch\n' });
     writeCase(dir, 'qa-tree', qa, (c) => { c.tree = git(dir, 'rev-parse', `${B}^{tree}`); });
     writeCase(dir, 'qa-over', { ...qa, 'change.patch': `${git(dir, 'diff', '--binary', B, Y)}\n` }, (c) => { c.tree = git(dir, 'rev-parse', `${Y}^{tree}`); });
-    const rows = [['grill-zero', 'base-missing'], ['grill-side', 'base-not-ancestor'], ['grill-late', 'case-at-base'], ['grill-ff', 'unreadable-file'],
+    const rows: [string, string][] = [['grill-zero', 'base-missing'], ['grill-side', 'base-not-ancestor'], ['grill-late', 'case-at-base'], ['grill-ff', 'unreadable-file'],
       ['qa-junk', 'patch-does-not-apply'], ['qa-tree', 'tree-differs'], ['qa-over', 'patch-touches-overlay']];
     for (const [id, rule] of rows) {
       const r = ev('check', id);
@@ -255,8 +269,8 @@ test('the committed eval cases pass check, and RESULTS.md and every run file mat
   assert.ok([`${count} case(s) checked, no problems.`, 'Git checks skipped: the clone is shallow.'].some((l) => out.includes(l)), r.stdout);
   const names = existsSync(join(here, 'evals', 'runs')) ? readdirSync(join(here, 'evals', 'runs')).filter((n) => n.endsWith('.json')).sort() : [];
   const runs = names
-    .map((n) => JSON.parse(readFileSync(join(here, 'evals', 'runs', n), 'utf8')));
-  for (const run of runs) assert.deepEqual(run.totals, summarizeEvalRun({ cases: run.cases, attempts: run.attempts }), run.run);
+    .map((n): unknown => JSON.parse(readFileSync(join(here, 'evals', 'runs', n), 'utf8')));
+  for (const run of runs) assert.deepEqual(dig(run, 'totals'), summarizeEvalRun({ cases: dig(run, 'cases'), attempts: dig(run, 'attempts') }), `${dig(run, 'run')}`);
   assert.equal(readFileSync(join(here, 'evals', 'RESULTS.md'), 'utf8').replace(/\r\n/g, '\n'), renderEvalResults(runs));
 });
 
@@ -275,13 +289,13 @@ test('the models report on this repository lists every slot and supports every c
 test('eval runner: models reads the config, the run files, the agents and the cases, and writes nothing (#159 AC12, AC13)', () => {
   const { dir } = makeRepo();
   const config = join(dir, 'factory', 'factory.config.json');
-  const models = (...extra) => {
+  const models = (...extra: string[]) => {
     const r = spawnSync(process.execPath, [join(dir, 'evals', 'eval.mts'), 'models', ...extra], { cwd: dir, encoding: 'utf8' });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr, lines: r.stdout.split(/\r?\n/).filter(Boolean) };
   };
-  const row = (r, slot) => r.lines.find((l) => l.startsWith(`| ${slot} | `));
-  const status = (r, slot) => row(r, slot).split(' | ')[2];
-  const setEvidence = (evidence) => writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), modelEvidence: evidence }, null, 2));
+  const row = (r: { lines: string[] }, slot: string) => r.lines.find((l) => l.startsWith(`| ${slot} | `));
+  const status = (r: { lines: string[] }, slot: string) => row(r, slot)?.split(' | ')[2];
+  const setEvidence = (evidence: unknown) => writeFileSync(config, JSON.stringify({ ...plain(readFileSync(config, 'utf8')), modelEvidence: evidence }, null, 2));
   const UNSUPPORTED = 'Model evidence does not support the configured models.';
   const UNTRIED = '| grill | opus | untried | no trial; eval cases for factory-grill |';
   const REVIEWERS = ['reviewer.low', 'reviewer.medium', 'reviewer.high'];

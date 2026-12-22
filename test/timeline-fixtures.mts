@@ -1,7 +1,7 @@
 // Fixture TL1 of the job timeline spec (#106): one merged job with a rework round, a hold and human feedback.
-// Shared by test/core.test.mjs and test/dashboard.test.mjs. It runs nothing on its own.
+// Shared by test/core.test.mjs and test/dashboard.test.mts. It runs nothing on its own.
 export const PRICING = { models: { 'model-a': { input: 1, output: 1, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 } } };
-const at = (hm) => `2026-12-01T${hm}:00.000Z`;
+const at = (hm: string): string => `2026-12-01T${hm}:00.000Z`;
 export const TL1 = {
   id: '7-demo', title: 'Demo job', stage: 'merged', round: 2, gateFailures: 0, mergedBy: 'human', filesChanged: 3,
   createdAt: at('10:00'), worktree: '/home/someone/wt/7-demo',
