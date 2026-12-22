@@ -41,7 +41,6 @@ const STILL_DIRECT = [
   'session.mts',
   'shared-jobs.mts',
   'spec.mts',
-  'status.mts',
   'test-checks.mts',
 ];
 

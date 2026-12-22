@@ -438,6 +438,11 @@ export function jobFileExists(id: string, name: string): boolean {
   return existsSync(join(jobDir(id), name));
 }
 
+/** Whether `path` exists, as a file or anything else (existsSync: a broken link is not there). */
+export function pathExists(path: string): boolean {
+  return existsSync(path);
+}
+
 /** The path of `name` in the job's folder. */
 export function jobFilePath(id: string, name: string): string {
   return join(jobDir(id), name);

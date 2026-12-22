@@ -1,8 +1,8 @@
 // Part of the job program (factory/cli/job.mts): the briefs, and report: save a job, publish its record, rewrite its briefs and say what is next (#582).
 import {
   budgetHold,
-  charterFiles,
-  charterGlobs,
+  decideBaseCharter,
+  decideBaseCharterStart,
   isNewDecision,
   renderBriefs,
 } from '../../lib/core.mts';
@@ -23,10 +23,8 @@ import type { JobRecord } from './jobs.mts';
 
 /** The product charter files on the base branch, read in the main checkout; null when the base cannot be listed. */
 export function baseCharter(job: Job): string[] | null {
-  if (!charterGlobs(cfg).length) return [];
-  if (!job.baseRef) return null;
-  const r = gitRaw(['ls-tree', '-r', '-z', '--full-tree', '--name-only', job.baseRef]);
-  return r.ok ? charterFiles(r.out.split('\0').filter(Boolean), cfg) : null;
+  const start = decideBaseCharterStart(job, cfg);
+  return start.kind === 'known' ? start.files : decideBaseCharter(gitRaw(['ls-tree', '-r', '-z', '--full-tree', '--name-only', start.ref]), cfg);
 }
 
 /**
