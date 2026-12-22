@@ -407,6 +407,11 @@ export function writeJobFile(job: JobFile, name: string, content: string): void 
   writeFileSync(join(jobDir(job.id), name), content.endsWith('\n') ? content : `${content}\n`);
 }
 
+/** Whether `name` exists in the job's folder, as a file or anything else (existsSync: a broken link is not there). */
+export function jobFileExists(id: string, name: string): boolean {
+  return existsSync(join(jobDir(id), name));
+}
+
 export function jobFiles(id: string): string[] {
   const dir = jobDir(id);
   if (!existsSync(dir)) return [];

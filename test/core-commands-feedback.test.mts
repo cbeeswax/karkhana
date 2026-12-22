@@ -1,0 +1,213 @@
+// Tests of the commands area (factory/lib/core/commands/feedback.mts, #588): what the feedback, block and reject
+// commands decide, without a repository.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_CONFIG,
+  budgetGrant,
+  decideBlock,
+  decideFeedback,
+  decideReject,
+} from '../factory/lib/core.mts';
+import type { CommandJob, FeedbackDecision, FeedbackFollowUp, FeedbackInput, RejectInput } from '../factory/lib/core/commands/index.mts';
+
+const NOW = Date.parse('2026-12-22T10:00:00.000Z');
+const cfg = DEFAULT_CONFIG;
+
+/** A job in `stage`, with any field changed. */
+function job(stage: string, more: Record<string, unknown> = {}): CommandJob {
+  return { id: 'j-1', stage, branch: 'factory/j-1', round: 2, specRound: 3, gateFailures: 4, usage: [], ...more };
+}
+
+const blocked = (prevStage: string | null, more: Record<string, unknown> = {}): CommandJob =>
+  job('needs-human', { prevStage, blockedReason: 'stuck', waitingFor: null, ...more });
+
+const input = (more: Partial<FeedbackInput> = {}): FeedbackInput =>
+  ({ text: 'fix the thing', to: undefined, earlierFeedback: 1, grillFileExists: false, cfg, now: NOW, ...more });
+
+/** decideFeedback, checked not to change the job it was given. */
+function decide(j: CommandJob, i: FeedbackInput = input()): FeedbackDecision {
+  const before = structuredClone(j);
+  const d = decideFeedback(j, i);
+  assert.deepEqual(j, before, 'the job is not changed');
+  return d;
+}
+
+/** What follows the recorded feedback; fails when the decision is a refusal. */
+function followUp(d: FeedbackDecision): FeedbackFollowUp {
+  assert.equal(d.kind, 'record');
+  return d.kind === 'record' ? d.then : { kind: 'refuse', message: '' };
+}
+
+/** The resume of a decision; fails when it is anything else. */
+function resume(d: FeedbackDecision) {
+  const then = followUp(d);
+  assert.equal(then.kind, 'resume', JSON.stringify(then));
+  if (then.kind !== 'resume') throw new Error('not a resume');
+  return then;
+}
+
+test('decideFeedback refuses no text and a finished job, before anything is written (#588)', () => {
+  for (const text of ['', '   ']) {
+    assert.deepEqual(decide(job('build'), input({ text })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' });
+  }
+  // The usage refusal comes first, even on a finished job.
+  assert.deepEqual(decide(job('merged'), input({ text: '' })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' });
+  for (const stage of ['merged', 'rejected', 'split']) {
+    assert.deepEqual(decide(job(stage)), { kind: 'refuse', message: `Job j-1 is already ${stage}.` });
+  }
+});
+
+test('decideFeedback on a running job writes the next feedback file, records a correction and only reports (#588)', () => {
+  assert.deepEqual(decide(job('build'), input({ text: '  fix the thing \n', earlierFeedback: 2 })), {
+    kind: 'record',
+    file: { name: 'feedback-3.md', content: '# Human feedback 3\n\nGiven while the job was in: build\n\nfix the thing' },
+    mistake: { stage: 'build', kind: 'human-correction', detail: 'fix the thing' },
+    then: { kind: 'report', message: 'Feedback recorded as feedback-3.md.' },
+  });
+  // --to is not read on a job that is not blocked.
+  assert.deepEqual(followUp(decide(job('spec'), input({ to: 'nowhere' }))), { kind: 'report', message: 'Feedback recorded as feedback-2.md.' });
+});
+
+test('decideFeedback: the mistake by what the job waits for, charged to the stage it was blocked in (#588)', () => {
+  const mistakeOf = (j: CommandJob) => { const d = decide(j); return d.kind === 'record' ? d.mistake : 'refused'; };
+  assert.equal(mistakeOf(blocked('intake', { waitingFor: 'pick' })), null, 'a pick waiting to start: no mistake');
+  assert.deepEqual(mistakeOf(blocked('grill', { waitingFor: 'answers' })), { stage: 'grill', kind: 'human-answer', detail: 'fix the thing' });
+  assert.deepEqual(mistakeOf(blocked('review')), { stage: 'review', kind: 'human-correction', detail: 'fix the thing' });
+  assert.deepEqual(mistakeOf(blocked('build', { waitingFor: 'budget' })), { stage: 'build', kind: 'human-correction', detail: 'fix the thing' });
+  assert.deepEqual(mistakeOf(job('gate', { waitingFor: 'answers' })), { stage: 'gate', kind: 'human-answer', detail: 'fix the thing' });
+  // prevStage as the job holds it: null, or absent.
+  assert.deepEqual(mistakeOf(blocked(null, { waitingFor: null })), { stage: null, kind: 'human-correction', detail: 'fix the thing' });
+  const { prevStage: _, ...noPrev } = blocked('build');
+  assert.deepEqual(mistakeOf(noPrev), { stage: undefined, kind: 'human-correction', detail: 'fix the thing' });
+});
+
+test('decideFeedback: the file names the blocked reason when there is one (#588)', () => {
+  const d = decide(blocked('build', { blockedReason: 'Gate failed twice' }));
+  assert.equal(d.kind === 'record' && d.file.content, '# Human feedback 2\n\nGiven while the job was in: needs-human (Gate failed twice)\n\nfix the thing');
+  const plain = decide(blocked('build', { blockedReason: null }));
+  assert.equal(plain.kind === 'record' && plain.file.content, '# Human feedback 2\n\nGiven while the job was in: needs-human\n\nfix the thing');
+});
+
+test('decideFeedback resumes into the stage before the block, or into --to (#588)', () => {
+  const cases: [string | null, string | true | undefined, string][] = [
+    ['approve', undefined, 'build'], ['review', undefined, 'build'], ['gate', undefined, 'build'], ['grill', undefined, 'spec'],
+    ['intake', undefined, 'intake'], ['design', undefined, 'design'], ['spec', undefined, 'spec'], ['acceptance', undefined, 'acceptance'], ['build', undefined, 'build'],
+    ['review', 'spec', 'spec'], ['gate', 'design', 'design'], ['build', 'intake', 'intake'], ['grill', 'acceptance', 'acceptance'],
+    // An empty --to= is no --to.
+    ['review', '', 'build'],
+  ];
+  for (const [prev, to, want] of cases) {
+    const r = resume(decide(blocked(prev), input({ to })));
+    assert.equal(r.to, want, `${prev} --to ${String(to)}`);
+    assert.equal(r.note, 'human feedback 2');
+    assert.equal(r.message, 'Feedback recorded as feedback-2.md. Job resumed.');
+    assert.deepEqual(r.cleared, { blockedReason: null, waitingFor: null });
+  }
+});
+
+test('decideFeedback refuses a stage it cannot resume into, after the file and the mistake (#588)', () => {
+  const cases: [string | null, string | true | undefined, string][] = [
+    ['build', 'gate', 'gate'], ['build', 'review', 'review'], ['build', true, 'true'], ['build', 'Build', 'Build'],
+    // With no --to, a prevStage with no resume stage is refused by name.
+    ['needs-human', undefined, 'needs-human'], [null, undefined, 'null'], ['merged', undefined, 'merged'],
+  ];
+  for (const [prev, to, shown] of cases) {
+    const d = decide(blocked(prev), input({ to }));
+    assert.equal(d.kind, 'record', `${prev} ${String(to)}`);
+    if (d.kind !== 'record') continue;
+    assert.equal(d.file.name, 'feedback-2.md');
+    assert.notEqual(d.mistake, null);
+    assert.deepEqual(d.then, { kind: 'refuse', message: `Cannot resume into "${shown}". Use --to intake, design, spec, acceptance or build.` });
+  }
+  const { prevStage: _, ...noPrev } = blocked('build');
+  assert.deepEqual(followUp(decide(noPrev)), { kind: 'refuse', message: 'Cannot resume into "undefined". Use --to intake, design, spec, acceptance or build.' });
+});
+
+test('decideFeedback: a job waiting on its budget gets a fresh grant on resume, after the ones it has (#588)', () => {
+  const usage = [{ stage: 'build', model: 'x', input: 10, output: 5 }];
+  const grant = budgetGrant({ usage }, cfg, NOW);
+  assert.deepEqual(resume(decide(blocked('build', { waitingFor: 'budget', usage }))).changes.budgetGrants, [grant]);
+  const earlier = { at: '2026-12-01T00:00:00.000Z', spent: 1, unit: 'tokens' };
+  assert.deepEqual(resume(decide(blocked('build', { waitingFor: 'budget', usage, budgetGrants: [earlier] }))).changes.budgetGrants, [earlier, grant]);
+  assert.deepEqual(resume(decide(blocked('build', { waitingFor: 'budget', usage, budgetGrants: 'broken' }))).changes.budgetGrants, [grant]);
+  assert.equal('budgetGrants' in resume(decide(blocked('build'))).changes, false, 'no grant when not waiting on the budget');
+});
+
+test('decideFeedback: the field changes of a resume, in the order they are assigned (#588)', () => {
+  // To build from review: the round goes up and the gate failures reset.
+  assert.deepEqual(Object.entries(resume(decide(blocked('review'))).changes), [
+    ['round', 3], ['gateFailures', 0], ['gateSignatures', []], ['specSignatures', []], ['reviewSignatures', []],
+  ]);
+  // To intake: the lesson set is cleared; nothing else but the signatures.
+  assert.deepEqual(Object.entries(resume(decide(blocked('review', { waitingFor: 'budget' }), input({ to: 'intake' }))).changes).map(([k]) => k),
+    ['budgetGrants', 'lessonSet', 'round', 'gateSignatures', 'specSignatures', 'reviewSignatures']);
+  const roundAndFailures = (prev: string, to?: string) => { const c = resume(decide(blocked(prev), input({ to }))).changes; return [c.round, c.gateFailures, c.lessonSet]; };
+  assert.deepEqual(roundAndFailures('approve'), [3, 0, undefined], 'approve into build: next round');
+  assert.deepEqual(roundAndFailures('review'), [3, 0, undefined], 'review into build: next round');
+  assert.deepEqual(roundAndFailures('gate'), [2, 0, undefined], 'gate into build: same round, failures reset');
+  assert.deepEqual(roundAndFailures('build'), [2, 0, undefined], 'build into build');
+  assert.deepEqual(roundAndFailures('review', 'spec'), [2, undefined, undefined], 'review into spec: no reset');
+  assert.deepEqual(roundAndFailures('design', 'intake'), [2, undefined, null], 'into intake: the lesson set goes');
+  assert.deepEqual(roundAndFailures('design'), [2, undefined, undefined]);
+});
+
+test('decideFeedback: the spec round goes up only into spec with a grill file, and settles only an answered spec check (#588)', () => {
+  const step = (prev: string, more: Partial<FeedbackInput>, waitingFor: string | null = null) => resume(decide(blocked(prev, { waitingFor }), input(more))).specRound;
+  assert.deepEqual(step('grill', { grillFileExists: true }, 'answers'), { kind: 'raise', settle: 'answered', to: 4 });
+  assert.deepEqual(step('grill', { grillFileExists: true }), { kind: 'raise', settle: null, to: 4 }, 'not waiting for answers: nothing settled');
+  assert.deepEqual(step('review', { grillFileExists: true, to: 'spec' }), { kind: 'raise', settle: null, to: 4 });
+  assert.deepEqual(step('spec', { grillFileExists: true }, 'answers'), { kind: 'raise', settle: null, to: 4 }, 'answers settle only a spec check');
+  assert.deepEqual(step('grill', { grillFileExists: false }, 'answers'), { kind: 'keep' }, 'no grill file: the round stays');
+  assert.deepEqual(step('grill', { grillFileExists: true, to: 'build' }, 'answers'), { kind: 'keep' }, 'not into spec: the round stays');
+});
+
+test('decideBlock: a finished or blocked job is refused; the reason defaults (#588)', () => {
+  for (const stage of ['merged', 'rejected', 'split', 'needs-human']) assert.deepEqual(decideBlock(job(stage), { reason: 'x' }), { kind: 'refuse', message: `Job j-1 is ${stage}.` });
+  const dflt = 'Blocked by an agent. See the job files.';
+  for (const [reason, want] of [[undefined, dflt], [true, dflt], ['', dflt], ['Needs a key', 'Needs a key']] as const) {
+    const j = job('build');
+    const before = structuredClone(j);
+    assert.deepEqual(decideBlock(j, { reason }), { kind: 'block', reason: want, message: 'Blocked.' });
+    assert.deepEqual(j, before);
+  }
+});
+
+test('decideReject: a finished job is refused; the reason defaults (#588)', () => {
+  const facts: RejectInput = { reason: undefined, codeHostEnabled: false, originExists: false, trackerEnabled: false, cfg };
+  for (const stage of ['merged', 'rejected', 'split']) assert.deepEqual(decideReject(job(stage), facts), { kind: 'refuse', message: `Job j-1 is already ${stage}.` });
+  for (const [reason, want] of [[undefined, 'Rejected'], [true, 'Rejected'], ['', 'Rejected'], ['Out of scope', 'Out of scope']] as const) {
+    assert.deepEqual(decideReject(job('needs-human'), { ...facts, reason }), { kind: 'reject', steps: [
+      { kind: 'transition', note: want }, { kind: 'cleanup-worktree' }, { kind: 'comment', body: `rejected. ${want}` }, { kind: 'report', message: 'Rejected.' },
+    ] });
+  }
+});
+
+test('decideReject: the side steps by every combination of the facts, always in the same order (#588)', () => {
+  const pr = { number: 7, url: null };
+  for (let bits = 0; bits < 32; bits++) {
+    const [hasPr, codeHostEnabled, originExists, hasIssue, trackerEnabled] = [0, 1, 2, 3, 4].map((b) => Boolean(bits & (1 << b)));
+    const j = job('review', { pr: hasPr ? pr : null, issue: hasIssue ? 12 : null });
+    const before = structuredClone(j);
+    const d = decideReject(j, { reason: 'No', codeHostEnabled: Boolean(codeHostEnabled), originExists: Boolean(originExists), trackerEnabled: Boolean(trackerEnabled), cfg });
+    assert.deepEqual(j, before);
+    const want = [
+      ...(hasPr && codeHostEnabled ? [{ kind: 'close-pull', number: 7 }] : []),
+      { kind: 'transition', note: 'No' },
+      { kind: 'cleanup-worktree' },
+      ...(hasPr && originExists ? [{ kind: 'delete-remote-branch', branch: 'factory/j-1' }] : []),
+      { kind: 'comment', body: 'rejected. No' },
+      ...(hasIssue && trackerEnabled ? [{ kind: 'remove-label', issue: 12, label: cfg.label }] : []),
+      { kind: 'report', message: 'Rejected.' },
+    ];
+    assert.deepEqual(d, { kind: 'reject', steps: want }, `facts ${bits.toString(2)}`);
+  }
+});
+
+test('the decisions do not change the job they decide on (#588)', () => {
+  const j = blocked('grill', { waitingFor: 'budget', budgetGrants: [{ at: 'x', spent: 0, unit: 'tokens' }], lessonSet: 'L', gateSignatures: ['a'], specSignatures: ['b'], reviewSignatures: ['c'] });
+  const before = structuredClone(j);
+  resume(decideFeedback(j, input({ to: 'intake', grillFileExists: true })));
+  resume(decideFeedback(j, input({ grillFileExists: true })));
+  assert.deepEqual(j, before);
+});

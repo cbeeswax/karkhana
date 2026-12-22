@@ -221,6 +221,8 @@ const CONVERTED = [
   'factory/lib/core/grill/scope.mts',
   'factory/lib/core/grill/spec-check-file.mts',
   'factory/lib/core/host.mts',
+  'factory/lib/core/commands/feedback.mts',
+  'factory/lib/core/commands/index.mts',
   'factory/lib/core/next/cli.mts',
   'factory/lib/core/next/commands.mts',
   'factory/lib/core/next/index.mts',
@@ -618,6 +620,9 @@ const CONVERTED = [
   'test/core-gate-bench.test.mts',
   // #582: the job program's files import in one direction.
   'test/job-modules.test.mts',
+  // #588: decisions apart from effects.
+  'test/core-commands-feedback.test.mts',
+  'test/job-effects.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

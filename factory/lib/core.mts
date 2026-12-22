@@ -690,3 +690,8 @@ export {
   needsPlanReview,
   planReviewAhead,
 } from './core/plan-review.mts';
+export {
+  decideBlock,
+  decideFeedback,
+  decideReject,
+} from './core/commands/index.mts';
