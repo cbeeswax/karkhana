@@ -53,7 +53,7 @@ import {
   alive,
   shWithin,
 } from '../factory/lib/env.mts';
-import { runFactory } from '../factory/lib/runner.mjs';
+import { runFactory } from '../factory/lib/runner.mts';
 import { FX_PACK, FX_SPEC, FX_SRC, lf } from './context-pack-fixtures.mjs';
 import { runInProcess } from './run-in-process.mjs';
 

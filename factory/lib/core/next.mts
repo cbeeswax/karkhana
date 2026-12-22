@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The next step of a job as data (nextStep), its NEXT: prose (renderNextStep), and the rules the headless orchestrator
-// (factory/lib/runner.mjs) follows: reading an agent's RESULT: line, the follow-up it allows, retries, the runner lock,
+// (factory/lib/runner.mts) follows: reading an agent's RESULT: line, the follow-up it allows, retries, the runner lock,
 // stops and exit codes. Pure functions, no I/O.
 import type { Config } from './config-types.mts';
 import type { ReviewJob } from './review.mts';
