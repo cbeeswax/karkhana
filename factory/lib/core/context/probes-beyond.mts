@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { DEFAULT_CONFIG } from '../config.mts';
-import { EXPECTED, parseBoundaryProbes, probe, probeTable, ruleAnchors } from '../spec-checks.mts';
-import type { Probe } from '../spec-checks.mts';
+import { EXPECTED, parseBoundaryProbes, probe, probeTable, ruleAnchors } from '../spec/index.mts';
+import type { Probe } from '../spec/index.mts';
 import { fenced, sectionLines } from '../markdown.mts';
 import { NEW_PROBE, commentedLines, probeKey } from '../tables.mts';
 

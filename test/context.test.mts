@@ -1,5 +1,5 @@
 // The context report (#472): what each stage's tool calls read into an agent's context, measured from its transcript
-// by kind of call (factory/lib/core/spend.mts), never by the text that came back.
+// by kind of call (factory/lib/core/spend/context-fill.mts), never by the text that came back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

@@ -1,8 +1,8 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { DEFAULT_CONFIG } from '../config.mts';
 import { scanSecrets } from '../secrets.mts';
-import { BODY_GOES_ON, ioTraceSteps, spanBodies } from '../spec-checks.mts';
-import type { IoTraceStep } from '../spec-checks.mts';
+import { BODY_GOES_ON, ioTraceSteps, spanBodies } from '../spec/index.mts';
+import type { IoTraceStep } from '../spec/index.mts';
 import { at, isPlain } from '../values.mts';
 import { INVISIBLE, TOKEN_RUN, citedPath, fenced, normalise } from '../markdown.mts';
 import { commentedLines } from '../tables.mts';

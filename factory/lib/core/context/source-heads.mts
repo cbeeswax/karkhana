@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { BODY_GOES_ON, DECLARED } from '../spec-checks.mts';
+import { BODY_GOES_ON, DECLARED } from '../spec/index.mts';
 
 /** The line a source line is at, or '' past the end: every caller reads an index it already knows is in range. */
 export const lineAt = (lines: readonly string[], index: number): string => lines[index] ?? '';

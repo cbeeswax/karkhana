@@ -4,7 +4,7 @@ import { sha256 } from '../base.mts';
 import { DEFAULT_CONFIG } from '../config.mts';
 import { matchesAny } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
-import { SOURCE_EXTENSIONS } from '../spec-checks.mts';
+import { SOURCE_EXTENSIONS } from '../spec/index.mts';
 import { byCodeUnit, countable, isCount, isPlain, stringList } from '../values.mts';
 import { TOKEN_RUN } from '../markdown.mts';
 import { LINE_MAX } from './pack.mts';

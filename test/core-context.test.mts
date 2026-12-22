@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/context.mts, split out of core.test.mjs (#566).
+// Tests of the context area (factory/lib/core/context/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

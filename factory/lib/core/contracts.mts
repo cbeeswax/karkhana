@@ -59,7 +59,7 @@ interface Declaration {
 /** A language's reader: the declarations it finds in a file's lines. */
 type Reader = (lines: string[]) => Declaration[];
 
-// The same extensions as gate.mts's PROSE_PATH: a tag in prose is an example, not a claim.
+// The same extensions as the gate's PROSE_PATH (gate/scan.mts): a tag in prose is an example, not a claim.
 const PROSE = /\.(?:md|markdown|rst|adoc)$/i;
 const LABELS = ['Requires', 'Ensures', 'Throws'];
 const IDENT = '[A-Za-z_$][\\w$]*';

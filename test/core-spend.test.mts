@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/spend.mts, split out of core.test.mjs (#566).
+// Tests of the spend area (factory/lib/core/spend/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { untyped } from './untyped.mts';

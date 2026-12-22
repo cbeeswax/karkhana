@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/spec-checks.mts, split out of core.test.mjs (#566).
+// Tests of the spec area (factory/lib/core/spec/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

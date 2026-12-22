@@ -77,7 +77,21 @@ const CONVERTED = [
   'factory/lib/core/history.mts',
   'factory/lib/core/pricing.mts',
   'factory/lib/core/recurrence.mts',
-  'factory/lib/core/spend.mts',
+  'factory/lib/core/spend/context-fill.mts',
+  'factory/lib/core/spend/growth-stats.mts',
+  'factory/lib/core/spend/growth.mts',
+  'factory/lib/core/spend/index.mts',
+  'factory/lib/core/spend/input-tokens.mts',
+  'factory/lib/core/spend/overspend.mts',
+  'factory/lib/core/spend/resume.mts',
+  'factory/lib/core/spend/shared.mts',
+  'factory/lib/core/spend/size-budget.mts',
+  'factory/lib/core/spend/sloppy-work.mts',
+  'factory/lib/core/spend/spec-rounds.mts',
+  'factory/lib/core/spend/stalls.mts',
+  'factory/lib/core/spend/stats.mts',
+  'factory/lib/core/spend/timeline.mts',
+  'factory/lib/core/spend/usage.mts',
   // #551: the helper groups that held the last import cycle in the core.
   'factory/lib/core/citations.mts',
   'factory/lib/core/grill-file.mts',
@@ -89,14 +103,64 @@ const CONVERTED = [
   'factory/lib/core/test-output.mts',
   // #553: the modules the cycle had held back, and the regex matcher gate uses.
   'factory/lib/core/evidence.mts',
-  'factory/lib/core/gate.mts',
+  'factory/lib/core/gate/attribution.mts',
+  'factory/lib/core/gate/base-conflict.mts',
+  'factory/lib/core/gate/bench-headline.mts',
+  'factory/lib/core/gate/checks.mts',
+  'factory/lib/core/gate/conflict-blocks.mts',
+  'factory/lib/core/gate/failure.mts',
+  'factory/lib/core/gate/findings.mts',
+  'factory/lib/core/gate/import-union.mts',
+  'factory/lib/core/gate/index.mts',
+  'factory/lib/core/gate/panel.mts',
+  'factory/lib/core/gate/regeneration.mts',
+  'factory/lib/core/gate/regression-verdict.mts',
+  'factory/lib/core/gate/review-ranges.mts',
+  'factory/lib/core/gate/scan.mts',
+  'factory/lib/core/gate/slop-rules.mts',
   'factory/lib/core/memory.mts',
   'factory/lib/core/presets.mts',
   'factory/lib/core/review.mts',
-  'factory/lib/core/spec-checks.mts',
+  'factory/lib/core/spec/anchors.mts',
+  'factory/lib/core/spec/boundary-probes.mts',
+  'factory/lib/core/spec/budget-and-spans.mts',
+  'factory/lib/core/spec/change-tables.mts',
+  'factory/lib/core/spec/code-spans.mts',
+  'factory/lib/core/spec/decision-tables.mts',
+  'factory/lib/core/spec/fixtures-and-test-names.mts',
+  'factory/lib/core/spec/hostile-values.mts',
+  'factory/lib/core/spec/index.mts',
+  'factory/lib/core/spec/io-trace.mts',
+  'factory/lib/core/spec/known-gaps.mts',
+  'factory/lib/core/spec/lens-questions.mts',
+  'factory/lib/core/spec/null-safety.mts',
+  'factory/lib/core/spec/plan-callers.mts',
+  'factory/lib/core/spec/probe.mts',
+  'factory/lib/core/spec/review-citations.mts',
+  'factory/lib/core/spec/risks.mts',
+  'factory/lib/core/spec/root-cause.mts',
+  'factory/lib/core/spec/run-claims.mts',
+  'factory/lib/core/spec/section-diff.mts',
+  'factory/lib/core/spec/self-check.mts',
+  'factory/lib/core/spec/spec-pins.mts',
+  'factory/lib/core/spec/spec-size.mts',
+  'factory/lib/core/spec/table-rows.mts',
+  'factory/lib/core/spec/test-plan.mts',
+  'factory/lib/core/spec/tool-probes.mts',
   'factory/lib/linear-match.mts',
   // #556: the last modules of the core.
-  'factory/lib/core/context.mts',
+  'factory/lib/core/context/atlas-render.mts',
+  'factory/lib/core/context/atlas.mts',
+  'factory/lib/core/context/byte-cap.mts',
+  'factory/lib/core/context/gardener.mts',
+  'factory/lib/core/context/index.mts',
+  'factory/lib/core/context/job-notes.mts',
+  'factory/lib/core/context/lesson-results.mts',
+  'factory/lib/core/context/notes.mts',
+  'factory/lib/core/context/pack.mts',
+  'factory/lib/core/context/probes-beyond.mts',
+  'factory/lib/core/context/prose.mts',
+  'factory/lib/core/context/source-heads.mts',
   'factory/lib/core/evals.mts',
   'factory/lib/core/grill.mts',
   'factory/lib/core/host.mts',
@@ -509,12 +573,20 @@ test('an installed project runs typed modules with no install and no build, and 
     // A program an earlier install copied as factory/cli/collect.mjs, now collect.mts; its launcher keeps its name (#562).
     mkdirSync(join(dir, 'factory', 'cli'), { recursive: true });
     writeFileSync(join(dir, 'factory', 'cli', 'collect.mjs'), 'export const OLD = true;\n');
+    // A module that is now a folder (#574): its old single file, typed or from before #515, is dead code after the upgrade.
+    writeFileSync(join(dir, 'factory', 'lib', 'core', 'spend.mts'), 'export const OLD = true;\n');
+    writeFileSync(join(dir, 'factory', 'lib', 'core', 'gate.mjs'), 'export const OLD = true;\n');
     const out = execFileSync(process.execPath, [join(root, 'install.mjs'), dir, '--no-labels', '--no-hook', '--no-skills'], { encoding: 'utf8' });
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'base.mjs')), false, 'the untyped copy is removed');
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'base.mts')), true);
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'mine.mjs')), true, 'a file with no typed twin is left alone');
     assert.match(out, /factory\/lib\/core\/base\.mjs \(removed: it is now factory\/lib\/core\/base\.mts\)/);
     assert.equal(existsSync(join(dir, 'factory', 'cli', 'collect.mjs')), false, 'the untyped copy of a program is removed');
+    assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'spend.mts')), false, 'the single file of a split module is removed');
+    assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'gate.mjs')), false, 'and its untyped copy from before #515');
+    assert.match(out, /factory\/lib\/core\/spend\.mts \(removed: it is now factory\/lib\/core\/spend\/index\.mts\)/);
+    assert.match(out, /factory\/lib\/core\/gate\.mjs \(removed: it is now factory\/lib\/core\/gate\/index\.mts\)/);
+    for (const area of ['spec', 'spend', 'context', 'gate']) assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', area, 'index.mts')), true, `the ${area} area is installed`);
     assert.match(out, /factory\/cli\/collect\.mjs \(removed: it is now factory\/cli\/collect\.mts\)/);
     for (const name of readdirSync(join(root, 'factory', 'bin'))) assert.equal(existsSync(join(dir, 'factory', 'bin', name)), true, `the launcher factory/bin/${name} stays`);
     assert.equal(existsSync(join(dir, 'install.mjs')), false, 'the root launcher is not copied into a project');

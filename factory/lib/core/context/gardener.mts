@@ -2,7 +2,7 @@
 import { LINE_BREAKERS, sha256 } from '../base.mts';
 import { globMatcher } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
-import { FILE_RUN, trimDots } from '../spec-checks.mts';
+import { FILE_RUN, trimDots } from '../spec/index.mts';
 import { byCodeUnit, isPlain, stringList } from '../values.mts';
 import { TOKEN_RUN } from '../markdown.mts';
 import { ATLAS_SKIPPED, SPECIFIER, UTF8, atlasSourceBytes, foldCrlf, isSourcePath, latin1, resolveSpecifier, slopOf, specifierTargets } from './atlas.mts';

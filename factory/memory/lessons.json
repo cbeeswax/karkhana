@@ -46,7 +46,7 @@
       "draft": "missingBudgetBasis in factory/lib/core.mts, run by spec-done: a spec.md sentence that names slop.ignorePaths together with the diff budget (maxDiffLines, diff budget, line budget) is refused with 'the diff budget counts every changed file except slop.generated paths; slop.ignorePaths only exempts files from slop rules. Count the budget as scanDiff does.' A sentence naming slop.generated passes.",
       "issue": 290,
       "filedAt": "2026-12-10T09:57:49.919Z",
-      "check": "missingBudgetBasis in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingBudgetBasis in factory/lib/core/spec/budget-and-spans.mts, run by spec-done",
       "landedAt": "2026-12-14T15:04:04.422Z",
       "since": "2026-12-10T09:57:13.434Z"
     },
@@ -629,7 +629,7 @@
       "draft": "spec-done refuses a spec.md in which a criterion line (- [ ] ACn) holds a code span that opens but does not close on that line, pairing backtick runs by length as spanRanges in factory/lib/core.mts does, naming the line: a backslash-n decoded to a real line break splits a JS literal across two lines (job 243 AC18). Add the check beside specCriteria in factory/lib/core.mts and call it from the spec-done problems in factory/bin/job.mjs.",
       "issue": 262,
       "filedAt": "2026-12-09T09:38:00.997Z",
-      "check": "missingClosedSpans in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingClosedSpans in factory/lib/core/spec/budget-and-spans.mts, run by spec-done",
       "landedAt": "2026-12-14T15:04:04.547Z",
       "since": "2026-12-09T09:37:57.442Z"
     }
@@ -985,7 +985,7 @@
       "draft": "spec-done refuses a spec whose Plan adds a reader of list items under a factory Markdown heading (a new function calling sectionLines or matching a list marker) unless the spec names fenced(text, true), commentedLines and grillItems' continuation and blank-line rule as what it reuses, or a Decisions row gives the reason it departs from each. New missingReaderReuse in factory/lib/core.mts, run by spec-done (jobs 337, 108).",
       "issue": 351,
       "filedAt": "2026-12-12T17:38:28.218Z",
-      "check": "missingSpecPins (rule reader-reuse-missing) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule reader-reuse-missing) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.647Z",
       "since": "2026-12-12T17:36:44.103Z"
     }
@@ -1095,7 +1095,7 @@
       "draft": "New reader missingRivalPins(spec) in factory/lib/core.mts, run by commands['spec-done'] in factory/bin/job.mjs. Each row of '## Decisions that are hard to reverse' whose Rejected cell is not empty or 'None' must have a 'Pinned by' cell naming an acceptance criterion id (AC<n>) that appears under ## Acceptance criteria. Refusal: 'Decision row <n> rejects an option but names no criterion it would fail; add a Pinned by cell naming an AC whose fixture the chosen and rejected options decide differently, with both values stated.'",
       "issue": 257,
       "filedAt": "2026-12-09T05:06:52.037Z",
-      "check": "missingSpecPins (rule rival-unpinned) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule rival-unpinned) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.102Z",
       "since": "2026-12-09T05:06:48.704Z"
     },
@@ -1454,10 +1454,10 @@
     "promotion": {
       "state": "landed",
       "kind": "spec-done",
-      "draft": "spec-done refuses a spec that states how an outside tool behaves (node and its test reporters, Worker env, eslint directives, git, mermaid, a CLI) in an Assumption, criterion or Decisions row without a matching row in a '## Tool probes' table giving the exact command run and its quoted output. Add the rule tool-claim-unrun to missingSpecPins in factory/lib/core/spec-checks.mts, keyed on the tool names in probes.tools, with factory-spec.md documenting the table.",
+      "draft": "spec-done refuses a spec that states how an outside tool behaves (node and its test reporters, Worker env, eslint directives, git, mermaid, a CLI) in an Assumption, criterion or Decisions row without a matching row in a '## Tool probes' table giving the exact command run and its quoted output. Add the rule tool-claim-unrun to missingSpecPins in factory/lib/core/spec/spec-pins.mts, keyed on the tool names in probes.tools, with factory-spec.md documenting the table.",
       "issue": 449,
       "filedAt": "2026-12-20T04:45:55.282Z",
-      "check": "spec-done's Tool probes check (missingToolProbes in factory/lib/core/spec-checks.mts, rule tool-claim-unrun, #449)",
+      "check": "spec-done's Tool probes check (missingToolProbes in factory/lib/core/spec/tool-probes.mts, rule tool-claim-unrun, #449)",
       "landedAt": "2026-12-21T07:11:42.476Z",
       "since": "2026-12-20T04:45:31.589Z"
     }
@@ -1521,7 +1521,7 @@
       "draft": "spec-done refuses a spec whose ## Boundary probes rows call a factory/lib/core.mts export that the base commit does not export, unless Plan step 1 lists that row among the red tests. Put it beside missingBoundaryProbes in factory/lib/core.mts, with spec-done in factory/bin/job.mjs passing the base's export names (read with gitRaw from baseRef). Refusal: 'Boundary probes row <tag> uses <name>, which core.mts does not export yet, so it is red before the fix; list it in Plan step 1's red set.'",
       "issue": 266,
       "filedAt": "2026-12-09T16:31:57.151Z",
-      "check": "missingSpecPins (rule red-probe-unlisted, with the base's core.mts exports) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule red-probe-unlisted, with the base's core.mts exports) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.792Z",
       "since": "2026-12-09T16:31:54.095Z"
     }
@@ -1887,7 +1887,7 @@
       "draft": "missingOverlap in factory/lib/core.mts, run by spec-done: when the Plan or I/O trace names renameSync, a .tmp or .lock path, openSync with wx, or saveJob after a fetch or push, refuse unless an acceptance criterion states what a second run of the same command does at the same moment, and how the temp or lock name differs per run. The refusal names the write it found.",
       "issue": 339,
       "filedAt": "2026-12-11T19:55:00.640Z",
-      "check": "missingRiskCriteria (rule overlap-unstated) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingRiskCriteria (rule overlap-unstated) in factory/lib/core/spec/risks.mts, run by spec-done",
       "landedAt": "2026-12-14T15:25:57.061Z",
       "since": "2026-12-11T19:53:50.754Z"
     }
@@ -2126,7 +2126,7 @@
       "draft": "spec-done refuses a spec whose Plan adds a new stored field written by one function and read by another (a job.json or lessons.json key) unless a criterion states a round trip for every writer path: the reader applied to each writer's stored result deep-equals what was stored, with the caller's cfg passed. New missingRoundTrip in factory/lib/core.mts, run by spec-done (jobs 152, 104).",
       "issue": 352,
       "filedAt": "2026-12-12T17:38:31.116Z",
-      "check": "missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingRiskCriteria (rule round-trip-missing) in factory/lib/core/spec/risks.mts, run by spec-done",
       "landedAt": "2026-12-14T15:25:57.351Z",
       "since": "2026-12-12T17:37:41.946Z"
     }
@@ -2234,7 +2234,7 @@
       "draft": "Extend missingNullSafety in factory/lib/core.mts (run by spec-done when probes.throwClaims is set): when the spec says a function's whole call falls back (archives nothing, gives null, returns the input) if any field read throws, refuse it unless ## Boundary probes has a row whose argument is built with Object.defineProperty and a getter that throws, expecting that fallback, and a row where a helper the function calls catches its own throw. Refusal: 'whole-call fallback claimed but no row puts a throwing getter behind a helper that catches (L101)'.",
       "issue": 326,
       "filedAt": "2026-12-11T01:46:36.661Z",
-      "check": "missingHostileValues (rule fallback-unprobed) in factory/lib/core/spec-checks.mts, run by spec-done when probes.throwClaims is set",
+      "check": "missingHostileValues (rule fallback-unprobed) in factory/lib/core/spec/hostile-values.mts, run by spec-done when probes.throwClaims is set",
       "landedAt": "2026-12-14T15:31:38.771Z",
       "since": "2026-12-11T01:46:22.105Z"
     }
@@ -2309,7 +2309,7 @@
       "draft": "missingFixtures in factory/lib/core.mts, run by spec-done: collect every UPPER_CASE name of 3+ characters in a code span (e.g. GRILL_1, CRITERIA) that two or more Acceptance criteria or Boundary probes rows cite; each must head a fenced block in spec.md (the name alone, or as a heading, on the line above the fence). Refuse with 'fixture NAME is cited by AC<n> but not written out in full under its name'. Names defined in test/ or factory/ source (grep) are exempt.",
       "issue": 292,
       "filedAt": "2026-12-10T09:57:55.391Z",
-      "check": "missingFixtures in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingFixtures in factory/lib/core/spec/fixtures-and-test-names.mts, run by spec-done",
       "landedAt": "2026-12-14T15:17:15.024Z",
       "since": "2026-12-10T09:57:12.618Z"
     },
@@ -2366,7 +2366,7 @@
       "draft": "spec-done: missingCommentImpact in factory/lib/core.mts, run by spec-done like missingTestImpact, refuses a spec whose Plan names a function in factory/lib/core.mts or factory/bin/job.mjs that the change alters unless a '## Comments that change' section lists each such function with the new text of its doc comment, or 'unchanged:' and a reason. The refusal names each function missing from the section.",
       "issue": 306,
       "filedAt": "2026-12-10T19:59:49.764Z",
-      "check": "missingSpecPins (rule comment-impact-missing) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule comment-impact-missing) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.505Z",
       "since": "2026-12-10T19:58:57.308Z"
     },
@@ -2406,7 +2406,7 @@
       "draft": "spec-done: missingListShape in factory/lib/core.mts, run by spec-done, refuses a spec whose API section declares a new core.mts function that returns an array or renders a list unless a criterion naming that function states its order (and which of repeated equal inputs wins), its result for 0 items, and a 2-item result with the separator. The refusal names each function and which of the three is missing.",
       "issue": 307,
       "filedAt": "2026-12-10T19:59:52.636Z",
-      "check": "missingSpecPins (rule list-shape-missing) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule list-shape-missing) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.344Z",
       "since": "2026-12-10T19:59:00.027Z"
     },
@@ -2562,7 +2562,7 @@
       "draft": "Add missingTokenBoundaryRows to factory/lib/core.mts and run it in spec-done: when a spec's criteria or Plan say a reader splits text into words, tokens or lexes it (the words token, tokens, word boundary, lex, split on), refuse the spec unless its ## Boundary probes table has rows whose input holds a tab, a lone CR and a no-break space between two words, and a row with an unpaired delimiter. Refusal: 'the reader cuts text into tokens but Boundary probes pins no tab, lone CR, no-break space or unpaired delimiter (L113)'.",
       "issue": 328,
       "filedAt": "2026-12-11T01:46:41.177Z",
-      "check": "missingRiskCriteria (rule token-rows-missing) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingRiskCriteria (rule token-rows-missing) in factory/lib/core/spec/risks.mts, run by spec-done",
       "landedAt": "2026-12-14T15:25:57.201Z",
       "since": "2026-12-11T01:46:19.674Z"
     }
@@ -2650,7 +2650,7 @@
       "draft": "spec-done: missingCriterionCitations in factory/lib/core.mts, run by spec-done in factory/bin/job.mjs, refuses a spec in which a quoted message, fallback or backticked value pinned by an acceptance criterion is restated in a Decisions row, an I/O trace step or a Plan step that cites no criterion id (e.g. 'see AC5'). The refusal lists each uncited restatement by line and names the criterion that pins it, so two copies of one rule cannot drift apart.",
       "issue": 308,
       "filedAt": "2026-12-10T19:59:55.670Z",
-      "check": "missingSpecPins (rule restated-uncited) in factory/lib/core/spec-checks.mts, run by spec-done",
+      "check": "missingSpecPins (rule restated-uncited) in factory/lib/core/spec/spec-pins.mts, run by spec-done",
       "landedAt": "2026-12-14T15:45:44.226Z",
       "since": "2026-12-10T19:58:54.626Z"
     },
@@ -2723,7 +2723,7 @@
       "draft": "spec-done refuses a spec whose Plan or a criterion adds a name to DEFAULT_CONFIG.probes.anchors in factory/lib/core.mts unless its ## Tests that change lists the test 'boundary probes: the Markdown readers are anchors' and every test in the core tests (test/core-*.test.mts) that deep-equals a slice of probes.anchors. New missingAnchorTests in factory/lib/core.mts, run by spec-done (jobs 224, 237, 115).",
       "issue": 353,
       "filedAt": "2026-12-12T17:38:33.946Z",
-      "check": "missingTestImpact in factory/lib/core/spec-checks.mts, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change",
+      "check": "missingTestImpact in factory/lib/core/spec/change-tables.mts, run by spec-done: probes.anchors is in probes.testAnchors, so a Plan that changes it needs its tests listed under Tests that change",
       "landedAt": "2026-12-14T15:17:15.706Z",
       "since": "2026-12-12T17:37:27.508Z"
     }
@@ -2805,7 +2805,7 @@
       "draft": "When probes.throwClaims is set, missingNullSafety in factory/lib/core.mts also refuses a spec whose criterion says a function never throws for any value unless that criterion or a Boundary probes row gives a Symbol() input and an object whose getter or toString throws; a spec may instead narrow the claim to 'any JSON value' (jobs 215, 320, 104).",
       "issue": 354,
       "filedAt": "2026-12-12T17:38:36.774Z",
-      "check": "missingHostileValues (rule any-value-unprobed) in factory/lib/core/spec-checks.mts, run by spec-done when probes.throwClaims is set",
+      "check": "missingHostileValues (rule any-value-unprobed) in factory/lib/core/spec/hostile-values.mts, run by spec-done when probes.throwClaims is set",
       "landedAt": "2026-12-14T15:31:38.623Z",
       "since": "2026-12-12T17:37:40.618Z"
     }
@@ -2837,7 +2837,7 @@
       "draft": "spec-done reads every top-level const name the spec's fenced fixture blocks and Plan declare for a file under test/, searches that file in the worktree for a line starting 'const <name>' followed by a space or '=', and refuses with 'test/<file> already declares const <name> at line <n>; rename it'. New missingFreshTestNames in factory/lib/core.mts, run by spec-done (jobs 109, 111).",
       "issue": 355,
       "filedAt": "2026-12-12T17:38:39.590Z",
-      "check": "missingFreshTestNames in factory/lib/core/spec-checks.mts, run by spec-done with the test files the spec names",
+      "check": "missingFreshTestNames in factory/lib/core/spec/fixtures-and-test-names.mts, run by spec-done with the test files the spec names",
       "landedAt": "2026-12-14T15:17:15.350Z",
       "since": "2026-12-12T17:36:57.616Z"
     }

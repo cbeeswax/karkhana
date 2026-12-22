@@ -16,10 +16,6 @@ const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs', 'cases', 'runs'])
 // Each file over its limit, and the most lines it may hold. Splitting one takes it off this list (#514).
 const OVERSIZED: Record<string, number> = {
   'factory/cli/job.mts': 5018,
-  'factory/lib/core/spec-checks.mts': 2472,
-  'factory/lib/core/spend.mts': 2334,
-  'factory/lib/core/context.mts': 2027,
-  'factory/lib/core/gate.mts': 1640,
   'factory/lib/core/routing.mts': 1058,
   'factory/lib/core/evals.mts': 955,
   'factory/lib/core/contracts.mts': 948,
