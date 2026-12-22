@@ -16,9 +16,9 @@ import {
 } from '../factory/lib/core.mts';
 
 /** A diff adding `path` with `lines`. */
-const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
+const newFile = (path: string, lines: readonly string[]): string => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
 /** The rule@line list of a new file's contract findings. */
-const rules = (path, lines, extra = {}) => contractFindings({ diff: newFile(path, lines), sources: { [path]: lines.join('\n') }, cfg: DEFAULT_CONFIG, ...extra }).findings.map((f) => `${f.rule}@${f.line}`);
+const rules = (path: string, lines: readonly string[], extra: Record<string, unknown> = {}): string[] => contractFindings({ diff: newFile(path, lines), sources: { [path]: lines.join('\n') }, cfg: DEFAULT_CONFIG, ...extra }).findings.map((f) => `${f.rule}@${f.line}`);
 
 test('languages: every row has a unique id and no extension belongs to two rows', () => {
   const ids = LANGUAGES.map((l) => l.id);
@@ -35,10 +35,10 @@ test('languages: every row has a unique id and no extension belongs to two rows'
 });
 
 test('languages: languageOf reads the extension, leaves out type declarations, and never throws', () => {
-  assert.equal(languageOf('src/a.ts').id, 'typescript');
+  assert.equal(languageOf('src/a.ts')?.id, 'typescript');
   assert.equal(languageOf('src/a.d.ts'), null);
-  assert.equal(languageOf('src/Refund.cs').id, 'csharp');
-  assert.equal(languageOf('pkg/split.go').id, 'go');
+  assert.equal(languageOf('src/Refund.cs')?.id, 'csharp');
+  assert.equal(languageOf('pkg/split.go')?.id, 'go');
   assert.equal(languageOf('README.md'), null);
   assert.equal(languageOf('"src/odd name.cs"'), null);
   for (const v of [undefined, null, 5, {}, []]) assert.equal(languageOf(v), null);
@@ -98,7 +98,7 @@ const CS = [
 
 test('languages: C# public types and methods need a /// contract; private, one-line and event members do not', () => {
   assert.deepEqual(rules('src/Refund.cs', CS), ['contract-missing@3', 'contract-missing@5', 'contract-no-requires@20']);
-  const detail = contractFindings({ diff: newFile('src/Refund.cs', CS), sources: { 'src/Refund.cs': CS.join('\n') }, cfg: DEFAULT_CONFIG }).findings[1].detail;
+  const detail = contractFindings({ diff: newFile('src/Refund.cs', CS), sources: { 'src/Refund.cs': CS.join('\n') }, cfg: DEFAULT_CONFIG }).findings[1]?.detail;
   assert.equal(detail, 'function Total has no /// doc comment');
 });
 
@@ -295,8 +295,8 @@ test('languages: Ruby classes, modules and public methods need a # contract; pri
 });
 
 /** The rendered strictness section for a diff, settings and check commands. */
-const section = (diff, files, cmds = []) => renderStrictness(strictnessFindings({ diff, files, checks: cmds.map((cmd) => ({ name: 'c', cmd })), cfg: DEFAULT_CONFIG }));
-const rows = (text) => text.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.replace(/ in .*/, ''));
+const section = (diff: string, files: Record<string, string>, cmds: string[] = []): string => renderStrictness(strictnessFindings({ diff, files, checks: cmds.map((cmd) => ({ name: 'c', cmd })), cfg: DEFAULT_CONFIG }));
+const rows = (text: string): string[] => text.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.replace(/ in .*/, ''));
 
 test('languages: Java needs -Xlint:all and -Werror in its build, at any level above, and a check that compiles it', () => {
   const java = newFile('svc/src/main/java/A.java', ['class A {}']);
@@ -361,7 +361,7 @@ test("languages: C++: out-of-line Class::method definitions count", () => {
   assert.deepEqual(rules("src/bill.cpp", ["#include \"bill.h\"","","namespace bills {","}","","int Bill::share(int people) const {","    return total_ / people;","}","","/// Requires: a is at least 0.","std::vector<int> make_shares(int a) {","    return {};","}"]), ["contract-missing@6"]);
 });
 
-const STRICT_CASES = [
+const STRICT_CASES: [string, string, Record<string, string>, string][] = [
   ['kotlin none', 'app/src/main/kotlin/A.kt', {}, './gradlew build'],
   ['kotlin lax', 'app/src/main/kotlin/A.kt', { 'build.gradle.kts': 'kotlin { }' }, './gradlew build'],
   ['kotlin ok', 'app/src/main/kotlin/A.kt', { 'build.gradle.kts': 'kotlin { compilerOptions { allWarningsAsErrors.set(true) } }' }, './gradlew build'],
@@ -377,7 +377,7 @@ const STRICT_CASES = [
   ['swift unchecked', 'Sources/A/A.swift', { 'Package.swift': 'swiftSettings: [.unsafeFlags(["-warnings-as-errors", "-Ounchecked"])]' }, 'swift test'],
   ['swift xcode ok', 'App/A.swift', { 'App.xcodeproj/project.pbxproj': 'SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;' }, 'xcodebuild test'],
 ];
-const STRICT_EXPECT = {
+const STRICT_EXPECT: Record<string, string[]> = {
   "kotlin none": [
     "strict-settings-missing"
   ],

@@ -6754,7 +6754,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'factory/dashboard/app.mts ../lib/core.mts',
     'factory/dashboard/app.mts ../lib/env.mts',
     'factory/lib/env.mts ./core.mts',
-    'test/bench.test.mjs ../factory/lib/core.mts',
+    'test/bench.test.mts ../factory/lib/core.mts',
     'test/core.test.mjs ../factory/lib/core.mts',
     'test/dashboard.test.mjs ../factory/lib/core.mts',
     'test/job.test.mjs ../factory/lib/core.mts',

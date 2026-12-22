@@ -23,9 +23,21 @@ import {
   renderCriterionEvidence,
   renderEvidenceSummary,
 } from '../factory/lib/core.mts';
+import type { TestStatus } from '../factory/lib/core/results.mts';
 
-const t = (name, status = 'pass', extra = {}) => ({ name, path: [], status, ...extra });
-const run = (tests) => ({ perTest: { source: 'node-spec', tests, counts: null, reason: null } });
+/** `x`, after asserting it is there. */
+function present<T>(x: T | null | undefined): T {
+  assert.ok(x !== null && x !== undefined, 'expected a value');
+  return x;
+}
+/** `x`, after asserting it is a string. */
+function str(x: unknown): string {
+  assert.ok(typeof x === 'string', `expected a string, got ${String(x)}`);
+  return x;
+}
+
+const t = (name: string, status: TestStatus = 'pass', extra: { path?: string[]; classname?: string; file?: string } = {}) => ({ name, path: [], status, ...extra });
+const run = (tests: unknown[]) => ({ perTest: { source: 'node-spec', tests, counts: null, reason: null } });
 const NOTE = [
   '# Build, round 1',
   '',
@@ -62,7 +74,7 @@ test('criterionTests gives each criterion the names it quotes after a cited file
     { path: 'test/split.test.js', test: 'splits evenly (#12 AC1)' },
     { path: 'test/split.test.js', test: 'keeps the remainder' },
   ]);
-  assert.deepEqual(quoted.get('AC2').map((q) => q.test), ['rounds half up']);
+  assert.deepEqual(quoted.get('AC2')?.map((q) => q.test), ['rounds half up']);
   assert.deepEqual(criterionTests(null), new Map());
 });
 
@@ -97,12 +109,12 @@ test('criterionEvidence gives each test-backed criterion a status, and a finding
   assert.equal(r.readable, true);
   assert.deepEqual(r.rows.map((row) => `${row.id} ${row.status}`), ['AC1 ran-passed', 'AC2 cited-failed', 'AC4 no-test-named']);
   assert.deepEqual(r.findings.map((f) => `${f.criterion} ${f.rule}`), ['AC2 cited-failed', 'AC4 no-test-named']);
-  assert.match(r.findings[0].message, /^AC2 quotes "rounds half up", which failed in this gate's checks\./);
+  assert.match(str(r.findings[0]?.message), /^AC2 quotes "rounds half up", which failed in this gate's checks\./);
   const missing = criterionEvidence({ note: NOTE, runs: [run([t('splits evenly (#12 AC1)')])], cfg: DEFAULT_CONFIG });
-  assert.equal(missing.rows[0].status, 'cited-not-run');
-  assert.match(missing.findings[0].message, /"keeps the remainder", which is not among the tests this gate's checks ran/);
+  assert.equal(missing.rows[0]?.status, 'cited-not-run');
+  assert.match(str(missing.findings[0]?.message), /"keeps the remainder", which is not among the tests this gate's checks ran/);
   const skipped = criterionEvidence({ note: NOTE, runs: [run([t('splits evenly (#12 AC1)'), t('keeps the remainder', 'skip')])] });
-  assert.equal(skipped.rows[0].status, 'cited-skipped');
+  assert.equal(skipped.rows[0]?.status, 'cited-skipped');
 });
 
 test('criterionEvidence leaves quoted tests unverified when no check printed readable results, and is silent when off', () => {
@@ -117,14 +129,14 @@ test('criterionEvidence leaves quoted tests unverified when no check printed rea
 
 test('renderCriterionEvidence shows the table, says whether findings block, and nothing when off or empty', () => {
   const runs = [run([t('splits evenly (#12 AC1)'), t('keeps the remainder')])];
-  const flag = renderCriterionEvidence(criterionEvidence({ note: NOTE, runs, cfg: { ...DEFAULT_CONFIG, evidence: 'flag' } }));
+  const flag = present(renderCriterionEvidence(criterionEvidence({ note: NOTE, runs, cfg: { ...DEFAULT_CONFIG, evidence: 'flag' } })));
   assert.ok(flag.startsWith('## Acceptance criteria tests\n\nEach quoted test is looked up among the tests this gate\'s checks ran.\n\n| Criterion | Status | Quoted tests |\n|---|---|---|\n| AC1 | ran-passed | "splits evenly (#12 AC1)" passed; "keeps the remainder" passed |'), flag);
   assert.ok(flag.includes('\n\nWarnings, not blocking (evidence: flag):\n\n- AC2 quotes "rounds half up", which is not among'), flag);
   assert.ok(flag.includes('\n- AC4 cites a test file but quotes no test name'), flag);
   const block = renderCriterionEvidence(criterionEvidence({ note: NOTE, runs, cfg: { ...DEFAULT_CONFIG, evidence: 'block' } }));
-  assert.match(block, /These block the gate \(evidence: block\):/);
+  assert.match(str(block), /These block the gate \(evidence: block\):/);
   const unread = renderCriterionEvidence(criterionEvidence({ note: NOTE, runs: [] }));
-  assert.match(unread, /No check printed results the gate can read per test/);
+  assert.match(str(unread), /No check printed results the gate can read per test/);
   assert.equal(renderCriterionEvidence(criterionEvidence({ note: NOTE, runs, cfg: { evidence: 'off' } })), null);
   assert.equal(renderCriterionEvidence(criterionEvidence({ note: '## Acceptance criteria\n- AC1: met. Proven by `docs/a.md`.', runs })), null);
   assert.equal(renderCriterionEvidence(null), null);
@@ -138,14 +150,14 @@ test('criterionEvidence on a real node --test run: a renamed test is not run, th
     delete env.NODE_TEST_CONTEXT;
     const out = spawnSync(process.execPath, ['--test', 'split.test.mjs'], { cwd: dir, encoding: 'utf8', env }).stdout;
     const r = criterionEvidence({ note: NOTE.split('\n').slice(0, 7).join('\n'), runs: [{ perTest: readTestResults({ out }) }] });
-    assert.deepEqual(r.rows[0].tests.map((q) => `${q.test}: ${q.status}`), ['splits evenly (#12 AC1): passed', 'keeps the remainder: not-run']);
+    assert.deepEqual(r.rows[0]?.tests.map((q) => `${q.test}: ${q.status}`), ['splits evenly (#12 AC1): passed', 'keeps the remainder: not-run']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 // The regression check, test by test: a test reproduces the bug when it passes on the branch and fails on the base.
-const tapRun = (...tests) => ['TAP version 13', ...tests.flatMap(([name, ok], i) => [`# Subtest: ${name}`, `${ok} ${i + 1} - ${name}`]), `1..${tests.length}`].join('\n');
+const tapRun = (...tests: [string, string][]) => ['TAP version 13', ...tests.flatMap(([name, ok], i) => [`# Subtest: ${name}`, `${ok} ${i + 1} - ${name}`]), `1..${tests.length}`].join('\n');
 
 test('regressionByTest names the tests that pass on the branch and fail on the base, and those the base never ran', () => {
   const branch = readTestResults({ out: tapRun(['adds', 'ok'], ['keeps zero', 'ok'], ['loads sum', 'ok'], ['already broken', 'not ok']) });
@@ -154,25 +166,29 @@ test('regressionByTest names the tests that pass on the branch and fail on the b
   assert.deepEqual(regressionByTest({ branch, base: readTestResults({ out: 'boom' }) }), { judged: false });
   assert.deepEqual(regressionByTest(null), { judged: false });
   // Older node --test names each file's tests after its absolute path, which differs between the two checkouts.
-  const inFile = (root, ok) => ({ source: 'node-tap', tests: [{ name: 'adds', path: [`${root}\\test\\add.test.js`], status: ok }], counts: null, reason: null });
-  assert.deepEqual(regressionByTest({ branch: inFile('C:\\wt\\job', 'pass'), base: inFile('C:\\wt\\job.base', 'fail'), roots: ['C:\\wt\\job', 'C:\\wt\\job.base'] }).reproduced, ['test/add.test.js > adds']);
+  const inFile = (root: string, ok: TestStatus) => ({ source: 'node-tap', tests: [{ name: 'adds', path: [`${root}\\test\\add.test.js`], status: ok }], counts: null, reason: null });
+  const byRoots = regressionByTest({ branch: inFile('C:\\wt\\job', 'pass'), base: inFile('C:\\wt\\job.base', 'fail'), roots: ['C:\\wt\\job', 'C:\\wt\\job.base'] });
+  assert.ok(byRoots.judged);
+  assert.deepEqual(byRoots.reproduced, ['test/add.test.js > adds']);
   assert.equal(namedTests(Array.from({ length: 12 }, (_, i) => `t${i}`)), '"t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9" and 2 more');
 });
 
 test('decideRegressionTest: a base run that fails only because the test never ran there is a warning, not a reproduction', () => {
   const plan = { rule: 'run', files: ['test/add.test.js'], cmd: 'node --test test/add.test.js' };
-  const decide = (base) => decideRegressionTest({ plan, branch: { code: 0, out: tapRun(['adds', 'ok']) }, base: { code: 1, out: base }, baseRef: 'main', baseSha: 'abcdef1234' });
+  const decide = (base: string) => decideRegressionTest({ plan, branch: { code: 0, out: tapRun(['adds', 'ok']) }, base: { code: 1, out: base }, baseRef: 'main', baseSha: 'abcdef1234' });
   const load = decide(tapRun(['test/add.test.js', 'not ok']));
   assert.deepEqual([load.pass, load.rule, load.reason], [true, 'not-reproduced-by-test', null]);
-  assert.ok(load.section.includes('WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: "adds" did not run on the base code at all'), load.section);
+  assert.ok(load.section?.includes('WARNING: the regression test files fail on the base code, but no test in them fails there by its own assertion: "adds" did not run on the base code at all'), String(load.section));
   const real = decide(tapRun(['adds', 'not ok']));
   assert.deepEqual([real.pass, real.rule], [true, 'reproduced']);
-  assert.ok(real.section.endsWith('- On main at abcdef1: exit code 1\n- Reproduced by: "adds"'), real.section);
+  assert.ok(real.section?.endsWith('- On main at abcdef1: exit code 1\n- Reproduced by: "adds"'), String(real.section));
   const unread = decide('Segmentation fault');
   assert.equal(unread.rule, 'reproduced');
-  assert.ok(unread.section.endsWith('- Judged by exit code: the per-test results of the two runs could not both be read.'), unread.section);
+  assert.ok(unread.section?.endsWith('- Judged by exit code: the per-test results of the two runs could not both be read.'), String(unread.section));
   const perTest = decideRegressionTest({ plan, branch: { code: 0, out: '', perTest: readTestResults({ out: tapRun(['adds', 'ok']) }) }, base: { code: 1, out: '', perTest: readTestResults({ out: tapRun(['adds', 'not ok']) }) } });
-  assert.equal(perTest.byTest.reproduced[0], 'adds');
+  const byTest = present(perTest.byTest);
+  assert.ok(byTest.judged);
+  assert.equal(byTest.reproduced[0], 'adds');
 });
 
 test('regressionPlan refuses a regression.results setting outside the checkout', () => {
@@ -200,14 +216,14 @@ test('evidenceRecord keeps what proves each criterion, the per-test counts of ea
   assert.equal(record.version, EVIDENCE_RECORD_VERSION);
   assert.deepEqual(record.criteria.map((c) => [c.id, c.note, c.run]), [['AC1', 'proven', 'ran-passed'], ['AC2', 'by-hand', null], ['AC3', 'proven', null], ['AC4', 'proven', 'cited-not-run']]);
   assert.deepEqual(record.checks.map((c) => c.tests), [{ source: 'node-spec', pass: 9, fail: 0, skip: 1 }, null]);
-  assert.equal(Object.hasOwn(record.checks[0], 'out'), false, 'check output stays out of the record');
+  assert.equal(Object.hasOwn(present(record.checks[0]), 'out'), false, 'check output stays out of the record');
   assert.deepEqual(record.regression, { rule: 'reproduced', reproduced: ['adds'], missing: [] });
   assert.deepEqual(evidenceRecord(null), { version: EVIDENCE_RECORD_VERSION, round: null, head: null, base: null, criteria: [], checks: [], regression: null });
 });
 
 test('renderEvidenceSummary shows each criterion and names every one not proven by a test that ran and passed', () => {
   const record = evidenceRecord({ round: 2, head: 'a'.repeat(40), base: 'b'.repeat(40), rows: ROWS, criteria: CRITERIA, checks: CHECKS, regression: { rule: 'not-reproduced-by-test', reproduced: [], missing: ['sums'] } });
-  const { text, unproven } = renderEvidenceSummary(record);
+  const { text, unproven } = present(renderEvidenceSummary(record));
   assert.deepEqual(text.split('\n').slice(0, 10), [
     '### Evidence',
     '',
@@ -224,7 +240,7 @@ test('renderEvidenceSummary shows each criterion and names every one not proven 
   assert.ok(text.includes('\nRegression test: not reproduced by a test; "sums" did not run on the base code.\n'), text);
   assert.ok(text.endsWith('**Not proven by a test that ran and passed:** AC2 (verified by hand), AC4 (cited-not-run), regression (the regression test fails on the base only because it never ran there).'), text);
   assert.deepEqual(unproven.map((u) => u.id), ['AC2', 'AC4', 'regression']);
-  const clean = renderEvidenceSummary(evidenceRecord({ round: 1, rows: [ROWS[0], ROWS[2]], criteria: CRITERIA, regression: { rule: 'reproduced', reproduced: ['adds'], missing: [] } }));
+  const clean = present(renderEvidenceSummary(evidenceRecord({ round: 1, rows: [ROWS[0], ROWS[2]], criteria: CRITERIA, regression: { rule: 'reproduced', reproduced: ['adds'], missing: [] } })));
   assert.ok(clean.text.endsWith('Regression test: reproduced by "adds".\n\nEvery criterion with a test is proven by a test that ran and passed.'), clean.text);
   assert.deepEqual(clean.unproven, []);
   for (const bad of [null, {}, { version: 99, criteria: [] }, 'x']) assert.equal(renderEvidenceSummary(bad), null);
@@ -244,29 +260,29 @@ test('criterionEvidence judges a quoted test only by runs that speak for its fil
   assert.deepEqual(r.rows.map((row) => `${row.id} ${row.status}`), ['AC1 ran-passed', 'AC2 unverified', 'AC3 cited-failed']);
   assert.deepEqual(r.findings.map((f) => f.criterion), ['AC3']);
   const byFile = { perTest: { source: 'junit', tests: [t('other', 'pass', { file: 'tests/test_split.py' })], counts: {} } };
-  assert.equal(criterionEvidence({ note, runs: [byFile] }).rows[1].status, 'cited-not-run', 'a JUnit run that names the file speaks for it');
-  assert.equal(criterionEvidence({ note, runs: [node, { perTest: { source: 'junit', tests: [t('test_even', 'pass', { classname: 'tests.test_split' }), t('splits evenly', 'skip', { classname: 'x' })], counts: {} } }] }).rows[0].status, 'ran-passed', 'a JUnit run that does not name a JS file does not judge it');
+  assert.equal(criterionEvidence({ note, runs: [byFile] }).rows[1]?.status, 'cited-not-run', 'a JUnit run that names the file speaks for it');
+  assert.equal(criterionEvidence({ note, runs: [node, { perTest: { source: 'junit', tests: [t('test_even', 'pass', { classname: 'tests.test_split' }), t('splits evenly', 'skip', { classname: 'x' })], counts: {} } }] }).rows[0]?.status, 'ran-passed', 'a JUnit run that does not name a JS file does not judge it');
 });
 
 test('regression check, whole-suite mode: judged test by test, and a base run with no per-test results is a build that broke (#467)', () => {
   const cfg = { ...DEFAULT_CONFIG, regression: { cmd: 'go test -json ./...', paths: ['**/*_test.go'] } };
   const plan = regressionPlan({ type: 'bug', nameStatus: 'A\tsplit/split_test.go\nM\tsplit/split.go' }, cfg);
   assert.deepEqual(plan, { rule: 'run', files: ['split/split_test.go'], cmd: 'go test -json ./...', mode: 'suite' });
-  const go = (...tests) => tests.map(([Test, Action]) => JSON.stringify({ Action, Package: 'example.com/shop/split', Test })).join('\n');
+  const go = (...tests: [string, string][]) => tests.map(([Test, Action]) => JSON.stringify({ Action, Package: 'example.com/shop/split', Test })).join('\n');
   const branch = { code: 0, out: go(['TestRoundsUp', 'pass'], ['TestEven', 'pass']) };
-  const decide = (base) => decideRegressionTest({ plan, branch, base, baseRef: 'main', baseSha: 'abcdef1234' });
+  const decide = (base: { code: number; out: string }) => decideRegressionTest({ plan, branch, base, baseRef: 'main', baseSha: 'abcdef1234' });
   const reproduced = decide({ code: 1, out: go(['TestRoundsUp', 'fail'], ['TestEven', 'pass']) });
   assert.equal(reproduced.rule, 'reproduced');
-  assert.ok(reproduced.section.includes('\n- Runs the whole suite: on the base code, with the files above laid over it, the tests are compared one by one.\n'), reproduced.section);
-  assert.ok(reproduced.section.includes('- Reproduced by: "TestRoundsUp"'), reproduced.section);
+  assert.ok(reproduced.section?.includes('\n- Runs the whole suite: on the base code, with the files above laid over it, the tests are compared one by one.\n'), String(reproduced.section));
+  assert.ok(reproduced.section?.includes('- Reproduced by: "TestRoundsUp"'), String(reproduced.section));
   const broke = decide({ code: 2, out: 'split/split_test.go:6:12: undefined: Parts\nFAIL\texample.com/shop/split [build failed]' });
   assert.deepEqual([broke.rule, broke.pass], ['not-reproduced-by-test', true]);
-  assert.match(broke.section, /the base run gave no per-test results while the branch run did, so the build most likely broke there/);
+  assert.match(str(broke.section), /the base run gave no per-test results while the branch run did, so the build most likely broke there/);
   assert.equal(decide({ code: 0, out: go(['TestRoundsUp', 'pass']) }).rule, 'passes-on-base');
   // With neither run readable the suite falls back to the exit code, and says so, as the files mode does.
   const blind = decideRegressionTest({ plan, branch: { code: 0, out: 'ok' }, base: { code: 1, out: 'FAIL' }, baseRef: 'main', baseSha: 'abcdef1234' });
   assert.equal(blind.rule, 'reproduced');
-  assert.match(blind.section, /Judged by exit code/);
+  assert.match(str(blind.section), /Judged by exit code/);
   // The files mode keeps its exit-code fallback when only the base is unreadable.
   const files = regressionPlan({ type: 'bug', nameStatus: 'A\ttest/a.test.js' }, { ...DEFAULT_CONFIG, regression: { cmd: 'node --test {files}' } });
   assert.equal(decideRegressionTest({ plan: files, branch: { code: 0, out: 'TAP version 13\n# Subtest: a\nok 1 - a\n1..1' }, base: { code: 1, out: 'SyntaxError' } }).rule, 'reproduced');

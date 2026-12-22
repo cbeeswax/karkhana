@@ -15,8 +15,22 @@ import {
   reusableCheckRun,
 } from '../factory/lib/core.mts';
 import { runChecks } from '../factory/lib/checks.mts';
+import type { TestResults } from '../factory/lib/core/results.mts';
+import { dig } from '../factory/lib/core/values.mts';
+import { untyped } from './untyped.mts';
 
-const names = (r) => r.tests.map((t) => `${t.status} ${[...t.path, t.name].join(' > ')}`);
+/** `x`, after asserting it is there. */
+function present<T>(x: T | null | undefined): T {
+  assert.ok(x !== null && x !== undefined, 'expected a value');
+  return x;
+}
+/** `x`, after asserting it is a string. */
+function str(x: unknown): string {
+  assert.ok(typeof x === 'string', `expected a string, got ${String(x)}`);
+  return x;
+}
+
+const names = (r: TestResults): string[] => present(r.tests).map((t) => `${t.status} ${[...t.path, t.name].join(' > ')}`);
 
 // What node --test printed for one file with nested suites, a skip, a todo, a name with an escaped `#`, and a second
 // file that fails to load, cut to the lines the reader uses plus the YAML blocks it must step over.
@@ -137,14 +151,14 @@ test('readTestResults reads JUnit XML: nested suites, classname and file, failur
     'skip pytest > test_later',
     'pass pytest > Inner > deep',
   ]);
-  assert.equal(r.tests[0].classname, 'tests.test_split');
-  assert.equal(r.tests[0].file, 'tests/test_split.py');
+  assert.equal(r.tests?.[0]?.classname, 'tests.test_split');
+  assert.equal(r.tests?.[0]?.file, 'tests/test_split.py');
   assert.deepEqual(r.counts, { pass: 2, fail: 2, skip: 1 });
 });
 
 test('readTestResults joins several report files, and gives a reason instead of tests when the reports cannot be read', () => {
-  const one = (name) => ({ path: `r/${name}.xml`, text: `<testsuite name="${name}"><testcase name="t"/></testsuite>` });
-  assert.equal(readTestResults({ configured: true, reports: [one('A'), one('B')] }).tests.length, 2);
+  const one = (name: string) => ({ path: `r/${name}.xml`, text: `<testsuite name="${name}"><testcase name="t"/></testsuite>` });
+  assert.equal(readTestResults({ configured: true, reports: [one('A'), one('B')] }).tests?.length, 2);
   for (const text of ['<testsuite><testcase name="t">', '<testsuite></testcase>', 'not xml at all', '<testsuite name=unquoted></testsuite>', '<!-- never closed']) {
     assert.equal(readTestResults({ configured: true, reports: [{ path: 'r.xml', text }] }).reason, 'report-unreadable', text);
   }
@@ -163,7 +177,8 @@ test('resultsSetting takes a relative path or a list of them inside the checkout
   assert.deepEqual(resultsSetting(' target\\surefire-reports '), { paths: ['target/surefire-reports'] });
   assert.deepEqual(resultsSetting(['a.xml', 'b/']), { paths: ['a.xml', 'b/'] });
   for (const bad of ['', '  ', '/abs/x.xml', 'C:/x.xml', 'c:x.xml', '../out.xml', 'a/../../b', [], ['ok.xml', 3], 7, {}, Array(21).fill('a.xml')]) {
-    assert.ok(resultsSetting(bad).error, JSON.stringify(bad));
+    const setting = resultsSetting(bad);
+    assert.ok('error' in setting && setting.error, JSON.stringify(bad));
   }
 });
 
@@ -171,8 +186,8 @@ test('renderTestResults shows what was read, warns only when a results setting f
   assert.equal(renderTestResults(readTestResults({ out: TAP }), false), '  Per-test results: 7 tests read from the node --test TAP output: 3 passed, 2 failed, 2 skipped.');
   const one = readTestResults({ configured: true, reports: [{ path: 'r.xml', text: '<testsuite><testcase name="t"/></testsuite>' }] });
   assert.equal(renderTestResults(one, true), '  Per-test results: 1 test read from JUnit XML: 1 passed, 0 failed, 0 skipped.');
-  assert.match(renderTestResults(readTestResults({ configured: true, reports: [] }), true), /^ {2}WARNING: per-test results unavailable: the check wrote no JUnit XML file under its `results` setting\..*Not blocking\.$/);
-  assert.match(renderTestResults(readTestResults({ configured: true, reports: [], stale: 1 }), true), /left from an earlier run/);
+  assert.match(str(renderTestResults(readTestResults({ configured: true, reports: [] }), true)), /^ {2}WARNING: per-test results unavailable: the check wrote no JUnit XML file under its `results` setting\..*Not blocking\.$/);
+  assert.match(str(renderTestResults(readTestResults({ configured: true, reports: [], stale: 1 }), true)), /left from an earlier run/);
   assert.equal(renderTestResults(readTestResults({ out: 'tsc: no errors' }), false), null);
   assert.equal(renderTestResults(null, true), null);
 });
@@ -197,12 +212,12 @@ test('readTestResults gives the same tests from a real node --test run in TAP, s
     // NODE_TEST_CONTEXT left set would make the child report to this test run instead of printing its reporter's output.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const run = (reporter) => spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, 'a.test.mjs'], { cwd: dir, encoding: 'utf8', env }).stdout;
+    const run = (reporter: string) => spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, 'a.test.mjs'], { cwd: dir, encoding: 'utf8', env }).stdout;
     const tap = readTestResults({ out: run('tap') });
     const spec = readTestResults({ out: run('spec') });
     const junit = readTestResults({ configured: true, reports: [{ path: 'j.xml', text: run('junit') }] });
     const expected = ['pass passes', 'fail fails', 'skip skipped', 'pass group > inner', 'pass group > deep > deepest', 'pass parent > child'];
-    for (const r of [tap, spec, junit]) assert.deepEqual(names(r).map((n) => n.replace(/^(\w+) .*a\.test\.mjs > /, '$1 ')), expected, r.source);
+    for (const r of [tap, spec, junit]) assert.deepEqual(names(r).map((n) => n.replace(/^(\w+) .*a\.test\.mjs > /, '$1 ')), expected, String(r.source));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -216,15 +231,15 @@ test('runChecks reads the JUnit files a check wrote under its results setting, a
     writeFileSync(join(dir, 'reports', 'old.xml'), '<testsuite name="Old"><testcase name="gone"/></testsuite>');
     const old = new Date(Date.now() - 3_600_000);
     utimesSync(join(dir, 'reports', 'old.xml'), old, old);
-    const [fresh] = runChecks(dir, {}, { checks: [{ name: 'test', cmd: write, results: 'reports' }] }).results;
+    const fresh = present(runChecks(dir, {}, { checks: [{ name: 'test', cmd: write, results: 'reports' }] }).results[0]);
     assert.deepEqual(names(fresh.perTest), ['pass S > t']);
     assert.equal(fresh.resultsConfigured, true);
     rmSync(join(dir, 'reports', 'new.xml'));
-    const [stale] = runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""', results: 'reports' }] }).results;
+    const stale = present(runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""', results: 'reports' }] }).results[0]);
     assert.equal(stale.perTest.reason, 'stale-report');
-    const [outside] = runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""', results: '../elsewhere' }] }).results;
+    const outside = present(runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""', results: '../elsewhere' }] }).results[0]);
     assert.equal(outside.perTest.reason, 'config-invalid');
-    const [plain] = runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""' }] }).results;
+    const plain = present(runChecks(dir, {}, { checks: [{ name: 'test', cmd: 'node -e ""' }] }).results[0]);
     assert.equal(plain.resultsConfigured, false);
     assert.equal(plain.perTest.reason, 'output-unreadable');
     assert.equal(readFileSync(join(dir, 'reports', 'old.xml'), 'utf8').includes('gone'), true, 'the stale file is left alone');
@@ -238,14 +253,14 @@ test('a check with a results setting is never reused from the builder\'s run, an
   const record = { head, clean: true, results: [{ cmd: 'npm test', pass: true, code: 0, ms: 5, out: '' }] };
   assert.ok(reusableCheckRun({ record, head, check: { name: 'test', cmd: 'npm test' } }));
   assert.equal(reusableCheckRun({ record, head, check: { name: 'test', cmd: 'npm test', results: 'reports' } }), null);
-  const own = jobRules({ slop: {} }, { checks: [{ name: 'py', cmd: 'pytest --junitxml=reports/py.xml', results: 'reports/py.xml' }] }, []);
-  assert.equal(own.error, null);
-  assert.deepEqual(own.checks, [{ name: 'py', cmd: 'pytest --junitxml=reports/py.xml', results: 'reports/py.xml' }]);
-  assert.match(jobRules({ slop: {} }, { checks: [{ name: 'py', cmd: 'pytest', results: '../x.xml' }] }, []).error, /checks\[0\]\.results/);
+  const own = untyped(jobRules, { slop: {} }, { checks: [{ name: 'py', cmd: 'pytest --junitxml=reports/py.xml', results: 'reports/py.xml' }] }, []);
+  assert.equal(dig(own, 'error'), null);
+  assert.deepEqual(dig(own, 'checks'), [{ name: 'py', cmd: 'pytest --junitxml=reports/py.xml', results: 'reports/py.xml' }]);
+  assert.match(str(dig(untyped(jobRules, { slop: {} }, { checks: [{ name: 'py', cmd: 'pytest', results: '../x.xml' }] }, []), 'error')), /checks\[0\]\.results/);
 });
 
 test('readTestResults reads go test -json output: last status per test, subtests under their parent, the package as classname (#467)', () => {
-  const ev = (Action, Test, Package = 'example.com/shop/split') => JSON.stringify({ Time: '2026-12-20T00:00:00Z', Action, Package, ...(Test && { Test }) });
+  const ev = (Action: string, Test?: string, Package = 'example.com/shop/split') => JSON.stringify({ Time: '2026-12-20T00:00:00Z', Action, Package, ...(Test && { Test }) });
   const out = [
     ev('start'), ev('run', 'TestSplit'), ev('run', 'TestSplit/even'), ev('output', 'TestSplit/even'), ev('pass', 'TestSplit/even'),
     ev('run', 'TestSplit/odd'), ev('fail', 'TestSplit/odd'), ev('fail', 'TestSplit'), ev('skip', 'TestRound', 'example.com/shop/round'),
@@ -259,7 +274,7 @@ test('readTestResults reads go test -json output: last status per test, subtests
     { name: 'TestRound', path: [], status: 'skip', classname: 'example.com/shop/round' },
   ]);
   assert.deepEqual(r.counts, { pass: 1, fail: 1, skip: 1 });
-  assert.match(renderTestResults(r, false), /^ {2}Per-test results: 3 tests read from the go test -json output: 1 passed, 1 failed, 1 skipped\.$/);
+  assert.match(str(renderTestResults(r, false)), /^ {2}Per-test results: 3 tests read from the go test -json output: 1 passed, 1 failed, 1 skipped\.$/);
   for (const other of [ev('start') + '\n' + ev('fail'), '{"a":1}', 'ok  \texample.com/shop/split\t0.01s']) assert.equal(readTestResults({ out: other }).source, null, other);
 });
 
@@ -289,7 +304,7 @@ test('runChecks reads the .trx files a check writes under its results folder, as
   const dir = mkdtempSync(join(tmpdir(), 'factory-trx-'));
   try {
     const write = 'const fs=require("fs");fs.mkdirSync("out",{recursive:true});fs.writeFileSync("out/run.trx",\'<TestRun><Results><UnitTestResult testName="A.B.C" outcome="Passed"/></Results></TestRun>\')';
-    const [r] = runChecks(dir, { checks: [] }, { checks: [{ name: 'test', cmd: `node -e ${JSON.stringify(write)}`, results: 'out' }] }).results;
+    const r = present(runChecks(dir, { checks: [] }, { checks: [{ name: 'test', cmd: `node -e ${JSON.stringify(write)}`, results: 'out' }] }).results[0]);
     assert.equal(r.perTest.source, 'trx');
     assert.deepEqual(r.perTest.tests.map((t) => `${t.classname} ${t.name} ${t.status}`), ['A.B C pass']);
   } finally { rmSync(dir, { recursive: true, force: true }); }

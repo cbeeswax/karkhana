@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openAdapter } from '../factory/lib/adapters.mts';
+import type { AgentRequest } from '../factory/lib/adapters.mts';
 import {
   ADAPTER_NAMES,
   agentInstructions,
@@ -19,10 +20,10 @@ const dir = mkdtempSync(join(tmpdir(), 'factory-adapters-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 const agentFile = join(dir, 'factory-builder.md');
 writeFileSync(agentFile, '---\nname: factory-builder\nmodel: opus\n---\n\n# Builder\n\nBuild it test-first.\n');
-const req = (over = {}) => ({ agent: 'factory-builder', agentFile, model: 'm-1', prompt: 'Job 7. Follow your agent instructions.', sessionId: '0b3f6a7e-9d1c-4c55-8a51-1f0e8b7d2c44', permissionMode: 'auto', maxBudgetUsd: null, ...over });
+const req = (over: Partial<AgentRequest> = {}): AgentRequest => ({ agent: 'factory-builder', agentFile, model: 'm-1', prompt: 'Job 7. Follow your agent instructions.', sessionId: '0b3f6a7e-9d1c-4c55-8a51-1f0e8b7d2c44', permissionMode: 'auto', maxBudgetUsd: null, ...over });
 // What a CLI that cannot load the agent gets: the agent file's instructions, then the task.
 const brief = briefingPrompt('---\nname: x\n---\n\n# Builder\n\nBuild it test-first.\n', 'Job 7. Follow your agent instructions.');
-const proc = (over) => ({ code: 0, signal: null, stdout: '', stderr: '', ...over });
+const proc = (over: Record<string, unknown>) => ({ code: 0, signal: null, stdout: '', stderr: '', ...over });
 
 test('agentInstructions drops the front matter, and briefingPrompt puts the task after the instructions', () => {
   assert.equal(agentInstructions('---\nname: a\ntools: Read\n---\n\n# A\n\nDo it.\n'), '# A\n\nDo it.');
@@ -45,7 +46,7 @@ test('runner.adapter accepts every adapter, and openAdapter opens each by name',
     assert.deepEqual(runnerChoice({ runner: { adapter: name } }).problems, [], name);
     const a = openAdapter(name, { command: null });
     assert.equal(a.name, name);
-    for (const fn of ['invocation', 'version', 'readVersion', 'readOutcome', 'transcripts']) assert.equal(typeof a[fn], 'function', `${name}.${fn}`);
+    for (const fn of ['invocation', 'version', 'readVersion', 'readOutcome', 'transcripts'] as const) assert.equal(typeof a[fn], 'function', `${name}.${fn}`);
   }
   assert.throws(() => openAdapter('nope', {}), /Unknown CLI adapter "nope"/);
   assert.equal(openAdapter('codex', { command: '/opt/codex' }).invocation(req()).file, '/opt/codex');
@@ -127,6 +128,7 @@ test('grok gets the briefing in a prompt file and reads its JSON usage', () => {
 test('an agent file that cannot be read gives a problem instead of a run', () => {
   for (const name of ['codex', 'gemini', 'grok', 'kiro']) {
     const inv = openAdapter(name, { command: null }).invocation(req({ agentFile: join(dir, 'missing.md') }));
+    assert.ok(inv.problem, name);
     assert.match(inv.problem, /^cannot read the agent file for factory-builder \(ENOENT\)$/, name);
   }
   assert.equal(openAdapter('copilot', {}).invocation(req({ agentFile: join(dir, 'missing.md') })).problem, undefined, 'copilot loads the agent itself');
