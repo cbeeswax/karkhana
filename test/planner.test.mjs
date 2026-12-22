@@ -15,7 +15,7 @@ import {
   renderPickComment,
   renderPlan,
   renderPlannerHandoff,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { assertLinear } from './hostile-inputs.mjs';
 
 const LF = String.fromCharCode(10);

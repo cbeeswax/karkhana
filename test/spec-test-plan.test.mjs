@@ -1,7 +1,7 @@
 // Lesson L88 as a spec-done check: every acceptance criterion is named in the spec's "## Test plan" (#399).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { missingTestPlan } from '../factory/lib/core.mjs';
+import { missingTestPlan } from '../factory/lib/core.mts';
 
 // A spec with three criteria, AC3a among them, and the given Test plan lines (null: no Test plan section).
 const spec = (plan) => ['# Spec', '', '## Acceptance criteria', '- [ ] AC1: one.', '- [ ] AC2: two.', '- [ ] AC3a: three.', '',

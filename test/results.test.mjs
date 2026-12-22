@@ -13,7 +13,7 @@ import {
   renderTestResults,
   resultsSetting,
   reusableCheckRun,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { runChecks } from '../factory/lib/checks.mjs';
 
 const names = (r) => r.tests.map((t) => `${t.status} ${[...t.path, t.name].join(' > ')}`);

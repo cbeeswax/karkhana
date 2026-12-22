@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 //
 // Per-test results: which tests a check ran, and whether each passed, failed or was skipped. The gate reads them from
 // the check's own output (node --test, TAP or spec reporter) or from JUnit XML report files the check writes (the

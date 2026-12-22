@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The node --test summary in a check's output: its counts and failing test names, read by the gate and by routing.
 import { normalise } from './markdown.mts';
 import { OPTIONAL_COUNTS } from './results.mts';

@@ -7,7 +7,7 @@ import {
   ADAPTER_NAMES,
   briefingPrompt,
   versionIn,
-} from './core.mjs';
+} from './core.mts';
 
 const isPlain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,99}$/;

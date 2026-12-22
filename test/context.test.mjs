@@ -8,7 +8,7 @@ import {
   contextReport,
   transcriptContext,
   usageRecords,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const ROOT = 'C:/work/shop';
 

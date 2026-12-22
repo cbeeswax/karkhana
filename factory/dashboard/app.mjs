@@ -19,7 +19,7 @@ import {
   settingsProblems,
   stageDurations,
   summarizeUsage,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   jobDir,

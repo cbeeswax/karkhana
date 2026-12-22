@@ -28,7 +28,7 @@ import {
   releaseLease,
   ticketAllowed,
   workerAuth,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   loadConfig,

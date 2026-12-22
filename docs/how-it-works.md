@@ -266,7 +266,7 @@ A gate that ran no checks never auto-merges.
   - an added or renamed-in file ending in `.orig`, `.rej` or `.bak` (`merge-leftover-file`);
   - for a `bug` job, a regression test that also passes on the base code, or no regression test at all (`passes-on-base`, `no-test`; once `regression.cmd` is set).
 - `stub-marker` catches a function shipped as a stub: Rust's `todo!()` and `unimplemented!()`, C#'s `NotImplementedException`, and a statement that throws or raises with a message ending "not implemented" or "not yet implemented"; it skips test paths and comment lines.
-- `gate-bypass` catches a switch that turns the gate off, and runs only on fixed lists of paths in `core.mjs`:
+- `gate-bypass` catches a switch that turns the gate off, and runs only on fixed lists of paths in `core.mts`:
   - in CI files (GitHub Actions, GitLab, CircleCI, Azure Pipelines, Bitbucket, Jenkins), a step allowed to fail (`continue-on-error: true` and its spellings);
   - in CI files plus scripts and git hooks (shell and PowerShell scripts, `package.json`, Makefiles, Husky and other hook folders), git's `--no-verify` flag (not on a line that names cargo, which has its own flag of that name) and the bracketed skip-CI commit markers.
 - `dependency-without-lockfile` reads dependency manifests (`package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`): when one gains a dependency while a lockfile of its ecosystem is tracked and not in the diff, it:
@@ -297,7 +297,7 @@ The gate runs again at merge time when the base branch moved after it ran (the b
 
 **Review matched to risk.** A copy change gets two reviewers on a faster model. A high-risk change to personal data gets security, privacy and doubt reviewers on the strongest model.
 
-The routing is one function in `factory/lib/core.mjs`, and the gate corrects it from the files the build actually changed: a build that touches a dependency manifest, an auth module or a stylesheet gains the reviewers for it, and a build of at least `routing.simplification.minLines` changed lines (600 by default) gains the simplification reviewer. A build that adds a migration or schema file its plan did not cover goes back to design and spec, and a human approves the plan before it builds again.
+The routing is one function in `factory/lib/core.mts`, and the gate corrects it from the files the build actually changed: a build that touches a dependency manifest, an auth module or a stylesheet gains the reviewers for it, and a build of at least `routing.simplification.minLines` changed lines (600 by default) gains the simplification reviewer. A build that adds a migration or schema file its plan did not cover goes back to design and spec, and a human approves the plan before it builds again.
 
 **Your own reviewers and rules.** A team adds a reviewer for its own rules (an API style guide, a compliance rule set) with a rules file in `factory/custom/reviewers/<name>.md` and a trigger in `routing.custom`: always, from a risk level, for some areas of code, or for some kinds of job. It is routed, re-routed by the gate and counted like a built-in reviewer. Rules for one stage go in `factory/custom/guidelines/<stage>.md`, and that stage's brief points its agent at them. Upgrades never touch `factory/custom/`.
 

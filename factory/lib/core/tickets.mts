@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import {
   RISKS,
   SURFACES,
@@ -279,7 +279,7 @@ function asPath(token: string): string | null {
 }
 
 /**
- * The repository-relative file paths a text names: `factory/lib/core.mjs`, `./README.md`, `core.mjs:12`. Directories,
+ * The repository-relative file paths a text names: `factory/lib/core.mts`, `./README.md`, `core.mts:12`. Directories,
  * extensionless names, URLs and absolute paths are not paths. In order of first appearance and first spelling, with
  * case-insensitive duplicates dropped. Linear in the length of the text.
  */

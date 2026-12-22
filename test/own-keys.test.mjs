@@ -18,7 +18,7 @@ import {
   reviewerYield,
   route,
   stageDurations,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const KEYS = ['__proto__', 'constructor', 'toString'];
 // An object holding `value(key)` under each of KEYS as its own entry.

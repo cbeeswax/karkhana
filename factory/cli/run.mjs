@@ -10,7 +10,7 @@ import {
   runnerChoice,
   signalAction,
   watchAgain,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   loadConfig,

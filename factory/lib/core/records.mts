@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Job records (E1.1): when a job reaches a decision (merged, rejected, split, needs a human), its stage files are
 // published under jobs/<id>/ on an orphan records branch, so a teammate who did not run the job can read every stage
 // file from its pull request. This module decides what a record holds; job.mjs writes and pushes it.

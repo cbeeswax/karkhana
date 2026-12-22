@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The citations a review or build note makes (#244): repository paths with an optional line range, and quoted test names.
 import { isPlain } from './values.mts';
 import { LIST_ITEM, fenced, sectionLines, spanRanges } from './markdown.mts';

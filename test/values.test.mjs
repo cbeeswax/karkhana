@@ -5,7 +5,7 @@ import {
   azurePullView,
   azureText,
   gitlabPullView,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { ascendingUnique, at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, own, ownField, readTime, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
 
 test('wholeIn and isWhole: whole numbers only, and wholeIn keeps both ends', () => {

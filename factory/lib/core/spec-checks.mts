@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { LINE_BREAKERS, SHA } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { matchesAny } from './paths.mts';
@@ -2279,7 +2279,7 @@ export function missingSpecPins(spec: unknown, baseExports: unknown = null): Pro
   return { problems };
 }
 
-/** The names a core.mjs source exports: `export function|const|class <name>` and each name of an `export { ... }` list. */
+/** The names a core.mts source exports: `export function|const|class <name>` and each name of an `export { ... }` list. */
 export function exportedNames(source: unknown): Set<string> | null {
   if (typeof source !== 'string') return null;
   // Group 1 always takes part in a match, and a split always has a last piece.

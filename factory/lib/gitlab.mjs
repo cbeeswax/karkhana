@@ -8,7 +8,7 @@ import {
   gitlabPullFeedback,
   gitlabPullView,
   gitlabRole,
-} from './core.mjs';
+} from './core.mts';
 import { ROOT } from './env.mjs';
 import { HostError } from './hosts.mjs';
 

@@ -6,7 +6,7 @@ import {
   MAX_REPORT_FILES,
   readTestResults,
   resultsSetting,
-} from './core.mjs';
+} from './core.mts';
 import {
   gitTry,
   sh,

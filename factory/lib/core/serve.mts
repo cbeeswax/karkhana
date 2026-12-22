@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The factory as a service (E6.3, E6.4): `node factory/bin/serve.mjs` runs a pass (collect, then the headless
 // orchestrator) every serve.intervalMinutes, and at once when the tracker or code host calls its webhook. These are
 // its decisions: the config check, whether a webhook call is genuine, and how long to wait.

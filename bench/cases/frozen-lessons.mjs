@@ -13,7 +13,7 @@ const files = ['src/app.js'];
 const T = '2026-01-01T00:00:00.000Z';
 const lesson = (seen, extra = {}) => ({ id: 'L7', text: 'An empty list returns null, never undefined, and the spec says so.', agents: ['spec'], types: [], surfaces: ['logic'], jobs: ['1-a'], seen, createdAt: T, updatedAt: T, ...extra });
 const WAITING = lesson(3);
-const LANDED = lesson(3, { promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mjs', landedAt: T, since: T } });
+const LANDED = lesson(3, { promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mts', landedAt: T, since: T } });
 const fx = (text, extra) => f(code, { grill: text, files, ...extra });
 
 export default [

@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // grill-<n>.md, the spec check's file, as the factory reads it: its items and their ids, its outline, and its format problems.
 import { countable, isPlain } from './values.mts';
 import { INDENTED, INVISIBLE, LIST_ITEM, SETEXT, blankCode, fenced, sectionLines } from './markdown.mts';

@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Spending policy (E8.2): budgets per job (by intake type and risk) and per checkout per UTC day and month, in the
 // unit budget.unit names: weighted tokens (the default, the same on any plan or provider) or USD at the price list's
 // rates. Beside them, limits on agent runs, which every CLI can be measured on, even one that reports no tokens.

@@ -46,7 +46,7 @@ import {
   specSubstance,
   waitingLessonsFor,
   withFailure,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { readCommitted, staleProblems } from '../bench/bench.mjs';
 import { openAdapter } from '../factory/lib/adapters.mjs';
 import {
@@ -824,8 +824,8 @@ test('gate: a base conflict counts toward the gate failure brake', () => {
   } finally { r.cleanup(); }
 });
 
-// Job 191: two jobs each add a name to the same core.mjs import list, and main takes the other one first.
-const APP = (names, last = 'export const x = alpha;', prefix = '') => `${prefix}import {\n${names.map((n) => `  ${n},\n`).join('')}} from './lib/core.mjs';\n\nexport const x = ${last};\n`;
+// Job 191: two jobs each add a name to the same core.mts import list, and main takes the other one first.
+const APP = (names, last = 'export const x = alpha;', prefix = '') => `${prefix}import {\n${names.map((n) => `  ${n},\n`).join('')}} from './lib/core.mts';\n\nexport const x = ${last};\n`;
 const RESOLVED_APP = APP(['alpha', 'beta', 'charlie', 'delta'], 'alpha');
 const RESOLVED_LINE = '- `app.mjs`, lines 3-8 (core-import-list, the import at line 1): the branch added `beta`; the base added `charlie`; resolved to `beta`, `charlie`.';
 const MUST_MERGE = '- Merge main into the branch and resolve the conflicts: `app.mjs`. Then commit, so the gate checks the merged result.';
@@ -840,7 +840,7 @@ function importConflict(r, { job = 'alpha', main = 'alpha', prefix = '' } = {}) 
   return { id, built, tip };
 }
 
-test('gate: a base conflict only inside a core.mjs import list is resolved by the gate, which then runs every check', () => {
+test('gate: a base conflict only inside a core.mts import list is resolved by the gate, which then runs every check', () => {
   const r = makeRepo();
   try {
     const { id, built, tip } = importConflict(r);
@@ -4047,7 +4047,7 @@ test('spec check: an item that needs a human, or names a protected path, still s
     assert.equal(r.state(id).blockedReason, 'The spec still has gaps after 2 attempts. Answer the questions in grill-2.md, or approve to accept its recommended answers.');
 
     const other = toBuild(r, 'Protected path', undefined, 'feature');
-    assert.match(grillWith(r, other, markedGrill('Edit `factory/lib/core.mjs`.')), /- gap 1 names a protected path: factory\/lib\/core\.mjs/);
+    assert.match(grillWith(r, other, markedGrill('Edit `factory/lib/core.mts`.')), /- gap 1 names a protected path: factory\/lib\/core\.mts/);
     assert.equal(r.state(other).stage, 'needs-human');
 
     // The worktree commits factory/factory.config.json, a protected file, so its bare name holds too.
@@ -4081,12 +4081,12 @@ test('spec check: a protected path does not hold while a plan review is ahead, a
   const r = makeRepo();
   try {
     const id = toBuild(r, 'Pending plan', ['--risk', 'low', '--pain', 'high', '--surfaces', 'logic'], 'feature');
-    const out = grillWith(r, id, markedGrill('Edit `factory/lib/core.mjs`.'));
+    const out = grillWith(r, id, markedGrill('Edit `factory/lib/core.mts`.'));
     assert.match(out, /The factory accepted/);
-    assert.match(out, /Not held for these, because a human reviews the plan before the job builds:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mjs/);
+    assert.match(out, /Not held for these, because a human reviews the plan before the job builds:\n(- .*\n)*- gap 1 names a protected path: factory\/lib\/core\.mts/);
     const feedback = jobText(r, id, 'feedback-1.md');
     assert.ok(feedback.startsWith('# Factory feedback 1\n\nThe factory accepted every recommended answer in grill-2.md, because no item needed a human. Write them into the spec as decisions.'));
-    assert.match(feedback, /^- gap 1 names a protected path: factory\/lib\/core\.mjs$/m);
+    assert.match(feedback, /^- gap 1 names a protected path: factory\/lib\/core\.mts$/m);
     assert.match(feedback, /^Name each change to these paths in the spec's "Decisions that are hard to reverse" table\.$/m);
     specDone(r, id);
     const s = r.state(id);
@@ -4460,9 +4460,9 @@ test('local split: queue offers ready tickets, children start once their depende
 test('queue holds a ready ticket that names a running job\'s file, starts the next one, and offers it again later (#192 AC11)', () => {
   const r = makeRepo({ concurrency: 2 });
   try {
-    assert.equal(r.job('create', '--title', 'Core work', '--body', 'Touches factory/lib/core.mjs.', '--no-setup').code, 0);
+    assert.equal(r.job('create', '--title', 'Core work', '--body', 'Touches factory/lib/core.mts.', '--no-setup').code, 0);
     const parent = splitLocally(r, 'Rebuild billing', [
-      { key: 'core', title: 'Core change', body: 'Change `factory/lib/core.mjs:2979`. It is done when the tests pass.', dependsOn: [] },
+      { key: 'core', title: 'Core change', body: 'Change `factory/lib/core.mts:2979`. It is done when the tests pass.', dependsOn: [] },
       { key: 'guide', title: 'Guide', body: 'Edit docs/guide.md only. It is done when the tests pass.', dependsOn: [] },
     ]);
     assert.equal(parent, 'L2-rebuild-billing');
@@ -4471,7 +4471,7 @@ test('queue holds a ready ticket that names a running job\'s file, starts the ne
     assert.deepEqual(held.running.map((j) => [j.id, j.stage]), [['L1-core-work', 'intake']]);
     assert.equal(held.freeSlots, 1);
     assert.deepEqual(held.startNow, [cmd('guide')]);
-    assert.deepEqual(held.heldBack, [{ parent, key: 'core', title: 'Core change', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mjs'] }] }]);
+    assert.deepEqual(held.heldBack, [{ parent, key: 'core', title: 'Core change', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mts'] }] }]);
     assert.deepEqual(held.pendingTickets, [{ parent, key: 'core', title: 'Core change' }, { parent, key: 'guide', title: 'Guide' }]);
 
     r.jobFile('L1-core-work', 'intake.md', '# Intake\n\n## Where it lands\n- `factory/bin/job.mjs`\n');
@@ -4496,10 +4496,10 @@ test('queue holds a ready ticket that names a running job\'s file, starts the ne
 test('queue holds tracker issues by their title and body, behind a running job or a start in the same plan (#192 AC12)', () => {
   const r = makeRepo();
   try {
-    assert.equal(r.job('create', '--title', 'Core work', '--body', 'Touches factory/lib/core.mjs.', '--no-setup').code, 0);
+    assert.equal(r.job('create', '--title', 'Core work', '--body', 'Touches factory/lib/core.mts.', '--no-setup').code, 0);
     const h = makeHost(r);
     h.host({ issues: [
-      { number: 201, title: 'Plan starts by file in factory/lib/core.mjs', body: '', labels: [] },
+      { number: 201, title: 'Plan starts by file in factory/lib/core.mts', body: '', labels: [] },
       { number: 202, title: 'Guide', body: 'Edit `docs/guide.md`.', labels: [] },
       { number: 203, title: 'Also guide', body: 'See docs/guide.md:4', labels: [] },
     ] });
@@ -4507,11 +4507,11 @@ test('queue holds tracker issues by their title and body, behind a running job o
     assert.equal(q.freeSlots, 2);
     assert.deepEqual(q.startNow, ['node factory/bin/job.mjs create 202']);
     assert.deepEqual(q.heldBack, [
-      { number: 201, title: 'Plan starts by file in factory/lib/core.mjs', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mjs'] }] },
+      { number: 201, title: 'Plan starts by file in factory/lib/core.mts', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mts'] }] },
       { number: 203, title: 'Also guide', waitsOn: [{ startingNow: { number: 202 }, paths: ['docs/guide.md'] }] },
     ]);
     assert.deepEqual(q.pendingIssues, [
-      { number: 201, title: 'Plan starts by file in factory/lib/core.mjs' },
+      { number: 201, title: 'Plan starts by file in factory/lib/core.mts' },
       { number: 202, title: 'Guide' },
       { number: 203, title: 'Also guide' },
     ]);
@@ -6568,7 +6568,7 @@ test('memory: every refusal of the new lesson flags and actions leaves the memor
     r.job('lesson', 'add', '--text', PARSE_LESSON);
     r.job('lesson', 'add', '--text', 'Run the whole suite before handing back, never only one file of it.');
     for (let i = 0; i < 2; i++) r.job('lesson', 'seen', 'L3');
-    const landedCheck = 'missingIoTrace in factory/lib/core.mjs';
+    const landedCheck = 'missingIoTrace in factory/lib/core.mts';
     assert.equal(r.job('lesson', 'landed', 'L3', '--check', landedCheck).code, 0);
     const usage = 'lesson draft <id> [--kind <k>] [--draft "<the check>"]   |   lesson landed <id> --check "<what and where>" | --reopen   |   lesson file';
     const kindMsg = (id) => `Lesson ${id}'s check kind must be one of slop-rule, spec-done, gate-check.`;
@@ -6765,7 +6765,7 @@ const briefFiles = (r, id) => BRIEF_FILES.map((name) => jobText(r, id, name));
 const setIds = (r, id) => JSON.parse(readFileSync(setPath(r, id), 'utf8')).lessons.map((l) => l.id);
 const EDITED_FORMAT = 'Format every date with formatDate from src/lib/format.js and never write a second formatter.';
 const GH_LESSON = 'Every gh call passes its arguments as an array, never one string.';
-const LANDED_CHECK = 'a spec-done reader in factory/lib/core.mjs';
+const LANDED_CHECK = 'a spec-done reader in factory/lib/core.mts';
 const unreadableSet = (id, reason) => `Job ${id}'s lesson set, factory/jobs/${id}/lessons.json, cannot be read: ${reason}. Repair it: unless the job already waits on a person, run node factory/bin/job.mjs block ${id}; then run node factory/bin/job.mjs feedback ${id} "<why>" --to intake, which clears the set, and the next intake accept makes a new one.`;
 const MEMORY_UNREADABLE = 'ERROR: factory/memory/lessons.json cannot be read, so the job\'s lesson set cannot be made: ';
 const MEMORY_NOT_LIST = 'ERROR: factory/memory/lessons.json is not a list of lessons, so the job\'s lesson set cannot be made.';

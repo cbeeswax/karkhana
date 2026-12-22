@@ -14,7 +14,7 @@ import {
   parseDiff,
   scanDiff,
   scanSecrets,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { EVAL_FIXTURES, credential, declarations, defineCase, fileDiff, fixture, pattern } from '../bench/fixture.mjs';
 import { BENCH_CONFIG, evaluate, jobAtlasFor, jobNotesFor, scanCommit, stackConfig } from '../bench/adapter.mjs';
 import { ATLAS_CURRENT, ATLAS_STORED, NOTES_JOB, NOTES_STORED } from '../bench/costs.mjs';
@@ -701,7 +701,8 @@ test('the committed scorecard is current, holds no secret, and no number is belo
 
 test('the repository config ignores bench/ and keeps the default generated files', () => {
   const slop = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(join(root, 'factory', 'factory.config.json'), 'utf8'))).slop;
-  assert.deepEqual(slop.ignorePaths, ['factory/lib/core.mjs', 'factory/lib/core/**', 'bench/**']);
+  // factory/lib/core.mjs stays listed for the replay, whose commits come from before it became core.mts (#559).
+  assert.deepEqual(slop.ignorePaths, ['factory/lib/core.mjs', 'factory/lib/core.mts', 'factory/lib/core/**', 'bench/**']);
   for (const g of [...DEFAULT_CONFIG.slop.generated, 'bench/SCORECARD.md', 'bench/scorecard.json']) assert.ok(slop.generated.includes(g), g);
 });
 

@@ -39,6 +39,6 @@ export const TL1 = {
     { kind: 'gate-stall', stage: 'build', round: 1, at: null },
     7,
   ],
-  approval: { decidedBy: 'code', recommendation: null, reason: '', escalations: ['Touches protected paths: factory/lib/core.mjs'], round: 2, at: at('11:41') },
+  approval: { decidedBy: 'code', recommendation: null, reason: '', escalations: ['Touches protected paths: factory/lib/core.mts'], round: 2, at: at('11:41') },
 };
 export const TL1_FILES = ['brief.md', 'build-1.md', 'build-2.md', 'decision.md', 'design.md', 'feedback-1.md', 'feedback-2.md', 'gate-1.md', 'grill-1.md', 'intake.md', 'issue.md', 'pr.md', 'review-1-qa.md', 'spec-1.md', 'spec.md'];

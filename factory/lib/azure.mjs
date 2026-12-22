@@ -10,7 +10,7 @@ import {
   azureQueries,
   azureText,
   pickAzureState,
-} from './core.mjs';
+} from './core.mts';
 import { HostError } from './hosts.mjs';
 import { restClient } from './rest.mjs';
 

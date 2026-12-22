@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The pure side of the GitLab adapter (factory/lib/gitlab.mjs): a merge request read from GitLab's REST API v4 turned
 // into the view decideHostMerge reads (GitHub's field names), a project member's access level turned into the
 // role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge

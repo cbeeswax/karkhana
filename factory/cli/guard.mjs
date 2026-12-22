@@ -2,7 +2,7 @@
 // Claude Code PreToolUse hook for Write and Edit: refuses to write anything that looks like a
 // credential. Exit code 2 blocks the tool call and shows stderr to the agent.
 // The gate runs the same scan on the final diff, so this is the early warning, not the only check.
-import { scanSecrets } from '../lib/core.mjs';
+import { scanSecrets } from '../lib/core.mts';
 
 let raw = '';
 process.stdin.setEncoding('utf8');

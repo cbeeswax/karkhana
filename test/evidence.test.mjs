@@ -22,7 +22,7 @@ import {
   regressionPlan,
   renderCriterionEvidence,
   renderEvidenceSummary,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const t = (name, status = 'pass', extra = {}) => ({ name, path: [], status, ...extra });
 const run = (tests) => ({ perTest: { source: 'node-spec', tests, counts: null, reason: null } });

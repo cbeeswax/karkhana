@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 //
 // The mutation check (#487): a test that passes proves little unless it would fail on wrong code. For a job at or
 // above `mutation.minRisk`, the gate makes a few small mutants of the lines the build added (a flipped comparison, a

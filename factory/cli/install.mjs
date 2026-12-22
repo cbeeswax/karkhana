@@ -14,7 +14,7 @@ import {
   presetNextStep,
   stackPreset,
   stackReads,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 
 // The factory repository's root: this file is factory/cli/install.mjs, started by the launcher install.mjs at the root.
 const src = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');

@@ -13,7 +13,7 @@ import {
   briefingPrompt,
   runnerChoice,
   versionIn,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const dir = mkdtempSync(join(tmpdir(), 'factory-adapters-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));

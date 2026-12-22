@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // What the spec check's scope decision (decideSpecScope) can say when it reads the whole spec, shared with the brief that shows it.
 
 // Every reason decideSpecScope gives for a full read, in the order it lists them.

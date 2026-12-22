@@ -8,7 +8,7 @@ import {
   profileLimit,
   projectProfile,
   renderBrief,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const f = (path, bytes = 100) => ({ path, bytes });
 const FILES = [

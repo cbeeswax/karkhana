@@ -13,7 +13,7 @@ import {
   renderStrictness,
   strictnessFindings,
   uncheckedLines,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 /** A diff adding `path` with `lines`. */
 const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');

@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Team mode, step A (E6.1): several people each run a factory on one repository, and two instances must never build the
 // same ticket. With team.claim on, an instance claims a ticket with a comment holding `Factory-Claim: <instance>
 // <nonce>` before it starts a job, reads the comments back, and keeps the ticket only when its claim is the earliest

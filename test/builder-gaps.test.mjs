@@ -8,7 +8,7 @@ import {
   builderClosable,
   parseGrill,
   renderBuilderGaps,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 // One gap item as the spec check writes it, with its markers.
 const gap = (n, { human = 'no', builder = 'yes', answer = 'add the missing error message.' } = {}) => [

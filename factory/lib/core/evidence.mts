@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 //
 // Criterion evidence that ran: an acceptance criterion the build note proves with tests counts as proven only when
 // each test it quotes ran in this gate's checks and passed. The note quotes test names after a cited file, as the

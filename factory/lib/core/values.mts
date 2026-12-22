@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Reading values the factory did not make: config files, replies from a tracker or code host, files on disk. They
 // arrive as `unknown`, and these helpers narrow them, so a module never has to cast one. This file imports nothing,
 // so any module may use it.

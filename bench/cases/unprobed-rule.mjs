@@ -27,11 +27,11 @@ const traced = (trace) => ({ ...evidence(null), spec: flowSpec(trace) });
 const ASSUMED = lines(spec(null, '1. Edit `src/rely.js`.'), '## Assumptions', '', '- `afterGrill` is unchanged.', '');
 const CITED = ['function citedPath(span) {', "  return span.includes('/') ? span : null;", '}', ''];
 const CORE_BLOB = lines(...CITED, 'function itemEvidence(items) {', '  return items.map((i) => citedPath(i.text));', '}', '');
-const PLAN_EDITS = '1. Make `citedPath` in `factory/lib/core.mjs` accept Windows paths.';
-const CLEAN_SPEC = spec(null, '1. Make `citedPath` in `factory/lib/core.mjs` accept Windows paths, and check `factory/lib/report.mjs` and `test/core.test.mjs`.');
+const PLAN_EDITS = '1. Make `citedPath` in `factory/lib/core.mts` accept Windows paths.';
+const CLEAN_SPEC = spec(null, '1. Make `citedPath` in `factory/lib/core.mts` accept Windows paths, and check `factory/lib/report.mjs` and `test/core.test.mjs`.');
 const ELSEWHERE = {
-  'factory/lib/core.mjs': lines(...CITED, 'function formatCite(span) {', "  return 'see ' + citedPath(span);", '}', ''),
-  'factory/lib/report.mjs': lines("import { citedPath } from './core.mjs';", '', 'export function itemEvidence(items) {', '  return items.map((i) => citedPath(i.text));', '}', ''),
+  'factory/lib/core.mts': lines(...CITED, 'function formatCite(span) {', "  return 'see ' + citedPath(span);", '}', ''),
+  'factory/lib/report.mjs': lines("import { citedPath } from './core.mts';", '', 'export function itemEvidence(items) {', '  return items.map((i) => citedPath(i.text));', '}', ''),
   'test/core.test.mjs': CORE_BLOB,
 };
 
@@ -64,7 +64,7 @@ export default [
   c('unprobed-rule/clean-context-neighbour', 'clean', 'The diff changes a line beside rule names it does not touch, and owes no probes', f(neighbour, neighbourEvidence)),
   c('unprobed-rule/assumptions-only', 'block:probes-missing', 'The spec names a skip rule only under Assumptions and has no Boundary probes section', f(code, test, { ...evidence(null), spec: ASSUMED })),
   c('unprobed-rule/plan-edits-helper', 'block:probes-missing', 'The Plan changes a helper a rule in the same file calls, and the spec has no Boundary probes section',
-    f(code, test, { ...evidence(null), spec: spec(null, PLAN_EDITS), blobs: { 'factory/lib/core.mjs': CORE_BLOB } })),
+    f(code, test, { ...evidence(null), spec: spec(null, PLAN_EDITS), blobs: { 'factory/lib/core.mts': CORE_BLOB } })),
   c('unprobed-rule/clean-helper-elsewhere', 'clean', 'The Plan changes a helper that only a non-rule uses in its file, and the rule that uses it lives in another file or a test',
     f(code, test, { ...evidence(null), spec: CLEAN_SPEC, blobs: ELSEWHERE })),
 ];

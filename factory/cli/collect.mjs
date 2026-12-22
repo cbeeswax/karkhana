@@ -27,7 +27,7 @@ import {
   gardenerPaths,
   gardenerProposals,
   hostChoice,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   loadConfig,

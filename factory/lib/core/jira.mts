@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The pure side of the Jira tracker adapter (factory/lib/jira.mjs): its config check, the JQL it sends, and the
 // reading of Atlassian Document Format (ADF), the rich-text JSON Jira Cloud's REST v3 returns for a description.
 import { LINE_BREAKERS } from './base.mts';

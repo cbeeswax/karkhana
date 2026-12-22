@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The backlog planner (#385): which open issues a planning run may rank, which one code picks from the agent's ranking,
 // when the next run may start, and the files a run reads and writes. The agent only ranks; every decision is here.
 import { LINE_BREAKERS } from './base.mts';

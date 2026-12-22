@@ -1,5 +1,5 @@
 // The agent eval set's fixtures (#158), shared by test/core.test.mjs and test/evals.test.mjs, as the spec writes them.
-import { summarizeEvalRun } from '../factory/lib/core.mjs';
+import { summarizeEvalRun } from '../factory/lib/core.mts';
 
 export const CASE_G = {
   format: 1, id: 'grill-demo', stage: 'grill', agent: 'factory-grill', kind: 'planted',

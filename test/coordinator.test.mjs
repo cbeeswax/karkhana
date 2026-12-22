@@ -9,7 +9,7 @@ import {
   leaseNext,
   refreshQueue,
   releaseLease,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 test('coordinator: a ticket id that names an inherited property is queued, leased and released like any other (#534)', () => {
   const ids = ['__proto__', 'constructor', 'toString'];

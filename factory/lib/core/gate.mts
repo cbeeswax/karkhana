@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { PatternError, compilePattern } from '../linear-match.mts';
 import { LINE_BREAKERS, SHA, sha256 } from './base.mts';
 import { DEFAULT_CONFIG, STAGES } from './config.mts';
@@ -186,7 +186,7 @@ export interface ConflictKind {
  * `needs: 'bench'` applies only in the factory's own repository (benchPresent), and matches its paths exactly.
  */
 export const MECHANICAL_KINDS: readonly Readonly<ConflictKind>[] = Object.freeze([
-  Object.freeze({ kind: 'core-import-list', paths: Object.freeze(['**/*.mjs', '**/*.js']), module: 'core.mjs', resolver: 'import-union' }),
+  Object.freeze({ kind: 'core-import-list', paths: Object.freeze(['**/*.mjs', '**/*.mts', '**/*.js']), module: 'core.mts', resolver: 'import-union' }),
   Object.freeze({ kind: 'bench-scorecard', paths: Object.freeze(['bench/SCORECARD.md', 'bench/scorecard.json']), resolver: 'regenerate', needs: 'bench' as const }),
   Object.freeze({ kind: 'readme-headline', paths: Object.freeze(['README.md']), resolver: 'headline', needs: 'bench' as const }),
 ]);
@@ -832,7 +832,7 @@ type ScopeName = 'code' | 'code-outside-tests' | 'code-statements' | 'statements
 // What a SUPPRESSION_RULES row may look at. Every scope skips prose files (PROSE_PATH): the rows match code syntax, and
 // in prose they match documentation of a marker, not a lowered bar. `tests: false` skips paths on slop.testPaths;
 // `comments: false` skips lines matching COMMENT_LINE; `paths`, when present, admits only files on that glob list.
-// A row naming any other scope throws when core.mjs loads.
+// A row naming any other scope throws when core.mts loads.
 const SCOPES: Readonly<Record<ScopeName, Scope>> = Object.freeze({
   code: { tests: true, comments: true },
   'code-outside-tests': { tests: false, comments: true },

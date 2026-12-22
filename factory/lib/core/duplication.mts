@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Duplicated code (#504, a growth guard for #465): a run of lines a job adds that already exists elsewhere in the
 // repository is a copy, and the lesson "look for an existing helper first" has not stopped copies as advice. job.mjs
 // reads the tracked source files at the gated commit; these functions decide which files count and what is a copy.

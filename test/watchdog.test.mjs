@@ -9,7 +9,7 @@ import {
   readRunnerState,
   transientCliError,
   watchAgain,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 test('transientCliError knows a rate limit, an overload, a gateway error and the network, and nothing else', () => {
   for (const d of ['API Error: 429 {"type":"rate_limit_error"}', 'Rate limited, try later', 'Claude usage limit reached', 'API Error: 529 Overloaded',

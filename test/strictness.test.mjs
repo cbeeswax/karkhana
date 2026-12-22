@@ -11,7 +11,7 @@ import {
   strictCompilerMode,
   strictSettingsPaths,
   strictnessFindings,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n');
 const rules = (r) => r.findings.map((f) => `${f.rule} ${f.file}`);

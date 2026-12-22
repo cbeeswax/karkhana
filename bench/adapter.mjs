@@ -111,7 +111,7 @@ import {
   unbackedRunClaims,
   validatePrDescription,
   waitingLessonsFor,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 /**
  * Cases are judged as the factory ships, with auto-merge on so a `human` outcome means something, and with the

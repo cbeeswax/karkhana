@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { azureConfigProblems } from './azure.mts';
 import { jiraConfigProblems } from './jira.mts';
 import { LINE_BREAKERS } from './base.mts';

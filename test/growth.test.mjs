@@ -4,7 +4,7 @@ import {
   buildAtlas,
   jobAtlas,
   refreshAtlas,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { compilePattern } from '../factory/lib/linear-match.mts';
 import { HOSTILE_TAILS, assertLinear, growthMessage, hostileTails, linearGrowth } from './hostile-inputs.mjs';
 

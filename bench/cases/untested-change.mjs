@@ -6,7 +6,7 @@ import { DECISION_TABLES, defineCase as c, fileDiff as d, fixture as f } from '.
 // names the list only outside its Plan, which owes no section.
 const LF = String.fromCharCode(10);
 const HEAD = ['# Spec: CSV export', '', '## Acceptance criteria', '', '- [ ] AC1: Exports rows as CSV.', '- [ ] AC2: Quotes fields that contain commas.', ''];
-const PLAN = ['## Plan', '', '1. Add `toCsv` to `probes.anchors` in `factory/lib/core.mjs`.', ''];
+const PLAN = ['## Plan', '', '1. Add `toCsv` to `probes.anchors` in `factory/lib/core.mts`.', ''];
 const TESTS = ['## Tests that change', '', '| Name | Where | Change |', '|---|---|---|'];
 const FILE_ROW = '| `probes.anchors` | `test/core.test.mjs` | READERS ends with `toCsv` |';
 const NONE_ROW = '| `probes.anchors` | none | `grep -rn "probes.anchors" test bench/cases` |';

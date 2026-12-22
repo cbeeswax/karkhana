@@ -7,7 +7,7 @@ import {
   specSize,
   specSizeConfigProblems,
   specSizeLimits,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const LF = String.fromCharCode(10);
 const spec = (criteria, plan = 'Edit src/a.js.') => ['# Spec: A', '', '## Acceptance criteria', '', criteria, '', '## Plan', '', plan, ''].join(LF);

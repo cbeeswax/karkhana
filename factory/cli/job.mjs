@@ -331,7 +331,7 @@ import {
   waivedNote,
   withTrailers,
   yieldConfigProblems,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   JOBS_DIR,
   PROSE_FILE,
@@ -1987,10 +1987,17 @@ commands['spec-done'] = ({ _ }) => {
   specAccepted(job, 'Spec written.' + note, sizeLine);
 };
 
-/** What factory/lib/core.mjs exports at the job's base, or null where the base has no such file (another project). */
+/**
+ * What factory/lib/core.mts exports at the job's base, or null where the base has no such file (another project). A
+ * base from before #559 has it as factory/lib/core.mjs, so a job started then still reads its base's names.
+ */
 function baseCoreExports(job) {
-  const shown = job.baseRef ? gitRaw(['show', `${job.baseRef}:factory/lib/core.mjs`]) : { ok: false };
-  return shown.ok ? exportedNames(shown.out) : null;
+  if (!job.baseRef) return null;
+  for (const path of ['factory/lib/core.mts', 'factory/lib/core.mjs']) {
+    const shown = gitRaw(['show', `${job.baseRef}:${path}`]);
+    if (shown.ok) return exportedNames(shown.out);
+  }
+  return null;
 }
 
 /** Whether the job's worktree already names `name` as a whole word under test/ or factory/: a fixture defined in code. */
@@ -3650,7 +3657,7 @@ const fmtCost = (b) => (b.cost === null ? 'unpriced' : `~$${b.cost.toFixed(2)}${
 // Records what an agent run, or the orchestrator's own session, spent. With --transcript, only the
 // messages after the newest record of the same transcript are counted, so nothing is charged twice.
 // The path is never stored or printed to stdout: it holds the user's home folder name.
-// --agent, --cli and --cli-version name who ran it; resolveRunIdentity in core.mjs decides what is stored.
+// --agent, --cli and --cli-version name who ran it; resolveRunIdentity in core.mts decides what is stored.
 commands.usage = ({ _, flags }) => {
   const job = loadJob(_[0]);
   const hasTranscript = flags.transcript !== undefined;

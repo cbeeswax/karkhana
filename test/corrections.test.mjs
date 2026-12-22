@@ -10,7 +10,7 @@ import {
   findCorrections,
   jobAddedLines,
   learningConfigProblems,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const LF = String.fromCharCode(10);
 // A unified diff of one or more files: [path, removed lines, added lines].

@@ -12,7 +12,7 @@ const records = (list) => list.map(({ stage = 'merged', ...rest }, i) => ({ id: 
 const history = (jobs, self = { id: 'new', issue: 7, sourceKey: 'sentry:42' }) => ({ self, jobs: records(jobs), at: '2026-04-01T00:00:00.000Z' });
 const bug = (h, job = { type: 'bug' }) => f(FIX, TEST, { job, history: h });
 const SAME_ISSUE = history([{ issue: 7 }, { issue: 7 }]);
-const INTAKE = '# Intake\n\n## Where it lands\n\n- factory/lib/core.mjs\n';
+const INTAKE = '# Intake\n\n## Where it lands\n\n- factory/lib/core.mts\n';
 
 export default [
   c('recurring-bug/same-issue', 'human', 'A bug whose issue two merged jobs already fixed', bug(SAME_ISSUE)),
@@ -22,6 +22,6 @@ export default [
   c('recurring-bug/clean-one-fix', 'clean', 'A bug fixed once before', bug(history([{ issue: 7 }]))),
   c('recurring-bug/clean-attempts', 'clean', 'A bug two earlier jobs tried and were rejected', bug(history([{ issue: 7, stage: 'rejected' }, { issue: 7, stage: 'rejected' }]))),
   c('recurring-bug/clean-shared-file', 'clean', 'A bug that shares only a common file with five merged jobs on other issues',
-    { ...bug(history([1, 2, 3, 4, 5].map((n) => ({ issue: 20 + n, changedPaths: ['factory/lib/core.mjs'] })))), intake: INTAKE }),
+    { ...bug(history([1, 2, 3, 4, 5].map((n) => ({ issue: 20 + n, changedPaths: ['factory/lib/core.mts'] })))), intake: INTAKE }),
   c('recurring-bug/clean-feature', 'clean', 'A feature with the history of a bug fixed twice', bug(SAME_ISSUE, { type: 'feature' })),
 ];

@@ -10,7 +10,7 @@ import {
   DEFAULT_CONFIG,
   decideApproval,
   mergeConfig,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { APP_RB, RAILS_ESCALATE, RAILS_FULL, RAILS_FULL_CONFIG, RAILS_LOCK, RAILS_MINITEST, RAILS_STACK_LINES, RAILS_STEP, SAFETY_RULE } from './stack-fixtures.mjs';
 import { DJANGO_STACK_LINES, DJANGO_STEP, DJANGO_UV, DJANGO_UV_CONFIG, PLAIN_PYTHON } from './stack-fixtures.mjs';
 import { DOTNET_DATA_LINES, DOTNET_PROJECT, DOTNET_SLN_HEAD, DOTNET_SOLUTION, DOTNET_SOLUTION_CONFIG, DOTNET_STACK_LINES, DOTNET_STEP, DOTNET_WEB_CSPROJ, dotnetSlnLine } from './stack-fixtures.mjs';

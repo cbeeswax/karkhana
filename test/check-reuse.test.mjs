@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   renderCheck,
   reusableCheckRun,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { readCheckRun, recordCheckRun, treeState } from '../factory/lib/checks.mjs';
 
 const HEAD = 'a'.repeat(40);

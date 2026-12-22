@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Strict compiler settings: the gate check that a change in a language of LANGUAGES (JavaScript once a project turns on
 // checkJs) is compiled or type-checked with the safety checks on (null tracking, overflow, unchecked
 // indexes, warnings as errors), and that a configured check runs that checker. It reads the settings files as text, with no parser beyond comments and sections: a shape it does not

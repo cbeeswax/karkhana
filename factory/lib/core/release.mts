@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The release station (factory/bin/release.mjs): which merged jobs a release takes, the version it gets, and the notes
 // it carries. The record of what was released is git itself: each release is an annotated tag whose message ends in
 // one `Factory-Job: <id>` line per job, so the jobs a release took are read back from the tags.

@@ -47,7 +47,12 @@
     "mode": "fail",
     "maxDiffLines": 800,
     "maxNewFileLines": 500,
-    "ignorePaths": ["factory/lib/core.mjs", "factory/lib/core/**", "bench/**"],
+    "ignorePaths": [
+      "factory/lib/core.mjs",
+      "factory/lib/core.mts",
+      "factory/lib/core/**",
+      "bench/**"
+    ],
     "rules": [
       {
         "name": "error-text-shown",
@@ -67,7 +72,7 @@
         "name": "agent-text-refusal-examples",
         "pattern": "(?:refuses|holds)[^.]*(?:e\\.g\\.|such as|for example|including)",
         "paths": [".claude/agents/*.md", ".claude/skills/factory/SKILL.md"],
-        "message": "Agent text that says what a reader refuses or holds must list the full set from the core.mjs constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).",
+        "message": "Agent text that says what a reader refuses or holds must list the full set from the core.mts constant or state its rule (e.g. NEW_PROBE, probeKey, GRILL_LABEL), not a few examples: an agent avoids only what it is told (lesson L61).",
         "severity": "flag"
       }
     ],

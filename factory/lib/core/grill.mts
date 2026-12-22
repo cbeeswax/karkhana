@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import { matchesAny } from './paths.mts';
@@ -736,7 +736,7 @@ export function autoAnswerHeld(job: Job, cfg: Config, grill: Partial<ParsedGrill
     const text = it.text || '';
     const folded = text.toLowerCase();
     if (it.absolute) held.push(`${label} names an absolute path`);
-    // A full stop after the name still counts (`edit core.mjs.`); a longer name (`core.mjs.bak`) does not.
+    // A full stop after the name still counts (`edit core.mts.`); a longer name (`core.mts.bak`) does not.
     for (const [key, name] of guarded) if (named(key, String.raw`(?!\.?[A-Za-z0-9_-])`).test(text)) guard.push(`${label} names a protected file without its folder: ${name}`);
     for (const dir of dirs) if (named(dir).test(folded)) guard.push(`${label} names a protected path: ${dir}`);
     if (it.recommendation == null) held.push(`${label} has no recommended answer`);

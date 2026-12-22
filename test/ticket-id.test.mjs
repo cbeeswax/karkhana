@@ -12,7 +12,7 @@ import {
   startArgs,
   ticketId,
   ticketRef,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 test('ticketId reads a number, #number or key, and nothing else (#373)', () => {
   for (const [written, id] of [['12', 12], ['#12', 12], [12, 12], ['PROJ-123', 'PROJ-123'], ['A_B2-3', 'A_B2-3'], ['X-1', 'X-1']]) {

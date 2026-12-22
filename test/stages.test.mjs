@@ -8,7 +8,7 @@ import {
   reviewerFamilyProblems,
   runnerChoice,
   stageRun,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const choice = (runner, models) => runnerChoice({ runner, ...(models ? { models } : {}) });
 

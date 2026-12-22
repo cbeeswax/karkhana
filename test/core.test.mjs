@@ -466,7 +466,7 @@ import {
   withTrailers,
   workerAuth,
   yieldConfigProblems,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { openAdapter } from '../factory/lib/adapters.mjs';
 import {
   CASE_G,
@@ -493,8 +493,8 @@ import { GRADLEW, JAVA_CATALOG, JAVA_FLYWAY_PATHS, JAVA_GRADLE, JAVA_GRADLE_KTS,
 import { GO_GOOSE, GO_MIGRATE, GO_MOD, GO_NOTE, GO_PLAIN, GO_PLAIN_MOD } from './stack-fixtures.mjs';
 import { DEFAULT_CAP_LINE, EMPTY_PACK, FX_PACK, FX_SPEC, FX_SRC, PACK_NOT_FOUND, emptyPack, lf } from './context-pack-fixtures.mjs';
 
-// core.mjs re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
-const CORE_FILES = ['factory/lib/core.mjs', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => /\.m[jt]s$/.test(f)).sort().map((f) => `factory/lib/core/${f}`)];
+// core.mts re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
+const CORE_FILES = ['factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => /\.m[jt]s$/.test(f)).sort().map((f) => `factory/lib/core/${f}`)];
 const coreSources = () => CORE_FILES.map((path) => ({ path, text: readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') }));
 const coreSource = () => coreSources().map((s) => s.text).join('\n');
 
@@ -724,9 +724,9 @@ test('afterGrill: clear, revise, ask, and the limit on automatic revisions', () 
 });
 
 // Shaped like the real spec check files: a bare "None." for questions, gaps citing paths (job 7's grill-2.md), and the template's question.
-const GAPS = '## Gaps the spec writer should close\n- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mjs` line 3.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** docs.\n  **Answer:** update ``./README.md`` and `factory/DESIGN.md`.\n  **Evidence:** conventional default.\n  **Repeats:** no\n  **Needs a human:** no\n';
+const GAPS = '## Gaps the spec writer should close\n- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mts` line 3.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** docs.\n  **Answer:** update ``./README.md`` and `factory/DESIGN.md`.\n  **Evidence:** conventional default.\n  **Repeats:** no\n  **Needs a human:** no\n';
 const JOB7 = `# Spec check, round 2: REVISE\n\n## Verdict\nGaps.\n\n## Questions for a human\nNone.\n\n${GAPS}\n## Claims checked\n- The format line \`**Needs a human:** no\` is quoted in a code span.\n`;
-const QUESTION = '## Questions for a human\n1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mjs / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope\n';
+const QUESTION = '## Questions for a human\n1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mts / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope\n';
 const gapItem = (body) => parseGrill(`## Gaps the spec writer should close\n- **Gap:** g.\n${body}`).items[0];
 
 test('parseGrill never throws and handles a BOM and CRLF', () => {
@@ -739,7 +739,7 @@ test('parseGrill never throws and handles a BOM and CRLF', () => {
 test('parseGrill reads items, recommendations, markers and paths from the real file shapes', () => {
   assert.deepEqual(parseGrill(JOB7), {
     items: [
-      { section: 'gap', n: 1, recommendation: 'do A.', needsHuman: false, reason: '', repeats: false, builderCanClose: null, paths: [], text: 'do A.', absolute: false, quote: '- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mjs` line 3.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'one.' },
+      { section: 'gap', n: 1, recommendation: 'do A.', needsHuman: false, reason: '', repeats: false, builderCanClose: null, paths: [], text: 'do A.', absolute: false, quote: '- **Gap:** one.\n  **Answer:** do A.\n  **Evidence:** `factory/lib/core.mts` line 3.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'one.' },
       { section: 'gap', n: 2, recommendation: 'update ``./README.md`` and `factory/DESIGN.md`.', needsHuman: false, reason: '', repeats: false, builderCanClose: null, paths: ['README.md', 'factory/DESIGN.md'], text: 'update ./README.md and factory/DESIGN.md.', absolute: false, quote: '- **Gap:** docs.\n  **Answer:** update ``./README.md`` and `factory/DESIGN.md`.\n  **Evidence:** conventional default.\n  **Repeats:** no\n  **Needs a human:** no', subject: 'docs.' },
     ],
     stray: 0,
@@ -748,8 +748,8 @@ test('parseGrill reads items, recommendations, markers and paths from the real f
     unread: [],
     unclosedFence: false,
   });
-  assert.deepEqual(parseGrill(QUESTION).items, [{ section: 'question', n: 1, recommendation: 'A', needsHuman: true, reason: 'scope', repeats: null, builderCanClose: null, paths: ['factory/lib/core.mjs'], text: 'A\nA edit factory/lib/core.mjs / B leave it', absolute: false, quote: '1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mjs / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope', subject: 'Which one?' }]);
-  assert.deepEqual(parseGrill(QUESTION.replace('factory/lib/core.mjs', '`factory/lib/core.mjs`')).items[0].paths, ['factory/lib/core.mjs'], 'backticks give the same path');
+  assert.deepEqual(parseGrill(QUESTION).items, [{ section: 'question', n: 1, recommendation: 'A', needsHuman: true, reason: 'scope', repeats: null, builderCanClose: null, paths: ['factory/lib/core.mts'], text: 'A\nA edit factory/lib/core.mts / B leave it', absolute: false, quote: '1. **Which one?**\n   - Why it matters: cost.\n   - Options: A edit factory/lib/core.mts / B leave it\n   - Recommended: A\n   - Needs a human: yes, scope', subject: 'Which one?' }]);
+  assert.deepEqual(parseGrill(QUESTION.replace('factory/lib/core.mts', '`factory/lib/core.mts`')).items[0].paths, ['factory/lib/core.mts'], 'backticks give the same path');
   assert.equal(gapItem('  **Answer (sensible default):** use 2.\n  **Needs a human:** no\n').recommendation, 'use 2.');
   assert.equal(gapItem('  **Answer** (x): use 3.\n  **Needs a human**: NO\n').needsHuman, false);
   assert.equal(gapItem('  **Answer:**\n  **Needs a human:** no\n').recommendation, null, 'an empty answer is no answer');
@@ -849,7 +849,7 @@ test('afterGrill accepts the recommendations itself only when nothing needs a hu
   assert.deepEqual(held(job, 'ask', parseGrill(grillFile(`## Gaps the spec writer should close\n- **Gap:** g\n  **Answer:**\n  **Repeats:** no\n- **Gap:** h\n  **Answer:** x\n  **Repeats:** no\n  **Needs a human:** yes\n`, QUESTION.replace('## Questions for a human\n', '').replace('   - Needs', '   - Repeats: no\n   - Needs')))), [
     'question 1 names a protected path: factory/',
     'question 1 needs a human: scope',
-    'question 1 names a protected path: factory/lib/core.mjs',
+    'question 1 names a protected path: factory/lib/core.mts',
     'gap 1 has no recommended answer',
     'gap 1 has no readable "Needs a human:" marker',
     'gap 2 needs a human: no reason given',
@@ -913,7 +913,7 @@ test('skills: every skill an agent or a playbook names is installed by the facto
   }
   assert.ok(named.length > 40, 'the agents and playbooks should name their skills');
   const unknown = named.filter(([, skill]) => !provided.has(skill) && !notSkills.has(skill)).map(([where, skill]) => `${skill} (${where})`);
-  assert.deepEqual(unknown, [], 'add these to skills.sources or skills.optional in factory/lib/core.mjs');
+  assert.deepEqual(unknown, [], 'add these to skills.sources or skills.optional in factory/lib/core.mts');
 });
 
 test('agents: every stage agent stops or waits for its background commands before it hands back (#223)', () => {
@@ -1615,14 +1615,14 @@ test('conflict regions: one per block, marker lines included', () => {
 });
 
 // Base conflicts the gate resolves itself (job 191). Fixture F is the spec's import-list conflict, G its one-line twin.
-const CORE_CLOSE = "} from './lib/core.mjs';";
+const CORE_CLOSE = "} from './lib/core.mts';";
 const diff3 = (ours, base, theirs) => [`${OPEN} HEAD`, ...ours, `${BASE} 1111111`, ...base, MID, ...theirs, `${CLOSE} 2222222`];
 const F_PARTS = { head: ['import {', '  alpha,'], ours: ['  beta,'], base: [], theirs: ['  charlie,'], tail: ['  delta,', CORE_CLOSE, '', 'export const x = alpha;'] };
 const F = (over = {}) => {
   const p = { ...F_PARTS, ...over };
   return `${[...p.head, ...diff3(p.ours, p.base, p.theirs), ...p.tail].join('\n')}\n`;
 };
-const G_LINE = (names, from = './core.mjs') => `import { ${names} } from '${from}';`;
+const G_LINE = (names, from = './core.mts') => `import { ${names} } from '${from}';`;
 const G_TEXT = (ours = G_LINE('one, two'), base = G_LINE('one'), theirs = G_LINE('one, three'), tail = ['', 'run(one);']) =>
   `${[...diff3([ours].flat(), [base].flat(), [theirs].flat()), ...tail].join('\n')}\n`;
 // F with its 1-based line `n` replaced (null removes it, an array inserts several).
@@ -1636,13 +1636,13 @@ const REASON = {
   F2: "a side is not a regular file, or the two sides' modes differ", F3: 'the file cannot be read as UTF-8 text',
   F4: 'no conflict kind the gate resolves applies to this path', I1: 'the file mixes line endings', I2: 'the file has no conflict markers',
   I3: 'a conflict block is not in diff3 form', I4: 'the conflict blocks do not lie in one import statement',
-  I5: 'a conflict block is not inside a plain named import from core.mjs on every side', I6: 'a side removed or changed an imported name',
+  I5: 'a conflict block is not inside a plain named import from core.mts on every side', I6: 'a side removed or changed an imported name',
   I7: 'the import would bind a name twice', I8: 'the resolved import does not re-parse',
 };
 const gateAt = (conflicted, kinds) => decideGateBase({ baseInHead: false, dirty: false, ahead: 1, merge: 'conflict', conflicted }, kinds);
 const crlf = (s) => s.replace(/\n/g, '\r\n');
 const BOM = String.fromCharCode(0xfeff);
-const kind = (over) => [{ kind: 'x', paths: ['**/*.mjs'], module: 'core.mjs', resolver: 'import-union', ...over }];
+const kind = (over) => [{ kind: 'x', paths: ['**/*.mjs'], module: 'core.mts', resolver: 'import-union', ...over }];
 const noModule = [{ kind: 'x', paths: ['**/*.mjs'], resolver: 'import-union' }];
 const S1_TWICE = F({ tail: ['  delta,', CORE_CLOSE, 'import {', ...diff3(['  two,'], [], ['  three,']), CORE_CLOSE, '', 'export const x = alpha;'] });
 const S12_MISSING = `${['import {', '  alpha,', '  beta,', '  delta,', CORE_CLOSE, '', ...diff3(['export const x = beta;'], ['export const x = alpha;'], ['export const x = charlie;'])].join('\n')}\n`;
@@ -1684,26 +1684,26 @@ const GATE_PROBES = [
   ['S3 missing', [fact(lineOf(F(), 10, null))], ['I5']],
   ['S3 twice', [fact(F({ ours: ['  beta,', CORE_CLOSE], base: [CORE_CLOSE.slice(0, -1)], theirs: ['  charlie,', CORE_CLOSE.slice(0, -1)], tail: ['', 'export const x = alpha;'] }))], ['I5']],
   ['S3 stray', [fact(lineOf(F(), 10, `${CORE_CLOSE} // core`))], ['I5']],
-  ['specifier double-quoted', [fact(lineOf(F(), 10, '} from "./lib/core.mjs";'))], {}],
+  ['specifier double-quoted', [fact(lineOf(F(), 10, '} from "./lib/core.mts";'))], {}],
   ['specifier no semicolon', [fact(lineOf(F(), 10, CORE_CLOSE.slice(0, -1)))], {}],
-  ['specifier deep', [fact(lineOf(F(), 10, "} from '../../factory/lib/core.mjs';"))], {}],
+  ['specifier deep', [fact(lineOf(F(), 10, "} from '../../factory/lib/core.mts';"))], {}],
   ['specifier other module', [fact(lineOf(F(), 10, "} from '../lib/env.mjs';"))], ['I5']],
-  ['specifier bare', [fact(lineOf(F(), 10, "} from 'core.mjs';"))], ['I5']],
-  ['specifier package', [fact(lineOf(F(), 10, "} from 'pkg/core.mjs';"))], ['I5']],
-  ['specifier longer name', [fact(lineOf(F(), 10, "} from './lib/mycore.mjs';"))], ['I5']],
-  ['specifier dot-dot segment', [fact(lineOf(F(), 10, "} from './lib/../core.mjs';"))], {}],
-  ['specifier query', [fact(lineOf(F(), 10, "} from './core.mjs?v=1';"))], ['I5']],
-  ['specifier three dots', [fact(lineOf(F(), 10, "} from '.../core.mjs';"))], ['I5']],
+  ['specifier bare', [fact(lineOf(F(), 10, "} from 'core.mts';"))], ['I5']],
+  ['specifier package', [fact(lineOf(F(), 10, "} from 'pkg/core.mts';"))], ['I5']],
+  ['specifier longer name', [fact(lineOf(F(), 10, "} from './lib/mycore.mts';"))], ['I5']],
+  ['specifier dot-dot segment', [fact(lineOf(F(), 10, "} from './lib/../core.mts';"))], {}],
+  ['specifier query', [fact(lineOf(F(), 10, "} from './core.mts?v=1';"))], ['I5']],
+  ['specifier three dots', [fact(lineOf(F(), 10, "} from '.../core.mts';"))], ['I5']],
   ['specifier upper case', [fact(lineOf(F(), 10, "} from './lib/Core.mjs';"))], ['I5']],
   ['S1 stray trailing space', [fact(lineOf(F(), 1, 'import { '))], ['I5']],
   ['S4 missing', [fact()], {}],
   ['S4 twice', [fact(G_TEXT(undefined, undefined, undefined, ['', ...diff3([G_LINE('a, b')], [G_LINE('a')], [G_LINE('a, c')]), '', 'run(one);']))], ['I4']],
   ['S4 stray', [fact(G_TEXT(G_LINE('one, two,')))], ['I5']],
   ['entries any', [fact(G_TEXT())], { text: `${G_LINE('one, three, two')}\n\nrun(one);\n`, resolved: [[['one', 'three', 'two']]] }],
-  ['entries layout differs', [fact(G_TEXT(undefined, undefined, ['import {', '  one,', '  three,', "} from './core.mjs';"]))], ['I5']],
+  ['entries layout differs', [fact(G_TEXT(undefined, undefined, ['import {', '  one,', '  three,', "} from './core.mts';"]))], ['I5']],
   ['entries one dropped', [fact(G_TEXT(G_LINE('two')))], ['I6']],
   ['one_line_specifier other module', [fact(G_TEXT(G_LINE('one, two', './env.mjs'), G_LINE('one', './env.mjs'), G_LINE('one, three', './env.mjs')))], ['I5']],
-  ['one_line_specifier differs', [fact(G_TEXT(undefined, undefined, G_LINE('one, three', '../core.mjs')))], ['I5']],
+  ['one_line_specifier differs', [fact(G_TEXT(undefined, undefined, G_LINE('one, three', '../core.mts')))], ['I5']],
   ['S5 missing', [fact(lineOf(F(), 3, null))], ['I2']],
   ['S5 twice', [fact(lineOf(F(), 4, ['  beta,', `${OPEN} HEAD`]))], ['I3']],
   ['S5 stray', [fact(lineOf(F(), 3, `${OPEN}< HEAD`))], ['I2']],
@@ -1756,8 +1756,8 @@ const GATE_PROBES = [
   ['S5 stray six', [fact(lineOf(F(), 3, '<'.repeat(6) + ' HEAD'))], ['I2']],
   ['S1 stray export', [fact(lineOf(F(), 1, 'export {'))], ['I5']],
   ['S1 stray no space', [fact(lineOf(F(), 1, 'import{'))], ['I5']],
-  ['S3 stray space', [fact(lineOf(F(), 10, "} from './lib/core.mjs' ;"))], ['I5']],
-  ['specifier backslash', [fact(lineOf(F(), 10, "} from '.\\lib\\core.mjs';"))], ['I5']],
+  ['S3 stray space', [fact(lineOf(F(), 10, "} from './lib/core.mts' ;"))], ['I5']],
+  ['specifier backslash', [fact(lineOf(F(), 10, "} from '.\\lib\\core.mts';"))], ['I5']],
   ['S10 missing', undefined, EXACT],
   ['S10 twice', [fact(F(), { path: 'a.mjs' }), fact(G_TEXT(), { path: 'b.mjs' })], { files: ['a.mjs', 'b.mjs'], resolved: [[BC], [['one', 'three', 'two']]] }],
   ['S10 stray', 'app.mjs', EXACT],
@@ -1795,7 +1795,7 @@ const GATE_PROBES = [
   ['entry leading digit', [fact(F({ ours: ['  1beta,'] }))], ['I5']],
   ['entry double comma', [fact(F({ ours: ['  beta,,'] }))], ['I5']],
   ['entries default import', [fact(G_TEXT(G_LINE('one, two').replace('import {', 'import core, {'), G_LINE('one').replace('import {', 'import core, {'), G_LINE('one, three').replace('import {', 'import core, {')))], ['I5']],
-  ['entries namespace import', [fact(G_TEXT(...Array(3).fill("import * as core from './core.mjs';")))], ['I5']],
+  ['entries namespace import', [fact(G_TEXT(...Array(3).fill("import * as core from './core.mts';")))], ['I5']],
 ];
 
 test('gate base: the boundary probes of the rule that lets the gate resolve a base conflict itself', () => {
@@ -1819,7 +1819,7 @@ test('gate base: the boundary probes of the rule that lets the gate resolve a ba
 
 test('gate base: the mechanical kinds are three frozen kinds, and the resolvers stay private', async () => {
   assert.deepEqual(MECHANICAL_KINDS, [
-    { kind: 'core-import-list', paths: ['**/*.mjs', '**/*.js'], module: 'core.mjs', resolver: 'import-union' },
+    { kind: 'core-import-list', paths: ['**/*.mjs', '**/*.mts', '**/*.js'], module: 'core.mts', resolver: 'import-union' },
     { kind: 'bench-scorecard', paths: ['bench/SCORECARD.md', 'bench/scorecard.json'], resolver: 'regenerate', needs: 'bench' },
     { kind: 'readme-headline', paths: ['README.md'], resolver: 'headline', needs: 'bench' },
   ]);
@@ -1827,7 +1827,7 @@ test('gate base: the mechanical kinds are three frozen kinds, and the resolvers 
   assert.deepEqual([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND], [MARKS, OUTS, { script: 'bench/run.mjs', timeoutMs: 300_000 }]);
   assert.ok([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND].every(Object.isFrozen));
   assert.equal(BENCH_HEADLINE.source, String.raw`^Planted problems detected: \d+ of \d+; false positives: \d+ of \d+; replay findings: \d+$`);
-  assert.equal('RESOLVERS' in await import('../factory/lib/core.mjs'), false);
+  assert.equal('RESOLVERS' in await import('../factory/lib/core.mts'), false);
 });
 
 test('gate base: an import list resolves to the sorted union of both sides, whichever side is ours', () => {
@@ -1873,9 +1873,9 @@ test('gate base: the gate file lists each resolved block, and the review contrac
 test('gate base: resolving a conflict grows linearly with a hostile line', () => {
   const facts = {
     'long entry': (n) => fact(lineOf(F(), 9, `  ${'a'.repeat(n)} as`)),
-    'deep specifier': (n) => fact(lineOf(F(), 10, `} from './${'a/'.repeat(n / 2)}core.mjsx';`)),
+    'deep specifier': (n) => fact(lineOf(F(), 10, `} from './${'a/'.repeat(n / 2)}core.mtsx';`)),
     'long label': (n) => fact(lineOf(F(), 3, `${OPEN} ${'x'.repeat(n)}`)),
-    'long one-line import': (n) => fact(G_TEXT(`import { ${'a, '.repeat(Math.floor(n / 3))}} from './core.mjs';`)),
+    'long one-line import': (n) => fact(G_TEXT(`import { ${'a, '.repeat(Math.floor(n / 3))}} from './core.mts';`)),
   };
   const expected = { 'long entry': ['I5'], 'deep specifier': ['I5'], 'long label': null, 'long one-line import': ['I5'] };
   for (const [label, make] of Object.entries(facts)) {
@@ -2734,7 +2734,7 @@ test('every scan regex runs in linear time on hostile input (lesson L28)', () =>
   assertLinear('leftover path', (size) => { const nameStatus = `A\t${tails[size][2]}.ori`; return () => scanDiff('', nameStatus, cfg); });
 });
 
-// Lesson L30 as a lint over the regex literals of factory/lib/core.mjs and factory/bin/job.mjs. regexLiterals pulls
+// Lesson L30 as a lint over the regex literals of factory/lib/core.mts and factory/bin/job.mjs. regexLiterals pulls
 // the literals out of a JavaScript text, riskyShapes names the backtracking shapes a literal's source has, and
 // regexLintProblems reports each flagged literal outside L30_ALLOWLIST and each allowlist entry that has stopped
 // earning its place.
@@ -2982,14 +2982,14 @@ test('regexLintProblems reports flagged literals, and allowlist entries that are
 
 // Lesson L30: no regex literal in the two files may have either shape of L30_SHAPES unless L30_ALLOWLIST holds it,
 // and every allowlisted literal is timed on its hostile input. This is a lint, not a proof. Known gaps: regexes built
-// with `new RegExp(...)` (14 in core.mjs), a `?` as the outer quantifier (`(a+)?`), alternation such as `(a|a)*`,
+// with `new RegExp(...)` (14 in core.mts), a `?` as the outer quantifier (`(a+)?`), alternation such as `(a|a)*`,
 // brackets inside the first shape's optional group, and every file other than these two.
-test('regex literals in core.mjs and job.mjs avoid two backtracking shapes (lesson L30)', () => {
+test('regex literals in core.mts and job.mjs avoid two backtracking shapes (lesson L30)', () => {
   const coverage = {
-    'factory/lib/core.mjs': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
+    'factory/lib/core.mts': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
     'factory/cli/job.mjs': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
-  const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mjs' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
+  const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mts' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
   for (const { path, text } of files) {
     const literals = regexLiterals(text);
     for (const l of literals) assert.doesNotThrow(() => new RegExp(l.source, l.flags), `${path}:${l.line}: /${l.source}/${l.flags}`);
@@ -5082,7 +5082,7 @@ test('start slow: nothing merges without a human until auto-merge is switched on
 // ---------------------------------------------------------------- evidence: build notes and reviews
 
 const SPEC = '# Spec\n\n## Acceptance criteria\n\n- [ ] AC1: Exports rows as CSV.\n- [ ] AC2: Quotes fields.\n  More about AC2.\n\n## Plan\n\n- AC3: mentioned in the plan only.\n';
-const FILES = ['test/a.test.mjs', 'README.md', 'factory/lib/core.mjs', 'docs/guide.md'];
+const FILES = ['test/a.test.mjs', 'README.md', 'factory/lib/core.mts', 'docs/guide.md'];
 const note = (...lines) => `# Build, round 1\n\n## Acceptance criteria\n${lines.join('\n')}\n`;
 const evidenceOf = (spec, text, files = FILES) => checkBuildNote({ spec, note: text, files, round: 1 });
 const rules = (r) => r.problems.map((p) => p.rule);
@@ -5165,9 +5165,9 @@ test('evidence: only indented lines continue an item, and an indented fence cont
 
 test('evidence: what counts as a cited file, and whether it exists', () => {
   for (const [span, want] of [
-    ['`test/a.test.mjs`', 'proven'], ['`./README.md`', 'proven'], ['`factory/lib/core.mjs:120`', 'proven'], ['`factory/lib/core.mjs:120:4`', 'proven'],
-    ['`factory/lib/core.mjs#L10-L20`', 'proven'], ['`factory/`', 'proven'], ['`nothing/`', 'cited-file-missing'], ['`src/missing.js`', 'cited-file-missing'],
-    ['`factory\\lib\\core.mjs`', 'no-evidence'], ['`.github/agents/*.agent.md`', 'no-evidence'], ['`https://example.com/a/b`', 'no-evidence'],
+    ['`test/a.test.mjs`', 'proven'], ['`./README.md`', 'proven'], ['`factory/lib/core.mts:120`', 'proven'], ['`factory/lib/core.mts:120:4`', 'proven'],
+    ['`factory/lib/core.mts#L10-L20`', 'proven'], ['`factory/`', 'proven'], ['`nothing/`', 'cited-file-missing'], ['`src/missing.js`', 'cited-file-missing'],
+    ['`factory\\lib\\core.mts`', 'no-evidence'], ['`.github/agents/*.agent.md`', 'no-evidence'], ['`https://example.com/a/b`', 'no-evidence'],
     ['`toCsv` "exports csv" `npm test` `\\d+`', 'no-evidence'],
   ]) {
     const r = evidenceOf('## Acceptance criteria\n- AC1: a\n', note(`- AC1: met. Proven by ${span}.`));
@@ -5568,7 +5568,7 @@ test('renderPrescopedIntake writes an intake.md that says no intake agent ran (A
   const blank = renderPrescopedIntake({ title: null, key: undefined, parentId: `  L1${LF}${LF}x  `, parentTitle: 'Rebuild billing', classification: CLS });
   assert.ok(blank.startsWith(`# Intake:${LF}`), 'null is the empty text');
   assert.ok(blank.includes('ticket "" of job L1 x (Rebuild billing)'), 'undefined is the empty text, and white space collapses');
-  assert.deepEqual(jobFiles({ intake: text, issue: 'Edit factory/lib/core.mjs.' }), ['factory/lib/core.mjs']);
+  assert.deepEqual(jobFiles({ intake: text, issue: 'Edit factory/lib/core.mts.' }), ['factory/lib/core.mts']);
 });
 
 test('boundary probes: decideTicketIntake skips intake only for a complete, valid classification (AC25)', () => {
@@ -6281,7 +6281,7 @@ const FULL40 = probesSpec(DECL40, [...ROWS40, '| cmd any, time any | `node --tes
   '| R1 past | `Tests: 4 run, 2 passed, 0 failed, 1 skipped.` | hold |']).replace('Change `afterGrill`.', 'Edit `factory/REVIEW_CONTRACT.md`.');
 const BEYOND = (...rows) => `## Probes beyond the spec\n\n| Probe | Input | Expected |\n|---|---|---|\n${rows.join('\n')}\n`;
 const NEW_ROW = '| run=-1 | Tests: -1 run | hold |';
-const CORE = 'factory/lib/core.mjs';
+const CORE = 'factory/lib/core.mts';
 const gd = (path, lines, { from = path, header = '@@ -1 +1 @@' } = {}) => [`diff --git a/${from} b/${path}`, `--- a/${from}`, `+++ b/${path}`, header, ...lines, ''].join('\n');
 
 const PROBE_ROWS = [
@@ -6503,7 +6503,7 @@ test('I/O trace: every row of job 89\'s Boundary probes table', () => {
 });
 
 // The names the factory relies on in probes.anchors, probes.traceAnchors and probes.testAnchors. A subset check, not a count:
-// adding an anchor in core.mjs needs no edit here, and dropping or repeating one fails with its name.
+// adding an anchor in core.mts needs no edit here, and dropping or repeating one fails with its name.
 function listProblems(list, required) {
   const missing = required.filter((name) => !list.includes(name));
   const duplicates = [...new Set(list)].filter((name) => list.indexOf(name) !== list.lastIndexOf(name));
@@ -6735,7 +6735,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     .concat('install.mjs');
   const checked = [];
   for (const file of files) {
-    for (const [, body, specifier] of read(file).matchAll(/^import \{([^}]*)\} from '((?:\.{1,2}\/)(?:[\w-]+\/)*(?:core|env)\.mjs)';$/gm)) {
+    for (const [, body, specifier] of read(file).matchAll(/^import \{([^}]*)\} from '((?:\.{1,2}\/)(?:[\w-]+\/)*(?:core|env)\.m[jt]s)';$/gm)) {
       const names = body.split(',').map((n) => n.trim()).filter(Boolean);
       if (names.length < 2) continue;
       checked.push(`${file} ${specifier}`);
@@ -6744,28 +6744,28 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     }
   }
   const required = [
-    'bench/adapter.mjs ../factory/lib/core.mjs',
-    'evals/eval.mjs ../factory/lib/core.mjs',
+    'bench/adapter.mjs ../factory/lib/core.mts',
+    'evals/eval.mjs ../factory/lib/core.mts',
     'factory/cli/collect.mjs ../lib/env.mjs',
-    'factory/cli/job.mjs ../lib/core.mjs',
+    'factory/cli/job.mjs ../lib/core.mts',
     'factory/cli/job.mjs ../lib/env.mjs',
-    'factory/cli/skills.mjs ../lib/core.mjs',
+    'factory/cli/skills.mjs ../lib/core.mts',
     'factory/cli/skills.mjs ../lib/env.mjs',
-    'factory/dashboard/app.mjs ../lib/core.mjs',
+    'factory/dashboard/app.mjs ../lib/core.mts',
     'factory/dashboard/app.mjs ../lib/env.mjs',
-    'factory/lib/env.mjs ./core.mjs',
-    'test/bench.test.mjs ../factory/lib/core.mjs',
-    'test/core.test.mjs ../factory/lib/core.mjs',
-    'test/dashboard.test.mjs ../factory/lib/core.mjs',
-    'test/job.test.mjs ../factory/lib/core.mjs',
+    'factory/lib/env.mjs ./core.mts',
+    'test/bench.test.mjs ../factory/lib/core.mts',
+    'test/core.test.mjs ../factory/lib/core.mts',
+    'test/dashboard.test.mjs ../factory/lib/core.mts',
+    'test/job.test.mjs ../factory/lib/core.mts',
   ];
-  assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mjs and env.mjs import was checked');
+  assert.deepEqual(listProblems(checked, required).missing, [], 'every multi-name core.mts and env.mjs import was checked');
 
   const core = coreSource();
   for (const key of ['anchors', 'traceAnchors', 'testAnchors']) {
     const block = core.match(new RegExp(String.raw`^ {4}${key}: \[\n((?: {6}'[^'\n]+',\n)+) {4}\],$`, 'm'));
-    assert.ok(block, `factory/lib/core.mjs: probes.${key} has one quoted name per line`);
-    assert.deepEqual([...block[1].matchAll(/'([^'\n]+)'/g)].map((m) => m[1]), DEFAULT_CONFIG.probes[key], `factory/lib/core.mjs: probes.${key}`);
+    assert.ok(block, `factory/lib/core.mts: probes.${key} has one quoted name per line`);
+    assert.deepEqual([...block[1].matchAll(/'([^'\n]+)'/g)].map((m) => m[1]), DEFAULT_CONFIG.probes[key], `factory/lib/core.mts: probes.${key}`);
   }
 });
 
@@ -8907,8 +8907,8 @@ test('Plan callers: callerSourcePaths keeps JavaScript and TypeScript sources ou
   assert.deepEqual([callerSourcePaths(null), callerSourcePaths([null])], [[], []]);
   assert.deepEqual(callerSourcePaths(['test/a.mjs', null], null), ['test/a.mjs']);
   assert.deepEqual(callerSourcePaths(['test/a.mjs', 'dist/a.mjs'], { slop: { testPaths: 'x', generated: [7, '', '**/dist/**'] } }), ['test/a.mjs']);
-  // slop.ignorePaths is not read: this repository lists factory/lib/core.mjs there.
-  assert.deepEqual(callerSourcePaths(['factory/lib/core.mjs'], { slop: { ignorePaths: ['factory/lib/core.mjs'] } }), ['factory/lib/core.mjs']);
+  // slop.ignorePaths is not read: this repository lists factory/lib/core.mts there.
+  assert.deepEqual(callerSourcePaths(['factory/lib/core.mts'], { slop: { ignorePaths: ['factory/lib/core.mts'] } }), ['factory/lib/core.mts']);
 });
 
 test('Plan callers: the anchors argument, declarations and bodies (AC5 to AC7)', () => {
@@ -8935,9 +8935,9 @@ test('Plan callers: the Plan section, its names and its file names (AC8, AC9)', 
   const step = (line) => callers(planOf(line), [SRC]);
   for (const line of ['1. Change `skipHelper` in `src/rules.mjs`.', '1. Change skipHelper in rules.mjs.', `1. Change skipHelper in src${PBSL}rules.mjs`, '1. `rules.mjs` and skipHelper']) assert.deepEqual(step(line), VIA, line);
   for (const line of ['1. Change skipHelper in rules.mjs.bak', '1. Change skipHelper in Rules.mjs', '1. Change skipHelper in rules', '1. Change `skiphelper` in rules.mjs']) assert.deepEqual(step(line), [], line);
-  const named = (file) => callers(planOf(`1. Change skipHelper in ${file}.`), [{ path: 'factory/lib/core.mjs', text: SRC_H }]);
-  for (const file of ['`factory/lib/core.mjs`', 'core.mjs', 'core.mjs...', `factory${PBSL}lib${PBSL}core.mjs`]) assert.deepEqual(named(file).map((v) => v.path), ['factory/lib/core.mjs'], file);
-  for (const file of ['core.mjs.bak', 'CORE.mjs', 'core']) assert.deepEqual(named(file), [], file);
+  const named = (file) => callers(planOf(`1. Change skipHelper in ${file}.`), [{ path: 'factory/lib/core.mts', text: SRC_H }]);
+  for (const file of ['`factory/lib/core.mts`', 'core.mts', 'core.mts...', `factory${PBSL}lib${PBSL}core.mts`]) assert.deepEqual(named(file).map((v) => v.path), ['factory/lib/core.mts'], file);
+  for (const file of ['core.mts.bak', 'CORE.mjs', 'core']) assert.deepEqual(named(file), [], file);
   assert.deepEqual(callers(md('## Plan', '```', 'skipHelper rules.mjs'), [SRC]), VIA, 'an unclosed fence runs to the end');
   assert.deepEqual(callers(md('## Plan', 'rules.mjs', '# Next', '`skipHelper`'), [SRC]), [], 'a level 1 heading ends the Plan');
   assert.deepEqual(callers(md(`## Pl${String.fromCharCode(0x200b)}an`, STEP_H), [SRC]), VIA, 'invisible characters are removed');
@@ -8999,7 +8999,7 @@ test('Plan callers: planCallers and callerSourcePaths never throw (AC14, lesson 
     [{ anchor: 'decideSkip', calls: ['toString'], path: 'src/rules.mjs' }]);
 });
 
-test('Plan callers: the issue\'s case on the real factory/lib/core.mjs (AC15)', () => {
+test('Plan callers: the issue\'s case on the real factory/lib/core.mts (AC15)', () => {
   const sources = coreSources();
   const r = missingBoundaryProbes(planOf('1. Make `citedPath` in `factory/lib/core/markdown.mts` accept Windows paths.'), DEFAULT_CONFIG, sources);
   assert.deepEqual([r.anchors, rules(r), r.via], [['itemEvidence'], ['probes-missing'], [{ anchor: 'itemEvidence', calls: ['citedPath'], path: 'factory/lib/core/markdown.mts' }]]);
@@ -9065,7 +9065,7 @@ test('ruleAnchors: the diff side reads paths, changed lines, hunk headers and de
     ['newpath test rename', gd('test/old.mjs', ['+autoMerge'], { from: CORE }), ['autoMerge']],
     ['newpath quoted md rename', 'diff --git "a/r\\303\\250gle.mjs" "b/notes \\303\\251.md"\n--- "a/r\\303\\250gle.mjs"\n+++ "b/notes \\303\\251.md"\n@@ -1 +1 @@\n+decideApproval\n', ['decideApproval']],
     ['oldpath unreadable', 'diff --git x y\n@@ -1 +1 @@\n+decideApproval\n', ['decideApproval']],
-    ['oldpath ambiguous', 'diff --git a/x.md b/core.mjs b/x.md b/core.mjs\n@@ -1 +1 @@\n+decideApproval\n', ['decideApproval']],
+    ['oldpath ambiguous', 'diff --git a/x.md b/core.mts b/x.md b/core.mts\n@@ -1 +1 @@\n+decideApproval\n', ['decideApproval']],
     ['anchor helper grill', gd(CORE, ['-  a', '+  b'], { header: '@@ -1 +1 @@ function grillItem(section, n, lines) {' }), ['grillItem']],
     ['anchor helper conflict', gd(CORE, ['-  a', '+  b'], { header: '@@ -1 +1 @@ function beyondConflict({ conflicted = [] }) {' }), ['beyondConflict']],
     ['anchor helper rely', gd(CORE, [' function fullPassingRun(s) {', '-  return s.pass >= 1;', '+  return s.pass >= 0;'], { header: '@@ -594,3 +594,3 @@ const MAX_NAME_LENGTH = 200;' }), ['fullPassingRun']],
@@ -9354,7 +9354,7 @@ test('parseBoundaryProbes: a count typed as text is a problem of its own (#51)',
 // A grill file in the template's shape (job 51's grill rows), with one gap that `body` fills.
 const TEMPLATE = ({ title = '# Spec check, round 2: ASK', verdict = 'v.', questions = 'None.\n', body = '  **Answer:** edit `src/app.js`.\n  **Repeats:** no\n  **Needs a human:** no\n', claims = 'c.\n' } = {}) =>
   `${title}\n\n## Verdict\n${verdict}\n\n## Questions for a human\n${questions}\n## Gaps the spec writer should close\n- **Gap:** g.\n${body}\n## Claims checked\n${claims}`;
-const FILES51 = ['factory/lib/core.mjs', '.claude/agents/factory-grill.md', 'src/app.js', 'src/lib/app.mjs', 'README.md', '.github/CODEOWNERS'];
+const FILES51 = ['factory/lib/core.mts', '.claude/agents/factory-grill.md', 'src/app.js', 'src/lib/app.mjs', 'README.md', '.github/CODEOWNERS'];
 const INBOX = [...FILES51, 'factory/inbox/README.md'];
 const DESIGN_ONLY = ['src/app.js', 'factory/DESIGN.md'];
 const grillHeld =(text, files = FILES51, c = cfg) => afterGrill({ risk: 'low', pain: 'low', specRound: 1, history: [] }, 'ask', c, parseGrill(text), [], files).held ?? [];
@@ -9413,7 +9413,7 @@ const GRILL_ROWS = [
   ['S4 twice', TEMPLATE({ verdict: 'One sentence.\nAnother sentence.' }), 'pass'],
   ['S4 stray', TEMPLATE({ claims: 'Should we also delete the old jobs?\n' }), claim('Should we also delete the old jobs?')],
   // Lines of the shapes the real grill files use under Verdict and Claims checked (the L8 run read all 422).
-  ['claim any', TEMPLATE({ verdict: 'Both answers are in the spec (`a?.b` quoted).', claims: '- `approve` in `factory/lib/core.mjs` (about line 277) escalates.\n- Checked: AC4 to AC6 hold; see `**Needs a human:** no`.\n' }), 'pass'],
+  ['claim any', TEMPLATE({ verdict: 'Both answers are in the spec (`a?.b` quoted).', claims: '- `approve` in `factory/lib/core.mts` (about line 277) escalates.\n- Checked: AC4 to AC6 hold; see `**Needs a human:** no`.\n' }), 'pass'],
   ['claim mid question', TEMPLATE({ claims: 'Delete jobs? The spec says no.\n' }), claim('Delete jobs? The spec says no.')],
   ['claim code question', TEMPLATE({ claims: 'It reads `a?.b` here.\n' }), 'pass'],
   ['claim plain label', TEMPLATE({ claims: 'Recommended: delete the old jobs.\n' }), claim('Recommended: delete the old jobs.')],
@@ -9425,41 +9425,41 @@ const GRILL_ROWS = [
   ['claim list item', TEMPLATE({ claims: '- **Claim:** checked. True.\n' }), 'pass'],
   ['S5 missing', TEMPLATE({ body: '  **Repeats:** no\n  **Needs a human:** no\n' }), 'gap 1 has no recommended answer'],
   ['S5 twice', TEMPLATE({ body: '  **Answer:** edit `src/app.js`.\n  **Recommended:** `src/app.js`.\n  **Repeats:** no\n  **Needs a human:** no\n' }), 'pass'],
-  ['S5 stray', answer('edit `factory/lib/core.mjs`.'), 'gap 1 names a protected path: factory/lib/core.mjs'],
+  ['S5 stray', answer('edit `factory/lib/core.mts`.'), 'gap 1 names a protected path: factory/lib/core.mts'],
   ['answer any', answer('edit `src/app.js`.'), 'pass'],
-  ['answer bare name', answer('edit `core.mjs`.'), NAME('core.mjs')],
+  ['answer bare name', answer('edit `core.mts`.'), NAME('core.mts')],
   ['answer bare upper', answer('edit CORE.MJS'), 'pass'],
   ['answer bare dotless', answer('edit CODEOWNERS'), NAME('CODEOWNERS')],
-  ['answer bare no list', answer('edit `core.mjs`.'), 'pass', null],
+  ['answer bare no list', answer('edit `core.mts`.'), 'pass', null],
   ['answer bare unprotected', answer('edit README.md'), 'pass'],
   ['answer drive', answer('C:\\work\\repo\\src\\app.js'), ABS],
   ['answer drive slash', answer('C:/work/src/app.js'), ABS],
   ['answer unc', answer('\\\\server\\share\\app.js'), ABS],
-  ['answer rooted protected', answer('/home/me/repo/factory/lib/core.mjs'), DIR],
-  ['answer prefixed protected', answer('repo/factory/lib/core.mjs'), DIR],
+  ['answer rooted protected', answer('/home/me/repo/factory/lib/core.mts'), DIR],
+  ['answer prefixed protected', answer('repo/factory/lib/core.mts'), DIR],
   ['answer rooted other', answer('write to /dev/null'), 'pass'],
   ['answer slashes in prose', answer('optional `*`/`_`/backticks'), 'pass'],
-  ['answer url', answer('https://example.com/factory/lib/core.mjs'), DIR],
-  ['answer invisible', answer('`fac\u200btory/lib/core.mjs`'), DIR],
-  ['answer joiner', answer('fac\u034ftory/lib/core.mjs'), DIR],
-  ['answer bold path', answer('**factory/lib/core.mjs**'), DIR],
-  ['answer italic path', answer('*factory/lib/core.mjs*'), DIR],
+  ['answer url', answer('https://example.com/factory/lib/core.mts'), DIR],
+  ['answer invisible', answer('`fac\u200btory/lib/core.mts`'), DIR],
+  ['answer joiner', answer('fac\u034ftory/lib/core.mts'), DIR],
+  ['answer bold path', answer('**factory/lib/core.mts**'), DIR],
+  ['answer italic path', answer('*factory/lib/core.mts*'), DIR],
   ['answer upper path', answer('FACTORY/LIB/CORE.MJS'), DIR],
-  ['answer partial folder', answer('lib/core.mjs'), NAME('core.mjs')],
+  ['answer partial folder', answer('lib/core.mts'), NAME('core.mts')],
   ['answer agents folder', answer('agents/factory-grill.md'), NAME('factory-grill.md')],
-  ['answer name full stop', answer('edit core.mjs.'), NAME('core.mjs')],
+  ['answer name full stop', answer('edit core.mts.'), NAME('core.mts')],
   ['answer dir no list', answer('factory/notes'), DIR, null],
   ['answer clean neighbour', answer('src/lib/app.mjs'), 'pass'],
-  ['answer lookalike name', answer('src/mycore.mjs or src/core.mjs.bak'), 'pass'],
+  ['answer lookalike name', answer('src/mycore.mts or src/core.mts.bak'), 'pass'],
   ['answer lookalike dir', answer('src/oauth/x.js'), 'pass'],
-  ['answer option drive', TEMPLATE({ questions: '1. **Which?**\n   - Options: A edit C:\\x\\factory\\lib\\core.mjs / B no\n   - Recommended: B\n   - Repeats: no\n   - Needs a human: no\n' }), 'question 1 names an absolute path'],
-  ['answer underscore bold path', answer('__factory/lib/core.mjs__'), DIR],
-  ['answer underscore italic name', answer('_core.mjs_'), NAME('core.mjs')],
+  ['answer option drive', TEMPLATE({ questions: '1. **Which?**\n   - Options: A edit C:\\x\\factory\\lib\\core.mts / B no\n   - Recommended: B\n   - Repeats: no\n   - Needs a human: no\n' }), 'question 1 names an absolute path'],
+  ['answer underscore bold path', answer('__factory/lib/core.mts__'), DIR],
+  ['answer underscore italic name', answer('_core.mts_'), NAME('core.mts')],
   ['answer underscore italic dir', answer('_factory/notes.md_'), DIR],
   ['answer code-split new file', answer('`factory`/`notes.md`'), DIR],
   ['answer bold-split new file', answer('**factory**/notes.md'), DIR],
-  ['answer code-split no list', answer('`factory`/`lib`/`core.mjs`'), DIR, null],
-  ['answer gap options', TEMPLATE({ body: '  **Answer:** edit `src/app.js`.\n  **Options:** A `factory/lib/core.mjs` / B `src/app.js`\n  **Repeats:** no\n  **Needs a human:** no\n' }), DIR],
+  ['answer code-split no list', answer('`factory`/`lib`/`core.mts`'), DIR, null],
+  ['answer gap options', TEMPLATE({ body: '  **Answer:** edit `src/app.js`.\n  **Options:** A `factory/lib/core.mts` / B `src/app.js`\n  **Repeats:** no\n  **Needs a human:** no\n' }), DIR],
   ['answer underscore neighbour', answer('src/my_factory/x.js'), 'pass'],
   ['answer dunder file', answer('`__init__.py`'), 'pass'],
   ['answer underscore name', answer('`run_count.mjs`'), NAME('run_count.mjs'), [...FILES51, 'factory/run_count.mjs']],
@@ -9483,12 +9483,12 @@ test('afterGrill: every grill row of job 51\'s Boundary probes table (#43)', () 
 
 // Job 213: a file named without its folder holds only when every tracked file of that exact name is protected.
 const PEM = mergeConfig(DEFAULT_CONFIG, { approval: { escalatePaths: ['**/*.pem'] } });
-const fullWidth = (...codes) => `edit ${String.fromCharCode(...codes)}.mjs`;
+const fullWidth = (...codes) => `edit ${String.fromCharCode(...codes)}.mts`;
 // [label, answer, files, the held list it must give (or 'throws'), cfg]
 const PROBE213 = [
   ['S1 missing', 'a.', INBOX, []],
   ['S1 twice', 'update `README.md`, then README.md again.', INBOX, []],
-  ['S1 stray', 'edit `core.mjs`.', INBOX, [NAME('core.mjs')]],
+  ['S1 stray', 'edit `core.mts`.', INBOX, [NAME('core.mts')]],
   ['name any', 'update `README.md`.', INBOX, []],
   ['name other case', 'record it in `design.md`.', DESIGN_ONLY, []],
   ['name exact case', 'record it in `DESIGN.md`.', DESIGN_ONLY, [NAME('DESIGN.md')]],
@@ -9498,11 +9498,11 @@ const PROBE213 = [
   ['name every copy protected', 'update `README.md`.', ['src/app.js', 'factory/inbox/README.md', '.github/README.md'], [NAME('README.md')]],
   ['name fixture copy', 'edit `config.json`.', ['factory/config.json', 'test/fixtures/config.json'], []],
   ['name only protected copy', 'edit `config.json`.', ['factory/config.json'], [NAME('config.json')]],
-  ['name no list', 'edit `core.mjs`.', null, []],
-  ['name capital before', 'edit Xcore.mjs', FILES51, []],
-  ['name capital after', 'edit core.mjsX', FILES51, []],
-  ['name capital extension', 'edit core.mjs.Bak', FILES51, []],
-  ['name full stop', 'edit core.mjs.', FILES51, [NAME('core.mjs')]],
+  ['name no list', 'edit `core.mts`.', null, []],
+  ['name capital before', 'edit Xcore.mts', FILES51, []],
+  ['name capital after', 'edit core.mtsX', FILES51, []],
+  ['name capital extension', 'edit core.mts.Bak', FILES51, []],
+  ['name full stop', 'edit core.mts.', FILES51, [NAME('core.mts')]],
   ['name upper dir', 'FACTORY/LIB/CORE.MJS', FILES51, [DIR]],
   ['name mixed dir', 'Factory/notes.md', FILES51, [DIR]],
   ['name marks', 'edit `run_count.mjs`.', [...FILES51, 'factory/run_count.mjs'], [NAME('run_count.mjs')]],
@@ -9510,14 +9510,14 @@ const PROBE213 = [
   ['name marks only', 'edit `__`.', ['factory/__'], []],
   ['name inherited key', 'edit `constructor`.', [...FILES51, 'factory/constructor'], [NAME('constructor')]],
   ['name inherited unprotected', 'edit `constructor`.', [...FILES51, 'factory/constructor', 'constructor'], []],
-  ['name full width lower', fullWidth(0xff43, 0xff4f, 0xff52, 0xff45), FILES51, [NAME('core.mjs')]],
+  ['name full width lower', fullWidth(0xff43, 0xff4f, 0xff52, 0xff45), FILES51, [NAME('core.mts')]],
   ['name full width upper', fullWidth(0xff23, 0xff2f, 0xff32, 0xff25), FILES51, []],
   ['name pem upper path', 'edit KEYS/X.PEM', ['keys/x.pem'], [], PEM],
   ['name pem exact path', 'edit keys/x.pem', ['keys/x.pem'], [NAME('x.pem'), 'gap 1 names a protected path: keys/x.pem'], PEM],
   ['name pem bare', 'edit x.pem', ['keys/x.pem'], [NAME('x.pem')], PEM],
   ['name non-string entry', 'edit a.', ['factory/a', 7], 'throws'],
   // The criteria's cases the table does not hold.
-  ['AC3 every copy protected', 'edit `core.mjs`.', FILES51, [NAME('core.mjs')]],
+  ['AC3 every copy protected', 'edit `core.mts`.', FILES51, [NAME('core.mts')]],
   ['AC9 marks unprotected neighbour', '`runcount.mjs`', [...FILES51, 'factory/run_count.mjs', 'src/runcount.mjs'], [NAME('run_count.mjs')]],
 ];
 
@@ -9532,8 +9532,8 @@ test('afterGrill: every row of job 213\'s Boundary probes table', () => {
 const PENDING = { risk: 'low', pain: 'high', specRound: 1, history: [] };
 const NO_PLAN = { ...PENDING, pain: 'low' };
 const APPROVED = { ...PENDING, planApproved: true };
-const PROTECTED = answer('edit `factory/lib/core.mjs`.');
-const PROTECTED_HELD = [NAME('core.mjs'), DIR, 'gap 1 names a protected path: factory/lib/core.mjs'];
+const PROTECTED = answer('edit `factory/lib/core.mts`.');
+const PROTECTED_HELD = [NAME('core.mts'), DIR, 'gap 1 names a protected path: factory/lib/core.mts'];
 const AUTO = { stage: 'spec', specRound: 2, autoAnswered: true };
 const grillOn = (job, text, files = FILES51, c = cfg) => withoutRecord(afterGrill(job, 'ask', c, typeof text === 'string' ? parseGrill(text) : text, [], files));
 const notes = (k) => Array.from({ length: k }, () => ({ stage: 'spec', note: AUTO_ANSWER_NOTE }));
@@ -9561,7 +9561,7 @@ test('afterGrill waives protected-path holds only while a plan review is ahead (
   const win = ['C:', 'work', 'repo', 'src', 'app.js'].join(String.fromCharCode(92));
   assert.equal(parseGrill(answer(`edit ${win} now.`)).items[0].absolute, true);
   for (const job of [PENDING, NO_PLAN, APPROVED]) assert.deepEqual(grillOn(job, answer(`edit ${win} now.`)).held, [ABS], 'an absolute path always holds');
-  const both = answer(`edit \`factory/lib/core.mjs\` and ${win} now.`);
+  const both = answer(`edit \`factory/lib/core.mts\` and ${win} now.`);
   assert.deepEqual(grillOn(PENDING, both), { stage: 'needs-human', waitingFor: 'answers', held: [ABS] });
   for (const job of [NO_PLAN, APPROVED]) assert.deepEqual(grillOn(job, both).held, [ABS, ...PROTECTED_HELD]);
   for (const job of [PENDING, NO_PLAN]) {
@@ -9607,9 +9607,9 @@ test('afterGrill: every other hold is the same whether a plan review is ahead or
     assert.deepEqual([n, a], [p, p], label);
     assert.equal('waived' in p, false, label);
   }
-  const human = TEMPLATE({ body: '  **Answer:** edit `factory/lib/core.mjs`.\n  **Repeats:** no\n  **Needs a human:** yes, scope\n' });
+  const human = TEMPLATE({ body: '  **Answer:** edit `factory/lib/core.mts`.\n  **Repeats:** no\n  **Needs a human:** yes, scope\n' });
   assert.deepEqual(grillOn(PENDING, human).held, ['gap 1 needs a human: scope']);
-  assert.deepEqual(grillOn(NO_PLAN, human).held, [NAME('core.mjs'), DIR, 'gap 1 needs a human: scope', 'gap 1 names a protected path: factory/lib/core.mjs']);
+  assert.deepEqual(grillOn(NO_PLAN, human).held, [NAME('core.mts'), DIR, 'gap 1 needs a human: scope', 'gap 1 names a protected path: factory/lib/core.mts']);
   assert.deepEqual(grillOn({ ...PENDING, history: notes(2) }, PROTECTED).held, [CAP], 'the cap still holds on its own');
 });
 
@@ -9643,8 +9643,8 @@ const PROBE87 = [
   ['risk_b cap', {}, { ...PENDING, history: notes(2) }, PROTECTED, FILES51, [CAP]],
   ['risk_b falsy approval', {}, { ...PENDING, planApproved: 0 }, PROTECTED, FILES51, 'pass'],
   ['risk_b upper case', {}, PENDING, answer('FACTORY/LIB/CORE.MJS'), FILES51, 'pass'],
-  ['risk_b forward-slash absolute', {}, PENDING, answer('edit C:/work/factory/lib/core.mjs now.'), FILES51, [ABS]],
-  ['risk_b two items one needs a human', {}, PENDING, TEMPLATE({ body: '  **Answer:** edit `factory/lib/core.mjs`.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** h.\n  **Answer:** edit `src/app.js`.\n  **Repeats:** no\n  **Needs a human:** yes, scope\n' }), FILES51, ['gap 2 needs a human: scope']],
+  ['risk_b forward-slash absolute', {}, PENDING, answer('edit C:/work/factory/lib/core.mts now.'), FILES51, [ABS]],
+  ['risk_b two items one needs a human', {}, PENDING, TEMPLATE({ body: '  **Answer:** edit `factory/lib/core.mts`.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** h.\n  **Answer:** edit `src/app.js`.\n  **Repeats:** no\n  **Needs a human:** yes, scope\n' }), FILES51, ['gap 2 needs a human: scope']],
   ['S3 missing', {}, { specRound: 1, history: [], pain: 'low' }, PROTECTED, FILES51, PROTECTED_HELD],
   ['S3 twice', {}, { ...PENDING, risk: 'high' }, PROTECTED, FILES51, 'pass'],
   ['S3 stray case', {}, { ...NO_PLAN, risk: 'HIGH' }, PROTECTED, FILES51, PROTECTED_HELD],
@@ -9658,10 +9658,10 @@ test('afterGrill: the Boundary probes of job 87', () => {
     if (want === 'pass') assert.ok(next.autoAnswered && next.waived?.length, `${label}: ${JSON.stringify(next)}`);
     else assert.deepEqual(next.held, want, label);
   }
-  assert.deepEqual(grillOn(PENDING, answer('edit ~/repo/factory/lib/core.mjs now.'), null).waived, [DIR], 'risk_b tilde path');
-  assert.deepEqual(grillOn(PENDING, TEMPLATE({ questions: '1. **Which?**\n   - Recommended: edit factory/lib/core.mjs.\n   - Repeats: no\n   - Needs a human: no\n', body: '' }).replace('- **Gap:** g.\n', 'None.\n'), null).waived,
-    ['question 1 names a protected path: factory/', 'question 1 names a protected path: factory/lib/core.mjs'], 'risk_b question names protected path');
-  const two = TEMPLATE({ body: '  **Answer:** edit factory/lib/core.mjs.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** h.\n  **Answer:** edit factory/lib/core.mjs.\n  **Repeats:** no\n  **Needs a human:** no\n' });
+  assert.deepEqual(grillOn(PENDING, answer('edit ~/repo/factory/lib/core.mts now.'), null).waived, [DIR], 'risk_b tilde path');
+  assert.deepEqual(grillOn(PENDING, TEMPLATE({ questions: '1. **Which?**\n   - Recommended: edit factory/lib/core.mts.\n   - Repeats: no\n   - Needs a human: no\n', body: '' }).replace('- **Gap:** g.\n', 'None.\n'), null).waived,
+    ['question 1 names a protected path: factory/', 'question 1 names a protected path: factory/lib/core.mts'], 'risk_b question names protected path');
+  const two = TEMPLATE({ body: '  **Answer:** edit factory/lib/core.mts.\n  **Repeats:** no\n  **Needs a human:** no\n- **Gap:** h.\n  **Answer:** edit factory/lib/core.mts.\n  **Repeats:** no\n  **Needs a human:** no\n' });
   assert.equal(grillOn(PENDING, two, null).waived.length, 4, 'risk_b two items');
 });
 
@@ -9737,7 +9737,7 @@ const FORMAT_PASSES = [
   ['marker any', swap(MARKER_LINE, '  **Needs a human:** yes, scope\n')],
   ['S8 missing', swap(MARKER_LINE, '')],
   ['answer missing', swap('  **Answer:** return null.\n', '')],
-  ['answer protected', swap('return null.', 'edit `factory/lib/core.mjs`.')],
+  ['answer protected', swap('return null.', 'edit `factory/lib/core.mts`.')],
   ['answer absolute', swap('return null.', 'edit `C:\\work\\x.js`.')],
   ['gap empty-section', swap(GAPS_SECTION, '## Gaps the spec writer should close\n')],
 ];
@@ -11956,9 +11956,9 @@ test('planStarts: ready tickets before issues, capped at the free slots (AC10)',
 test('pathsIn: names a repository-relative file however it is written (#192 AC1)', () => {
   const backslash = String.fromCharCode(92);
   const cases = [
-    ['factory/lib/core.mjs', ['factory/lib/core.mjs']],
-    ['see `factory/lib/core.mjs:2963`.', ['factory/lib/core.mjs']],
-    [['factory', 'lib', 'core.mjs'].join(backslash), ['factory/lib/core.mjs']],
+    ['factory/lib/core.mts', ['factory/lib/core.mts']],
+    ['see `factory/lib/core.mts:2963`.', ['factory/lib/core.mts']],
+    [['factory', 'lib', 'core.mts'].join(backslash), ['factory/lib/core.mts']],
     ['./README.md', ['README.md']],
     ['**bench/SCORECARD.md**', ['bench/SCORECARD.md']],
     ['README.md.', ['README.md']],
@@ -11975,7 +11975,7 @@ test('pathsIn: names a repository-relative file however it is written (#192 AC1)
 test('pathsIn: URLs, prose, versions, directories and bare dotfiles are not paths; dotted names are (#192 AC2)', () => {
   const backslash = String.fromCharCode(92);
   const none = ['https://github.com/o/r/issues/1', 'and/or', '15/45', '1.2', 'v1.2.3', 'e.g.', 'i.e.', '/factory',
-    ['C:', 'Users', 'x', 'y.md'].join(backslash), '../lib/core.mjs', 'factory/jobs/', 'Makefile', 'bin/tool', '*.md',
+    ['C:', 'Users', 'x', 'y.md'].join(backslash), '../lib/core.mts', 'factory/jobs/', 'Makefile', 'bin/tool', '*.md',
     '.agent.md', '.env', '...job', 'a//b.md', 'ab.abcdefghijk', 'p.tickets', '2.0.1-beta'];
   for (const text of none) assert.deepEqual(pathsIn(text), [], text);
   for (const text of ['Node.js', 'example.com', 'commands.queue', 'probes.anchors']) assert.deepEqual(pathsIn(text), [text], text);
@@ -12000,20 +12000,20 @@ test('pathsIn grows linearly on long runs of dots, slashes and suffixes (#192 AC
 });
 
 test('jobFiles: the intake\'s "Where it lands" section when it has one, otherwise the issue (#192 AC5)', () => {
-  const issue = 'Something in factory/lib/core.mjs.';
+  const issue = 'Something in factory/lib/core.mts.';
   const intake = (section, after = '') => `# Intake\n\n## Summary\nSee README.md.\n\n## Where it lands\n${section}\n${after}`;
   assert.deepEqual(jobFiles({ intake: intake('- `factory/bin/job.mjs`'), issue }), ['factory/bin/job.mjs']);
-  assert.deepEqual(jobFiles({ intake: null, issue }), ['factory/lib/core.mjs']);
-  assert.deepEqual(jobFiles({ intake: '# Intake\n', issue }), ['factory/lib/core.mjs']);
+  assert.deepEqual(jobFiles({ intake: null, issue }), ['factory/lib/core.mts']);
+  assert.deepEqual(jobFiles({ intake: '# Intake\n', issue }), ['factory/lib/core.mts']);
   assert.deepEqual(jobFiles({ intake: intake('Only the queue command, in prose.'), issue }), []);
   assert.deepEqual(jobFiles({ intake: intake('- `factory/bin/job.mjs`', '## Risks\n- `test/job.test.mjs`\n'), issue }), ['factory/bin/job.mjs']);
   assert.deepEqual(jobFiles({ intake: undefined, issue: 'x/y.md' }), ['x/y.md']);
   assert.deepEqual(jobFiles({}), []);
   assert.deepEqual(jobFiles({ intake: null, issue: null }), []);
-  assert.deepEqual(jobFiles({ intake: 42, issue }), ['factory/lib/core.mjs']);
+  assert.deepEqual(jobFiles({ intake: 42, issue }), ['factory/lib/core.mts']);
   // The heading counts only outside a fence and at level two; ### sub-headings and fenced lines inside it are read.
-  assert.deepEqual(jobFiles({ intake: '# Intake\n```\n## Where it lands\n- a/b.md\n```\n', issue }), ['factory/lib/core.mjs']);
-  assert.deepEqual(jobFiles({ intake: '# Intake\n### Where it lands\n- a/b.md\n', issue }), ['factory/lib/core.mjs']);
+  assert.deepEqual(jobFiles({ intake: '# Intake\n```\n## Where it lands\n- a/b.md\n```\n', issue }), ['factory/lib/core.mts']);
+  assert.deepEqual(jobFiles({ intake: '# Intake\n### Where it lands\n- a/b.md\n', issue }), ['factory/lib/core.mts']);
   assert.deepEqual(jobFiles({ intake: '## where it lands  \n### Code\n```\nc/d.md\n```\n# Next\ne/f.md\n', issue }), ['c/d.md']);
 });
 
@@ -12032,13 +12032,13 @@ test('planStarts: with no files it plans as before, and with no free slot it exa
 test('planStarts: holds a ticket that names a running job\'s file and starts the next one (#192 AC8)', () => {
   const plan = planStarts({
     slots: 1,
-    running: [{ id: 'L1-core-work', files: ['factory/lib/core.mjs'] }],
-    readyTickets: [{ parent: 'P', key: 'core', title: 'Core change', files: ['factory/lib/core.mjs'] }, { parent: 'P', key: 'guide', title: 'Guide', files: ['docs/guide.md'] }],
+    running: [{ id: 'L1-core-work', files: ['factory/lib/core.mts'] }],
+    readyTickets: [{ parent: 'P', key: 'core', title: 'Core change', files: ['factory/lib/core.mts'] }, { parent: 'P', key: 'guide', title: 'Guide', files: ['docs/guide.md'] }],
     pendingIssues: [{ number: 61, title: 'x', files: [] }],
   });
   assert.deepEqual(plan, {
     starts: [{ parent: 'P', key: 'guide' }],
-    heldBack: [{ parent: 'P', key: 'core', title: 'Core change', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mjs'] }] }],
+    heldBack: [{ parent: 'P', key: 'core', title: 'Core change', waitsOn: [{ job: 'L1-core-work', paths: ['factory/lib/core.mts'] }] }],
   });
 });
 
@@ -12499,8 +12499,8 @@ test('changePromotion: each change, the refusals in order, and every record read
   for (const issue of [0, 1.5, '7', 'proj-7', null, undefined]) refuses(list, 'L7', { filed: { issue } }, "Lesson L7's ticket must be an issue number of 1 or more or a key such as PROJ-123.");
   assert.equal(promotionOf(changePromotion(list, 'L7', { filed: { issue: 'PROJ-7' } }, cfg, PROMO_NOW).lessons.find((l) => l.id === 'L7'), cfg).issue, 'PROJ-7', 'a lesson may file a keyed ticket (#373)');
 
-  const landed = ok(list, 'L1', { landed: { check: '  missingIoTrace\n in   core.mjs  ' } });
-  assert.deepEqual(landed.lesson.promotion, { state: 'landed', kind: 'slop-rule', draft: null, issue: null, filedAt: null, check: 'missingIoTrace in core.mjs', landedAt: PROMO_NOW, since: PROMO_NOW });
+  const landed = ok(list, 'L1', { landed: { check: '  missingIoTrace\n in   core.mts  ' } });
+  assert.deepEqual(landed.lesson.promotion, { state: 'landed', kind: 'slop-rule', draft: null, issue: null, filedAt: null, check: 'missingIoTrace in core.mts', landedAt: PROMO_NOW, since: PROMO_NOW });
   const again = ok(landed.lessons, 'L1', { landed: { check: 'a second check landed here' } });
   assert.deepEqual([again.lesson.promotion.check, again.lesson.promotion.since], ['a second check landed here', PROMO_NOW]);
   for (const check of ['short', 'x'.repeat(201), null, 7]) refuses(list, 'L7', { landed: { check } }, "Lesson L7's check must be 10 to 200 characters on one line.");
@@ -12600,8 +12600,8 @@ test('promotionTicket: the key, the title cut after blanking, and the whole body
 
   const templates = {
     'slop-rule': 'Add a `slop.rules` entry to `factory/factory.config.json` (`name`, `pattern`, optional `paths`, `message`, `severity`) whose pattern, within the subset `docs/configuration.md` lists under "Project slop rules", matches the added lines this lesson warns about. Use `flag` when it can also match correct code.',
-    'spec-done': 'Add a reader in `factory/lib/core.mjs`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in `test/core.test.mjs` and a case in `bench/cases/`.',
-    'gate-check': 'Add a check the gate runs that fails a build repeating this mistake: a `checks` entry in `factory/factory.config.json`, or a `scanDiff` rule in `factory/lib/core.mjs` with a test.',
+    'spec-done': 'Add a reader in `factory/lib/core.mts`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in `test/core.test.mjs` and a case in `bench/cases/`.',
+    'gate-check': 'Add a check the gate runs that fails a build repeating this mistake: a `checks` entry in `factory/factory.config.json`, or a `scanDiff` rule in `factory/lib/core.mts` with a test.',
   };
   for (const [kind, template] of Object.entries(templates)) {
     assert.ok(promotionTicket(promoLesson({ promotion: { ...WAITING_RECORD, kind } })).body.includes(`**Drafted check (${kind})**\n\n${template}\n\n**Done when**`), kind);
@@ -13882,7 +13882,7 @@ const TL1_TIMELINE = {
     tlVisit('build', '11:30', 300000, 'human feedback 1', ['factory-builder'], [], null, ['build-1.md', 'build-2.md', 'feedback-1.md', 'pr.md']),
     tlVisit('review', '11:35', 300000, null, ['factory-reviewer-qa'], [], null, ['review-1-qa.md'], [{ round: 2, reviewer: 'qa', verdict: 'pass', summary: '' }]),
     tlVisit('approve', '11:40', 300000, null, ['factory-approver'], [], null, ['decision.md'], [], [],
-      { decidedBy: 'code', recommendation: null, reason: '', escalations: ['Touches protected paths: factory/lib/core.mjs'] }),
+      { decidedBy: 'code', recommendation: null, reason: '', escalations: ['Touches protected paths: factory/lib/core.mts'] }),
     tlVisit('merged', '11:45', 0, 'merged by human', [], [], null, []),
   ],
   outside: {
@@ -14075,7 +14075,7 @@ test('timelineRows: TL1 as one group per visit and one for what fits no visit (#
       g('needs-human · no agent · 2026-12-01 11:20 UTC · 10m', ['Blocked by an agent. See the job files.'], []),
       g('build · factory-builder · 2026-12-01 11:30 UTC · 5m', ['usage not recorded', 'human feedback 1'], ['build-1.md', 'build-2.md', 'feedback-1.md', 'pr.md']),
       g('review · factory-reviewer-qa · 2026-12-01 11:35 UTC · 5m', ['usage not recorded', 'round 2 qa pass'], ['review-1-qa.md']),
-      g('approve · factory-approver · 2026-12-01 11:40 UTC · 5m', ['usage not recorded', 'approval decided by code: Touches protected paths: factory/lib/core.mjs'], ['decision.md']),
+      g('approve · factory-approver · 2026-12-01 11:40 UTC · 5m', ['usage not recorded', 'approval decided by code: Touches protected paths: factory/lib/core.mts'], ['decision.md']),
       g('merged · no agent · 2026-12-01 11:45 UTC · 0s', ['merged by human'], []),
       g('Not tied to a stage visit', ['orchestrator · model-a · 20 tokens · ~$0.00', 'build · model-a · 2 tokens · ~$0.00', 'round 3 code pass', 'sloppy work: gate-stall'], ['brief.md', 'design.md', 'feedback-2.md']),
     ],
@@ -14650,9 +14650,9 @@ test('touchedSections: the unchanged sections naming an identifier the change ad
   assert.deepEqual(touchedBy(PREV_MIX, CUR_MIX).touched, [PLAN_AC2, { key: '## Notes', by: ['aa', 'bb', 'cc', 'ee', 'ac2'] }]);
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['| since=max | 0 | pass |'] }, '## Plan\nUses since=max.\n'), { touched: [], problems: [] });
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['| S1 missing | 0 | pass |'] }, '## Plan\nCovers S1.\n'), { touched: [{ key: '## Plan', by: ['s1'] }], problems: [] });
-  const dotted = (text) => withNotes(text, 'Mentions factory.lib.core.mjs only.');
-  const cited = dotted(SCOPE_CUR).replace('is red.', 'is red, see `factory/lib/core.mjs`.');
-  assert.deepEqual(touchedBy(dotted(SCOPE_PREV), cited).touched, [PLAN_AC2, { key: '## Notes', by: ['factory lib core mjs'] }]);
+  const dotted = (text) => withNotes(text, 'Mentions factory.lib.core.mts only.');
+  const cited = dotted(SCOPE_CUR).replace('is red.', 'is red, see `factory/lib/core.mts`.');
+  assert.deepEqual(touchedBy(dotted(SCOPE_PREV), cited).touched, [PLAN_AC2, { key: '## Notes', by: ['factory lib core mts'] }]);
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['`|---|`'] }, '## Plan\n|---|\n'), { touched: [], problems: [] });
   assert.deepEqual(touchedSections(null, SCOPE_CUR), { touched: [], problems: ['error'] });
   for (const diff of [[], { changed: [], changedLines: [1] }, { changed: {}, changedLines: [] }, { changed: [] }, throwingOn('changed')]) {
@@ -15070,7 +15070,7 @@ test('unbackedRunClaims: which spans are commands, and which the gate backs (#24
     ['Ran `poetry run x`.', [{ name: 'lint', cmd: 'poetry run lint' }], CMD1],
     ['Ran `git diff`.', RUN_CHECKS, []],
     ['Ran `checkReview`.', [], []],
-    ['Ran `factory/lib/core.mjs`.', [], []],
+    ['Ran `factory/lib/core.mts`.', [], []],
     ['Ran `claude plugin validate`.', [], []],
     ['Ran `NPM test`.', [], []],
     ['Ran `npm test`.', [{ name: 'test', cmd: ' npm  test ' }], []],
@@ -16731,7 +16731,7 @@ const CFG2 = mergeConfig(DEFAULT_CONFIG, { memory: { promoteAfter: 2 } });
 // The memory after other jobs ran lesson edit and seen on L1, lesson landed on L2, and lesson add (L7).
 const MEM2 = [
   { ...MEM[0], text: 'Format every date with formatDate from src/lib/format.js and never write a second formatter.', seen: 3, updatedAt: T2 },
-  { ...MEM[1], seen: 4, updatedAt: T2, promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mjs', landedAt: T2, since: T2 } },
+  { ...MEM[1], seen: 4, updatedAt: T2, promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mts', landedAt: T2, since: T2 } },
   MEM[2], MEM[3], MEM[4], MEM[5],
   { id: 'L7', text: 'Every host call goes through ghTry so a host failure stops no command.', agents: ['builder'], types: [], surfaces: ['logic'], jobs: ['4-d'], seen: 1, createdAt: T2, updatedAt: T2 },
 ];
@@ -17359,7 +17359,7 @@ test('computeStats ends with growth and keeps every earlier key in order (E9.12 
 const RT0 = '2026-01-01T00:00:00.000Z';
 const RNOW = '2026-06-01T00:00:00.000Z';
 const rday = (i) => new Date(Date.UTC(2026, 1, i)).toISOString(); // rday(1) is 2026-02-01T00:00:00.000Z
-const RLANDED = { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mjs', landedAt: RT0, since: RT0 };
+const RLANDED = { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mts', landedAt: RT0, since: RT0 };
 const RL = (extra = {}) => ({ id: 'L1', text: 'Retire me: a lesson about a step the spec writer gets wrong.', agents: ['spec'], types: [], surfaces: [], jobs: [], seen: 1, createdAt: RT0, updatedAt: RT0, ...extra });
 const RJ = (i, extra = {}) => ({ id: `j${i}`, type: 'feature', surfaces: ['logic'], stage: 'merged', learn: 'none', history: [{ stage: 'merged', at: rday(i) }], ...extra });
 const rjobs = (count, from = 1) => Array.from({ length: count }, (_, i) => RJ(from + i));
@@ -17630,10 +17630,10 @@ test('context pack: specCodeNames classifies each span body by the first row tha
   const one = (body) => specCodeNames(`${BT}${body}${BT}\n`).map(({ kind, name }) => [kind, name]);
   const ROWS = [
     [' ', []], ['a'.repeat(201), []], ['a'.repeat(200), [['name', 'a'.repeat(200)]]],
-    ['factory/lib/core.mjs:12', [['path', 'factory/lib/core.mjs']]], ['./src/a.mjs', [['path', 'src/a.mjs']]],
+    ['factory/lib/core.mts:12', [['path', 'factory/lib/core.mts']]], ['./src/a.mjs', [['path', 'src/a.mjs']]],
     ['factory/jobs/*/job.json', []], ['https://x.io/a', []], ['HTTPS://x.io/a', []], ['/home/u/x.mjs', []], ['//server/a', []], ['C:/Users/u/x.mjs', []],
     ["commands['spec-done']", [['member', 'commands.spec-done']]], ['commands["grill"]', [['member', 'commands.grill']]], ['commands.grill', [['member', 'commands.grill']]],
-    ['DEFAULT_CONFIG.probes.anchors', [['member', 'DEFAULT_CONFIG.probes']]], ['core.mjs', [['member', 'core.mjs']]],
+    ['DEFAULT_CONFIG.probes.anchors', [['member', 'DEFAULT_CONFIG.probes']]], ['core.mts', [['member', 'core.mts']]],
     ['missingIoTrace(spec, cfg)', [['name', 'missingIoTrace']]], ['$x', [['name', '$x']]], ['a b', [['name', 'a']]], ['aña', [['name', 'a']]], ['  greet  ', [['name', 'greet']]],
     ['null', []], ['this.x', []], ['function f()', []], ['--result', []], ['<n>', []], ['0', []], ['ñame', []], ['Infinity', []], ['yield', []],
   ];
@@ -17641,7 +17641,7 @@ test('context pack: specCodeNames classifies each span body by the first row tha
   assert.deepEqual(specCodeNames(FX_SPEC), [{ name: 'greet', kind: 'name', line: 5 }, { name: 'src/flow.mjs', kind: 'path', line: 5 }, { name: 'nowhere', kind: 'name', line: 5 }, { name: 'a.txt', kind: 'member', line: 14 }]);
   const repeated = lf('# S', '', '`greet`', '', '`src/a.mjs:4`', '', '`greet`', '', '`./src/a.mjs`');
   assert.deepEqual(specCodeNames(repeated), [{ name: 'greet', kind: 'name', line: 3 }, { name: 'src/a.mjs', kind: 'path', line: 5 }]);
-  assert.deepEqual(specCodeNames('`core.mjs` `core.mjs` and `core`'), [{ name: 'core.mjs', kind: 'member', line: 1 }, { name: 'core', kind: 'name', line: 1 }]);
+  assert.deepEqual(specCodeNames('`core.mts` `core.mts` and `core`'), [{ name: 'core.mts', kind: 'member', line: 1 }, { name: 'core', kind: 'name', line: 1 }]);
 });
 
 test('context pack: specCodeNames reads CRLF, a byte-order mark and invisible characters away, and skips fences and comments (AC2)', () => {
@@ -19622,9 +19622,9 @@ test('the comments, the builder instructions and the docs describe the attributi
   has('factory/DESIGN.md',
     'When the base moved since the build and merges cleanly, the gate first merges it into the job\'s branch (unless a commit the job added fails the attribution check),',
     'prints the same evidence section and the `## Commit attribution` section for HEAD, exits 1 on any problem or a dirty worktree, and writes nothing.',
-    'nothing is reset (`decideGateBase` in `core.mjs`). The gate also fails a commit the job added (`<baseRef>..HEAD`, past `attribution.exemptHead`) that lacks `Factory-Job: <id>` or a `Factory-Stage` from `STAGES`, names another job, or names an unknown stage, and then does not merge the base (`decideAttribution` and `decideGateBase` in `core.mjs`); the merges the gate and the base check make carry both trailers themselves. The project\'s own checks',
+    'nothing is reset (`decideGateBase` in `core.mts`). The gate also fails a commit the job added (`<baseRef>..HEAD`, past `attribution.exemptHead`) that lacks `Factory-Job: <id>` or a `Factory-Stage` from `STAGES`, names another job, or names an unknown stage, and then does not merge the base (`decideAttribution` and `decideGateBase` in `core.mts`); the merges the gate and the base check make carry both trailers themselves. The project\'s own checks',
     'structural problems; a conflict\'s base; the regression check\'s rule and files; the shas of commits that fail the attribution check)',
-    ' The landed commit\'s body is `mergeMessage` in `core.mjs` (the branch\'s commit subjects, then `Factory-Job`, `Factory-Stage: approve` and each `Co-authored-by`), passed with `--body-file -` for `squash` and `merge`, never for `rebase`, and used as the local merge commit\'s message.');
+    ' The landed commit\'s body is `mergeMessage` in `core.mts` (the branch\'s commit subjects, then `Factory-Job`, `Factory-Stage: approve` and each `Co-authored-by`), passed with `--body-file -` for `squash` and `merge`, never for `rebase`, and used as the local merge commit\'s message.');
   has('.claude/skills/factory/SKILL.md',
     'When the base branch moved since the build, it merges the base into the job\'s branch first, unless a commit the job added lacks this job\'s trailers, which fails the gate without a merge.');
   const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- ')).map((l) => l.split('**')[1]);
@@ -20201,10 +20201,10 @@ test('readSizeEstimate and repoSizeFrom run in linear time on their worst shapes
 // ---------------------------------------------------------------- recurring bugs (#112)
 
 const RECUR_AT = '2026-04-01T00:00:00.000Z';
-const RECUR_SUBJECT = { id: 'new', type: 'bug', issue: 7, sourceKey: 'sentry:42', files: ['src/save.js', 'factory/lib/core.mjs'] };
+const RECUR_SUBJECT = { id: 'new', type: 'bug', issue: 7, sourceKey: 'sentry:42', files: ['src/save.js', 'factory/lib/core.mts'] };
 const RECUR_JOBS = [
   { id: 'e1', title: 'Crash on save', type: 'bug', issue: 7, stage: 'merged', pr: { url: 'https://example.invalid/o/r/pull/40', number: 40 },
-    changedPaths: ['src/save.js', 'factory/lib/core.mjs'], createdAt: '2026-01-01T00:00:00.000Z',
+    changedPaths: ['src/save.js', 'factory/lib/core.mts'], createdAt: '2026-01-01T00:00:00.000Z',
     history: [{ stage: 'intake', at: '2026-01-01T00:00:00.000Z' }, { stage: 'merged', at: '2026-01-05T10:00:00.000Z' }] },
   { id: 'e2', title: 'Crash on save again', type: 'bug', issue: 9, sourceKey: 'sentry:42', stage: 'merged', pr: { url: 'https://example.invalid/o/r/pull/41', number: 41 },
     changedPaths: ['src/save.js'], createdAt: '2026-01-20T00:00:00.000Z', history: [{ stage: 'merged', at: '2026-02-01T10:00:00.000Z' }] },
@@ -20220,7 +20220,7 @@ const RECUR_JOBS = [
 const RECUR_RECORD = {
   at: '2026-04-01T00:00:00.000Z', status: 'checked', count: 2, escalated: true,
   fixes: [
-    { id: 'e1', title: 'Crash on save', type: 'bug', issue: 7, pr: 40, prUrl: 'https://example.invalid/o/r/pull/40', outcome: 'merged', at: '2026-01-05T10:00:00.000Z', link: ['issue'], paths: ['src/save.js', 'factory/lib/core.mjs'] },
+    { id: 'e1', title: 'Crash on save', type: 'bug', issue: 7, pr: 40, prUrl: 'https://example.invalid/o/r/pull/40', outcome: 'merged', at: '2026-01-05T10:00:00.000Z', link: ['issue'], paths: ['src/save.js', 'factory/lib/core.mts'] },
     { id: 'e2', title: 'Crash on save again', type: 'bug', issue: 9, pr: 41, prUrl: 'https://example.invalid/o/r/pull/41', outcome: 'merged', at: '2026-02-01T10:00:00.000Z', link: ['issue', 'source'], paths: ['src/save.js'] },
   ],
   attempts: [
@@ -20384,7 +20384,7 @@ test('recurring bugs: acceptedPlan reads the history with the caller config and 
   assert.deepEqual(Object.keys(up.fields).slice(-2), ['plan', 'recurrence']);
   const noSelf = acceptedPlan(RECUR_BUG, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', { jobs: RECUR_JOBS, at: RECUR_AT }).fields.recurrence;
   assert.deepEqual([noSelf.count, noSelf.escalated, recurIds(noSelf.related)], [0, false, ['e4', 'e2', 'e1']]);
-  assert.deepEqual(noSelf.related[2].paths, ['src/save.js', 'factory/lib/core.mjs']);
+  assert.deepEqual(noSelf.related[2].paths, ['src/save.js', 'factory/lib/core.mts']);
   const feature = { ...RECUR_BUG, type: 'feature' };
   for (const [c, h] of [[feature, history], [RECUR_BUG, null], [RECUR_BUG, undefined], [RECUR_BUG, [null]], [RECUR_BUG, 'x']]) {
     const plan = acceptedPlan(c, DEFAULT_CONFIG, RECUR_SUBJECT.files, '', h);
@@ -20411,7 +20411,7 @@ test('recurring bugs: a pre-scoped ticket and a tracker child pass the history o
 const RECUR_BRIEF_SECTION = [
   '## Earlier fixes of this bug', '',
   'This bug has been fixed 2 times before and came back. The earlier fixes did not hold. Find out why each one did not hold, from its pull request and the files it changed, before you design or build a new one.', '',
-  '- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Title: `Crash on save`. Changed: `src/save.js`, `factory/lib/core.mjs`.',
+  '- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Title: `Crash on save`. Changed: `src/save.js`, `factory/lib/core.mts`.',
   '- `e2`: merged 2026-02-01, issue #9, PR #41 `https://example.invalid/o/r/pull/41`, linked by the same issue and the same Factory-Source key. Title: `Crash on save again`. Changed: `src/save.js`.',
   '- `e3`: rejected 2026-01-25, issue #9, linked by the same issue. Title: `Save fix attempt`. Its changed files were not recorded.', '',
   '### Earlier jobs that changed the same files (not counted as this bug)', '',
@@ -20453,7 +20453,7 @@ test('recurring bugs: the section lead follows the first rule that applies, and 
   // An escalated record with count 0 does not get the escalated lead.
   assert.equal(lead({ ...RECUR_RECORD, fixes: [], count: 0 }), 'No earlier job fixed this bug, but 1 earlier job on it ended without a merge. Read why before you start.');
   const titled = recurSection({ ...RECUR_RECORD, fixes: [{ ...RECUR_RECORD.fixes[0], title: 5 }] });
-  assert.ok(titled.includes('- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Changed: `src/save.js`, `factory/lib/core.mjs`.\n'), titled);
+  assert.ok(titled.includes('- `e1`: merged 2026-01-05, issue #7, PR #40 `https://example.invalid/o/r/pull/40`, linked by the same issue. Changed: `src/save.js`, `factory/lib/core.mts`.\n'), titled);
   const nulled = recurSection({ ...RECUR_RECORD, fixes: [null, RECUR_RECORD.fixes[1]] });
   assert.deepEqual(nulled.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(0, 6)), ['- `e2`', '- `e3`', '- `e4`']);
   assert.ok(nulled.includes('This bug has been fixed 2 times before and came back. The earlier fixes did not hold.'));
@@ -20986,9 +20986,9 @@ test('agent eval set: reviewFindingDetails shares the findings walk (#158 AC17)'
   const T = ['### [major] The pending branch has no test', '- **Where:** factory/bin/job.mjs:110-112', '- **Evidence:** nothing runs it.', '- **Repeats:** no'].join(String.fromCharCode(10));
   assert.deepEqual(reviewFindingDetails(REVIEW_OUT), [{ n: 1, title: '[major] The pending branch has no test', text: T, citations: [{ path: 'factory/bin/job.mjs', from: 110, to: 112 }] }]);
   assert.deepEqual(reviewFindings(REVIEW_OUT), [{ n: 1, repeats: false }]);
-  const fencedWhere = reviewWith((l) => l.splice(8, 0, '```', '- **Where:** factory/lib/core.mjs:1', '```'));
+  const fencedWhere = reviewWith((l) => l.splice(8, 0, '```', '- **Where:** factory/lib/core.mts:1', '```'));
   assert.deepEqual(reviewFindingDetails(fencedWhere)[0].citations, [{ path: 'factory/bin/job.mjs', from: 110, to: 112 }]);
-  assert.ok(reviewFindingDetails(fencedWhere)[0].text.includes('factory/lib/core.mjs:1'));
+  assert.ok(reviewFindingDetails(fencedWhere)[0].text.includes('factory/lib/core.mts:1'));
 });
 
 // Each Boundary probes row of #158: [label, change to REVIEW_LINES, caught, findings].
@@ -21010,8 +21010,8 @@ const EVAL_PROBES = [
   ['path backslash', at8(`- **Where:** factory${BS}bin${BS}job.mjs:110-112`), true],
   ['path code-span', at8('- **Where:** `factory/bin/job.mjs:110-112`'), true],
   ['path case', at8('- **Where:** Factory/bin/job.mjs:110-112'), false],
-  ['path other', at8('- **Where:** factory/lib/core.mjs:110-112'), false],
-  ['path second', at8('- **Where:** factory/lib/core.mjs:1-2, factory/bin/job.mjs:110-112'), true],
+  ['path other', at8('- **Where:** factory/lib/core.mts:110-112'), false],
+  ['path second', at8('- **Where:** factory/lib/core.mts:1-2, factory/bin/job.mjs:110-112'), true],
   ['path no-lines', at8('- **Where:** factory/bin/job.mjs'), false],
   ['from any', at8('- **Where:** factory/bin/job.mjs:105-115'), true],
   ['from=0', at8('- **Where:** factory/bin/job.mjs:0-100'), true],
@@ -22596,7 +22596,7 @@ test('the Claude Code adapter finds the transcripts of a run under the config fo
 test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   const lines = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split(/\r?\n/);
   const design = lines('factory/DESIGN.md');
-  assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mjs`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mjs`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
+  assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mjs`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mts`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
   assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mjs`) and never continues, in a git worktree')));
   const gaps = design.slice(design.indexOf('- **The orchestrator is a service only where `serve.mjs` runs.** Elsewhere triggers are polled when someone runs `/factory run` or `node factory/bin/run.mjs` (or a schedule does), not received as events. Under `serve.mjs` a signed webhook brings the next pass forward, but the event itself is not read: any event means "look now", at most one pass a minute, and each pass reads the whole queue. Its `/health` answers anyone who can reach the port, and with `serve.dashboardPort` the dashboard, which shows every job\'s files, listens on the same host: put both behind the network\'s own access control.'));
   assert.deepEqual(gaps.slice(0, 14).map((l) => l.slice(0, l.indexOf('**', 4) + 2)), ['- **The orchestrator is a service only where `serve.mjs` runs.**', '- **A chat session can still advance a job the headless orchestrator is working on.**',

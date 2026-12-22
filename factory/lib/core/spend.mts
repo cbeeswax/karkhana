@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { DEFAULT_CONFIG, TERMINAL } from './config.mts';
 import { globMatcher } from './paths.mts';
 import { byCodeUnit, countable, isCount, isObject, isOneOf, isPlain, lookup, own, ownField, timeOf } from './values.mts';

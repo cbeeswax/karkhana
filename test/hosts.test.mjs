@@ -29,7 +29,7 @@ import {
   pickTransition,
   pullFeedback,
   trustedComment,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const href = (path) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource', 'assignedToMe'];

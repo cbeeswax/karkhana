@@ -43,7 +43,7 @@ test('noteItems and citedPath: a build note\'s criterion items, and the paths th
   ]);
   assert.equal(citedPath('./factory/a.mjs:12'), 'factory/a.mjs');
   assert.equal(citedPath('a\\b/c.mjs#L3-L5'), 'a/b/c.mjs');
-  for (const span of ['core.mjs', 'https://x/y', 'src/*.mjs', 'a b/c', './', '/:12']) assert.equal(citedPath(span), null, span);
+  for (const span of ['core.mts', 'https://x/y', 'src/*.mjs', 'a b/c', './', '/:12']) assert.equal(citedPath(span), null, span);
 });
 
 test('itemEvidence: cited paths once each, the by-hand how when it is long enough, and not met', () => {

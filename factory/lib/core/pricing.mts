@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // What a model's tokens cost: the per-kind rates in the config's pricing table, and the price of one transcript record.
 import { isObject, isPlain } from './values.mts';
 

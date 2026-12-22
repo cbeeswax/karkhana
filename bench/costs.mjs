@@ -38,7 +38,7 @@ export const RETIRE_LESSONS = Array.from({ length: 15 }, (_, i) => {
   return {
     id: `T${n}`, text: `Retired lesson ${n}: check the step the spec writer keeps getting wrong before handing over.`,
     agents: ['spec'], types: [], surfaces: [], jobs: [], seen: n === 1 ? 3 : 1, createdAt: RETIRE_OLD, updatedAt: RETIRE_OLD,
-    ...(n === 2 ? { promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mjs', landedAt: RETIRE_OLD, since: RETIRE_OLD } } : {}),
+    ...(n === 2 ? { promotion: { state: 'landed', kind: 'spec-done', draft: null, issue: null, filedAt: null, check: 'a spec-done reader in factory/lib/core.mts', landedAt: RETIRE_OLD, since: RETIRE_OLD } } : {}),
     ...(n === 3 ? { seenAt: '2026-04-01T00:00:00.000Z' } : n === 4 ? { seenAt: '2026-03-01T12:00:00.000Z' } : {}),
   };
 });

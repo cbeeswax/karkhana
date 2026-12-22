@@ -1,4 +1,4 @@
-// The factory's decisions: pure functions, no I/O. The code lives in ./core/*.mjs, one file per area.
+// The factory's decisions: pure functions, no I/O. The code lives in ./core/*.mts, one file per area.
 // This file is the only way in: callers import from here, and it re-exports each public name by name.
 export {
   LINE_BREAKERS,

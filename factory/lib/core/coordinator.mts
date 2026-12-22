@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The shared coordinator (E6.5): one service owns the queue, and workers (developer machines, containers) lease
 // tickets from it, keep the lease alive with heartbeats, and release it when their run ends. A worker that dies stops
 // sending heartbeats; its lease lapses and the next worker to ask gets the ticket, told to resume the job from the

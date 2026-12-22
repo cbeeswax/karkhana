@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Reading markdown the factory's agents and people write: specs, build notes, reviews. Lines, fences, sections, list
 // items and the names in them. Pure text in, plain values out.
 import { LINE_BREAKERS } from './base.mts';

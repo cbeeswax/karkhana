@@ -9,7 +9,7 @@ import {
   duplicationSettings,
   duplicationSourcePaths,
   renderDuplicates,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 // Duplicated code (#504).
 const BODY = ['  const a = input.trim();', '  const b = a.split(",");', '  const c = b.map(Number);', '  const d = c.filter(Number.isFinite);', '  const e = d.reduce((x, y) => x + y, 0);', '  return e / d.length;'];

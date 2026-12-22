@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 //
 // Acceptance tests (#488): the builder writes the code and the tests that prove it, so a misreading of the spec shows
 // up in both and the tests pass. For a job at or above `acceptance.minRisk`, a separate agent writes one test per

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import {
   installCommand,
   missingSkills,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   loadConfig,

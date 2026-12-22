@@ -12,7 +12,7 @@ import {
   growthRules,
   growthStats,
   jobTimeline,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { TL1 } from './timeline-fixtures.mjs';
 
 const SERVER = fileURLToPath(new URL('../factory/dashboard/server.mjs', import.meta.url));

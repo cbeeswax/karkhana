@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The languages the gate's contract and strict-compiler checks know, as data: a row per language. A changed source file
 // in a language with no rule for a check is reported as not checked, never passed in silence.
 

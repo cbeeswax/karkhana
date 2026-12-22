@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   isInstanceName,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   JOBS_DIR,
   ROOT,

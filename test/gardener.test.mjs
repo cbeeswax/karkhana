@@ -6,7 +6,7 @@ import {
   DEFAULT_CONFIG,
   gardenerPaths,
   gardenerProposals,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 import { GF, LF, lines, namesBody, orphanBody } from './gardener-fixtures.mjs';
 import { assertLinear, hostileTails } from './hostile-inputs.mjs';
 

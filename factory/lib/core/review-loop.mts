@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The spec-check and review loops: who reviews a round, the commit range each reviewer reads, and the stall brake.
 import { LINE_BREAKERS, SHA } from './base.mts';
 import { filled, isObject, isPlain } from './values.mts';

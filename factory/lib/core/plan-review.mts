@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Whether a human approves a job's plan before any code is written: what routing, planning and the spec check ask.
 import { DEFAULT_CONFIG } from './config.mts';
 

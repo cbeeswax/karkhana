@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Dependency manifests (package.json, Cargo.toml, go.mod, requirements*.txt, pyproject.toml): which file is one, and the dependencies a diff adds to it.
 import { plainPath } from './paths.mts';
 import type { DiffFile } from './diff.mts';

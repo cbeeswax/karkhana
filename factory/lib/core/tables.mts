@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The three-cell tables the spec, spec check and build files hold: their cells, HTML comments around them, and a probe Input as compared.
 import { INVISIBLE, blankCode, fenced, sectionLines } from './markdown.mts';
 import type { FencedLine } from './markdown.mts';

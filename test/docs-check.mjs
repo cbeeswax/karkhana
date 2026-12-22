@@ -5,7 +5,7 @@ import { join, posix } from 'node:path';
 import {
   lintMermaid,
   relativeLinks,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 // statSync follows symlinks; a dangling one throws, and is not a file.
 function isFile(path) {

@@ -43,7 +43,7 @@ import {
   suspectJobs,
   unreleasedJobs,
   watchErrorTicket,
-} from '../lib/core.mjs';
+} from '../lib/core.mts';
 import {
   ROOT,
   git,

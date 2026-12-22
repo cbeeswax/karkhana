@@ -1,4 +1,4 @@
-// Part of factory/lib/core.mjs, split by area. Callers import from core.mjs, not from here.
+// Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The pure side of the Azure DevOps adapter (factory/lib/azure.mjs): its config check, the WIQL it sends, the reading
 // of a work item's HTML, the workflow state it moves a work item to, and a pull request with its policy evaluations
 // turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host.

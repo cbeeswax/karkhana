@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
   hostChoice,
   pickBaseBranch,
-} from './core.mjs';
+} from './core.mts';
 import {
   ROOT,
   gitTry,

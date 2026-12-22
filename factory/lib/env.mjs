@@ -7,7 +7,7 @@ import {
   DEFAULT_CONFIG,
   mergeConfig,
   notesLockHeld,
-} from './core.mjs';
+} from './core.mts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 

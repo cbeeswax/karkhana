@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { summarizeTestOutput } from '../factory/lib/core.mjs';
+import { summarizeTestOutput } from '../factory/lib/core.mts';
 
 // The runner is a process boundary, so these tests copy it into throwaway roots and run it as npm would.
 const REPO = fileURLToPath(new URL('..', import.meta.url));

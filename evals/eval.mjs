@@ -31,7 +31,7 @@ import {
   resolveRunIdentity,
   scoreEvalAttempt,
   summarizeEvalRun,
-} from '../factory/lib/core.mjs';
+} from '../factory/lib/core.mts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CASES = join(ROOT, 'evals', 'cases');
