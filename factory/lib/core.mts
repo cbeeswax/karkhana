@@ -32,7 +32,7 @@ export {
   contractSourcePaths,
   contractTestPaths,
   renderContracts,
-} from './core/contracts.mts';
+} from './core/contracts/index.mts';
 export {
   renderStrictness,
   strictCompilerConfigProblems,

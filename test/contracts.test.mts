@@ -14,7 +14,7 @@ import {
   renderContracts,
 } from '../factory/lib/core.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { ContractResult } from '../factory/lib/core/contracts.mts';
+import type { ContractResult } from '../factory/lib/core/contracts/index.mts';
 import { isPlain } from '../factory/lib/core/values.mts';
 import { assertLinear } from './hostile-inputs.mts';
 
