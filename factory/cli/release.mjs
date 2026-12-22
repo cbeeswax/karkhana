@@ -52,7 +52,7 @@ import {
   loadConfig,
   sh,
 } from '../lib/env.mts';
-import { attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
+import { attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mts';
 
 const say = (msg) => console.log(msg);
 const fail = (msg) => { console.error(`ERROR: ${msg}`); process.exit(1); };

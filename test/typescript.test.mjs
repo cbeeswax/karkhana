@@ -110,6 +110,13 @@ const CONVERTED = [
   'factory/lib/checks.mts',
   'factory/lib/adapters.mts',
   'factory/lib/runner.mts',
+  'factory/lib/azure.mts',
+  'factory/lib/fake-tracker.mts',
+  'factory/lib/github.mts',
+  'factory/lib/gitlab.mts',
+  'factory/lib/hosts.mts',
+  'factory/lib/jira.mts',
+  'factory/lib/rest.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

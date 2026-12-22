@@ -369,7 +369,7 @@ import {
   writeJobFile,
 } from '../lib/env.mts';
 import { detectSetup, readCheckRun, readReports, resolveChecks, runChecks, tail } from '../lib/checks.mts';
-import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mjs';
+import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../lib/hosts.mts';
 
 const cfg = loadConfig();
 const SELF = 'node factory/bin/job.mjs';

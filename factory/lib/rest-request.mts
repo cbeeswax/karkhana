@@ -1,4 +1,4 @@
-// One REST request, run by rest.mjs as a child process so the tracker and code host interfaces stay synchronous without
+// One REST request, run by rest.mts as a child process so the tracker and code host interfaces stay synchronous without
 // an npm dependency: reads { method, url, body, contentType, auth: { user, token } } as JSON on stdin, where user and
 // token name FACTORY_ environment variables (user may be null, as an Azure DevOps token has none), sends it with built-in
 // fetch and basic auth from those variables, and prints one JSON line on stdout: { status, body } with body parsed when

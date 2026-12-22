@@ -20885,9 +20885,9 @@ test('the interface body scan reads each fixture source as the spec says (#129 A
   for (const [name, source, expected] of fixtures) assert.deepEqual(interfaceSinkProblems(source), expected, name);
 });
 
-test('only env.mts and github.mjs call gh or ghTry or name GH_ENABLED, and job.mjs and collect.mjs import none of them (#129 AC11)', () => {
+test('only env.mts and github.mts call gh or ghTry or name GH_ENABLED, and job.mjs and collect.mjs import none of them (#129 AC11)', () => {
   const call = /(?<![A-Za-z0-9_$.])(?:ghTry|gh)\s*\(/;
-  const allowed = ['factory/lib/env.mts', 'factory/lib/github.mjs'];
+  const allowed = ['factory/lib/env.mts', 'factory/lib/github.mts'];
   const files = ['factory/bin', 'factory/lib', 'factory/dashboard']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`));

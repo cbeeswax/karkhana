@@ -34,7 +34,7 @@ import {
   sh,
   trackedFileBytes,
 } from '../lib/env.mts';
-import { attempt, openTracker } from '../lib/hosts.mjs';
+import { attempt, openTracker } from '../lib/hosts.mts';
 
 const cfg = loadConfig();
 const { problems } = hostChoice(cfg);

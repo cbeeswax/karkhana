@@ -14,7 +14,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
-import { openTracker } from '../lib/hosts.mjs';
+import { openTracker } from '../lib/hosts.mts';
 import {
   COORDINATOR_DEFAULTS,
   coordinatorConfigProblems,

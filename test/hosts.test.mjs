@@ -7,11 +7,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeTracker } from '../factory/lib/fake-tracker.mjs';
-import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../factory/lib/hosts.mjs';
-import { azureCodeHost, azureTracker } from '../factory/lib/azure.mjs';
-import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mjs';
-import { jiraTracker } from '../factory/lib/jira.mjs';
+import { fakeTracker } from '../factory/lib/fake-tracker.mts';
+import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../factory/lib/hosts.mts';
+import { azureCodeHost, azureTracker } from '../factory/lib/azure.mts';
+import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mts';
+import { jiraTracker } from '../factory/lib/jira.mts';
 import {
   DEFAULT_CONFIG,
   adfToText,
@@ -69,8 +69,8 @@ function inChild(body, { answers = {}, noGh = false } = {}) {
     writeFileSync(stub, `(${ghStub})();\n`);
     writeFileSync(state, JSON.stringify({ log: [], answers }));
     const code = [
-      `import { githubCodeHost, githubTracker } from ${JSON.stringify(href('../factory/lib/github.mjs'))};`,
-      `import { attempt, openTracker } from ${JSON.stringify(href('../factory/lib/hosts.mjs'))};`,
+      `import { githubCodeHost, githubTracker } from ${JSON.stringify(href('../factory/lib/github.mts'))};`,
+      `import { attempt, openTracker } from ${JSON.stringify(href('../factory/lib/hosts.mts'))};`,
       "const tracker = githubTracker({ label: 'factory' });",
       'const host = githubCodeHost({});',
       'let value;',
@@ -1172,7 +1172,7 @@ test('the two copies of baseBranch are gone: job.mjs and release.mjs both take b
   for (const file of ['../factory/cli/job.mjs', '../factory/cli/release.mjs']) {
     const lines = readFileSync(new URL(file, import.meta.url), 'utf8').split(/\r?\n/);
     assert.ok(!lines.some((l) => l.startsWith('function baseBranch(')), `${file} declares baseBranch`);
-    assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mjs';$/.test(l)), `${file} imports baseBranchOf`);
+    assert.ok(lines.some((l) => /^import \{[^}]*\bbaseBranchOf\b[^}]*\} from '\.\.\/lib\/hosts\.mts';$/.test(l)), `${file} imports baseBranchOf`);
   }
 });
 
