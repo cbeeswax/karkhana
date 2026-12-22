@@ -659,7 +659,7 @@ export {
   versionIn,
   watchAgain,
   withFailure,
-} from './core/next.mjs';
+} from './core/next.mts';
 export { priceRecord } from './core/pricing.mts';
 export {
   AUTO_ANSWER_NOTE,

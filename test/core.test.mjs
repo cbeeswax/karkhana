@@ -22378,7 +22378,7 @@ test('the runner rules never throw for a JSON value and destructure no parameter
   for (const v of [null, true, 7, 'x', [], [null], {}, { kind: 'refused' }]) {
     for (const [fn, args] of pinned) assert.doesNotThrow(() => fn(...args.map(() => v)), `${fn.name}(${JSON.stringify(v)})`);
   }
-  const source = readFileSync(new URL('../factory/lib/core/next.mjs', import.meta.url), 'utf8') + readFileSync(new URL('../factory/lib/core/config.mts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../factory/lib/core/next.mts', import.meta.url), 'utf8') + readFileSync(new URL('../factory/lib/core/config.mts', import.meta.url), 'utf8');
   // Plain parameter names, each with an optional type that is itself no object or list pattern.
   for (const [fn] of pinned) assert.match(source, new RegExp(`export function ${fn.name}\\((?:[a-z]+(?:: [a-z |]+)?(?:, )?)*\\)[^\\n]*\\{$`, 'im'), fn.name);
 });
@@ -22615,7 +22615,7 @@ test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
   assert.deepEqual(config.slice(at + 1, at + 6).map((l) => l.split(' | ')[0]), ['| `runner.adapter`', '| `runner.command`', '| `runner.permissionMode`', '| `runner.timeoutMinutes`', '| `runner.maxBudgetUsd`']);
   assert.ok(lines('README.md').includes('The full table of commands, how to keep the factory running unattended, and how to run it with no chat window (`node factory/bin/run.mjs`) are in [docs/how-it-works.md](docs/how-it-works.md#commands).'));
   assert.ok(lines('docs/production.md').some((l) => l.includes('The orchestrator is your agent session, the headless orchestrator, or the service (`serve.mjs`, in a container or CI), and the job files live on that machine')));
-  for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mjs`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mjs`.'), doc);
+  for (const doc of ['CLAUDE.md', 'AGENTS.md']) assert.ok(lines(doc).includes('- `factory/lib/runner.mjs`, `factory/lib/adapters.mjs`: the headless orchestrator\'s loop and process handling, and the CLI adapters (Claude Code); the decisions they follow are in `core/next.mts`.'), doc);
 });
 
 test('release: versions, bumps, the jobs a release took, and its notes (#142)', () => {

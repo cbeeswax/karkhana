@@ -66,6 +66,11 @@ export interface Job {
   ticket?: string;
   /** For a split parent: its tickets. */
   tickets?: { key: string; title?: string; dependsOn?: string[] }[];
+  /** The job's worktree folder. */
+  worktree?: string;
+  /** Who a job in needs-human waits on, and why it was blocked; both null once it moves on. */
+  waitingFor?: string | null;
+  blockedReason?: string | null;
   [field: string]: unknown;
 }
 
