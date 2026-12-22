@@ -1,5 +1,5 @@
 // Ticket ids that are numbers or keys such as PROJ-123 (#373). The lifecycle on a keyed fake tracker is in
-// test/job.test.mjs ("fake tracker: a ticket with a key runs through the lifecycle ...").
+// test/job.test.mts ("fake tracker: a ticket with a key runs through the lifecycle ...").
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

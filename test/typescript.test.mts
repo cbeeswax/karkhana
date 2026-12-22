@@ -312,6 +312,14 @@ const CONVERTED = [
   'test/watchdog.test.mts',
   'test/tools/mermaid-oracle.mts',
   'test/typescript.test.mts',
+  'test/job.test.mts',
+  'test/job-shard-1.test.mts',
+  'test/job-shard-2.test.mts',
+  'test/job-shard-3.test.mts',
+  'test/job-shard-4.test.mts',
+  'test/job-shard-5.test.mts',
+  'test/job-shard-6.test.mts',
+  'test/job-shard-7.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
@@ -375,12 +383,8 @@ const STAYS_JAVASCRIPT = [
   'install.mjs',
 ];
 
-// TEMPORARY (#566): the job tests, test/job.test.mjs and its shards test/job-shard-<k>.test.mjs, are being typed in
-// another change. Remove this allowance when they arrive as .mts.
-const TEMPORARY_JOB_TESTS = /^test\/job(?:-shard-[1-9]\d*)?\.test\.mjs$/;
-
-/** True when `path` may stay a .mjs file: it is listed in STAYS_JAVASCRIPT, or it is one of the job tests for now. */
-const staysJavaScript = (path: string): boolean => STAYS_JAVASCRIPT.includes(path) || TEMPORARY_JOB_TESTS.test(path);
+/** True when `path` may stay a .mjs file: it is listed in STAYS_JAVASCRIPT. */
+const staysJavaScript = (path: string): boolean => STAYS_JAVASCRIPT.includes(path);
 
 test('the .mjs files that stay JavaScript are listed with their reason, and any other .mjs file fails (#562)', () => {
   const found: string[] = [];
@@ -400,7 +404,7 @@ test('the .mjs files that stay JavaScript are listed with their reason, and any 
   assert.deepEqual(unlisted, [], 'type each of these as .mts, or list it in STAYS_JAVASCRIPT with the reason it must stay JavaScript');
   assert.deepEqual(STAYS_JAVASCRIPT.filter((p) => !found.includes(p)), [], 'a listed file is gone: take it off the list');
   // The rule itself: a typed program's leftover .mjs twin and a new script or test are caught; the listed files are not.
-  assert.equal(['factory/cli/job.mjs', 'factory/cli/collect.mjs', 'bench/cases/x.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs', 'test/new.test.mjs', 'test/tools/x.mjs'].some((p) => staysJavaScript(p)), false);
+  assert.equal(['factory/cli/job.mjs', 'factory/cli/collect.mjs', 'bench/cases/x.mjs', 'scripts/new.mjs', 'evals/x.mjs', 'factory/lib/core/x.mjs', 'test/new.test.mjs', 'test/job.test.mjs', 'test/job-shard-1.test.mjs', 'test/tools/x.mjs'].some((p) => staysJavaScript(p)), false);
 });
 
 test('typed modules: no `any`, no non-null `!`, and no cast but `as const` (#521)', () => {

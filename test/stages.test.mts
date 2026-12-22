@@ -1,5 +1,5 @@
 // The CLI and model of each stage, and the reviewer family rule (#126). The runner's use of them is in
-// test/job.test.mjs ("headless run: a stage on another CLI ...").
+// test/job.test.mts ("headless run: a stage on another CLI ...").
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

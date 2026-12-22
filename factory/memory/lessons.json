@@ -234,7 +234,7 @@
   },
   {
     "id": "L16",
-    "text": "When a spec changes text or a record that factory/bin/job.mjs writes (gate-N.md sections, NEXT: lines, panels/verdicts in job state), grep test/job.test.mjs for every assertion on it, above all end-anchored regexes ($) and whole-object deepEqual, and list each one by line in the plan with its new expected value.",
+    "text": "When a spec changes text or a record that factory/bin/job.mjs writes (gate-N.md sections, NEXT: lines, panels/verdicts in job state), grep test/job.test.mts for every assertion on it, above all end-anchored regexes ($) and whole-object deepEqual, and list each one by line in the plan with its new expected value.",
     "agents": [
       "spec",
       "grill"
@@ -1103,7 +1103,7 @@
   },
   {
     "id": "L53",
-    "text": "A test/job.test.mjs test that asserts a formatted duration drives every job first (toBuild, specDone), then replaces job.json's whole history array with explicit entries timed from one Date.now(), and runs the asserted command right after. formatDuration rounds to minutes, so backdating leaves about 30 s of margin before slow git steps flip it (job 91, AC18).",
+    "text": "A test/job.test.mts test that asserts a formatted duration drives every job first (toBuild, specDone), then replaces job.json's whole history array with explicit entries timed from one Date.now(), and runs the asserted command right after. formatDuration rounds to minutes, so backdating leaves about 30 s of margin before slow git steps flip it (job 91, AC18).",
     "agents": [
       "spec",
       "grill",
@@ -1203,7 +1203,7 @@
   },
   {
     "id": "L58",
-    "text": "In test/job.test.mjs, makeRepo, makeHost and the job worktree all sit under os.tmpdir(), so a test cannot tell redaction of ROOT, job.worktree and tmpdir() apart. Give a distinct root through the child env (HOME and USERPROFILE set to a Windows- or POSIX-style path built from pieces), and make the exact root list a review-only check (job 92).",
+    "text": "In test/job.test.mts, makeRepo, makeHost and the job worktree all sit under os.tmpdir(), so a test cannot tell redaction of ROOT, job.worktree and tmpdir() apart. Give a distinct root through the child env (HOME and USERPROFILE set to a Windows- or POSIX-style path built from pieces), and make the exact root list a review-only check (job 92).",
     "agents": [
       "spec",
       "grill",
@@ -1625,7 +1625,7 @@
   },
   {
     "id": "L76",
-    "text": "A test/job.test.mjs test that depends on a git setting pins it in the test repository, as makeRepo does for core.autocrlf and commit.gpgsign: a test that writes a hook also runs `git config core.hooksPath` on its own hooks directory, or a global core.hooksPath sends git elsewhere (job 191).",
+    "text": "A test/job.test.mts test that depends on a git setting pins it in the test repository, as makeRepo does for core.autocrlf and commit.gpgsign: a test that writes a hook also runs `git config core.hooksPath` on its own hooks directory, or a global core.hooksPath sends git elsewhere (job 191).",
     "agents": [
       "spec",
       "builder"
@@ -1703,7 +1703,7 @@
   },
   {
     "id": "L79",
-    "text": "When a test swaps a real script for a fake (bench/run.mts in test/job.test.mjs), the fake must first do what the real one does that a plan step guards against: the real bench parses bench/scorecard.json (readCommitted in bench/bench.mts) before anything else. Otherwise skipping that step passes every test; list each guarded step among Plan step 1's red tests (job 193).",
+    "text": "When a test swaps a real script for a fake (bench/run.mts in test/job.test.mts), the fake must first do what the real one does that a plan step guards against: the real bench parses bench/scorecard.json (readCommitted in bench/bench.mts) before anything else. Otherwise skipping that step passes every test; list each guarded step among Plan step 1's red tests (job 193).",
     "agents": [
       "spec",
       "grill",
@@ -1894,7 +1894,7 @@
   },
   {
     "id": "L88",
-    "text": "Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mts function returns its error shape (buildAtlas reason error) has no input in test/job.test.mjs: test it on that shape in core.mts or drop it (jobs 211, 319, 321, 324).",
+    "text": "Each branch a criterion or I/O trace step names gets a test input that reaches it, named in the Test plan (a stub with merge: { code: 1 }, a fixture). A CLI branch taken only when a never-throw core.mts function returns its error shape (buildAtlas reason error) has no input in test/job.test.mts: test it on that shape in core.mts or drop it (jobs 211, 319, 321, 324).",
     "agents": [
       "spec",
       "grill",
@@ -2152,7 +2152,7 @@
   },
   {
     "id": "L98",
-    "text": "Every row of a spec's ## Boundary probes runs in the core tests (test/core-*.test.mts), which imports only factory/lib/core.mts; factory/bin/job.mjs exports nothing. Write each row as a call to core.mts exports (e.g. detectedSloppy(...).map(sloppyEntry)), and leave job-level behaviour to a job.test.mjs criterion instead (job 240).",
+    "text": "Every row of a spec's ## Boundary probes runs in the core tests (test/core-*.test.mts), which imports only factory/lib/core.mts; factory/bin/job.mjs exports nothing. Write each row as a call to core.mts exports (e.g. detectedSloppy(...).map(sloppyEntry)), and leave job-level behaviour to a job.test.mts criterion instead (job 240).",
     "agents": [
       "spec",
       "grill"
@@ -2451,7 +2451,7 @@
   },
   {
     "id": "L109",
-    "text": "When factory/bin/job.mjs writes a new side file with writeJobFile (a snapshot such as spec-<n>.md or design-<n>.md), the spec says whether a failed write stops the command or is caught and what the next round sees, with a job test that puts a directory at that path, as the 'Unwritable snapshot' test in test/job.test.mjs does (job 254).",
+    "text": "When factory/bin/job.mjs writes a new side file with writeJobFile (a snapshot such as spec-<n>.md or design-<n>.md), the spec says whether a failed write stops the command or is caught and what the next round sees, with a job test that puts a directory at that path, as the 'Unwritable snapshot' test in test/job.test.mts does (job 254).",
     "agents": [
       "spec"
     ],

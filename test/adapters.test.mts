@@ -1,6 +1,6 @@
 // The CLI adapters for Copilot, Gemini, Codex, Kiro and Grok (#121 to #125): the command each builds, and how each
 // reads what its CLI printed. The fixtures follow each CLI's documented output; the runner's use of an adapter is in
-// test/job.test.mjs ("headless run: ...").
+// test/job.test.mts ("headless run: ...").
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

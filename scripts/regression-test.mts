@@ -1,6 +1,6 @@
 // The regression check's command for this repository (`regression.cmd` in factory/factory.config.json): runs only the
-// test files given, through one `node --test` call from the repository root. test/job.test.mjs alone runs only shard 0
-// of the job tests, so when it is given, every test/job-shard-<k>.test.mjs file not given is run too.
+// test files given, through one `node --test` call from the repository root. test/job.test.mts alone runs only shard 0
+// of the job tests, so when it is given, every test/job-shard-<k>.test.mts file not given is run too.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
