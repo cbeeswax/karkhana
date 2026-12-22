@@ -39,7 +39,7 @@ import type { ParsedGrill } from '../factory/lib/core/grill-file.mts';
 import type { BuildNoteCheck, EarlierGapAnswers, EarlierGrillItem, EarlierGrillItems, SpecScope } from '../factory/lib/core/grill.mts';
 import type { GateBaseDecision } from '../factory/lib/core/host.mts';
 import type { AddedDependency } from '../factory/lib/core/manifests.mts';
-import type { Lesson, Promotion } from '../factory/lib/core/memory.mts';
+import type { Lesson, Promotion } from '../factory/lib/core/memory/index.mts';
 import type { NextBatch, NextContext, NextFacts, NextSplit, NextStep } from '../factory/lib/core/next.mts';
 import type { Classification, IntakeFallback, PlanInput, TrackerChildSkip } from '../factory/lib/core/plan.mts';
 import type { Rates } from '../factory/lib/core/pricing.mts';

@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from './config.mts';
 import { matchesAny } from './paths.mts';
 import {
   listedEarlierItems,
-} from './memory.mts';
+} from './memory/index.mts';
 import {
   TABLE_REASONS,
   namesSomething,

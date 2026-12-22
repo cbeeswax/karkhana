@@ -386,7 +386,7 @@ import type { RegressionPlan } from '../lib/core/regression.mts';
 import type { TestResults } from '../lib/core/results.mts';
 import type { DetectedSloppy, RepoSize, SpendCause, SpendGroup, SpendReport, SpendRules, SpendVerdict, UsageBucket, UsagePass } from '../lib/core/spend/index.mts';
 import type { BaseCheckDecision, BaseCheckFacts, HeadPinDecision, HostMergeDecision, HostPending } from '../lib/core/host.mts';
-import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/memory.mts';
+import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/memory/index.mts';
 import type { AcceptedFields } from '../lib/core/plan.mts';
 import type { AtlasBuild, AtlasRefresh, JobAtlas, JobNotes, NoteChange, ProseChange, ProseRecord, ResearchNote } from '../lib/core/context/index.mts';
 import type { NextStep } from '../lib/core/next.mts';

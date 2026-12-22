@@ -33,7 +33,7 @@ import {
   selectLessons,
   waitingLessonsFor,
   waitingLines,
-} from './memory.mts';
+} from './memory/index.mts';
 import {
   LENS_QUESTIONS,
   codeSpans,

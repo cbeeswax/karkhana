@@ -73,7 +73,7 @@ import {
 } from './core-shared.mts';
 import { untyped } from './untyped.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { CheckKind, Lesson, Promotion } from '../factory/lib/core/memory.mts';
+import type { CheckKind, Lesson, Promotion } from '../factory/lib/core/memory/index.mts';
 import type { Job } from '../factory/lib/core/types.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
 
