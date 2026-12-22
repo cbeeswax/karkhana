@@ -51,7 +51,13 @@ import {
   unbackedRunClaims,
 } from '../factory/lib/core.mts';
 import { assertLinear, hostileTails } from './hostile-inputs.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import { isPlain } from '../factory/lib/core/values.mts';
+import type { GrowthOptions, MakeWork } from './hostile-inputs.mts';
+import type { AnchorCheck, KnownGapsCheck, PlanCaller, Probe, ReworkRule, ReworkScope, TouchedSections } from '../factory/lib/core/spec-checks.mts';
+import type { DetectedSloppy } from '../factory/lib/core/spend.mts';
 import { FX_SPEC } from './context-pack-fixtures.mts';
+import { untyped } from './untyped.mts';
 import {
   A,
   AC_CHANGED,
@@ -148,26 +154,75 @@ import {
 const L30_SHAPES = [
   ['spaced-optional', /\\s[*+](?:\(\?:[^()]*\)|\\?.)\?\\s[*+]/],
   ['nested-quantifier', /[*+}]\)[*+{]/],
-];
-const riskyShapes = (source) => L30_SHAPES.filter(([, shape]) => shape.test(source)).map(([name]) => name);
+] as const;
+const riskyShapes = (source: string): string[] => L30_SHAPES.filter(([, shape]) => shape.test(source)).map(([name]) => name);
 // A literal as written, with its flags in one order, so an allowlist entry matches it however the flags were typed.
-const literalKey = ({ source, flags }) => `/${source}/${[...flags].sort().join('')}`;
+const literalKey = ({ source, flags }: { source: string; flags: string }): string => `/${source}/${[...flags].sort().join('')}`;
+
+/** A file the L30 lint reads. */
+interface LintFile { path: string; text: string }
+/** An L30 allowlist entry; a test hands it a missing reason or a hostile input that is not a function on purpose. */
+interface AllowEntry { re: RegExp; reason: unknown; hostile: unknown }
+
+/** Whether `x` is a whole config, as mergeConfig gives: an object holding every key of DEFAULT_CONFIG. */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+
+/** DEFAULT_CONFIG merged with `over`, failing the test unless mergeConfig gives a whole config. */
+function mergedConfig(over: unknown): Config {
+  const c = mergeConfig(DEFAULT_CONFIG, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+}
+
+/** `rows` as they are: a table literal written in a for-of head, typed by its row type `R`. */
+function table<R>(rows: R[]): R[] {
+  return rows;
+}
+
+/** `x`, failing the test when it is undefined or null, as reading a field of it would have. */
+function defined<T>(x: T | undefined | null): T {
+  assert.ok(x !== undefined && x !== null, 'expected a value');
+  return x;
+}
+
+/** Element `i` of `xs`, failing the test when there is none. */
+function nth<T>(xs: readonly T[], i: number): T {
+  return defined(xs[i]);
+}
+
+/** The first element of `xs`, failing the test when there is none. */
+function first<T>(xs: readonly T[]): T {
+  return nth(xs, 0);
+}
+
+/** The match of `re` in `text`, failing the test when `re` does not match. */
+function matchOf(text: string, re: RegExp): RegExpMatchArray {
+  const m = text.match(re);
+  assert.ok(m, `${re} does not match ${text}`);
+  return m;
+}
+
+/** What `re` matches in `text`, failing the test when it does not match. */
+const match0 = (text: string, re: RegExp): string => matchOf(text, re)[0];
+
+/** Capture group 1 of `re` in `text`, failing the test when `re` does not match. */
+const group1 = (text: string, re: RegExp): string => defined(matchOf(text, re)[1]);
 
 /**
  * The L30 problems in `files` ({ path, text }) against `allowlist` ({ re, reason, hostile }): a literal with a risky
  * shape that no entry holds, then each entry without a reason and a hostile-input maker, matching no literal, or
  * matching a literal with no risky shape. A file the scanner cannot read is one problem, and its literals are skipped.
  */
-function regexLintProblems(files, allowlist) {
-  const problems = [];
+function regexLintProblems(files: readonly LintFile[], allowlist: readonly AllowEntry[]): string[] {
+  const problems: string[] = [];
   const allowed = new Set(allowlist.map((entry) => literalKey(entry.re)));
-  const found = new Set();
+  const found = new Set<string>();
   for (const { path, text } of files) {
     let literals;
     try {
       literals = regexLiterals(text);
     } catch (e) {
-      problems.push(`${path}: ${e.message}`);
+      problems.push(`${path}: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
     for (const literal of literals) {
@@ -193,37 +248,37 @@ const L30_ALLOWLIST = [
   {
     re: /^(\.\/)?([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)(?::(\d{1,9})(?:-(\d{1,9}))?)?$/,
     reason: 'CITATION: a path segment cannot hold a slash and each repeat of the segment group starts with one, so the two repeats never match the same text.',
-    hostile: (size) => `${'a/'.repeat(size / 2)}!`,
+    hostile: (size: number) => `${'a/'.repeat(size / 2)}!`,
   },
   {
     re: /(?<![\p{L}\p{N}_])[A-Z]{1,3}\d+(?:\.\d+)*[a-z]?(?![\p{L}\p{N}_])/gu,
     reason: 'ID_SHAPE: each repeat of the group starts with a dot, which the digits before it cannot match.',
-    hostile: (size) => `A1${'.1'.repeat(size / 2)}_`,
+    hostile: (size: number) => `A1${'.1'.repeat(size / 2)}_`,
   },
   {
     re: /^(?:\|\s*:?-+:?\s*){3}\|?\s*$/,
     reason: 'TABLE_SEPARATOR: the outer repeat is bounded at three, so backtracking into it is bounded too.',
-    hostile: (size) => `${'|-'.repeat(size / 2)}x`,
+    hostile: (size: number) => `${'|-'.repeat(size / 2)}x`,
   },
   {
     re: /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/,
     reason: 'CALL_FORM: each name repeat ends with a dot, which a name cannot hold, and each keyword repeat needs white space between keywords.',
-    hostile: (size) => `${'a.'.repeat(size / 2)}!`,
+    hostile: (size: number) => `${'a.'.repeat(size / 2)}!`,
   },
   {
     re: /^[a-z0-9]+(?:[-._/][a-z0-9]+)*$/,
     reason: 'NOTE_TOPIC: each repeat of the group starts with a separator, which the word characters before it cannot match.',
-    hostile: (size) => `${'a-'.repeat(size / 2)}-`,
+    hostile: (size: number) => `${'a-'.repeat(size / 2)}-`,
   },
   {
     re: /(?<=[A-Za-z0-9._%+-])@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/,
     reason: 'personalData email-address: each repeat of the label group starts with a dot, which a label cannot match.',
-    hostile: (size) => `a@${'a.1'.repeat(size / 3)}`,
+    hostile: (size: number) => `a@${'a.1'.repeat(size / 3)}`,
   },
 ];
 
 test('riskyShapes flags the two L30 shapes and nothing else listed', () => {
-  const cases = [
+  const cases: [RegExp, string[]][] = [
     [/function\s*\*?\s*/, ['spaced-optional']],
     [/\s*x?\s*/, ['spaced-optional']],
     [/\s+(?:a)?\s+/, ['spaced-optional']],
@@ -244,8 +299,9 @@ test('riskyShapes flags the two L30 shapes and nothing else listed', () => {
 test('regexLintProblems reports flagged literals, and allowlist entries that are unexplained, stale or unflagged', () => {
   const risky = /function\s*\*?\s*/;
   const file = { path: 'x.mjs', text: `const r = /${risky.source}/;` };
-  const entry = { re: risky, reason: 'a reason', hostile: (size) => 'a'.repeat(size) };
+  const entry = { re: risky, reason: 'a reason', hostile: (size: number) => 'a'.repeat(size) };
   const [flagged, ...rest] = regexLintProblems([file], []);
+  assert.ok(flagged !== undefined);
   assert.deepEqual(rest, []);
   for (const part of ['x.mjs:1:', `/${risky.source}/`, 'spaced-optional', 'fix the regex or add an allowlist entry with a reason and a hostile input']) {
     assert.ok(flagged.includes(part), `${flagged} holds ${part}`);
@@ -271,11 +327,10 @@ test('regex literals in core.mts and job.mjs avoid two backtracking shapes (less
     'factory/lib/core.mts': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
     'factory/cli/job.mts': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
-  const files = Object.keys(coverage).map((path) => ({ path, text: path === 'factory/lib/core.mts' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
-  for (const { path, text } of files) {
+  const files = Object.entries(coverage).map(([path, { floor, mustFind }]) => ({ path, floor, mustFind, text: path === 'factory/lib/core.mts' ? coreSource() : readFileSync(new URL(`../${path}`, import.meta.url), 'utf8') }));
+  for (const { path, text, floor, mustFind } of files) {
     const literals = regexLiterals(text);
     for (const l of literals) assert.doesNotThrow(() => new RegExp(l.source, l.flags), `${path}:${l.line}: /${l.source}/${l.flags}`);
-    const { floor, mustFind } = coverage[path];
     assert.ok(literals.length >= floor, `${path}: found ${literals.length} regex literals, expected at least ${floor}`);
     const keys = new Set(literals.map(literalKey));
     for (const re of mustFind) assert.ok(keys.has(literalKey(re)), `${path}: did not find ${literalKey(re)}`);
@@ -289,9 +344,9 @@ test('regex literals in core.mts and job.mjs avoid two backtracking shapes (less
 const STRUCT = S1_ROWS.slice(0, 3);
 const U = 'probe-declaration-unreadable';
 const BOTH = ['run=0', 'run=max'];
-const look = (line) => probesSpec([S1, line]);
-const textRun = (...rows) => probesSpec(['- S1: `Tests: <run> run`'], [...STRUCT, ...rows]);
-const uncovered = (spec) => missingBoundaryProbes(spec).problems.filter((p) => p.rule === 'probe-uncovered').map((p) => p.message.match(/`([^`]+)`/)[1]).sort();
+const look = (line: string): string => probesSpec([S1, line]);
+const textRun = (...rows: string[]): string => probesSpec(['- S1: `Tests: <run> run`'], [...STRUCT, ...rows]);
+const uncovered = (spec: string): string[] => missingBoundaryProbes(spec).problems.filter((p) => p.rule === 'probe-uncovered').map((p) => group1(p.message, /`([^`]+)`/)).sort();
 const DECL40 = ['- S1: `` - PASS `<cmd>` (<time>). Tests: <run:n> run, <passed:n> passed, 0 failed, <skipped:n> skipped. ``', '- R1: `passed + skipped = run`'];
 const ROWS40 = ['| S1 missing | no check line | hold |', '| S1 twice | two check lines | hold |', '| S1 stray | `... 0 skipped. extra` | hold |'];
 const FULL40 = probesSpec(DECL40, [...ROWS40, '| cmd any, time any | `node --test test/`, `6m 5s` | pass |',
@@ -299,7 +354,7 @@ const FULL40 = probesSpec(DECL40, [...ROWS40, '| cmd any, time any | `node --tes
   '| run=max, passed=max | `Tests: 9999 run, 9999 passed, 0 failed, 0 skipped.` | pass |', '| R1 edge | `Tests: 3 run, 2 passed, 0 failed, 1 skipped.` | pass |',
   '| R1 past | `Tests: 4 run, 2 passed, 0 failed, 1 skipped.` | hold |']).replace('Change `afterGrill`.', 'Edit `factory/REVIEW_CONTRACT.md`.');
 
-const PROBE_ROWS = [
+const PROBE_ROWS: [string, string, string | string[]][] = [
   ['S1 missing', '## Plan\nChange `afterGrill`.\n', 'probes-missing'],
   ['S1 twice', `${probesSpec()}\n## Boundary probes\n`, 'probes-twice'],
   ['S1 twice, case and spaces', `${probesSpec()}\n## boundary probes  \n- S2: \`x\`\n`, 'probes-twice'],
@@ -310,7 +365,7 @@ const PROBE_ROWS = [
   ['S2 stray', look('- S2: shape written without backticks'), U],
   ['S2 stray, sk any', look('- S 1: `x`'), U],
   ['S2 stray, sk any lower', look('- s1: `x`'), U],
-  ...['+ S2:', '1) S2:', '- [ ] S2:', '- `S2`:', 'S2:', '> - S2:', '- (S2):', '-S2:', '- Shape S2:', '• S2:'].map((p) => [`shape ${p}`, look(`${p} \`Tests: <run:n> run\``), U]),
+  ...['+ S2:', '1) S2:', '- [ ] S2:', '- `S2`:', 'S2:', '> - S2:', '- (S2):', '-S2:', '- Shape S2:', '• S2:'].map((p): [string, string, string] => [`shape ${p}`, look(`${p} \`Tests: <run:n> run\``), U]),
   ['shape fenced beside readable', look('```\n- S2: `Tests: <n2:n> run`\n```'), U],
   ['shape after table', probesSpec([S1], S1_ROWS, '- S2: `late`'), ['S2 missing', 'S2 stray', 'S2 twice']],
   ['shape subheading', probesSpec([S1, '### Values', '- S2: `x`']), ['S2 missing', 'S2 stray', 'S2 twice']],
@@ -327,7 +382,7 @@ const PROBE_ROWS = [
   ['sk=0', probesSpec(['- S0: `x`'], ['S0 missing', 'S0 twice', 'S0 stray']), 'pass'],
   ['sk=max', probesSpec(['- S9999: `x`'], ['S9999 missing', 'S9999 twice', 'S9999 stray']), 'pass'],
   ['shape any', probesSpec(['- S1: `Tests: <run:n> run`'], [...STRUCT, ...BOTH, 'run any']), 'pass'],
-  ...['<40-char sha>', '<n:int>', '<a:n:x>', '<>'].map((p) => [`shape unreadable ${p}`, probesSpec([`- S1: \`${p}\``], STRUCT), 'placeholder-unreadable']),
+  ...['<40-char sha>', '<n:int>', '<a:n:x>', '<>'].map((p): [string, string, string] => [`shape unreadable ${p}`, probesSpec([`- S1: \`${p}\``], STRUCT), 'placeholder-unreadable']),
   ['shape repeated', probesSpec(['- S1: `<n:n> run, <n:n> passed`'], [...STRUCT, 'n=0', 'n=max']), 'placeholder-repeated'],
   ['S3 missing', probesSpec(), 'pass'],
   ['S3 twice', probesSpec([S1, R1, R1], [...S1_ROWS, 'R1 edge', 'R1 past']), 'probe-duplicate-id'],
@@ -405,7 +460,7 @@ test('boundary probes: no section or only a heading that does not read gives one
   for (const spec of ['`afterGrill`\n`afterGrill`\nafterGrill and `autoMerge`\n', '`afterGrill` `autoMerge`\n### Boundary probes\n', '## Boundary probes:\n`afterGrill` `autoMerge`\n', '```\n## Boundary probes\n```\n`afterGrill` `autoMerge`\n']) {
     const r = missingBoundaryProbes(spec);
     assert.deepEqual([r.anchors, rules(r)], [['afterGrill', 'autoMerge'], ['probes-missing']], spec);
-    assert.match(r.problems[0].message, /afterGrill, autoMerge.*"## Boundary probes"/);
+    assert.match(first(r.problems).message, /afterGrill, autoMerge.*"## Boundary probes"/);
   }
   assert.deepEqual(missingBoundaryProbes('# Spec\n\n## Plan\nExport CSV.\n'), { anchors: [], problems: [], via: [] });
   assert.deepEqual(rules(missingBoundaryProbes('## Boundary probes\n\nProse only.\n')), ['probe-no-shape', 'probe-table-empty'], 'a section is checked with no anchor');
@@ -416,9 +471,10 @@ test('boundary probes: the #40 rule passes in full, and as written misses exactl
   for (const spec of variants) assert.deepEqual(missingBoundaryProbes(spec), { anchors: ['REVIEW_CONTRACT.md'], problems: [], via: [] });
   const asWritten = probesSpec(DECL40, [...ROWS40, '| cmd any | a | pass |', '| time any | b | pass |', '| run=74, passed=74 | c | pass |']);
   assert.deepEqual(uncovered(asWritten), ['R1 edge', 'R1 past', 'passed=0', 'passed=max', 'run=0', 'run=max', 'skipped', 'skipped=0', 'skipped=max']);
-  assert.match(missingBoundaryProbes(asWritten).problems[0].message, /^Lesson L10: the spec names afterGrill/);
+  assert.match(first(missingBoundaryProbes(asWritten).problems).message, /^Lesson L10: the spec names afterGrill/);
   const parsed = parseBoundaryProbes(FULL40);
-  assert.deepEqual([parsed.sections, parsed.shapes[0].text.slice(0, 15), parsed.relations[0].names, parsed.rows.length], [1, '- PASS `<cmd>` ', ['passed', 'skipped', 'run'], 9]);
+  assert.ok(parsed);
+  assert.deepEqual([parsed.sections, first(parsed.shapes).text.slice(0, 15), first(parsed.relations).names, parsed.rows.length], [1, '- PASS `<cmd>` ', ['passed', 'skipped', 'run'], 9]);
   assert.equal(parseBoundaryProbes('# Spec\n'), null);
 });
 
@@ -439,7 +495,7 @@ test('boundary probes: placeholder names live in maps, and nothing throws on hos
     parseBoundaryProbes(t);
     missingProbesBeyond({ spec: t, text: t, file: 'f', diff: t });
     checkBuildNote({ spec: t, note: t, round: 1, diff: t });
-    afterGrill({}, 'clear', cfg, null, t);
+    untyped(afterGrill, {}, 'clear', cfg, null, t);
     assert.ok(Array.isArray(missingBoundaryProbes(t).problems));
   }
   assert.deepEqual(rules(missingBoundaryProbes('## Boundary probes\n```\n- S1: `<x>`')), [U, 'probe-no-shape', 'probe-table-empty']);
@@ -450,13 +506,13 @@ test('boundary probes: placeholder names live in maps, and nothing throws on hos
 
 const TICKS = '`'.repeat(3);
 // A spec whose Plan names tryMerge, with these lines under its "## I/O trace" heading.
-const withTrace = (...lines) => md('# Spec', '', '## I/O trace', ...lines, '', PLAN, '');
+const withTrace = (...lines: string[]): string => md('# Spec', '', '## I/O trace', ...lines, '', PLAN, '');
 const NOT_NUMBERED = ['trace-not-numbered', 'trace-anchor-missing'];
 const NO_SECTION = ['trace-missing', 'trace-anchor-missing'];
 const UNTRACED = ['trace-anchor-missing'];
-const ENDS = (heading) => md('## I/O trace', 'Prose only.', ...heading, '1. Add a check to tryMerge.');
+const ENDS = (heading: readonly string[]): string => md('## I/O trace', 'Prose only.', ...heading, '1. Add a check to tryMerge.');
 
-const TRACE_ROWS = [
+const TRACE_ROWS: [string, string, string[]][] = [
   ['S1 missing', md('# Spec', PLAN), NO_SECTION],
   ['S1 twice', withTrace('Prose only.', '## I/O trace', '1. tryMerge reads job.json'), NOT_NUMBERED],
   ['S1 stray colon', md('## I/O trace:', '1. tryMerge reads job.json', PLAN), NO_SECTION],
@@ -510,7 +566,7 @@ const TRACE_ROWS = [
 
 test('I/O trace: every row of job 89\'s Boundary probes table', () => {
   for (const [label, spec, want] of TRACE_ROWS) assert.deepEqual(trace(spec), want, label);
-  const blockJob = missingIoTrace(TRACE_ROWS.find(([l]) => l === 'text wrong anchor')[1]).problems[0].message;
+  const blockJob = first(missingIoTrace(defined(TRACE_ROWS.find(([l]) => l === 'text wrong anchor'))[1]).problems).message;
   assert.match(blockJob, /names `blockJob`/);
 });
 
@@ -531,20 +587,20 @@ test('listProblems: missing, repeated, extra and empty lists, compared as exact 
 test('I/O trace: no section, a traced spec, and a missing step (AC2 to AC4)', () => {
   const r = missingIoTrace(md('# Spec', '## Plan', 'Change `tryMerge`.'));
   assert.deepEqual([r.anchors, rules(r)], [['tryMerge'], NO_SECTION]);
-  assert.ok(r.problems[0].message.startsWith('Lesson L14: the spec names tryMerge, which are steps of the job.mjs merge and gate flow. Add a "## I/O trace" section'));
-  assert.match(r.problems[1].message, /^No numbered step of the "## I\/O trace" section names `tryMerge`\. Add one/);
+  assert.ok(first(r.problems).message.startsWith('Lesson L14: the spec names tryMerge, which are steps of the job.mjs merge and gate flow. Add a "## I/O trace" section'));
+  assert.match(nth(r.problems, 1).message, /^No numbered step of the "## I\/O trace" section names `tryMerge`\. Add one/);
   assert.deepEqual(missingIoTrace(withTrace('1. `tryMerge` reads job.json')), { anchors: ['tryMerge'], problems: [] });
   for (const step of ['1) tryMerge', '0. tryMerge', '123456789. tryMerge', '   1. tryMerge', '1. merge\n   - tryMerge pushes']) assert.deepEqual(trace(withTrace(step)), [], step);
   const both = missingIoTrace(md('## I/O trace', '1. tryMerge pushes', '', '## Plan', '1. Change `tryMerge` and `blockJob`.'));
   assert.deepEqual([both.anchors, rules(both)], [['tryMerge', 'blockJob'], UNTRACED]);
-  assert.match(both.problems[0].message, /^Lesson L14: the spec names tryMerge, blockJob, which .*names `blockJob`\./);
+  assert.match(first(both.problems).message, /^Lesson L14: the spec names tryMerge, blockJob, which .*names `blockJob`\./);
 });
 
 test('I/O trace: Out of scope and Assumptions count, whole names and no anchor at all', () => {
   const parked = missingIoTrace(md('## Plan', 'x', '## Out of scope', '- tryMerge', '## Assumptions', '- `tryMerge`'));
   assert.deepEqual([parked.anchors, rules(parked)], [['tryMerge'], NO_SECTION]);
   assert.deepEqual(missingIoTrace(md('## Plan', TICKS, 'x', '## Out of scope', '- tryMerge')).anchors, ['tryMerge'], 'an unclosed fence loses the exemption');
-  const fired = (text) => missingIoTrace(md('## Plan', text)).anchors;
+  const fired = (text: string): string[] => missingIoTrace(md('## Plan', text)).anchors;
   assert.deepEqual([fired('call comment(job, ...)'), fired('then job.comment(job)')], [['comment('], ['comment(']]);
   for (const text of ['commentary', 'comments', 'recomment(job)', 'commands.verdicts', 'xtryMerge', 'tryMerged']) assert.deepEqual(fired(text), [], text);
   for (const spec of [md('## Plan', 'Export CSV.'), md('## I/O trace', '', '## Plan', 'x'), md('## I/O trace', 'Prose.', '- a bullet')]) {
@@ -580,7 +636,7 @@ test('I/O trace: never throws, reads only string lists of anchors, and drops inv
   assert.deepEqual(missingIoTrace(spec, null), empty);
   assert.deepEqual(missingIoTrace(spec, { probes: { traceAnchors: [7, '', 'tryMerge'] } }).anchors, ['tryMerge']);
   assert.deepEqual(missingIoTrace(md('## Plan', `Change try${String.fromCharCode(0x200b)}Merge.`)).anchors, ['tryMerge']);
-  const specOf = (lines) => withTrace(...Array.from({ length: lines }, (_, i) => `${i}. tryMerge ${'x'.repeat(50)}`), TICKS, '<!--');
+  const specOf = (lines: number): string => withTrace(...Array.from({ length: lines }, (_, i) => `${i}. tryMerge ${'x'.repeat(50)}`), TICKS, '<!--');
   assert.deepEqual(trace(specOf(20_000)), []);
   assertLinear('linear in the spec length', (lines) => { const spec = specOf(lines); return () => trace(spec); }, { small: 2_500, big: 20_000 });
 });
@@ -588,7 +644,10 @@ test('I/O trace: never throws, reads only string lists of anchors, and drops inv
 // ---------------------------------------------------------------- Self-check (lesson L39, job 214)
 // Fixture F of job 214's spec, one array entry per line; labels name the criterion or the Boundary probes row.
 
-const F_LINES = [
+/** A fixture of exactly `N` lines, so a constant index into it reads a string. */
+type Lines<N extends number, T = string, R extends T[] = []> = R['length'] extends N ? R : Lines<N, T, [...R, T]>;
+
+const F_LINES: Lines<12> = [
   '# Spec: fixture',
   '',
   '## Acceptance criteria',
@@ -603,18 +662,18 @@ const F_LINES = [
   '| AC2 | `writeB` (its loop gives a, then b) | files over 1 MB |',
 ];
 // Where SC_F's Self-check heading, header, separator and rows sit in F_LINES.
-const [SC_HEADING, SC_HEADER, SC_SEPARATOR, SC_ROW1, SC_ROW2] = [6, 8, 9, 10, 11];
+const [SC_HEADING, SC_HEADER, SC_SEPARATOR, SC_ROW1, SC_ROW2] = [6, 8, 9, 10, 11] as const;
 const SC_F = md(...F_LINES);
 /** F after `change` edits a copy of its lines in place. */
-const fWith = (change) => { const lines = [...F_LINES]; change(lines); return md(...lines); };
-const scRow = (id, traced, excludes) => `| ${id} | ${traced} | ${excludes} |`;
-const ac1Traced = (traced) => fWith((l) => { l[SC_ROW1] = scRow('AC1', traced, 'none'); });
-const ac1Excludes = (excludes) => fWith((l) => { l[SC_ROW1] = scRow('AC1', '`writeA` in `src/a.js`', excludes); });
-const selfCheck = (spec) => rules(missingSelfCheck(spec));
+const fWith = (change: (lines: Lines<12>) => void): string => { const lines: Lines<12> = [...F_LINES]; change(lines); return md(...lines); };
+const scRow = (id: string, traced: string, excludes: string): string => `| ${id} | ${traced} | ${excludes} |`;
+const ac1Traced = (traced: string): string => fWith((l) => { l[SC_ROW1] = scRow('AC1', traced, 'none'); });
+const ac1Excludes = (excludes: string): string => fWith((l) => { l[SC_ROW1] = scRow('AC1', '`writeA` in `src/a.js`', excludes); });
+const selfCheck = (spec: unknown): string[] => rules(missingSelfCheck(spec));
 const SC_SEE = 'See "Self-check" in .claude/agents/factory-spec.md.';
-const scUnreadable = (id, line) => `The Self-check row for ${id} cannot be read: it needs exactly three cells, a Traced through cell with a code span naming the function, file, command, config key or spec rule its fixture and expected values were traced through, and an Excludes cell saying what a loop, filter or guard on that path skips, or none. Escape a pipe inside a cell as \\|. The row is: ${line}`;
-const scTable = (reason) => `The "## Self-check" section needs a table with the header | Criterion | Traced through | Excludes |, then a three-cell separator such as |---|---|---|, but ${reason}. ${SC_SEE}`;
-const scMissingRow = (id) => `${id} has no Self-check row; trace its fixture and expected values through the rules it cites before handing off (lesson L39).`;
+const scUnreadable = (id: string, line: string): string => `The Self-check row for ${id} cannot be read: it needs exactly three cells, a Traced through cell with a code span naming the function, file, command, config key or spec rule its fixture and expected values were traced through, and an Excludes cell saying what a loop, filter or guard on that path skips, or none. Escape a pipe inside a cell as \\|. The row is: ${line}`;
+const scTable = (reason: string): string => `The "## Self-check" section needs a table with the header | Criterion | Traced through | Excludes |, then a three-cell separator such as |---|---|---|, but ${reason}. ${SC_SEE}`;
+const scMissingRow = (id: string): string => `${id} has no Self-check row; trace its fixture and expected values through the rules it cites before handing off (lesson L39).`;
 const NO_SC = fWith((l) => l.splice(SC_HEADING));
 
 test('Self-check: the result, criteria in specCriteria order and case, and inputs that owe no rows (AC1)', () => {
@@ -629,7 +688,7 @@ test('Self-check: no section outside a fence or comment is one problem naming ev
   assert.deepEqual(missingSelfCheck(NO_SC), { criteria: ['AC1', 'AC2'], problems: [{ rule: 'self-check-missing',
     message: 'Add a "## Self-check" section: a table with the header | Criterion | Traced through | Excludes |, then |---|---|---|, and one row for each acceptance criterion (AC1, AC2) that names, in a code span, what its fixture and expected values were traced through (lesson L39). See "Self-check" in .claude/agents/factory-spec.md.' }] });
   const one = md('## Acceptance criteria', '- [ ] AC1: a.txt exists.');
-  assert.match(missingSelfCheck(one).problems[0].message, /each acceptance criterion \(AC1\) that names/);
+  assert.match(first(missingSelfCheck(one).problems).message, /each acceptance criterion \(AC1\) that names/);
   const comment = fWith((l) => { l.splice(SC_HEADING, 0, '<!--'); l.push('-->'); });
   assert.deepEqual(selfCheck(comment), ['self-check-missing'], 'a heading inside an HTML comment');
   const invisible = fWith((l) => { l[SC_HEADING] = `## Self${String.fromCharCode(0x200b)}-check   `; });
@@ -653,7 +712,7 @@ test('Self-check: each criterion is classified by its rows, then unknown rows fo
   const noRows = missingSelfCheck(fWith((l) => l.splice(SC_ROW1)));
   assert.deepEqual(noRows.problems, [{ rule: 'self-check-row-missing', message: scMissingRow('AC1') }, { rule: 'self-check-row-missing', message: scMissingRow('AC2') }]);
   const mixed = fWith((l) => l.splice(SC_ROW1, 2, scRow('AC7', '`x`', 'none'), l[SC_ROW2], scRow('AC8', '`y`', 'none')));
-  assert.deepEqual(missingSelfCheck(mixed).problems.map((p) => [p.rule, p.message.match(/AC\d/)[0]]),
+  assert.deepEqual(missingSelfCheck(mixed).problems.map((p) => [p.rule, match0(p.message, /AC\d/)]),
     [['self-check-row-missing', 'AC1'], ['self-check-row-unknown', 'AC7'], ['self-check-row-unknown', 'AC8']]);
 });
 
@@ -665,7 +724,7 @@ test('Self-check: the missing, repeated, unreadable and unknown row messages (AC
   assert.deepEqual(selfCheck(fWith((l) => l.push(scRow('AC2', '`writeB`', '-')))), ['self-check-row-repeated'], 'repeated wins over unreadable');
   const dash = missingSelfCheck(ac1Excludes('-')).problems;
   assert.deepEqual(dash, [{ rule: 'self-check-row-unreadable', message: scUnreadable('AC1', '| AC1 | `writeA` in `src/a.js` | - |') }]);
-  assert.ok(dash[0].message.includes(`as ${String.fromCharCode(92)}|. The row is`), 'the message names the escape as backslash and pipe');
+  assert.ok(first(dash).message.includes(`as ${String.fromCharCode(92)}|. The row is`), 'the message names the escape as backslash and pipe');
   const ac3 = scRow('AC3', '`writeC`', 'none');
   assert.deepEqual(missingSelfCheck(fWith((l) => l.push(ac3))).problems, [{ rule: 'self-check-row-unknown',
     message: `The Self-check row ${ac3} names no acceptance criterion of this spec. Give each criterion its own row, with its id alone in the Criterion cell.` }]);
@@ -692,7 +751,7 @@ test('Self-check: names in the section fire no rule or trace anchor, unless a fe
 });
 
 test('Self-check: missingSelfCheck runs in linear time (AC13)', () => {
-  const shapes = {
+  const shapes: Record<string, (size: number) => string> = {
     'unclosed backtick runs': (size) => { let s = ''; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return ac1Traced(s); },
     'repeated rows': (size) => fWith((l) => { while (l.join('\n').length < size) l.push(...Array(100).fill(l[SC_ROW2])); }),
     'n missing and n unknown': (size) => {
@@ -707,7 +766,7 @@ test('Self-check: missingSelfCheck runs in linear time (AC13)', () => {
 });
 
 // Job 214's Boundary probes table: [Probe, input, the rules missingSelfCheck gives, criteria when not AC1 and AC2].
-const SELF_CHECK_PROBES = [
+const SELF_CHECK_PROBES: [string, string, string[], string[]?][] = [
   ['S1 missing', NO_SC, ['self-check-missing']],
   ['S1 twice', md(SC_F, '', '## Self-check', '', F_LINES[SC_HEADER], F_LINES[SC_SEPARATOR], F_LINES[SC_ROW1]), []],
   ['S1 stray (colon)', fWith((l) => { l[SC_HEADING] = '## Self-check:'; }), ['self-check-missing']],
@@ -771,12 +830,12 @@ test('Self-check: every row of the Boundary probes table', () => {
 // blankCode is private; these tests reach it through missingSelfCheck (comment markers) and parseGrill (positions).
 
 /** F with `p` as line 6, the blank line above its Self-check heading: an opener left live on it hides the heading. */
-const scLine = (p) => fWith((l) => { l[SC_HEADING - 1] = p; });
+const scLine = (p: string): string => fWith((l) => { l[SC_HEADING - 1] = p; });
 // The regex blankCode was before issue #272, kept as the oracle. The back-reference's backslash is built at runtime.
 const OLD_BLANK_CODE = new RegExp(`(?<!\`)(\`+)(?!\`)(.*?[^\`])${String.fromCharCode(92)}1(?!\`)`, 'g');
-const oldBlankCode = (line) => line.replace(OLD_BLANK_CODE, (m) => ' '.repeat(m.length));
+const oldBlankCode = (line: string): string => line.replace(OLD_BLANK_CODE, (m) => ' '.repeat(m.length));
 /** Whether the old blankCode leaves a comment opened on `line`: its last marker outside code is an opener. */
-const oldOpens = (line) => [...oldBlankCode(line).matchAll(/<!--|-->/g)].at(-1)?.[0] === '<!--';
+const oldOpens = (line: string): boolean => [...oldBlankCode(line).matchAll(/<!--|-->/g)].at(-1)?.[0] === '<!--';
 
 test('blankCode treats comment markers as the old regex did, on every short line (AC1, #272)', () => {
   let opened = 0;
@@ -790,7 +849,7 @@ test('blankCode treats comment markers as the old regex did, on every short line
 });
 
 // Job 272's Boundary probes table: [Probe, line 6 of F, the rules missingSelfCheck gives].
-const BLANK_CODE_PROBES = [
+const BLANK_CODE_PROBES: [string, string, string[]][] = [
   ['S1 missing, S2 missing, S3 missing', '', []],
   ['S1 twice', '`<!--x` `<!--y`', []],
   ['S1 stray (no closing backtick)', '`<!--x', ['self-check-missing']],
@@ -820,8 +879,8 @@ test('blankCode: every row of the Boundary probes table (AC2, #272)', () => {
 });
 
 test('blankCode runs in linear time on backtick runs (#272)', () => {
-  const runs = (size, after) => { let s = ''; for (let k = 1; s.length < size; k++) s += after(BT.repeat(k)); return s; };
-  const shapes = {
+  const runs = (size: number, after: (run: string) => string): string => { let s = ''; for (let k = 1; s.length < size; k++) s += after(BT.repeat(k)); return s; };
+  const shapes: Record<string, [(size: number) => string, GrowthOptions?]> = {
     'unclosed runs': [(size) => runs(size, (r) => `${r}a`), { big: 400_000 }],
     'unclosed runs, each followed by LS': [(size) => runs(size, (r) => `${r}a${LS_CHAR}`)],
     'CRs between two backticks': [(size) => `${BT}${CR_CHAR.repeat(size)}${BT}`],
@@ -836,7 +895,7 @@ test('blankCode runs in linear time on backtick runs (#272)', () => {
 // ---------------------------------------------------------------- Tests that change (lesson L91, job 256)
 // Fixture T of job 256's spec, one array entry per line; labels name the criterion or the Boundary probes row.
 
-const T_LINES = [
+const T_LINES: Lines<14> = [
   '# Spec: fixture',
   '',
   '## Acceptance criteria',
@@ -853,25 +912,25 @@ const T_LINES = [
   '| `CHECK_KINDS` | none | `grep -rn CHECK_KINDS test bench/cases` |',
 ];
 // Where T's Plan, section heading, header, separator and rows sit in T_LINES (lines 6, 7, 9, 11, 12, 13 and 14).
-const [TI_PLAN, TI_PLAN_LINE, TI_HEADING, TI_HEADER, TI_SEPARATOR, TI_R13, TI_R14] = [5, 6, 8, 10, 11, 12, 13];
+const [TI_PLAN, TI_PLAN_LINE, TI_HEADING, TI_HEADER, TI_SEPARATOR, TI_R13, TI_R14] = [5, 6, 8, 10, 11, 12, 13] as const;
 const TI_T = md(...T_LINES);
 /** T after `change` edits a copy of its lines in place. */
-const tWith = (change) => { const lines = [...T_LINES]; change(lines); return md(...lines); };
-const tiRow = (name, where, change) => `| ${name} | ${where} | ${change} |`;
-const r13 = (name, where, change) => tWith((l) => { l[TI_R13] = tiRow(name, where, change); });
-const r14 = (where, change) => tWith((l) => { l[TI_R14] = tiRow('`CHECK_KINDS`', where, change); });
+const tWith = (change: (lines: Lines<14>) => void): string => { const lines: Lines<14> = [...T_LINES]; change(lines); return md(...lines); };
+const tiRow = (name: string, where: string, change: string): string => `| ${name} | ${where} | ${change} |`;
+const r13 = (name: string, where: string, change: string): string => tWith((l) => { l[TI_R13] = tiRow(name, where, change); });
+const r14 = (where: string, change: string): string => tWith((l) => { l[TI_R14] = tiRow('`CHECK_KINDS`', where, change); });
 const R13_NAME = '`probes.anchors`';
 const R13_WHERE = '`test/core.test.mjs`';
 const R13_CHANGE = 'READERS ends with `missingX`';
 const TI_NO_SECTION = tWith((l) => l.splice(TI_HEADING));
-const testImpact = (spec, cfg) => rules(missingTestImpact(spec, cfg));
+const testImpact = (spec: unknown, cfg?: unknown): string[] => rules(missingTestImpact(spec, cfg));
 const TI_NBSP = String.fromCharCode(0xa0);
 const TI_SEE = 'See "Tests that change" in .claude/agents/factory-spec.md.';
-const tiPrefix = (names) => `Lesson L91: the Plan changes ${names}, whose whole value or order tests pin. `;
+const tiPrefix = (names: string): string => `Lesson L91: the Plan changes ${names}, whose whole value or order tests pin. `;
 const TI_MISSING = 'Add a "## Tests that change" section: a table with the header | Name | Where | Change |, then |---|---|---|, and for each name the Plan changes, one row per test or bench line that asserts on it (a file in a code span, then its new expected value), or one row with Where none and the search you ran in a code span. See "Tests that change" in .claude/agents/factory-spec.md.';
-const tiRowMissing = (name) => `Plan changes ${name} but ## Tests that change lists no assertion on it; grep test/ and bench/cases/ for deepEqual and fixtures on ${name} and give each line its new value. ${TI_SEE}`;
-const tiTable = (reason) => `The "## Tests that change" section needs a table with the header | Name | Where | Change |, then a three-cell separator such as |---|---|---|, but ${reason}. ${TI_SEE}`;
-const tiUnreadable = (line) => `The Tests that change row ${line} cannot be read: it needs exactly three cells, a Name cell with a code span naming what changes, a Where cell holding a file in a code span or the word none, and a Change cell holding the new expected value, or on a none row the search you ran in a code span. Escape a pipe inside a cell as ${BACKSLASH}|. ${TI_SEE}`;
+const tiRowMissing = (name: string): string => `Plan changes ${name} but ## Tests that change lists no assertion on it; grep test/ and bench/cases/ for deepEqual and fixtures on ${name} and give each line its new value. ${TI_SEE}`;
+const tiTable = (reason: string): string => `The "## Tests that change" section needs a table with the header | Name | Where | Change |, then a three-cell separator such as |---|---|---|, but ${reason}. ${TI_SEE}`;
+const tiUnreadable = (line: string): string => `The Tests that change row ${line} cannot be read: it needs exactly three cells, a Name cell with a code span naming what changes, a Where cell holding a file in a code span or the word none, and a Change cell holding the new expected value, or on a none row the search you ran in a code span. Escape a pipe inside a cell as ${BACKSLASH}|. ${TI_SEE}`;
 
 test('Tests that change: the result, and inputs and configs that owe nothing (AC1)', () => {
   assert.deepEqual(missingTestImpact(TI_T), { anchors: ['probes.anchors'], problems: [] });
@@ -884,8 +943,8 @@ test('Tests that change: the result, and inputs and configs that owe nothing (AC
 });
 
 test('Tests that change: the names the first Plan section names, in list order (AC2)', () => {
-  const anchors = (spec, cfg) => missingTestImpact(spec, cfg).anchors;
-  const plan = (...lines) => md('# Spec', '', '## Plan', ...lines);
+  const anchors = (spec: unknown, cfg?: unknown): string[] => missingTestImpact(spec, cfg).anchors;
+  const plan = (...lines: string[]): string => md('# Spec', '', '## Plan', ...lines);
   assert.deepEqual(anchors(TI_NO_SECTION, { probes: { testAnchors: ['probes.anchors', 'probes.anchors'] } }), ['probes.anchors'], 'a name listed twice');
   assert.deepEqual(anchors(md('## Plan (ordered)', '1. `probes.anchors`')), [], 'a Plan heading with more words');
   assert.deepEqual(anchors(md('## Plan', '1. Append `missingX`.', '', '## Plan', '1. `probes.anchors`')), [], 'a second Plan section');
@@ -901,7 +960,7 @@ test('Tests that change: the names the first Plan section names, in list order (
 });
 
 test('Tests that change: only the Plan, in list order, where specAnchors disagrees (AC2, lesson L52)', () => {
-  const alternative = (spec) => ruleAnchors({ spec }, { probes: { anchors: DEFAULT_CONFIG.probes.testAnchors } }).spec;
+  const alternative = (spec: unknown): string[] => ruleAnchors({ spec }, { probes: { anchors: DEFAULT_CONFIG.probes.testAnchors } }).spec;
   const criterion = md('## Acceptance criteria', '- [ ] AC1: `probes.anchors` grows.', '## Plan', '1. Append `missingX`.');
   const order = md('## Plan', '1. `parseGrill` then', '2. `probes.anchors`');
   assert.deepEqual([missingTestImpact(criterion).anchors, alternative(criterion), missingTestImpact(order).anchors, alternative(order)],
@@ -913,13 +972,13 @@ test('Tests that change: no section gives the section problem and one row proble
     { rule: 'tests-change-missing', message: tiPrefix('probes.anchors') + TI_MISSING },
     { rule: 'tests-change-row-missing', message: tiRowMissing('probes.anchors') },
   ] });
-  assert.equal(missingTestImpact(TI_NO_SECTION).problems[0].message, 'Lesson L91: the Plan changes probes.anchors, whose whole value or order tests pin. Add a "## Tests that change" section: a table with the header | Name | Where | Change |, then |---|---|---|, and for each name the Plan changes, one row per test or bench line that asserts on it (a file in a code span, then its new expected value), or one row with Where none and the search you ran in a code span. See "Tests that change" in .claude/agents/factory-spec.md.');
-  assert.equal(missingTestImpact(TI_NO_SECTION).problems[1].message, 'Plan changes probes.anchors but ## Tests that change lists no assertion on it; grep test/ and bench/cases/ for deepEqual and fixtures on probes.anchors and give each line its new value. See "Tests that change" in .claude/agents/factory-spec.md.');
+  assert.equal(first(missingTestImpact(TI_NO_SECTION).problems).message, 'Lesson L91: the Plan changes probes.anchors, whose whole value or order tests pin. Add a "## Tests that change" section: a table with the header | Name | Where | Change |, then |---|---|---|, and for each name the Plan changes, one row per test or bench line that asserts on it (a file in a code span, then its new expected value), or one row with Where none and the search you ran in a code span. See "Tests that change" in .claude/agents/factory-spec.md.');
+  assert.equal(nth(missingTestImpact(TI_NO_SECTION).problems, 1).message, 'Plan changes probes.anchors but ## Tests that change lists no assertion on it; grep test/ and bench/cases/ for deepEqual and fixtures on probes.anchors and give each line its new value. See "Tests that change" in .claude/agents/factory-spec.md.');
 });
 
 test('Tests that change: a section whose table cannot be read gives its reason (AC4)', () => {
-  const table = (spec) => missingTestImpact(spec).problems;
-  const expect = (reason) => [{ rule: 'tests-change-table-unreadable', message: tiPrefix('probes.anchors') + tiTable(reason) }, { rule: 'tests-change-row-missing', message: tiRowMissing('probes.anchors') }];
+  const table = (spec: unknown): Probe[] => missingTestImpact(spec).problems;
+  const expect = (reason: string): Probe[] => [{ rule: 'tests-change-table-unreadable', message: tiPrefix('probes.anchors') + tiTable(reason) }, { rule: 'tests-change-row-missing', message: tiRowMissing('probes.anchors') }];
   assert.deepEqual(table(tWith((l) => l.splice(TI_HEADER))), expect('it has no table outside a code block or HTML comment'));
   assert.deepEqual(table(tWith((l) => { l[TI_HEADER] = '| Name | File | Change |'; })), expect('its first table line is | Name | File | Change |'));
   assert.deepEqual(table(tWith((l) => l.splice(TI_SEPARATOR, 1))), expect('the line under its header is not a three-cell separator'));
@@ -929,7 +988,7 @@ test('Tests that change: a section whose table cannot be read gives its reason (
 });
 
 test('Tests that change: every row is read in table order by the decision table (AC5)', () => {
-  const cases = [
+  const cases: [string, string, string[]][] = [
     ['not 3 cells', r13(R13_NAME, R13_WHERE, `${R13_CHANGE} | extra`), ['tests-change-row-unreadable', 'tests-change-row-missing']],
     ['no qualifying Name span', r13('probes.anchors', R13_WHERE, R13_CHANGE), ['tests-change-row-unreadable', 'tests-change-row-missing']],
     ['none row with a search', r13(R13_NAME, 'none', '`grep -rn probes.anchors test`'), []],
@@ -944,7 +1003,7 @@ test('Tests that change: every row is read in table order by the decision table 
   for (const where of ['**None.**', '`none`', `none${TI_NBSP}`, 'n_o_n_e']) assert.deepEqual(testImpact(r14(where, '`grep -rn x test`')), [], where);
   const searched = tiRow('`CHECK_KINDS`', 'none', 'searched');
   assert.deepEqual(missingTestImpact(r14('none', 'searched')).problems, [{ rule: 'tests-change-row-unreadable', message: tiPrefix('probes.anchors') + tiUnreadable(searched) }]);
-  assert.ok(missingTestImpact(r14('none', 'searched')).problems[0].message.includes(`as ${BACKSLASH}|. See`), 'the message names the escape as backslash and pipe');
+  assert.ok(first(missingTestImpact(r14('none', 'searched')).problems).message.includes(`as ${BACKSLASH}|. See`), 'the message names the escape as backslash and pipe');
 });
 
 test('Tests that change: a name is covered by a readable row whose Name span names it (AC6)', () => {
@@ -962,21 +1021,21 @@ test('Tests that change: a name is covered by a readable row whose Name span nam
 test('Tests that change: problem order and the L91 prefix on the first problem (AC7)', () => {
   const two = missingTestImpact(md('## Plan', '1. `parseGrill` then', '2. `probes.anchors`'));
   assert.deepEqual(rules(two), ['tests-change-missing', 'tests-change-row-missing', 'tests-change-row-missing']);
-  assert.ok(two.problems[0].message.startsWith('Lesson L91: the Plan changes probes.anchors, parseGrill,'), two.problems[0].message);
+  assert.ok(first(two.problems).message.startsWith('Lesson L91: the Plan changes probes.anchors, parseGrill,'), first(two.problems).message);
   assert.deepEqual(two.problems.slice(1).map((p) => p.message), [tiRowMissing('probes.anchors'), tiRowMissing('parseGrill')]);
   const empty = missingTestImpact(r13(R13_NAME, R13_WHERE, ''));
   assert.deepEqual(rules(empty), ['tests-change-row-unreadable', 'tests-change-row-missing']);
-  assert.ok(empty.problems[0].message.startsWith('Lesson L91: the Plan changes probes.anchors, whose whole value or order tests pin. The Tests that change row'), empty.problems[0].message);
+  assert.ok(first(empty.problems).message.startsWith('Lesson L91: the Plan changes probes.anchors, whose whole value or order tests pin. The Tests that change row'), first(empty.problems).message);
   const mixed = missingTestImpact(tWith((l) => l.splice(TI_R13, 2, tiRow('`a`', 'none', 'x'), tiRow('`b`', 'x', 'y'))));
   assert.deepEqual(mixed.problems.map((p) => [p.rule, p.message.match(/\| `[ab]`/)?.[0] ?? null]),
     [['tests-change-row-unreadable', '| `a`'], ['tests-change-row-unreadable', '| `b`'], ['tests-change-row-missing', null]]);
 });
 
 test('Tests that change: missingTestImpact runs in linear time (AC8)', () => {
-  const runs = (size) => { let s = ''; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
-  const grow = (lines, size, row) => { while (lines.join('\n').length < size) lines.push(...Array(100).fill(row)); };
+  const runs = (size: number): string => { let s = ''; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
+  const grow = (lines: string[], size: number, row: string): void => { while (lines.join('\n').length < size) lines.push(...Array(100).fill(row)); };
   const section = T_LINES.slice(TI_HEADING);
-  const shapes = {
+  const shapes: Record<string, (size: number) => string> = {
     'unclosed backtick runs in the Plan': (size) => md('## Plan', `\`probes.anchors\` ${runs(size)}`, '', ...section),
     'repeated rows': (size) => tWith((l) => grow(l, size, l[TI_R13])),
     'near-miss names': (size) => md('## Plan', `${'probes.anchorsX '.repeat(size / 16)}\`probes.anchors\``, '', ...section),
@@ -993,7 +1052,7 @@ const BOTH_FIRED = ['probes.anchors', 'CHECK_KINDS'];
 const ROW_LOST = ['tests-change-row-unreadable', 'tests-change-row-missing'];
 const TABLE_LOST = ['tests-change-table-unreadable', 'tests-change-row-missing'];
 const ROUTING = { probes: { testAnchors: ['routing'] } };
-const TESTS_CHANGE_PROBES = [
+const TESTS_CHANGE_PROBES: [string, string, string[], string[]?, unknown?][] = [
   ['S1 missing', TI_NO_SECTION, ['tests-change-missing', 'tests-change-row-missing']],
   ['S1 twice', md(TI_T, '', '## Tests that change', '', T_LINES[TI_HEADER], T_LINES[TI_SEPARATOR]), []],
   ['S1 stray (colon)', tWith((l) => { l[TI_HEADING] = '## Tests that change:'; }), ['tests-change-missing', 'tests-change-row-missing']],
@@ -1066,7 +1125,11 @@ test('Tests that change: every row of the Boundary probes table', () => {
 // ---------------------------------------------------------------- Never throws (lesson L78, job 239)
 // Fixture N of job 239's spec, one array entry per line; labels name the criterion or the Boundary probes row.
 
-const N_LINES = [
+/** A line of N as a test writes it: null drops it, and an array in its place becomes its lines. */
+type NLine = string | null | readonly NLine[];
+/** N's eleven lines, each of which a test may rewrite. */
+type NLines = Lines<11, NLine>;
+const N_LINES: Lines<11> = [
   '# Spec: fixture',
   '',
   '## Acceptance criteria',
@@ -1080,19 +1143,19 @@ const N_LINES = [
   '- `parseRow(line, { sep } = {})` never throws either.',
 ];
 // Where N's lines 3, 4, 5, 8 and 10 sit in N_LINES.
-const [NL3, NL4, NL5, NL8, NL10] = [2, 3, 4, 7, 9];
+const [NL3, NL4, NL5, NL8, NL10] = [2, 3, 4, 7, 9] as const;
 const NS_N = md(...N_LINES);
 /** N after `change` edits a copy of its lines: null drops a line, an array in a line's place becomes its lines. */
-const nWith = (change, join = '\n') => { const l = [...N_LINES]; change(l); return l.flat().filter((x) => x !== null).join(join); };
+const nWith = (change: (lines: NLines) => void, join: string = '\n'): string => { const l: NLines = [...N_LINES]; change(l); return l.flat().filter((x) => x !== null).join(join); };
 /** N without line 5, with line 4 written as given. */
-const nClaim = (line4) => nWith((l) => { l[NL4] = line4; l[NL5] = null; });
+const nClaim = (line4: string): string => nWith((l) => { l[NL4] = line4; l[NL5] = null; });
 /** N with line 5 written as given. */
-const nCalls = (line5) => nWith((l) => { l[NL5] = line5; });
+const nCalls = (line5: NLine): string => nWith((l) => { l[NL5] = line5; });
 /** N with line 8 written as `1. Add `, the code span `x`, and a full stop. */
-const nPlan = (x) => nWith((l) => { l[NL8] = `1. Add \`${x}\`.`; });
+const nPlan = (x: string): string => nWith((l) => { l[NL8] = `1. Add \`${x}\`.`; });
 /** N with line 4 removed, line 5 written as AC1 done, and `lines` appended at the end. */
-const nAppended = (...lines) => nWith((l) => { l[NL4] = null; l[NL5] = '- [ ] AC1: done.'; l.push('', ...lines); });
-const nsDone = (l) => { l[NL4] = '- [ ] AC1: done.'; l[NL5] = '- [ ] AC2: done.'; };
+const nAppended = (...lines: string[]): string => nWith((l) => { l[NL4] = null; l[NL5] = '- [ ] AC1: done.'; l.push('', ...lines); });
+const nsDone = (l: NLines): void => { l[NL4] = '- [ ] AC1: done.'; l[NL5] = '- [ ] AC2: done.'; };
 const NS_CR = String.fromCharCode(13);
 const NS_LF = String.fromCharCode(10);
 const NS_TAB = String.fromCharCode(9);
@@ -1104,15 +1167,15 @@ const NS_SEE = 'See "Never throws" in .claude/agents/factory-spec.md.';
 // The check is off by default (lesson L78 is JavaScript's); these tests opt in with the phrases this repository lists.
 const NS_PHRASES = ['never throw', 'does not throw', "doesn't throw", 'must not throw', 'cannot throw', 'nothing throws', 'without throwing'];
 const NS_CFG = mergeConfig(DEFAULT_CONFIG, { probes: { throwClaims: NS_PHRASES } });
-const nullSafety = (spec, cfg = NS_CFG) => missingNullSafety(spec, cfg);
-const NS_FENCE_CLAIM = [`${TICKS}js`, '/** Never throws. */', 'export function parseRow({ line }) {}', TICKS];
+const nullSafety = (spec: unknown, cfg: unknown = NS_CFG): AnchorCheck => missingNullSafety(spec, cfg);
+const NS_FENCE_CLAIM = [`${TICKS}js`, '/** Never throws. */', 'export function parseRow({ line }) {}', TICKS] as const;
 const NS_FENCE_SPACE = [`${TICKS}js`, '// never throws', 'export function parseRow ({ line }) {}', TICKS];
 const NS_FENCE_TWO = [`${TICKS}js`, '// never throws', 'function alpha(x) {}', 'function beta(y) {}', TICKS];
-const nsSig = (r) => r.problems.find((p) => p.rule === 'destructured-signature')?.message.match(/The signature `([^`]*)`/)?.[1];
-const nsNamed = (r) => r.problems.map((p) => p.message.match(/holds `(\w+)\(`/)?.[1]);
+const nsSig = (r: AnchorCheck): string | undefined => r.problems.find((p) => p.rule === 'destructured-signature')?.message.match(/The signature `([^`]*)`/)?.[1];
+const nsNamed = (r: AnchorCheck): (string | undefined)[] => r.problems.map((p) => p.message.match(/holds `(\w+)\(`/)?.[1]);
 
 // Job 239's Boundary probes table: [Probe, input, the rules missingNullSafety gives, anchors when not ['parseRow']].
-const NULL_SAFETY_PROBES = [
+const NULL_SAFETY_PROBES: [string, string, string[], string[]?][] = [
   ['S1 missing', nWith((l) => { l[NL4] = '- [ ] AC1: done.'; }), [], []],
   ['S1 twice', nWith((l) => { l[NL4] = [l[NL4], l[NL4]]; }), []],
   ['S1 stray (upper case)', nClaim('- [ ] AC1: `parseRow(line)` NEVER Throws.'), NS_HOLD],
@@ -1241,12 +1304,12 @@ test('Never throws: the result, inputs and configs that tie nothing, and the phr
 test('Never throws: probes.throwClaims is off by default, its own key, merged as arrays are (AC2, human feedback 2)', () => {
   assert.deepEqual(DEFAULT_CONFIG.probes.throwClaims, []);
   assert.deepEqual(missingNullSafety(NS_N), { anchors: [], problems: [] }, 'an installed project that does not opt in');
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { probes: { anchors: [] } }).probes.throwClaims, []);
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { probes: { testAnchors: [] } }).probes.throwClaims, []);
-  const repo = mergeConfig(DEFAULT_CONFIG, JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8')));
+  assert.deepEqual(mergedConfig({ probes: { anchors: [] } }).probes.throwClaims, []);
+  assert.deepEqual(mergedConfig({ probes: { testAnchors: [] } }).probes.throwClaims, []);
+  const repo = mergedConfig(JSON.parse(readFileSync(new URL('../factory/factory.config.json', import.meta.url), 'utf8')));
   assert.deepEqual(repo.probes.throwClaims, NS_PHRASES, 'this repository opts in');
   assert.deepEqual(missingNullSafety(NS_N, repo), { anchors: ['parseRow'], problems: [] });
-  const own = mergeConfig(DEFAULT_CONFIG, { probes: { throwClaims: ['x'] } }).probes;
+  const own = mergedConfig({ probes: { throwClaims: ['x'] } }).probes;
   assert.deepEqual([own.anchors, own.traceAnchors, own.testAnchors, own.throwClaims],
     [DEFAULT_CONFIG.probes.anchors, DEFAULT_CONFIG.probes.traceAnchors, DEFAULT_CONFIG.probes.testAnchors, ['x']]);
 });
@@ -1278,7 +1341,7 @@ test('Never throws: what a claim ties, in first-seen order (AC5)', () => {
 });
 
 test('Never throws: the signature each tied name is written with (AC6)', () => {
-  const sigOf = (x) => nsSig(nullSafety(nPlan(x)));
+  const sigOf = (x: string): string | undefined => nsSig(nullSafety(nPlan(x)));
   assert.equal(sigOf('function parseRow({ line })'), 'function parseRow({ line })');
   assert.equal(sigOf('function parseRow ({ line })'), 'function parseRow ({ line })');
   assert.equal(sigOf(`function parseRow${NS_TAB}({ line })`), `function parseRow${NS_TAB}({ line })`);
@@ -1290,7 +1353,7 @@ test('Never throws: the signature each tied name is written with (AC6)', () => {
   assert.equal(nsSig(nullSafety(nWith((l) => { l[NL8] = [l[NL8], ...NS_FENCE_CLAIM]; }))), 'function parseRow({ line })');
   assert.equal(nsSig(nullSafety(nWith((l) => { l[NL8] = '1. Add `parseRow([a] = [])` then `parseRow({ b } = {})`.'; }))), 'parseRow([a] = [])', 'the first signature in the spec');
   assert.equal(sigOf('function parseRow(x = parseRow({ a } = {}), { b })'), 'function parseRow(x = parseRow({ a } = {}), { b })', 'the outer list starts first');
-  assert.equal(nullSafety(nPlan('parseRow(line, { sep } = {})')).problems[0].message,
+  assert.equal(first(nullSafety(nPlan('parseRow(line, { sep } = {})')).problems).message,
     `Lesson L78: the spec says each of parseRow never throws. The signature \`parseRow(line, { sep } = {})\` destructures a parameter of parseRow: a default applies only to undefined, so \`parseRow(null)\` throws a TypeError. Take the argument whole and read its fields only when it is a plain object. ${NS_SEE}`);
 });
 
@@ -1317,27 +1380,27 @@ test('Never throws: problem order, the L78 prefix and the messages (AC8)', () =>
   ]);
   const sig = nullSafety(nWith((l) => { l[NL5] = null; l[NL8] = '1. Add `parseRow(line, { sep } = {})`.'; }));
   assert.deepEqual(rules(sig), [...NS_SIG, ...NS_HOLD]);
-  assert.ok(sig.problems[0].message.startsWith('Lesson L78: the spec says each of parseRow never throws. The signature'), sig.problems[0].message);
-  assert.ok(!sig.problems[1].message.startsWith('Lesson L78'), 'only the first message is prefixed');
+  assert.ok(first(sig.problems).message.startsWith('Lesson L78: the spec says each of parseRow never throws. The signature'), first(sig.problems).message);
+  assert.ok(!nth(sig.problems, 1).message.startsWith('Lesson L78'), 'only the first message is prefixed');
   const two = nullSafety(nWith((l) => { l[NL4] = '- [ ] AC1: `zeta(x)` and `parseRow(line)` never throw.'; }));
-  assert.ok(two.problems[0].message.startsWith('Lesson L78: the spec says each of zeta, parseRow never throws. No code span'), two.problems[0].message);
+  assert.ok(first(two.problems).message.startsWith('Lesson L78: the spec says each of zeta, parseRow never throws. No code span'), first(two.problems).message);
   assert.deepEqual(nullSafety(nWith((l) => { l[NL4] = '- [ ] AC1: done.'; l[NL8] = '1. Add `parseRow({ a } = {})`.'; })), { anchors: [], problems: [] });
 });
 
 test('Never throws: the exempt sections, where specAnchors disagrees (AC9, lesson L52)', () => {
-  const base = (l) => { l[NL4] = null; l[NL5] = '- [ ] AC1: done.'; l[NL8] = '1. Add the row parser.'; };
+  const base = (l: NLines): void => { l[NL4] = null; l[NL5] = '- [ ] AC1: done.'; l[NL8] = '1. Add the row parser.'; };
   const traced = nWith((l) => { base(l); l.push('', '## I/O trace', '1. `parseRow(line)` never throws.'); });
   const untraced = nWith(base);
-  const scope = (spec) => ruleAnchors({ spec }, { probes: { anchors: ['parseRow'] } }).spec;
+  const scope = (spec: unknown): string[] => ruleAnchors({ spec }, { probes: { anchors: ['parseRow'] } }).spec;
   assert.deepEqual([nullSafety(traced).anchors, scope(traced), scope(untraced)], [[], ['parseRow'], ['parseRow']]);
 });
 
 test('Never throws: missingNullSafety runs in linear time (AC10)', () => {
   const HEAD = N_LINES.slice(0, NL4);
-  const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
-  const many = (row, size) => { const l = [...HEAD]; for (let i = 0; l.join('\n').length < size; i++) l.push(...Array(100).fill(0).map((_, k) => row(i * 100 + k))); return md(...l); };
-  const half = (size) => ' '.repeat(size / 2);
-  const shapes = {
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length));
+  const many = (row: (i: number) => string, size: number): string => { const l = [...HEAD]; for (let i = 0; l.join('\n').length < size; i++) l.push(...Array(100).fill(0).map((_, k) => row(i * 100 + k))); return md(...l); };
+  const half = (size: number): string => ' '.repeat(size / 2);
+  const shapes: Record<string, (size: number) => string> = {
     '(a) unclosed backtick runs': (size) => { let s = '`f(x)` never throws '; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return md(...HEAD, s); },
     '(b) repeated call spans': (size) => md(...HEAD, `never throws ${fill('`f(x)` ', size)}`),
     '(c) unclosed f(': (size) => md(...HEAD, `never throws \`${fill('f(', size)}\``),
@@ -1366,7 +1429,9 @@ test('Never throws: missingNullSafety runs in linear time (AC10)', () => {
 // ---- Decision tables (lesson L41, job 216)
 
 // Fixture G of job 216's spec, as lines; dtWith edits a copy (null drops a line) and ends it with one line break.
-const DT_LINES = [
+/** A line of G as a test writes it: null drops it. */
+type DtLines = Lines<11, string | null>;
+const DT_LINES: Lines<11> = [
   '# Spec: fixture',
   '',
   '## Acceptance criteria',
@@ -1379,25 +1444,25 @@ const DT_LINES = [
   '|---|---|---|',
   '| `classifyPath` | AC1 | does not apply: one class per path |',
 ];
-const [DT_AC1, DT_AC2, DT_HEADING, DT_HEADER, DT_SEPARATOR, DT_ROW] = [3, 4, 6, 8, 9, 10];
-const dtWith = (edit) => { const l = [...DT_LINES]; edit(l); return md(...l.filter((x) => x !== null), ''); };
+const [DT_AC1, DT_AC2, DT_HEADING, DT_HEADER, DT_SEPARATOR, DT_ROW] = [3, 4, 6, 8, 9, 10] as const;
+const dtWith = (edit: (lines: DtLines) => void): string => { const l: DtLines = [...DT_LINES]; edit(l); return md(...l.filter((x) => x !== null), ''); };
 const DT_G = dtWith(() => {});
-const dtRow = (table, throws, overlap) => `| ${table} | ${throws} | ${overlap} |`;
-const dtThrows = (cell) => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', cell, 'does not apply: one class per path'); });
-const dtOverlap = (cell) => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', 'AC1', cell); });
-const dtCells = (throws, overlap) => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', throws, overlap); });
+const dtRow = (table: string, throws: string, overlap: string): string => `| ${table} | ${throws} | ${overlap} |`;
+const dtThrows = (cell: string): string => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', cell, 'does not apply: one class per path'); });
+const dtOverlap = (cell: string): string => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', 'AC1', cell); });
+const dtCells = (throws: string, overlap: string): string => dtWith((l) => { l[DT_ROW] = dtRow('`classifyPath`', throws, overlap); });
 const DT_NONE_ROW = dtRow('none', 'nothing is classified', 'does not apply');
-const dtNone = (table, throws = 'nothing is classified', overlap = 'does not apply') => dtWith((l) => { l[DT_ROW] = dtRow(table, throws, overlap); });
+const dtNone = (table: string, throws: string = 'nothing is classified', overlap: string = 'does not apply'): string => dtWith((l) => { l[DT_ROW] = dtRow(table, throws, overlap); });
 const DT_SECTION_ONLY = md(...DT_LINES.slice(DT_HEADING), '');
 const [DT_BS, DT_TAB, DT_CR, DT_ZWSP, DT_NBSP] = [92, 9, 13, 0x200b, 0xa0].map((c) => String.fromCharCode(c));
 const DT_PREFIX = 'Lesson L41: a spec that classifies inputs says what happens when the classifying call throws and which row wins when two apply.';
 const DT_FORMAT = 'See "Decision tables" in .claude/agents/factory-spec.md.';
 const DT_MISSING = `${DT_PREFIX} Add a "## Decision tables" section: a table with the header | Table | Throws | Overlap |, then |---|---|---|, and one row per decision table or classifier in the spec, citing in Throws the acceptance criterion that pins what happens when the classifying call throws and in Overlap the one that pins which row wins when two apply, or writing does not apply and the reason. A spec that classifies nothing has the one row | none | <why nothing is classified> | does not apply |. ${DT_FORMAT}`;
-const dtUnreadableTable = (reason) => `${DT_PREFIX} The "## Decision tables" section needs a table with the header | Table | Throws | Overlap |, then a three-cell separator such as |---|---|---|, but ${reason}. ${DT_FORMAT}`;
+const dtUnreadableTable = (reason: string): string => `${DT_PREFIX} The "## Decision tables" section needs a table with the header | Table | Throws | Overlap |, then a three-cell separator such as |---|---|---|, but ${reason}. ${DT_FORMAT}`;
 const DT_EMPTY = `The "## Decision tables" table has no rows. Add one row per decision table or classifier, or the one row | none | <why nothing is classified> | does not apply |. ${DT_FORMAT}`;
-const dtRowUnreadable = (line) => `The Decision tables row ${line} cannot be read: it needs exactly three cells and a Table cell naming the decision table or classifier, and a none row must be the table's only row. Escape a pipe inside a cell as ${DT_BS}|. ${DT_FORMAT}`;
-const dtThrowsUnanswered = (line) => `The Decision tables row ${line} does not answer Throws: cite the acceptance criterion of this spec that pins what happens when the classifying call throws, or write does not apply and the reason; on a none row, give the reason nothing is classified. ${DT_FORMAT}`;
-const dtOverlapUnanswered = (line) => `The Decision tables row ${line} does not answer Overlap: cite the acceptance criterion of this spec that pins which row or message wins when two apply to one input, or write does not apply and the reason. ${DT_FORMAT}`;
+const dtRowUnreadable = (line: string): string => `The Decision tables row ${line} cannot be read: it needs exactly three cells and a Table cell naming the decision table or classifier, and a none row must be the table's only row. Escape a pipe inside a cell as ${DT_BS}|. ${DT_FORMAT}`;
+const dtThrowsUnanswered = (line: string): string => `The Decision tables row ${line} does not answer Throws: cite the acceptance criterion of this spec that pins what happens when the classifying call throws, or write does not apply and the reason; on a none row, give the reason nothing is classified. ${DT_FORMAT}`;
+const dtOverlapUnanswered = (line: string): string => `The Decision tables row ${line} does not answer Overlap: cite the acceptance criterion of this spec that pins which row or message wins when two apply to one input, or write does not apply and the reason. ${DT_FORMAT}`;
 
 test('Decision tables: missingDecisionTables reads fixture G and returns early on anything else (AC1)', () => {
   assert.deepEqual(missingDecisionTables(DT_G), { criteria: ['AC1', 'AC2'], problems: [] });
@@ -1414,7 +1479,7 @@ test('Decision tables: a spec with criteria and no section gets the one missing 
 });
 
 test('Decision tables: an unreadable table names the reason sectionTable gives (AC3)', () => {
-  const only = (spec) => missingDecisionTables(spec).problems;
+  const only = (spec: unknown): Probe[] => missingDecisionTables(spec).problems;
   assert.deepEqual(only(dtWith((l) => { l[DT_HEADER] = '| Table | Throws | Precedence |'; })), [{ rule: 'decision-tables-table-unreadable', message: dtUnreadableTable('its first table line is | Table | Throws | Precedence |') }]);
   assert.deepEqual(only(dtWith((l) => { l.splice(DT_HEADER, 3); })), [{ rule: 'decision-tables-table-unreadable', message: dtUnreadableTable('it has no table outside a code block or HTML comment') }]);
   assert.deepEqual(only(dtWith((l) => { l[DT_SEPARATOR] = null; })), [{ rule: 'decision-tables-table-unreadable', message: dtUnreadableTable('the line under its header is not a three-cell separator') }]);
@@ -1428,13 +1493,13 @@ test('Decision tables: stages are exclusive and rows are read in table order (AC
 });
 
 test('Decision tables: what answers a Throws or Overlap cell (AC5)', () => {
-  const answers = (cell) => missingDecisionTables(dtThrows(cell)).problems.length === 0;
+  const answers = (cell: string): boolean => missingDecisionTables(dtThrows(cell)).problems.length === 0;
   const passing = ['AC1', 'ac1', '**AC1**', 'AC9, AC2', 'AC1.', 'AC1-x', 'Does Not Apply: pure', 'does not apply: 1', '`does not apply`: pure', `does not app${DT_ZWSP}ly: pure`, `does${DT_NBSP}not apply: pure`];
   const failing = ['AC9', 'AC1a', 'AC1_x', 'see ac1x', 'TBD', '', 'does not apply', 'does not apply.', 'does not apply -', 'does not applying x', 'it does not apply: pure', 'n/a: pure', 'not applicable: pure',
     `does${DT_TAB}not${DT_TAB}apply: pure`, `does not${DT_CR}apply: pure`, `see${DT_TAB}AC1`, `AC1${DT_TAB}x`];
   for (const cell of passing) assert.equal(answers(cell), true, JSON.stringify(cell));
   for (const cell of failing) assert.equal(answers(cell), false, JSON.stringify(cell));
-  const noneRow = (throws) => rules(missingDecisionTables(dtNone('none', throws)));
+  const noneRow = (throws: string): string[] => rules(missingDecisionTables(dtNone('none', throws)));
   assert.deepEqual([noneRow('does not apply'), noneRow('-'), noneRow('')], [[], ['decision-tables-throws-unanswered'], ['decision-tables-throws-unanswered']]);
 });
 
@@ -1458,8 +1523,8 @@ test('Decision tables: a cited criterion is a whole token equal to an id of this
 });
 
 test('Decision tables: missingDecisionTables runs in linear time (AC8)', () => {
-  const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
-  const shapes = {
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length));
+  const shapes: Record<string, (size: number) => string> = {
     '(a) repeated rows': (size) => dtWith((l) => { while (l.join('\n').length < size) l.push(...Array(100).fill(l[DT_ROW])); }),
     '(b) n rows citing unknown ids': (size) => {
       const n = Math.floor(size / 40);
@@ -1481,7 +1546,7 @@ const DT_TU = 'decision-tables-throws-unanswered';
 const DT_OU = 'decision-tables-overlap-unanswered';
 const DT_MS = 'decision-tables-missing';
 const DT_TB = 'decision-tables-table-unreadable';
-const DECISION_TABLE_PROBES = [
+const DECISION_TABLE_PROBES: [string, string, string[], string[]?][] = [
   ['S1 missing', dtWith((l) => l.splice(DT_HEADING, 5)), [DT_MS]],
   ['S1 twice (pass)', dtWith((l) => l.push('', '## Decision tables', '', '| Table | Throws |')), []],
   ['S1 twice (hold)', dtWith((l) => l.splice(DT_HEADING, 0, '## Decision tables', '', '| Table | Throws |', '')), [DT_TB]],
@@ -1515,7 +1580,7 @@ const DECISION_TABLE_PROBES = [
   ['S4 stray (bare pipe in a span)', dtThrows('AC1 `a|b`'), [DT_RU]],
   ['S4 stray (escaped pipe in a span)', dtThrows(`AC1 \`a${DT_BS}|b\``), []],
   ['S4 stray (single pipe)', dtWith((l) => { l[DT_ROW] = '|'; }), [DT_RU]],
-  ['S4 stray (no trailing pipe)', dtWith((l) => { l[DT_ROW] = l[DT_ROW].slice(0, -2); }), []],
+  ['S4 stray (no trailing pipe)', dtWith((l) => { l[DT_ROW] = defined(l[DT_ROW]).slice(0, -2); }), []],
   ['table tbd', dtNone('`TBD`', 'AC1', 'AC2'), [DT_RU]],
   ['table empty', dtNone('', 'AC1', 'AC2'), [DT_RU]],
   ['table words', dtNone('the path classes', 'AC1', 'AC2'), []],
@@ -1579,7 +1644,7 @@ test('Decision tables: every Boundary probes row of job 216 (AC4, AC5)', () => {
 // ---------------------------------------------------------------- Root cause (#108)
 
 // Fixture R of job 108, one entry per line, the last one empty so the text ends with a line feed. Line n is RC_R[n - 1].
-const RC_R = [
+const RC_R: Lines<16> = [
   '# Spec: Fix the CSV export',
   '',
   '## Acceptance criteria',
@@ -1598,24 +1663,24 @@ const RC_R = [
   '',
 ];
 // Fixture R with its lines edited by `edit`, which gets a copy of the array.
-const rcEdit = (edit) => { const lines = [...RC_R]; edit(lines); return md(...lines); };
+const rcEdit = (edit: (lines: Lines<16>) => void): string => { const lines: Lines<16> = [...RC_R]; edit(lines); return md(...lines); };
 const RC_TEXT = md(...RC_R);
-const [RC_NBSP, RC_ZWSP, RC_CR, RC_LF, RC_TAB, RC_ELLIPSIS] = [0xa0, 0x200b, 13, 10, 9, 0x2026].map((c) => String.fromCharCode(c));
+const [RC_NBSP, RC_ZWSP, RC_CR, RC_LF, RC_TAB, RC_ELLIPSIS] = [String.fromCharCode(0xa0), String.fromCharCode(0x200b), String.fromCharCode(13), String.fromCharCode(10), String.fromCharCode(9), String.fromCharCode(0x2026)];
 const RC_WHY = 'A bug spec names the cause of the bug and why the planned change removes it, not only the symptom.';
 const RC_SHAPE = 'The section holds three column-0 list items, each once and each saying something: "- Reproduction: <how the bug was reproduced>", "- Cause: <why it happens, in the code>" and "- Why the fix removes it: <why the planned change removes that cause>".';
 const RC_FORMAT = 'See "Root cause" in .claude/agents/factory-spec.md.';
 const RC_MISSING = `${RC_WHY} Add a "## Root cause" section. ${RC_SHAPE} ${RC_FORMAT}`;
-const rcPartMissing = (label) => `The "## Root cause" section has no "- ${label}:" item. ${RC_SHAPE} ${RC_FORMAT}`;
-const rcPartTwice = (label, n) => `The "## Root cause" section has ${n} "- ${label}:" items; give it exactly one. ${RC_FORMAT}`;
-const rcPartEmpty = (label) => `The "- ${label}:" item of the "## Root cause" section says nothing: write what it asks for, not an empty text, a bare <placeholder> or one of TBD, TODO, n/a, none, unknown, same or see above. ${RC_FORMAT}`;
+const rcPartMissing = (label: string): string => `The "## Root cause" section has no "- ${label}:" item. ${RC_SHAPE} ${RC_FORMAT}`;
+const rcPartTwice = (label: string, n: number): string => `The "## Root cause" section has ${n} "- ${label}:" items; give it exactly one. ${RC_FORMAT}`;
+const rcPartEmpty = (label: string): string => `The "- ${label}:" item of the "## Root cause" section says nothing: write what it asks for, not an empty text, a bare <placeholder> or one of TBD, TODO, n/a, none, unknown, same or see above. ${RC_FORMAT}`;
 const [RC_M, RC_PM, RC_PT, RC_PE] = ['root-cause-missing', 'root-cause-part-missing', 'root-cause-part-twice', 'root-cause-part-empty'];
-const rcRules = (spec, type = 'bug') => missingRootCause(spec, type).problems.map((p) => p.rule);
+const rcRules = (spec: unknown, type: unknown = 'bug'): string[] => missingRootCause(spec, type).problems.map((p) => p.rule);
 const RC_ONLY_MISSING = { problems: [{ rule: RC_M, message: RC_MISSING }] };
 // Lines 10 and 11 of R after their labels, for edits that change only the label.
 const RC_CAUSE_REST = RC_R[9].slice('- Cause:'.length);
 const RC_WHY_REST = RC_R[10].slice('- Why the fix removes it:'.length);
-const rcCause = (...lines) => rcEdit((l) => l.splice(9, 1, ...lines));
-const rcWhy = (...lines) => rcEdit((l) => l.splice(10, 1, ...lines));
+const rcCause = (...lines: string[]): string => rcEdit((l) => l.splice(9, 1, ...lines));
+const rcWhy = (...lines: string[]): string => rcEdit((l) => l.splice(10, 1, ...lines));
 // A second section, appended or prepended in AC5.
 const RC_SECOND = ['## Root cause', '', '- Cause: TBD', ''];
 const RC_TRAPS = ['get', 'set', 'has', 'deleteProperty', 'ownKeys', 'getOwnPropertyDescriptor', 'defineProperty', 'getPrototypeOf', 'setPrototypeOf', 'isExtensible', 'preventExtensions', 'apply', 'construct'];
@@ -1653,7 +1718,7 @@ test('Root cause: fixture R passes with line feeds or CRLF, and lone carriage re
 });
 
 test('Root cause: the heading is the sectionLines heading outside a code block or comment (AC4)', () => {
-  const line7 = (text) => rcEdit((l) => { l[6] = text; });
+  const line7 = (text: string): string => rcEdit((l) => { l[6] = text; });
   for (const spec of ['', rcEdit((l) => l.splice(6, 1)), line7('## Root cause:'), line7('### Root cause'), line7('##  Root cause'), rcEdit((l) => l.splice(6, 1, `${TICKS}markdown`, l[6], TICKS)), line7('<!-- ## Root cause -->')]) {
     assert.deepEqual(missingRootCause(spec, 'bug'), RC_ONLY_MISSING, JSON.stringify(spec.split(RC_LF)[6]));
   }
@@ -1689,7 +1754,7 @@ test('Root cause: what makes a label line (AC6)', () => {
 
 test('Root cause: what an item reads as its text (AC7)', () => {
   const joins = '`toCsv` joins fields with a comma.';
-  const cases = [
+  const cases: [string[], string[]][] = [
     [['- Cause:', `  ${joins}`], []],
     [['- Cause:', joins], []],
     [['- Cause:', `- ${joins}`], [RC_PE]],
@@ -1730,8 +1795,8 @@ test('Root cause: one problem per label in label order, twice before empty, WHY 
 
 test('Root cause: missingRootCause runs in linear time (AC10)', () => {
   const head = md('## Root cause', '', '');
-  const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
-  const shapes = {
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length));
+  const shapes: Record<string, (size: number) => string> = {
     '(a) repeated Cause items': (size) => head + fill(md('- Cause: x', ''), size),
     '(b) one item with many indented lines': (size) => head + md('- Cause:', '') + fill(md('  x', ''), size),
     '(c) unclosed comment above the heading': (size) => md('<!--', '') + head + fill(md('- Cause: x', ''), size),
@@ -1743,7 +1808,7 @@ test('Root cause: missingRootCause runs in linear time (AC10)', () => {
 });
 
 // Job 108's Boundary probes table: [Probe, input, the rules missingRootCause gives, type when not bug].
-const ROOT_CAUSE_PROBES = [
+const ROOT_CAUSE_PROBES: [string, string, string[], unknown?][] = [
   ['S1 missing', rcEdit((l) => l.splice(6, 1)), [RC_M]],
   ['S1 twice (appended)', rcEdit((l) => l.splice(15, 0, ...RC_SECOND)), []],
   ['S1 twice (prepended)', rcEdit((l) => l.splice(6, 0, ...RC_SECOND)), [RC_PM, RC_PE, RC_PM]],
@@ -1797,7 +1862,7 @@ test('Root cause: every Boundary probes row of job 108', () => {
 });
 
 test('Root cause: the spec and grill agents carry the format and the judgement (AC17, AC18)', () => {
-  const read = (name) => readFileSync(new URL(`../.claude/agents/${name}`, import.meta.url), 'utf8').split(RC_CR + RC_LF).join(RC_LF);
+  const read = (name: string): string => readFileSync(new URL(`../.claude/agents/${name}`, import.meta.url), 'utf8').split(RC_CR + RC_LF).join(RC_LF);
   const spec = read('factory-spec.md');
   const outside = spec.slice(0, spec.indexOf(`${RC_LF}## Output${RC_LF}`));
   assert.ok(outside.split(RC_LF).includes('## Root cause'), 'a ## Root cause heading outside the template');
@@ -1811,7 +1876,7 @@ test('Root cause: the spec and grill agents carry the format and the judgement (
 });
 
 test('ruleAnchors: the spec side, the config, and the default list', () => {
-  const spec = (t, c) => ruleAnchors({ spec: t }, c).spec;
+  const spec = (t: unknown, c?: unknown): string[] => ruleAnchors({ spec: t }, c).spec;
   assert.deepEqual(spec('## Plan\n1. Change `afterGrill`.\n'), ['afterGrill']);
   assert.deepEqual(spec('## Plan\nx\n## Out of scope\n- afterGrill\n## Assumptions\n- `afterGrill`\n'), ['afterGrill']);
   assert.deepEqual(spec('`afterGrillTwo` and routing'), []);
@@ -1832,15 +1897,15 @@ test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', ()
   assert.deepEqual(anchors, [...OLD, ...READERS, ...LATER]);
   assert.equal(new Set(anchors).size, anchors.length);
   assert.equal(anchors.filter((a) => a === 'parseBoundaryProbes').length, 1);
-  const plan = (line) => `# Spec\n\n## Plan\n\n${line}\n`;
-  const span = (name) => `\`${name}\``;
-  const spec = (t) => ruleAnchors({ spec: t }).spec;
-  const diff = (t) => ruleAnchors({ diff: t }).diff;
+  const plan = (line: string): string => `# Spec\n\n## Plan\n\n${line}\n`;
+  const span = (name: string): string => `\`${name}\``;
+  const spec = (t: unknown): string[] => ruleAnchors({ spec: t }).spec;
+  const diff = (t: unknown): string[] => ruleAnchors({ diff: t }).diff;
 
   const named = plan('1. Make `specCriteria` accept AC16a.');
   const held = missingBoundaryProbes(named);
   assert.deepEqual([held.anchors, rules(held)], [['specCriteria'], ['probes-missing']]);
-  assert.match(held.problems[0].message, /^Lesson L10: the spec names specCriteria/);
+  assert.match(first(held.problems).message, /^Lesson L10: the spec names specCriteria/);
   assert.deepEqual(missingBoundaryProbes(named, mergeConfig(DEFAULT_CONFIG, { probes: { anchors: OLD } })), { anchors: [], problems: [], via: [] });
 
   for (const name of READERS) {
@@ -1873,7 +1938,9 @@ test('boundary probes: the Markdown readers are anchors (lesson L8 retired)', ()
 
 // Fixture K of job 337's spec, as lines; kgWith edits a copy (null drops a line, a line feed inside a line adds lines)
 // and ends it with one line break. KG_UNCOVERED is K with FIRST cut to `- Streaming large exports.`.
-const KG_K = [
+/** A line of K or of the design as a test writes it: null drops it. */
+type KgLine = string | null;
+const KG_K: Lines<30> = [
   '# Spec: CSV export',
   '',
   '## Acceptance criteria',
@@ -1905,29 +1972,29 @@ const KG_K = [
   '',
   '- Rows are arrays of strings. no gap: the caller already validates every row it passes in.',
 ];
-const [KG_QUOTED, KG_OUT, KG_FIRST, KG_SECOND, KG_ASSUMPTIONS, KG_THIRD] = [6, 8, 10, 11, 27, 29];
-const kgWith = (edit, eol = '\n') => { const l = [...KG_K]; edit(l); return [...l.filter((x) => x !== null), ''].join(eol); };
+const [KG_QUOTED, KG_OUT, KG_FIRST, KG_SECOND, KG_ASSUMPTIONS, KG_THIRD] = [6, 8, 10, 11, 27, 29] as const;
+const kgWith = (edit: (lines: Lines<30, KgLine>) => void, eol: string = '\n'): string => { const l: Lines<30, KgLine> = [...KG_K]; edit(l); return [...l.filter((x) => x !== null), ''].join(eol); };
 const KG_SPEC = kgWith(() => {});
 const KG_UNCOVERED = kgWith((l) => { l[KG_FIRST] = '- Streaming large exports.'; });
-const KG_DG_LINES = ['# Design', '', '## Known gaps', '', '- **Exports are not streamed.** A large export is built in memory.'];
-const dgWith = (edit, eol = '\n') => { const l = [...KG_DG_LINES]; edit(l); return [...l.filter((x) => x !== null), ''].join(eol); };
+const KG_DG_LINES: Lines<5> = ['# Design', '', '## Known gaps', '', '- **Exports are not streamed.** A large export is built in memory.'];
+const dgWith = (edit: (lines: Lines<5, KgLine>) => void, eol: string = '\n'): string => { const l: Lines<5, KgLine> = [...KG_DG_LINES]; edit(l); return [...l.filter((x) => x !== null), ''].join(eol); };
 const KG_DG = dgWith(() => {});
 const KG_ON = { probes: { knownGaps: 'factory/DESIGN.md' } };
-const [KG_BS, KG_LF, KG_TAB, KG_CR, KG_NBSP, KG_NEL] = [92, 10, 9, 13, 160, 133].map((c) => String.fromCharCode(c));
-const kgRun = (spec, design = KG_DG) => missingKnownGaps({ spec, design }, KG_ON);
-const KG_ITEMS = ['Streaming large exports (AC3).', 'Excel output. no gap: nobody asked for it ...', 'Rows are arrays of strings. no gap: the ...'];
+const [KG_BS, KG_LF, KG_TAB, KG_CR, KG_NBSP, KG_NEL] = [String.fromCharCode(92), String.fromCharCode(10), String.fromCharCode(9), String.fromCharCode(13), String.fromCharCode(160), String.fromCharCode(133)];
+const kgRun = (spec: unknown, design: unknown = KG_DG): KnownGapsCheck => missingKnownGaps({ spec, design }, KG_ON);
+const KG_ITEMS: Lines<3> = ['Streaming large exports (AC3).', 'Excel output. no gap: nobody asked for it ...', 'Rows are arrays of strings. no gap: the ...'];
 const [KG_FIRST_WORDS, KG_SECOND_WORDS, KG_THIRD_WORDS] = KG_ITEMS;
 const KG_SILENT = { items: [], problems: [] };
 const KG_REASON = 'nobody asked for it and nothing here promises it.';
-const kgSecond = (marker, reason = KG_REASON) => kgWith((l) => { l[KG_SECOND] = `- Excel output. ${marker} ${reason}`; });
-const kgFirst = (line) => kgWith((l) => { l[KG_FIRST] = line; });
-const kgQuoted = (line) => kgWith((l) => { l[KG_QUOTED] = line; });
-const kgQuote = (bullet) => kgQuoted(`- [ ] AC3: \`factory/DESIGN.md\` gains, under \`## Known gaps\`, the bullet \`${bullet}\``);
+const kgSecond = (marker: string, reason: string = KG_REASON): string => kgWith((l) => { l[KG_SECOND] = `- Excel output. ${marker} ${reason}`; });
+const kgFirst = (line: string): string => kgWith((l) => { l[KG_FIRST] = line; });
+const kgQuoted = (line: string): string => kgWith((l) => { l[KG_QUOTED] = line; });
+const kgQuote = (bullet: string): string => kgQuoted(`- [ ] AC3: \`factory/DESIGN.md\` gains, under \`## Known gaps\`, the bullet \`${bullet}\``);
 const KG_PREFIX = 'Lesson L119: each limit a spec accepts gets a bullet under "## Known gaps" in factory/DESIGN.md, quoted in an acceptance criterion, or says why it is no gap.';
 const KG_FORMAT = 'See "Known gaps" in .claude/agents/factory-spec.md.';
-const kgUncovered = (section, first, path = 'factory/DESIGN.md') => `The ${section} item "${first}" records a limit with no Known gaps bullet. Cite an acceptance criterion that names ${path}, says Known gaps and quotes the bullet's text in a code span of at least 20 letters, or write no gap: and the reason in at least 20 letters. ${KG_FORMAT}`;
-const kgNoReason = (section, first) => `The ${section} item "${first}" says no gap: but gives the reason in fewer than 20 letters. Give the reason in at least 20 letters, or cite an acceptance criterion that quotes the limit's Known gaps bullet. ${KG_FORMAT}`;
-const kgUnqualified = (section, first, id, lacks) => `The ${section} item "${first}" cites ${id}, which does not ${lacks}. A criterion that records a limit names factory/DESIGN.md, says Known gaps and quotes the bullet's text in a code span of at least 20 letters. ${KG_FORMAT}`;
+const kgUncovered = (section: string, first: string, path: string = 'factory/DESIGN.md'): string => `The ${section} item "${first}" records a limit with no Known gaps bullet. Cite an acceptance criterion that names ${path}, says Known gaps and quotes the bullet's text in a code span of at least 20 letters, or write no gap: and the reason in at least 20 letters. ${KG_FORMAT}`;
+const kgNoReason = (section: string, first: string): string => `The ${section} item "${first}" says no gap: but gives the reason in fewer than 20 letters. Give the reason in at least 20 letters, or cite an acceptance criterion that quotes the limit's Known gaps bullet. ${KG_FORMAT}`;
+const kgUnqualified = (section: string, first: string, id: string, lacks: string): string => `The ${section} item "${first}" cites ${id}, which does not ${lacks}. A criterion that records a limit names factory/DESIGN.md, says Known gaps and quotes the bullet's text in a code span of at least 20 letters. ${KG_FORMAT}`;
 const [KG_UNC, KG_NR, KG_UQ] = ['known-gaps-uncovered', 'known-gaps-no-reason', 'known-gaps-criterion-unqualified'];
 
 test('Known gaps: missingKnownGaps reads fixture K and passes it (AC1)', () => {
@@ -1989,8 +2056,8 @@ test('Known gaps: the design document gates the check (AC4)', () => {
 });
 
 test('Known gaps: what an item is (AC5)', () => {
-  const both = (line) => kgWith((l) => { l[KG_FIRST] = line; l[KG_SECOND] = null; });
-  const cases = [
+  const both = (line: string): string => kgWith((l) => { l[KG_FIRST] = line; l[KG_SECOND] = null; });
+  const cases: [string, string, string[], number][] = [
     ['indented and nested lines continue', kgFirst(`- Streaming large exports.${KG_LF}  is left out (AC3).${KG_LF}  - a nested point`), [], 3],
     ['an unindented line continues', kgFirst(`- Streaming large exports${KG_LF}is left out (AC3).`), [], 3],
     ['two paragraphs', both(`Streaming is left out.${KG_LF}${KG_LF}Excel too.`), [KG_UNC, KG_UNC], 3],
@@ -2007,7 +2074,7 @@ test('Known gaps: what an item is (AC5)', () => {
   assert.deepEqual(kgRun(kgFirst('### Limits' + KG_LF + KG_K[KG_FIRST])), kgRun(KG_SPEC));
   const fence = kgRun(kgFirst(`\`\`\`${KG_LF}Streaming is left out.${KG_LF}\`\`\``));
   assert.deepEqual([rules(fence), fence.items.length], [[KG_UNC], 3]);
-  assert.ok(fence.items[0].startsWith('```'), fence.items[0]);
+  assert.ok(first(fence.items).startsWith('```'), first(fence.items));
   for (const line of ['<!-- - Streaming large exports. -->', '- Streaming large exports. <!-- x -->']) {
     assert.deepEqual(kgRun(kgFirst(line)), { items: [KG_SECOND_WORDS, KG_THIRD_WORDS], problems: [] }, line);
   }
@@ -2035,7 +2102,7 @@ test('Known gaps: the KEY of an item and the no gap: opt-out (AC6)', () => {
 });
 
 test('Known gaps: an item cites a criterion as a whole run, and the criterion must qualify (AC7)', () => {
-  const citing = (id) => rules(kgRun(kgFirst(`- Streaming large exports (${id}).`)));
+  const citing = (id: string): string[] => rules(kgRun(kgFirst(`- Streaming large exports (${id}).`)));
   for (const id of ['ac3', 'AC1, AC3']) assert.deepEqual(citing(id), [], id);
   for (const id of ['AC3a', 'AC30', 'AC9']) assert.deepEqual(citing(id), [KG_UNC], id);
   assert.deepEqual(citing('AC1'), [KG_UQ]);
@@ -2064,7 +2131,7 @@ test('Known gaps: an item cites a criterion as a whole run, and the criterion mu
 });
 
 test('Known gaps: one verdict per item, in order, and its first words (AC8)', () => {
-  const words = (line) => kgRun(kgFirst(line)).items[0];
+  const words = (line: string): string | undefined => kgRun(kgFirst(line)).items[0];
   assert.equal(words('- one two three four five six seven eight nine ten.'), 'one two three four five six seven eight ...');
   assert.equal(words('- one two three four five six seven eight.'), 'one two three four five six seven eight.');
   assert.equal(words(`- Streaming${KG_NEL}large exports.`), 'Streaming large exports.');
@@ -2081,7 +2148,7 @@ test('Known gaps: the messages, the prefix on the first only, and one knownGapsP
   };
   assert.deepEqual(missingKnownGaps({ spec: KG_UNCOVERED, design: KG_DG }, changing()), kgRun(KG_UNCOVERED));
   assert.deepEqual(missingKnownGaps({ spec: KG_SPEC, design: KG_DG }, changing()).problems, []);
-  const lacks = (line) => kgRun(kgQuoted(line)).problems[0].message;
+  const lacks = (line: string): string => first(kgRun(kgQuoted(line)).problems).message;
   const all = "name factory/DESIGN.md, say Known gaps and quote the bullet's text in a code span of at least 20 letters";
   assert.equal(lacks('- [ ] AC3: a bullet.'), `${KG_PREFIX} ${kgUnqualified('Out of scope', KG_FIRST_WORDS, 'AC3', all)}`);
   assert.equal(lacks('- [ ] AC3: `factory/DESIGN.md` gains a bullet under Known gaps.'), `${KG_PREFIX} ${kgUnqualified('Out of scope', KG_FIRST_WORDS, 'AC3', "quote the bullet's text in a code span of at least 20 letters")}`);
@@ -2089,9 +2156,9 @@ test('Known gaps: the messages, the prefix on the first only, and one knownGapsP
   const two = kgRun(kgWith((l) => { l[KG_FIRST] = '- Streaming large exports.'; l[KG_THIRD] = '- Rows are arrays of strings.'; }));
   assert.deepEqual(two.problems.map((p) => p.message), [`${KG_PREFIX} ${kgUncovered('Out of scope', 'Streaming large exports.')}`, kgUncovered('Assumptions', 'Rows are arrays of strings.')]);
   const short = kgRun(kgSecond('no gap:', 'not asked.'));
-  assert.equal(short.problems[0].message, `${KG_PREFIX} ${kgNoReason('Out of scope', 'Excel output. no gap: not asked.')}`);
+  assert.equal(first(short.problems).message, `${KG_PREFIX} ${kgNoReason('Out of scope', 'Excel output. no gap: not asked.')}`);
   const other = missingKnownGaps({ spec: KG_UNCOVERED, design: KG_DG }, { probes: { knownGaps: 'docs/design.md' } });
-  assert.equal(other.problems[0].message, `${KG_PREFIX.replace('factory/DESIGN.md', 'docs/design.md')} ${kgUncovered('Out of scope', 'Streaming large exports.', 'docs/design.md')}`);
+  assert.equal(first(other.problems).message, `${KG_PREFIX.replace('factory/DESIGN.md', 'docs/design.md')} ${kgUncovered('Out of scope', 'Streaming large exports.', 'docs/design.md')}`);
 });
 
 test('Known gaps: each item needs its own cover, and no gap: is not a substring test (AC10)', () => {
@@ -2101,8 +2168,8 @@ test('Known gaps: each item needs its own cover, and no gap: is not a substring 
 
 test('Known gaps: missingKnownGaps runs in linear time (AC11)', () => {
   const head = KG_K.slice(0, KG_FIRST);
-  const fill = (unit, size) => unit.repeat(Math.ceil(size / unit.length));
-  const shapes = {
+  const fill = (unit: string, size: number): string => unit.repeat(Math.ceil(size / unit.length));
+  const shapes: Record<string, (size: number) => string> = {
     'FIRST repeated': (size) => md(...head, fill(`${KG_K[KG_FIRST]}${KG_LF}`, size)),
     'one unqualified criterion per item': (size) => {
       const ids = Array.from({ length: Math.ceil(size / 40) }, (_, i) => i + 1);
@@ -2126,8 +2193,8 @@ test('Known gaps: missingKnownGaps runs in linear time (AC11)', () => {
 
 test('Known gaps: probes.knownGaps is off by default, its own last key, and this repository turns it on (AC12)', () => {
   assert.equal(DEFAULT_CONFIG.probes.knownGaps, null);
-  const own = mergeConfig(DEFAULT_CONFIG, { probes: { knownGaps: 'x.md' } }).probes;
-  for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors']) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
+  const own = mergedConfig({ probes: { knownGaps: 'x.md' } }).probes;
+  for (const key of ['anchors', 'traceAnchors', 'testAnchors', 'throwClaims', 'docAnchors'] as const) assert.deepEqual(own[key], DEFAULT_CONFIG.probes[key], key);
   assert.equal(own.knownGaps, 'x.md');
   assert.deepEqual(DEFAULT_CONFIG.probes.anchors.slice(-18, -7), ['archiveLessons', 'missingKnownGaps', 'knownGapsPath', 'missingRootCause', 'missingLensAnswers', 'designTriggers', 'decideDesignTriggers', 'decideRecurrence', 'escalateAt', 'reviewFindingDetails', 'scoreEvalAttempt']);
   for (const name of ['missingKnownGaps', 'knownGapsPath']) assert.equal(DEFAULT_CONFIG.probes.anchors.filter((a) => a === name).length, 1, name);
@@ -2138,7 +2205,7 @@ test('Known gaps: probes.knownGaps is off by default, its own last key, and this
 
 // Each Boundary probes row of job 337: [label, spec, rules, items (when the row gives them), design].
 const KG_UNC_FIRST = '- Streaming large exports.';
-const KG_PROBES = [
+const KG_PROBES: [string, string, string[], string[]?, string?][] = [
   ['S1 missing', kgWith((l) => { l[KG_OUT] = null; }), [], [KG_THIRD_WORDS]],
   ['S1 twice', kgWith((l) => l.push('', '## Out of scope', '', '- Anything else.')), [], KG_ITEMS],
   ['S1 stray (upper case)', kgWith((l) => { l[KG_OUT] = '## OUT OF SCOPE'; l[KG_FIRST] = KG_UNC_FIRST; }), [KG_UNC]],
@@ -2205,7 +2272,7 @@ const KG_PROBES = [
   ['S5 stray (split)', kgQuoted(`- [ ] AC3: \`factory/DESIGN.md\` gains, under the Known${KG_LF}  gaps heading, the bullet \`- **Exports are not streamed.** A large export is built in memory.\``), []],
   ['S5 stray (trailing comment)', kgQuoted(`${KG_K[KG_QUOTED]} <!-- note -->`), [KG_UNC]],
   ['S5 stray (tab after the marker)', kgQuoted(KG_K[KG_QUOTED].replace('- [ ]', `-${KG_TAB}[ ]`)), [KG_UNC]],
-  ['cid suffix', kgWith((l) => { l[KG_QUOTED] = l[KG_QUOTED].replace('AC3', 'AC16a'); l[KG_FIRST] = '- Streaming large exports (AC16a).'; }), []],
+  ['cid suffix', kgWith((l) => { l[KG_QUOTED] = defined(l[KG_QUOTED]).replace('AC3', 'AC16a'); l[KG_FIRST] = '- Streaming large exports (AC16a).'; }), []],
   ['bullet any', kgQuote('- anything with twenty letters here'), []],
   ['bullet edge', kgQuote('abcde fghij klmno pqrst'), []],
   ['bullet past', kgQuote('abcde fghij klmno pqrs'), [KG_UQ]],
@@ -2241,18 +2308,18 @@ test('Known gaps: hostile inputs beyond the spec hold or stay silent', () => {
   assert.deepEqual(missingKnownGaps({ spec: KG_UNCOVERED, design: KG_DG }, { probes: { knownGaps: 'constructor' } }).problems.length, 1, 'any relative name is a path');
 });
 const DOC_D = md(...D_LINES);
-const dRow = (name, where, text) => `| ${name} | ${where} | ${text} |`;
+const dRow = (name: string, where: string, text: string): string => `| ${name} | ${where} | ${text} |`;
 const D_NAME = '`spec-done`';
 const D_SEARCH = '`grep -rn "spec-done" README.md docs .claude`';
 const D_FILE = '`.claude/skills/factory/SKILL.md`';
 const D_TEXT = 'step 4 names the new check';
-const d13 = (name, where, text) => dWith((l) => { l[DL_R13] = dRow(name, where, text); });
-const d14 = (name, where, text) => dWith((l) => { l[DL_R14] = dRow(name, where, text); });
+const d13 = (name: string, where: string, text: string): string => dWith((l) => { l[DL_R13] = dRow(name, where, text); });
+const d14 = (name: string, where: string, text: string): string => dWith((l) => { l[DL_R14] = dRow(name, where, text); });
 const D_SEE = 'See "Docs that change" in .claude/agents/factory-spec.md.';
-const dPrefix = (names) => `Lesson L51: the Plan names ${names}, whose behaviour the documentation describes line by line. `;
+const dPrefix = (names: string): string => `Lesson L51: the Plan names ${names}, whose behaviour the documentation describes line by line. `;
 const D_MISSING = `Add a "## Docs that change" section: a table with the header | Name | Where | New text |, then |---|---|---|, one row with Where search and, in a code span in New text, the search you ran over the documentation for what the Plan changes, and one row per documentation line that changes (its file in a code span, then the line's new text). ${D_SEE}`;
-const dTable = (reason) => `The "## Docs that change" section needs a table with the header | Name | Where | New text |, then a three-cell separator such as |---|---|---|, but ${reason}. ${D_SEE}`;
-const dUnreadable = (line) => `The Docs that change row ${line} cannot be read: it needs exactly three cells, a Name cell with a code span naming the command, key or behaviour whose description changes, a Where cell holding the word search or a file in a code span, and a New text cell holding, on a search row, the search you ran in a code span, or else the line's new text or why it keeps its text. Escape a pipe inside a cell as ${BACKSLASH}|. ${D_SEE}`;
+const dTable = (reason: string): string => `The "## Docs that change" section needs a table with the header | Name | Where | New text |, then a three-cell separator such as |---|---|---|, but ${reason}. ${D_SEE}`;
+const dUnreadable = (line: string): string => `The Docs that change row ${line} cannot be read: it needs exactly three cells, a Name cell with a code span naming the command, key or behaviour whose description changes, a Where cell holding the word search or a file in a code span, and a New text cell holding, on a search row, the search you ran in a code span, or else the line's new text or why it keeps its text. Escape a pipe inside a cell as ${BACKSLASH}|. ${D_SEE}`;
 const D_SEARCH_MISSING = `The "## Docs that change" table has no readable search row. Add one with Where search and, in a code span in New text, the search you ran over the documentation for what the Plan changes. ${D_SEE}`;
 const D_ROW_LOST = ['docs-change-row-unreadable', 'docs-change-search-missing'];
 const D_TWO_NAMES = md('# Spec', '', '## Plan', '1. Change `decideFastLane`.', '2. Change `job.mjs`.');
@@ -2272,8 +2339,8 @@ test('Docs that change: the result, and inputs and configs that owe nothing (AC1
 });
 
 test('Docs that change: the names the first Plan section names, in list order (AC2)', () => {
-  const anchors = (spec, cfg = DA) => missingDocImpact(spec, cfg).anchors;
-  const plan = (...lines) => md('# Spec', '', '## Plan', ...lines);
+  const anchors = (spec: unknown, cfg: unknown = DA): string[] => missingDocImpact(spec, cfg).anchors;
+  const plan = (...lines: string[]): string => md('# Spec', '', '## Plan', ...lines);
   assert.deepEqual(anchors(plan('1. Change `myjob.mjs` and `job.mjsx`.')), [], 'whole names only');
   assert.deepEqual(anchors(plan('1. Change factory/bin/job.mjs.')), ['job.mjs'], 'prose counts for a name that is not lower-case only');
   assert.deepEqual(anchors(plan(TICKS, 'node factory/bin/job.mjs spec-done 7', TICKS)), ['job.mjs'], 'a fence line');
@@ -2291,12 +2358,12 @@ test('Docs that change: only the Plan, where the whole-spec scope disagrees (AC2
 
 test('Docs that change: no section gives one problem (AC3)', () => {
   assert.deepEqual(missingDocImpact(D0, DA), { anchors: ['job.mjs'], problems: [{ rule: 'docs-change-missing', message: dPrefix('job.mjs') + D_MISSING }] });
-  assert.equal(missingDocImpact(D0, DA).problems[0].message, 'Lesson L51: the Plan names job.mjs, whose behaviour the documentation describes line by line. Add a "## Docs that change" section: a table with the header | Name | Where | New text |, then |---|---|---|, one row with Where search and, in a code span in New text, the search you ran over the documentation for what the Plan changes, and one row per documentation line that changes (its file in a code span, then the line\'s new text). See "Docs that change" in .claude/agents/factory-spec.md.');
+  assert.equal(first(missingDocImpact(D0, DA).problems).message, 'Lesson L51: the Plan names job.mjs, whose behaviour the documentation describes line by line. Add a "## Docs that change" section: a table with the header | Name | Where | New text |, then |---|---|---|, one row with Where search and, in a code span in New text, the search you ran over the documentation for what the Plan changes, and one row per documentation line that changes (its file in a code span, then the line\'s new text). See "Docs that change" in .claude/agents/factory-spec.md.');
 });
 
 test('Docs that change: a section whose table cannot be read gives its reason (AC4)', () => {
-  const table = (spec) => missingDocImpact(spec, DA).problems;
-  const expect = (reason) => [{ rule: 'docs-change-table-unreadable', message: dPrefix('job.mjs') + dTable(reason) }];
+  const table = (spec: unknown): Probe[] => missingDocImpact(spec, DA).problems;
+  const expect = (reason: string): Probe[] => [{ rule: 'docs-change-table-unreadable', message: dPrefix('job.mjs') + dTable(reason) }];
   assert.deepEqual(table(dWith((l) => l.splice(DL_HEADER))), expect('it has no table outside a code block or HTML comment'));
   assert.deepEqual(table(dWith((l) => { l[DL_HEADER] = '| Name | Where | Change |'; })), expect('its first table line is | Name | Where | Change |'));
   assert.deepEqual(table(dWith((l) => l.splice(DL_HEADER, 1))), expect('its first table line is |---|---|---|'));
@@ -2307,7 +2374,7 @@ test('Docs that change: a section whose table cannot be read gives its reason (A
 });
 
 test('Docs that change: every row is read in table order by the decision table (AC5)', () => {
-  const cases = [
+  const cases: [string, string, string[]][] = [
     ['not 3 cells', d13(D_NAME, 'search', `${D_SEARCH} | extra`), D_ROW_LOST],
     ['no qualifying Name span', d13('spec-done', 'search', D_SEARCH), D_ROW_LOST],
     ['readable search row', d13(D_NAME, 'search', D_SEARCH), []],
@@ -2322,12 +2389,12 @@ test('Docs that change: every row is read in table order by the decision table (
   for (const where of ['**Search.**', '`search`', 'Search', `search${String.fromCharCode(0xa0)}`, 's_e_a_r_c_h']) assert.deepEqual(docImpact(d13(D_NAME, where, D_SEARCH)), [], where);
   for (const where of ['searched', 'none']) assert.deepEqual(docImpact(d13(D_NAME, where, D_SEARCH)), D_ROW_LOST, where);
   assert.deepEqual(missingDocImpact(d14(D_NAME, D_FILE, ''), DA).problems, [{ rule: 'docs-change-row-unreadable', message: dPrefix('job.mjs') + dUnreadable(dRow(D_NAME, D_FILE, '')) }]);
-  assert.ok(missingDocImpact(d14(D_NAME, D_FILE, ''), DA).problems[0].message.includes(`as ${BACKSLASH}|. See`), 'the message names the escape as backslash and pipe');
+  assert.ok(first(missingDocImpact(d14(D_NAME, D_FILE, ''), DA).problems).message.includes(`as ${BACKSLASH}|. See`), 'the message names the escape as backslash and pipe');
   assert.deepEqual(docImpact(d13('`toCsv`', 'search', D_SEARCH)), [], 'a row need not name a fired anchor');
 });
 
 test('Docs that change: the search row is owed even when lines change, unlike the L91 shape (AC6, lesson L52)', () => {
-  const tests = (lines) => { const l = [...lines]; l[DL_HEADING] = '## Tests that change'; l[DL_HEADER] = '| Name | Where | Change |'; return md(...l); };
+  const tests = (lines: readonly string[]): string => { const l = [...lines]; l[DL_HEADING] = '## Tests that change'; l[DL_HEADER] = '| Name | Where | Change |'; return md(...l); };
   const without13 = [...D_LINES];
   without13.splice(DL_R13, 1);
   const noneOnly = D_LINES.slice(0, DL_R14);
@@ -2341,20 +2408,20 @@ test('Docs that change: the search row is owed even when lines change, unlike th
 test('Docs that change: problem order and the L51 prefix on the first problem (AC7)', () => {
   const two = missingDocImpact(D_TWO_NAMES, DA);
   assert.deepEqual(rules(two), ['docs-change-missing']);
-  assert.ok(two.problems[0].message.startsWith('Lesson L51: the Plan names job.mjs, decideFastLane, whose'), two.problems[0].message);
+  assert.ok(first(two.problems).message.startsWith('Lesson L51: the Plan names job.mjs, decideFastLane, whose'), first(two.problems).message);
   const prose = missingDocImpact(d13(D_NAME, 'search', 'searched the docs'), DA);
   assert.deepEqual(rules(prose), D_ROW_LOST);
-  assert.ok(prose.problems[0].message.startsWith('Lesson L51: the Plan names job.mjs, whose behaviour the documentation describes line by line. The Docs that change row | '), prose.problems[0].message);
-  assert.equal(prose.problems[1].message, D_SEARCH_MISSING);
+  assert.ok(first(prose.problems).message.startsWith('Lesson L51: the Plan names job.mjs, whose behaviour the documentation describes line by line. The Docs that change row | '), first(prose.problems).message);
+  assert.equal(nth(prose.problems, 1).message, D_SEARCH_MISSING);
   const mixed = missingDocImpact(dWith((l) => l.splice(DL_R13, 2, dRow('`a`', D_FILE, ''), dRow('`b`', 'x', 'y'))), DA);
   assert.deepEqual(mixed.problems.map((p) => [p.rule, p.message.match(/\| `[ab]`/)?.[0] ?? null]),
     [['docs-change-row-unreadable', '| `a`'], ['docs-change-row-unreadable', '| `b`'], ['docs-change-search-missing', null]]);
 });
 
 test('Docs that change: missingDocImpact runs in linear time (AC8)', () => {
-  const runs = (size) => { let s = ''; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
+  const runs = (size: number): string => { let s = ''; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
   const section = D_LINES.slice(DL_HEADING);
-  const shapes = {
+  const shapes: Record<string, (size: number) => string> = {
     '(a) unclosed backtick runs in the Plan': (size) => md('## Plan', `\`job.mjs\` ${runs(size)}`, '', ...section),
     '(b) repeated search rows': (size) => dWith((l) => { while (l.join('\n').length < size) l.push(...Array(100).fill(l[DL_R13])); }),
     '(c) near-miss names': (size) => md('## Plan', `${'xjob.mjs '.repeat(size / 9)}\`job.mjs\``, '', ...section),
@@ -2368,9 +2435,9 @@ test('Docs that change: missingDocImpact runs in linear time (AC8)', () => {
 
 // Job 215's Boundary probes table: [Probe, input, the rules missingDocImpact gives, anchors when not job.mjs, cfg].
 const GATE = { probes: { docAnchors: ['gate'] } };
-const DOCS_CHANGE_PROBES = [
+const DOCS_CHANGE_PROBES: [string, string, string[], string[]?, unknown?][] = [
   ['S1 missing', D0, ['docs-change-missing']],
-  ['S1 twice', md(DOC_D, '', '## Docs that change', '', D_LINES[DL_HEADER], D_LINES[DL_SEPARATOR]), []],
+  ['S1 twice', md(DOC_D, '', '## Docs that change', '', defined(D_LINES[DL_HEADER]), defined(D_LINES[DL_SEPARATOR])), []],
   ['S1 stray (colon)', dWith((l) => { l[DL_HEADING] = '## Docs that change:'; }), ['docs-change-missing']],
   ['S1 stray (upper case)', dWith((l) => { l[DL_HEADING] = '## DOCS THAT CHANGE'; }), []],
   ['S1 stray (level three)', dWith((l) => { l[DL_HEADING] = '### Docs that change'; }), ['docs-change-missing']],
@@ -2378,16 +2445,16 @@ const DOCS_CHANGE_PROBES = [
   ['S1 stray (in a comment)', dWith((l) => { l.splice(DL_HEADING, 0, '<!--'); l.push('-->'); }), ['docs-change-missing']],
   ['S1 stray (above the criteria)', dWith((l) => l.splice(2, 0, ...l.splice(DL_HEADING), '')), []],
   ['S2 missing', dWith((l) => l.splice(DL_HEADER, 1)), ['docs-change-table-unreadable']],
-  ['S2 twice', dWith((l) => l.splice(DL_R13, 0, l[DL_HEADER])), ['docs-change-row-unreadable']],
-  ['S2 stray (lower case)', dWith((l) => { l[DL_HEADER] = l[DL_HEADER].toLowerCase(); }), []],
+  ['S2 twice', dWith((l) => l.splice(DL_R13, 0, defined(l[DL_HEADER]))), ['docs-change-row-unreadable']],
+  ['S2 stray (lower case)', dWith((l) => { l[DL_HEADER] = defined(l[DL_HEADER]).toLowerCase(); }), []],
   ['S2 stray (Change)', dWith((l) => { l[DL_HEADER] = '| Name | Where | Change |'; }), ['docs-change-table-unreadable']],
   ['S2 stray (prose before)', dWith((l) => l.splice(DL_HEADER, 0, 'Each row was found by grep.', '')), []],
   ['S3 missing', dWith((l) => l.splice(DL_SEPARATOR, 1)), ['docs-change-table-unreadable']],
-  ['S3 twice', dWith((l) => l.splice(DL_SEPARATOR, 0, l[DL_SEPARATOR])), ['docs-change-row-unreadable']],
+  ['S3 twice', dWith((l) => l.splice(DL_SEPARATOR, 0, defined(l[DL_SEPARATOR]))), ['docs-change-row-unreadable']],
   ['S3 stray (alignment colons)', dWith((l) => { l[DL_SEPARATOR] = '|:---|---:|:---:|'; }), []],
   ['S3 stray (two cells)', dWith((l) => { l[DL_SEPARATOR] = '|---|---|'; }), ['docs-change-table-unreadable']],
   ['S4 missing', dWith((l) => l.splice(DL_R13, 1)), ['docs-change-search-missing']],
-  ['S4 twice', dWith((l) => l.splice(DL_R13, 0, l[DL_R13])), []],
+  ['S4 twice', dWith((l) => l.splice(DL_R13, 0, defined(l[DL_R13]))), []],
   ['S4 stray (fourth cell)', dWith((l) => { l[DL_R13] += ' extra |'; }), D_ROW_LOST],
   ['S4 stray (blank line)', dWith((l) => l.splice(DL_R13, 0, '')), ['docs-change-search-missing']],
   ['S4 stray (indented)', dWith((l) => { l[DL_R13] = `  ${l[DL_R13]}`; }), ['docs-change-search-missing']],
@@ -2410,7 +2477,7 @@ const DOCS_CHANGE_PROBES = [
   ['search placeholder', d13(D_NAME, 'search', '`<search>`'), D_ROW_LOST],
   ['search empty', d13(D_NAME, 'search', ''), D_ROW_LOST],
   ['S5 missing', dWith((l) => l.splice(DL_R14, 1)), []],
-  ['S5 twice', dWith((l) => l.push(l[DL_R14])), []],
+  ['S5 twice', dWith((l) => l.push(defined(l[DL_R14]))), []],
   ['S5 stray', dWith((l) => { l[DL_R14] += ' extra |'; }), ['docs-change-row-unreadable']],
   ['subject bare', d14('spec-done', D_FILE, D_TEXT), ['docs-change-row-unreadable']],
   ['subject placeholder', d14('`<subject>`', D_FILE, D_TEXT), ['docs-change-row-unreadable']],
@@ -2456,7 +2523,7 @@ const PC = { probes: { anchors: ['decideSkip'] } };
 const TC = { probes: { traceAnchors: ['pushStep'] } };
 const STEP_H = '1. Change `skipHelper` in `src/rules.mjs`.';
 // SPEC_H with its Plan step replaced by `lines`.
-const planOf = (...lines) => md('# Spec: skip faster', '', '## Plan', '', ...lines, '');
+const planOf = (...lines: string[]): string => md('# Spec: skip faster', '', '## Plan', '', ...lines, '');
 const SPEC_H = planOf(STEP_H);
 const SPEC_HP = md(SPEC_H, '## Boundary probes', '', '- S1: `skip <job>`', '', '| Probe | Input | Expected |', '|---|---|---|',
   '| S1 missing | no line | pass |', '| S1 twice | two lines | hold |', '| S1 stray | other text | pass |', '| job any | the line skip a | hold |', '');
@@ -2468,13 +2535,15 @@ const SPEC_N = md('# Spec: name a rule', '', '## Plan', '', '1. Tidy the docs.',
 const SPEC_T = md('# Spec: push faster', '', '## Plan', '', '1. Change `pushHelper` in `src/flow.mjs`.', '');
 const SRC_T = md('function pushHelper(job) {', '  return job.branch;', '}', '', 'export function pushStep(job) {', '  return pushHelper(job);', '}', '');
 // SRC_H with its lines edited by `edit`, which gets the array of lines.
-const srcWith = (edit) => { const lines = SRC_H.split(PLF); edit(lines); return lines.join(PLF); };
+const srcWith = (edit: (lines: string[]) => void): string => { const lines = SRC_H.split(PLF); edit(lines); return lines.join(PLF); };
 const RENAMED = SRC_H.split('skipHelper').join('skip');
 const TIDY = planOf('1. Tidy the docs.');
 
 // [label, spec, text of src/rules.mjs (null: no sources), expected, cfg]. 'hold' is the anchor through VIA, 'named' the
 // anchor named with no via, 'pass' nothing.
-const CALLER_ROWS = [
+/** What a Plan callers row expects: the anchor through VIA, named with no via, nothing, or the whole result. */
+type CallerWant = 'hold' | 'named' | 'pass' | unknown[];
+const CALLER_ROWS: [string, string, string | null, CallerWant, unknown?][] = [
   ['S1 missing', TIDY, SRC_H, 'pass'],
   ['S1 twice', planOf(STEP_H, '2. Change `skipHelper` in `src/rules.mjs` again.'), SRC_H, 'hold'],
   ['S1 stray, Assumptions', md(TIDY, '## Assumptions', '', '- `skipHelper` in `src/rules.mjs` stays.', ''), SRC_H, 'pass'],
@@ -2554,10 +2623,10 @@ const CALLER_ROWS = [
 ];
 
 test('Plan callers: every row of the Boundary probes table (#221)', () => {
-  const outcomes = { hold: [['decideSkip'], ['probes-missing'], VIA], named: [['decideSkip'], ['probes-missing'], []], pass: [[], [], []] };
+  const outcomes: Record<'hold' | 'named' | 'pass', unknown[]> = { hold: [['decideSkip'], ['probes-missing'], VIA], named: [['decideSkip'], ['probes-missing'], []], pass: [[], [], []] };
   for (const [label, spec, text, want, cfg = PC] of CALLER_ROWS) {
     const r = missingBoundaryProbes(spec, cfg, text === null ? [] : [{ path: 'src/rules.mjs', text }]);
-    assert.deepEqual([r.anchors, rules(r), r.via], outcomes[want] || want, label);
+    assert.deepEqual([r.anchors, rules(r), r.via], typeof want === 'string' ? outcomes[want] : want, label);
   }
 });
 
@@ -2610,10 +2679,10 @@ test('Plan callers: the anchors argument, declarations and bodies (AC5 to AC7)',
 });
 
 test('Plan callers: the Plan section, its names and its file names (AC8, AC9)', () => {
-  const step = (line) => callers(planOf(line), [SRC]);
+  const step = (line: string): PlanCaller[] => callers(planOf(line), [SRC]);
   for (const line of ['1. Change `skipHelper` in `src/rules.mjs`.', '1. Change skipHelper in rules.mjs.', `1. Change skipHelper in src${PBSL}rules.mjs`, '1. `rules.mjs` and skipHelper']) assert.deepEqual(step(line), VIA, line);
   for (const line of ['1. Change skipHelper in rules.mjs.bak', '1. Change skipHelper in Rules.mjs', '1. Change skipHelper in rules', '1. Change `skiphelper` in rules.mjs']) assert.deepEqual(step(line), [], line);
-  const named = (file) => callers(planOf(`1. Change skipHelper in ${file}.`), [{ path: 'factory/lib/core.mts', text: SRC_H }]);
+  const named = (file: string): PlanCaller[] => callers(planOf(`1. Change skipHelper in ${file}.`), [{ path: 'factory/lib/core.mts', text: SRC_H }]);
   for (const file of ['`factory/lib/core.mts`', 'core.mts', 'core.mts...', `factory${PBSL}lib${PBSL}core.mts`]) assert.deepEqual(named(file).map((v) => v.path), ['factory/lib/core.mts'], file);
   for (const file of ['core.mts.bak', 'CORE.mjs', 'core']) assert.deepEqual(named(file), [], file);
   assert.deepEqual(callers(md('## Plan', '```', 'skipHelper rules.mjs'), [SRC]), VIA, 'an unclosed fence runs to the end');
@@ -2643,15 +2712,15 @@ test('Plan callers: missingBoundaryProbes adds caller anchors after the named on
   const tail = 'these decide whether a job skips a human, a review or a stage. Add a "## Boundary probes" section that declares the rule\'s allowed inputs and probes each of them. See "Boundary probes" in .claude/agents/factory-spec.md.';
   const r = missingBoundaryProbes(SPEC_H, PC, [SRC]);
   assert.deepEqual([r.anchors, rules(r), r.via], [['decideSkip'], ['probes-missing'], VIA]);
-  assert.equal(r.problems[0].message, `Lesson L10: the spec's Plan names skipHelper, which decideSkip uses in src/rules.mjs; ${tail}`);
+  assert.equal(first(r.problems).message, `Lesson L10: the spec's Plan names skipHelper, which decideSkip uses in src/rules.mjs; ${tail}`);
   const two = missingBoundaryProbes(SPEC_H, { probes: { anchors: ['decideSkip', 'unrelated'] } }, [SRC]);
-  assert.ok(two.problems[0].message.startsWith("Lesson L10: the spec's Plan names skipHelper, which decideSkip uses in src/rules.mjs; skipHelper, which unrelated uses in src/rules.mjs; these decide"), two.problems[0].message);
+  assert.ok(first(two.problems).message.startsWith("Lesson L10: the spec's Plan names skipHelper, which decideSkip uses in src/rules.mjs; skipHelper, which unrelated uses in src/rules.mjs; these decide"), first(two.problems).message);
   const mixed = missingBoundaryProbes(planOf(STEP_H, '2. Change `afterGrill`.'), { probes: { anchors: ['afterGrill', 'decideSkip'] } }, [SRC]);
   assert.deepEqual(mixed.anchors, ['afterGrill', 'decideSkip']);
-  assert.ok(mixed.problems[0].message.startsWith("Lesson L10: the spec names afterGrill, and its Plan names skipHelper, which decideSkip uses in src/rules.mjs; these decide"), mixed.problems[0].message);
+  assert.ok(first(mixed.problems).message.startsWith("Lesson L10: the spec names afterGrill, and its Plan names skipHelper, which decideSkip uses in src/rules.mjs; these decide"), first(mixed.problems).message);
   const both = missingBoundaryProbes(planOf(STEP_H, '2. Change `decideSkip`.'), PC, [SRC]);
   assert.deepEqual([both.anchors, both.via], [['decideSkip'], []]);
-  assert.match(both.problems[0].message, /^Lesson L10: the spec names decideSkip, which decide whether/);
+  assert.match(first(both.problems).message, /^Lesson L10: the spec names decideSkip, which decide whether/);
   assert.deepEqual(missingBoundaryProbes(SPEC_H, PC), { anchors: [], problems: [], via: [] });
   assert.deepEqual(missingBoundaryProbes(SPEC_HP, PC, [SRC]), { anchors: ['decideSkip'], problems: [], via: VIA });
   for (const sources of [null, 'x']) assert.deepEqual(missingBoundaryProbes(SPEC_H, PC, sources), { anchors: [], problems: [], via: [] }, String(sources));
@@ -2659,7 +2728,7 @@ test('Plan callers: missingBoundaryProbes adds caller anchors after the named on
 
 test('Plan callers: the caller rule does not feed the I/O trace check (AC13)', () => {
   const flow = [{ path: 'src/flow.mjs', text: SRC_T }];
-  assert.deepEqual([missingIoTrace(SPEC_T, TC), missingIoTrace(SPEC_T, TC, flow)], [{ anchors: [], problems: [] }, { anchors: [], problems: [] }]);
+  assert.deepEqual([missingIoTrace(SPEC_T, TC), untyped(missingIoTrace, SPEC_T, TC, flow)], [{ anchors: [], problems: [] }, { anchors: [], problems: [] }]);
   assert.deepEqual(callers(SPEC_T, flow, ['pushStep']), [{ anchor: 'pushStep', calls: ['pushHelper'], path: 'src/flow.mjs' }]);
 });
 
@@ -2670,8 +2739,8 @@ test('Plan callers: planCallers and callerSourcePaths never throw (AC14, lesson 
   assert.deepEqual(callers(SPEC_H, [null]), []);
   assert.deepEqual(callers(null, null), []);
   assert.deepEqual(callers(SPEC_H, [{ path: 7, text: SRC_H }, { path: 'src/rules.mjs', text: null }, [SRC], 'x']), []);
-  assert.deepEqual(callers(SPEC_H, [SRC], null), []);
-  assert.deepEqual(callers(SPEC_H, [SRC], [null, 7, '', 'decideSkip']), VIA);
+  assert.deepEqual(untyped(callers, SPEC_H, [SRC], null), []);
+  assert.deepEqual(untyped(callers, SPEC_H, [SRC], [null, 7, '', 'decideSkip']), VIA);
   assert.deepEqual(callers(SPEC_H, [SRC], ['constructor', '__proto__', 'toString', 'decideSkip']), VIA);
   assert.deepEqual(callers(planOf('1. `constructor` `toString` `__proto__` in rules.mjs'), [{ path: 'src/rules.mjs', text: md('function toString() {}', 'function decideSkip() {', '  constructor; toString; __proto__;', '}') }]),
     [{ anchor: 'decideSkip', calls: ['toString'], path: 'src/rules.mjs' }]);
@@ -2685,14 +2754,14 @@ test('Plan callers: the issue\'s case on the real factory/lib/core.mts (AC15)', 
 });
 
 test('Plan callers: planCallers, callerSourcePaths and missingBoundaryProbes run in linear time (AC20)', () => {
-  const at = (text) => [{ path: 'src/rules.mjs', text }];
-  const run = (spec, sources, anchors = ['decideSkip']) => () => planCallers({ spec, sources }, anchors);
-  const names = (n) => Array.from({ length: n }, (_, i) => `h${i}`);
-  const anchorsOf = (n) => Array.from({ length: n }, (_, i) => `a${i}`);
-  const manyAnchors = (n) => md("const skipHelper = (job) => job.risk === 'low';", ...anchorsOf(n).flatMap((a) => [`export function ${a}(job) {`, '  return skipHelper(job);', '}']));
-  const body = (...lines) => at(md("const skipHelper = (job) => job.risk === 'low';", 'export function decideSkip(job) {', ...lines, '}'));
-  const backticks = (size) => { let s = '1. '; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
-  const shapes = {
+  const at = (text: string): { path: string; text: string }[] => [{ path: 'src/rules.mjs', text }];
+  const run = (spec: string, sources: unknown, anchors: readonly string[] = ['decideSkip']): (() => PlanCaller[]) => () => planCallers({ spec, sources }, anchors);
+  const names = (n: number): string[] => Array.from({ length: n }, (_, i) => `h${i}`);
+  const anchorsOf = (n: number): string[] => Array.from({ length: n }, (_, i) => `a${i}`);
+  const manyAnchors = (n: number): string => md("const skipHelper = (job) => job.risk === 'low';", ...anchorsOf(n).flatMap((a) => [`export function ${a}(job) {`, '  return skipHelper(job);', '}']));
+  const body = (...lines: string[]): { path: string; text: string }[] => at(md("const skipHelper = (job) => job.risk === 'low';", 'export function decideSkip(job) {', ...lines, '}'));
+  const backticks = (size: number): string => { let s = '1. '; for (let k = 1; s.length < size; k++) s += `${'`'.repeat(k)}a`; return s; };
+  const shapes: Record<string, MakeWork> = {
     '(a) many Plan names, each a helper': (size) => {
       const hs = names(size / 12);
       return run(planOf(`1. Change ${hs.map((h) => `\`${h}\``).join(' ')} in \`src/rules.mjs\`.`), at(md(...hs.map((h) => `const ${h} = () => 1;`), 'export function decideSkip(job) {', `  return ${hs.join(' + ')};`, '}')));
@@ -2724,8 +2793,8 @@ test('Plan callers: planCallers, callerSourcePaths and missingBoundaryProbes run
 test('ruleAnchors: the diff side reads paths, changed lines, hunk headers and declaring context lines, and skips prose and test files', () => {
   const contract = 'factory/REVIEW_CONTRACT.md';
   const C = ['REVIEW_CONTRACT.md'];
-  const deleted = (path, line) => `diff --git a/${path} b/${path}\ndeleted file mode 100644\n--- a/${path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-${line}\n`;
-  for (const [label, diff, want] of [
+  const deleted = (path: string, line: string): string => `diff --git a/${path} b/${path}\ndeleted file mode 100644\n--- a/${path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-${line}\n`;
+  for (const [label, diff, want] of table<[string, string, string[]]>([
     ['hunk header', gd(CORE, ['-a', '+b'], { header: '@@ -1 +1 @@ function autoAnswerHeld(job, cfg, grill) {' }), ['autoAnswerHeld']],
     ['route', gd(CORE, [' export function route({ risk }) {', '+  x;']), ['function route(']],
     ['config', gd('factory/factory.config.json', ['+    "autoMerge": true,']), ['path:factory.config.json', 'autoMerge']],
@@ -2784,10 +2853,10 @@ test('ruleAnchors: the diff side reads paths, changed lines, hunk headers and de
     ['text config neighbour', gd('factory/factory.config.json', ['   "autoMerge": false,', '+  "x": 1,']), ['path:factory.config.json']],
     ['text enclosing config key', gd(CORE, ['   routing: {', "+    always: ['code'],"], { header: '@@ -38,3 +38,4 @@ export const DEFAULT_CONFIG = {' }), []],
     ['text enclosing key changed', gd(CORE, ['+  routing: {'], { header: '@@ -38,3 +38,4 @@ export const DEFAULT_CONFIG = {' }), ['routing']],
-  ]) assert.deepEqual(ruleAnchors({ diff }).diff, want, label);
+  ])) assert.deepEqual(ruleAnchors({ diff }).diff, want, label);
 });
 test('ruleAnchors: a long whitespace run in a context line is read in linear time', () => {
-  const diffOfRun = (size) => gd(CORE, ['+x', ` function${' '.repeat(size)}!`]);
+  const diffOfRun = (size: number): string => gd(CORE, ['+x', ` function${' '.repeat(size)}!`]);
   assert.deepEqual(ruleAnchors({ diff: diffOfRun(40_000) }).diff, []);
   assertLinear('whitespace run', (size) => { const diff = diffOfRun(size); return () => ruleAnchors({ diff }); }, { small: 5_000, big: 40_000 });
 });
@@ -2800,8 +2869,8 @@ const PATH_CONFIG = ['path:factory.config.json'];
 const INVISIBLES = ['\u200b', '\u00ad', '\u2060', '\u034f', '\ufe0f'];
 
 test('ruleAnchors: the config file is a path-only anchor, and invisible characters are removed (#51)', () => {
-  const renamed = (from, to) => `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n`;
-  for (const [label, diff, want] of [
+  const renamed = (from: string, to: string): string => `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n`;
+  for (const [label, diff, want] of table<[string, string, string[]]>([
     ['S8 missing', '', []],
     ['S8 twice', gd(CONFIG, ['+{}']) + gd('x/factory.config.json', ['+{}']), PATH_CONFIG],
     ['S8 stray', gd(`${CONFIG}.bak`, ['+{}']), []],
@@ -2812,25 +2881,25 @@ test('ruleAnchors: the config file is a path-only anchor, and invisible characte
     ['mode only', `diff --git a/${CONFIG} b/${CONFIG}\nold mode 100644\nnew mode 100755\n`, PATH_CONFIG],
     ['newpath mention', gd('src/a.js', ['+read("factory.config.json");']), []],
     ['anchor helper header', gd(CORE, ['-a', '+b'], { header: '@@ -1 +1 @@ function probeCoverage({ shapes, relations, rows }) {' }), ['probeCoverage']],
-    ...INVISIBLES.map((c) => [`anchor invisible hunk ${escape(c)}`, gd('src/a.js', [`+read${c}Tag();`]), ['readTag']]),
-  ]) assert.deepEqual(ruleAnchors({ diff }).diff, want, label);
-  const spec = (t) => ruleAnchors({ spec: t }).spec;
-  for (const [label, text, want] of [
+    ...INVISIBLES.map((c): [string, string, string[]] => [`anchor invisible hunk ${escape(c)}`, gd('src/a.js', [`+read${c}Tag();`]), ['readTag']]),
+  ])) assert.deepEqual(ruleAnchors({ diff }).diff, want, label);
+  const spec = (t: unknown): string[] => ruleAnchors({ spec: t }).spec;
+  for (const [label, text, want] of table<[string, string, string[]]>([
     ['S9 missing', '## Plan\nExport CSV.\n', []],
     ['S9 stray', '## Plan\n`readTagged`\n', []],
-    ...INVISIBLES.map((c) => [`anchor invisible ${escape(c)}`, `## Plan\nChange after${c}Grill.\n`, ['afterGrill']]),
+    ...INVISIBLES.map((c): [string, string, string[]] => [`anchor invisible ${escape(c)}`, `## Plan\nChange after${c}Grill.\n`, ['afterGrill']]),
     ['anchor helper prose', '## Plan\nSplit tableCells in two.\n', ['tableCells']],
     ['anchor marks', '## Plan\nWiden MARKS.\n', ['MARKS']],
     ['anchor config text', '## Acceptance criteria\n- [ ] AC1: adds them to `checks` in `factory/factory.config.json`.\n', []],
     ['anchor config path anchor', '## Plan\n`path:factory.config.json`\n', []],
     ['anchor full width', '## Plan\nChange \uff41fterGrill.\n', []],
-  ]) assert.deepEqual(spec(text), want, label);
+  ])) assert.deepEqual(spec(text), want, label);
   const twice = missingBoundaryProbes('## Plan\n1. Change `readTag`.\n2. Test `readTag`.\n');
   assert.deepEqual([twice.anchors, rules(twice)], [['readTag'], ['probes-missing']], 'S9 twice');
 });
 
 test('parseBoundaryProbes: a count typed as text is a problem of its own (#51)', () => {
-  const problems = (shape, rows = STRUCT) => rules(missingBoundaryProbes(probesSpec([`- S1: \`Tests: ${shape} run\``], rows)));
+  const problems = (shape: string, rows: readonly string[] = STRUCT): string[] => rules(missingBoundaryProbes(probesSpec([`- S1: \`Tests: ${shape} run\``], rows)));
   for (const n of ['n', 'n2', 'count', 'num', 'total', 'run_count', 'line_n']) assert.deepEqual(problems(`<${n}>`, [...STRUCT, `${n} any`]), ['placeholder-count-as-text'], n);
   for (const p of ['<cmd>', '<account>', '<counts>', '<nn>', '<n_x>']) assert.deepEqual(problems(p, [...STRUCT, `${p.slice(1, -1)} any`]), [], p);
   assert.deepEqual(problems('<n:n>', [...STRUCT, 'n=0', 'n=max']), [], 'pname typed');
@@ -2843,21 +2912,21 @@ const NOTES_BULLET = '- `<job dir>/notes.md`, when present: research notes, fact
 const NOTES_RECORD = 'Optionally, after you research a fact outside this repository that took real effort and that another job is likely to need (how a library, tool, platform or standard behaves), record it as a research note. First run `node factory/bin/job.mjs note show <topic>`: if it shows a fresh note on that topic, the fact is already recorded; if it shows only stale ones, check the source again and run `node factory/bin/job.mjs note verify <id>` when the fact still holds, or `node factory/bin/job.mjs note update <id> --fact "<fact>" --source "<source>"` when it changed; if it finds none, run `node factory/bin/job.mjs note add --topic <topic> --fact "<one fact>" --source "<source>" --job <job id>`. The topic is 3 to 80 lower-case letters and digits in words joined by `-`, `.`, `_` or `/`; the fact is 20 to 1000 characters; the source is 3 to 500 characters: an http or https URL, a command, or a path inside the repository. The command refuses a field outside those bounds, a fact or source holding a control character (line breaks in a fact are read as spaces), a source that is another kind of URL, not a valid URL, or an absolute path, a second fresh note on one topic, and text holding a likely secret, an email address, a home-folder path or a URL with a user name or password; it names the field and the rule, never your text. A fact or source that starts with `--` must be given as `--fact=...` or `--source=...`. Recording is never required: if it refuses twice, skip it, because a skipped note costs nothing and the job does not wait for it.';
 
 test('research notes delivery: design, spec, spec check and builder read notes.md and may record a note (#324 AC26, AC27)', () => {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   for (const name of ['design', 'spec', 'grill', 'builder']) {
     const file = `.claude/agents/factory-${name}.md`;
     const text = read(file);
     const inputs = inputsSection(text, file).split('\n');
     const at = inputs.indexOf(NOTES_BULLET);
     assert.ok(at > 0, `${file}: the notes.md bullet`);
-    assert.ok(inputs[at - 1].startsWith('- `<job dir>/atlas.md`'), `${file}: directly after the atlas.md bullet`);
+    assert.ok(nth(inputs, at - 1).startsWith('- `<job dir>/atlas.md`'), `${file}: directly after the atlas.md bullet`);
     assert.equal(text.split(NOTES_BULLET).length, 2, `${file}: the bullet once`);
     assert.equal(text.split(NOTES_RECORD).length, 2, `${file}: the paragraph once`);
     const lines = text.split(/\r?\n/);
     if (name === 'builder') {
       const step = lines.indexOf(`8. ${NOTES_RECORD}`);
       assert.ok(step > 0, `${file}: step 8`);
-      assert.ok(lines[step - 1].startsWith('7. Optionally, record what you learned about'), `${file}: directly after step 7`);
+      assert.ok(nth(lines, step - 1).startsWith('7. Optionally, record what you learned about'), `${file}: directly after step 7`);
     } else {
       const at = lines.indexOf(NOTES_RECORD);
       const skills = lines.indexOf('## Skills');
@@ -2876,26 +2945,26 @@ test('research notes delivery: design, spec, spec check and builder read notes.m
 
 test('job.mjs touches sloppyWork only in create, recordSloppy and refuseSloppy, so nothing from it is posted (AC16)', () => {
   const lines = readFileSync(new URL('../factory/cli/job.mts', import.meta.url), 'utf8').split(/\r?\n/);
-  const body = (name) => {
+  const body = (name: string): [number, number] => {
     const start = lines.findIndex((l) => l.startsWith(`function ${name}(`));
     assert.ok(start >= 0, name);
     return [start, start + lines.slice(start).findIndex((l) => l === '}')];
   };
   const inside = [body('recordSloppy'), body('refuseSloppy')];
-  const holding = lines.map((l, i) => [l, i]).filter(([l]) => l.includes('sloppyWork'));
+  const holding = lines.map((l, i) => [l, i] as const).filter(([l]) => l.includes('sloppyWork'));
   const create = holding.filter(([l]) => l.includes('reviewSignatures: [], sloppyWork: [], usage: []'));
   assert.equal(create.length, 1);
   for (const [line, i] of holding) {
-    assert.ok(create[0][1] === i || inside.some(([a, b]) => i > a && i < b), `line ${i + 1}: ${line.trim()}`);
+    assert.ok(first(create)[1] === i || inside.some(([a, b]) => i > a && i < b), `line ${i + 1}: ${line.trim()}`);
   }
 });
 
 test('the body-sink scan reads each fixture source as the spec says (#218 AC11)', () => {
-  const none = (sinks) => ({ sinks, problems: [] });
-  const one = (sinks, why) => ({ sinks, problems: [`line 1: ${why}`] });
-  const notDirect = (flag) => `${flag} is not followed by a direct hostText( call`;
+  const none = (sinks: number): { sinks: number; problems: string[] } => ({ sinks, problems: [] });
+  const one = (sinks: number, why: string): { sinks: number; problems: string[] } => ({ sinks, problems: [`line 1: ${why}`] });
+  const notDirect = (flag: string): string => `${flag} is not followed by a direct hostText( call`;
   const notInput = 'the input of --body-file - is not a direct hostText( call';
-  const fixtures = [
+  const fixtures: [string, string, { sinks: number; problems: string[] }][] = [
     ['F1', "ghTry(['issue', 'comment', '7', '--body', hostText(job, `a, ${b}`)]);", none(1)],
     ['F2', "gh(['pr', 'create', '--body-file', '-'], { input: hostText(job, prBody(job)) }).split('x').pop();", none(1)],
     ['F3', "ghTry(['issue', 'edit', '7', '--remove-label', 'x']);", none(0)],
@@ -2938,14 +3007,14 @@ const loadSloppyTrend = () => {
 test('sloppyTrend: the last six months per stage, a dash where a month has no visits, never throwing (#242 AC19)', () => {
   const sloppyTrend = loadSloppyTrend();
   const dash = String.fromCharCode(0x2013);
-  const month = (name, spec = counts(), build = counts(), grill = counts(), review = counts(), jobs = 1) => ({ month: name, jobs, byStage: { spec, build, grill, review }, byKind: {} });
+  const month = (name: string, spec: unknown = counts(), build: unknown = counts(), grill: unknown = counts(), review: unknown = counts(), jobs: number = 1) => ({ month: name, jobs, byStage: { spec, build, grill, review }, byKind: {} });
   const oct = month('2026-10', counts(1, 4, 0.25));
   const nov = month('2026-11', counts(), counts(), counts(), counts(), 0);
   const dec = month('2026-12', counts(0, 2, 0), counts(1, 3, 1 / 3), counts(0, 1, 0), counts(2, 1, 2));
   assert.equal(sloppyTrend({ months: [oct, nov, dec] }),
     `2026-10 to 2026-12: spec 25% ${dash} 0% · build ${dash} ${dash} 33% · spec check ${dash} ${dash} 0% · review ${dash} ${dash} 200%`);
   assert.equal(sloppyTrend({ months: [dec] }), '2026-12: spec 0% · build 33% · spec check 0% · review 200%');
-  const quiet = (i) => month(`2026-0${i + 1}`, counts(0, 1, 0));
+  const quiet = (i: number) => month(`2026-0${i + 1}`, counts(0, 1, 0));
   const eight = Array.from({ length: 8 }, (_, i) => (i === 0 ? month('2026-01', counts(1, 1, 1)) : quiet(i)));
   assert.equal(sloppyTrend({ months: eight }), '');
   const seven = Array.from({ length: 7 }, (_, i) => (i === 6 ? month('2026-07', counts(1, 1, 1)) : quiet(i)));
@@ -3005,7 +3074,7 @@ test('specSectionDiff: sections, the changed lines and the fraction for the pinn
 });
 
 test('specSectionDiff: heading keys are normalised (#254 AC2)', () => {
-  const keysOf = (text) => specSectionDiff('x\n', `x\n${text}\n`).changed.map((c) => c.key);
+  const keysOf = (text: string): string[] => specSectionDiff('x\n', `x\n${text}\n`).changed.map((c) => c.key);
   assert.deepEqual(keysOf('##   Goal  \nA.'), ['## Goal']);
   assert.deepEqual(keysOf('##Goal\n#### Goal'), ['(before the first heading)']);
   assert.deepEqual(keysOf('   ## Goal\nA.'), ['## Goal']);
@@ -3017,17 +3086,17 @@ test('specSectionDiff: heading keys are normalised (#254 AC2)', () => {
 });
 
 test('touchedSections: the unchanged sections naming an identifier the change added or changed (#254 AC3)', () => {
-  const touchedBy = (prev, cur) => touchedSections(specSectionDiff(prev, cur), cur);
+  const touchedBy = (prev: string, cur: string): TouchedSections => touchedSections(specSectionDiff(prev, cur), cur);
   assert.deepEqual(touchedBy(SCOPE_PREV, SCOPE_CUR), { touched: [PLAN_AC2], problems: [] });
   assert.deepEqual(touchedBy(SCOPE_PREV, SCOPE_EDGE).touched, [{ key: '## Plan', by: ['ac1', 'ac2'] }]);
-  const near = (text) => withNotes(text, 'Mentions AC20 only.');
+  const near = (text: string): string => withNotes(text, 'Mentions AC20 only.');
   assert.deepEqual(touchedBy(near(SCOPE_PREV), near(SCOPE_CUR)).touched, [PLAN_AC2]);
-  const lower = (text) => withNotes(text, 'Mentions ac2 only.');
+  const lower = (text: string): string => withNotes(text, 'Mentions ac2 only.');
   assert.deepEqual(touchedBy(lower(SCOPE_PREV), lower(SCOPE_CUR)).touched, [PLAN_AC2, { key: '## Notes', by: ['ac2'] }]);
   assert.deepEqual(touchedBy(PREV_MIX, CUR_MIX).touched, [PLAN_AC2, { key: '## Notes', by: ['aa', 'bb', 'cc', 'ee', 'ac2'] }]);
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['| since=max | 0 | pass |'] }, '## Plan\nUses since=max.\n'), { touched: [], problems: [] });
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['| S1 missing | 0 | pass |'] }, '## Plan\nCovers S1.\n'), { touched: [{ key: '## Plan', by: ['s1'] }], problems: [] });
-  const dotted = (text) => withNotes(text, 'Mentions factory.lib.core.mts only.');
+  const dotted = (text: string): string => withNotes(text, 'Mentions factory.lib.core.mts only.');
   const cited = dotted(SCOPE_CUR).replace('is red.', 'is red, see `factory/lib/core.mts`.');
   assert.deepEqual(touchedBy(dotted(SCOPE_PREV), cited).touched, [PLAN_AC2, { key: '## Notes', by: ['factory lib core mts'] }]);
   assert.deepEqual(touchedSections({ changed: [], changedLines: ['`|---|`'] }, '## Plan\n|---|\n'), { touched: [], problems: [] });
@@ -3044,12 +3113,12 @@ test('touchedSections: the unchanged sections naming an identifier the change ad
 });
 
 test('specSectionDiff and touchedSections run in linear time on hostile specs (#254 AC19)', () => {
-  const shapes = {
+  const shapes: Record<string, (size: number) => string> = {
     'a heading of spaces and a line separator': (n) => `## ${' '.repeat(n)}${String.fromCharCode(0x2028)}x`,
     'a heading with a closing run': (n) => `## x${'#'.repeat(n)}y`,
     'many code spans': (n) => '`a` '.repeat(n / 4),
     'backtick runs of distinct lengths with no closer': (n) => {
-      const parts = [];
+      const parts: string[] = [];
       for (let k = 1, size = 0; size < n; size += k + 1, k++) parts.push('`'.repeat(k), 'x');
       return parts.join('');
     },
@@ -3061,7 +3130,7 @@ test('specSectionDiff and touchedSections run in linear time on hostile specs (#
   for (const [name, shape] of Object.entries(shapes)) {
     assertLinear(`#254: ${name}`, (size) => {
       const text = shape(size);
-      const inGoal = (spec) => spec.replace('Make the widget.', `Make the widget.\n${text}`);
+      const inGoal = (spec: string): string => spec.replace('Make the widget.', `Make the widget.\n${text}`);
       const previous = inGoal(SCOPE_PREV);
       const current = atEndOfNotes(inGoal(SCOPE_CUR), `${text.replace(/^## /gm, '## N')}\n`);
       return () => touchedSections(specSectionDiff(previous, current), current);
@@ -3071,7 +3140,7 @@ test('specSectionDiff and touchedSections run in linear time on hostile specs (#
 const CMD1 = [{ line: 1, kind: 'command' }];
 const TESTS1 = [{ line: 1, kind: 'tests' }];
 // Each row: [text, checks, expected]. A row's label is its text.
-const runClaimRows = (rows) => {
+const runClaimRows = (rows: [unknown, unknown, unknown][]): void => {
   for (const [text, checks, want] of rows) assert.deepEqual(claimsIn(text, checks), want, JSON.stringify([text, checks]));
 };
 
@@ -3181,7 +3250,7 @@ test('unbackedRunClaims: negators and non-assertive words before the verb, in it
     ['If `node x.js` fails, the gate stops.', [], []],
     ['The branch commits `BROKEN`, so `node check.js` would fail.', [], []],
     ['I cannot say `node x.js` passed.', [], []],
-    ...['unless', 'whether', 'should', 'will', 'could', 'can', 'may', 'might', 'shall'].map((w) => [`${w} \`node x.js\` passes.`, [], []]),
+    ...['unless', 'whether', 'should', 'will', 'could', 'can', 'may', 'might', 'shall'].map((w): [unknown, unknown, unknown] => [`${w} \`node x.js\` passes.`, [], []]),
     ['I ran `node x.js`, no failures.', [], CMD1],
     ['I never ran `npm audit`. I ran `node x.js`.', [], CMD1],
     ['No change; ran `node x.js`.', [], CMD1],
@@ -3313,11 +3382,11 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
   const B = 'b'.repeat(40);
   const C = 'c'.repeat(40);
   // A failed review whose one finding holds `lines` from line 5 on, in REVIEW_CONTRACT.md's shape.
-  const FAIL = (...lines) => ['# Code review, round 1: FAIL', '', '## Findings', '### [major] Quoted commas split a field', ...lines,
+  const FAIL = (...lines: string[]): string => ['# Code review, round 1: FAIL', '', '## Findings', '### [major] Quoted commas split a field', ...lines,
     '- **Repeats:** no', '', '## What I checked', 'The parser and its test.', ''].join(NL);
-  const WHERE = (path) => '- **Where:** ' + path;
+  const WHERE = (path: string): string => '- **Where:** ' + path;
   const TREE = ['README.md', 'src/csv.js', 'src/parse.js', 'test/parse.test.js'];
-  const FAILED = (commit = A) => ({ verdict: 'fail', at: 'T', summary: '', commit, repeated: [] });
+  const FAILED = (commit: unknown = A) => ({ verdict: 'fail', at: 'T', summary: '', commit, repeated: [] });
   const PASSED = { verdict: 'pass', at: 'T', summary: '', commit: A };
   const SCOPE = {
     previous: { code: FAILED(), qa: PASSED },
@@ -3327,18 +3396,18 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
     changed: ['src/csv.js'],
     ancestor: true,
   };
-  const scope = (over = {}) => { const d = decideReworkScope({ ...SCOPE, ...over }); return [d.rule, detectedSloppy('rework-scope', d)]; };
-  const held = (detail) => ['untouched', [detail === undefined ? { kind: 'rework-untouched' } : { kind: 'rework-untouched', detail }]];
-  const quiet = (rule) => [rule, []];
+  const scope = (over: object = {}): [ReworkRule, DetectedSloppy[]] => { const d = decideReworkScope({ ...SCOPE, ...over }); return [d.rule, detectedSloppy('rework-scope', d)]; };
+  const held = (detail?: string): [string, unknown[]] => ['untouched', [detail === undefined ? { kind: 'rework-untouched' } : { kind: 'rework-untouched', detail }]];
+  const quiet = (rule: string): [string, unknown[]] => [rule, []];
   const BOTH = { code: FAILED(), qa: FAILED() };
-  const decided = (rule, failed, cited = 0, byReviewer = {}) => ({ rule, failed, cited, byReviewer });
+  const decided = (rule: string, failed: string[], cited: number = 0, byReviewer: Record<string, string> = {}) => ({ rule, failed, cited, byReviewer });
 
   test('decideReworkScope: rules in order (#245 AC1)', () => {
     assert.deepEqual(decideReworkScope(SCOPE), decided('untouched', ['code'], 1, { code: 'untouched' }));
     for (const input of [undefined, null, [null], 'x', 7, { ...SCOPE, previous: null }, { ...SCOPE, previous: [FAILED()] }]) {
       assert.deepEqual(decideReworkScope(input), decided('first-review', []), JSON.stringify(input));
     }
-    assert.deepEqual(decideReworkScope(), decided('first-review', []));
+    assert.deepEqual(untyped(decideReworkScope), decided('first-review', []));
     assert.deepEqual(decideReworkScope({ ...SCOPE, previous: { code: 'fail', qa: PASSED } }), decided('none-failed', []));
     assert.deepEqual(decideReworkScope({ ...SCOPE, previous: { code: { ...FAILED(), verdict: 'FAIL' } } }), decided('none-failed', []));
     assert.deepEqual(decideReworkScope({ ...SCOPE, get previous() { throw new Error('boom'); } }), decided('unreadable', []));
@@ -3353,7 +3422,7 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
   });
 
   test('decideReworkScope: marks per failed reviewer (#245 AC2)', () => {
-    const both = (texts, previous = BOTH) => decideReworkScope({ ...SCOPE, previous, texts });
+    const both = (texts: unknown, previous: unknown = BOTH): ReworkScope => decideReworkScope({ ...SCOPE, previous, texts });
     assert.deepEqual(both({ code: FAIL(WHERE('src/parse.js:12')), qa: FAIL(WHERE('src/csv.js:3')) }),
       decided('touched', ['code', 'qa'], 2, { code: 'untouched', qa: 'touched' }));
     assert.deepEqual(both({ code: FAIL(WHERE('src/parse.js:12')), qa: null }),
@@ -3404,6 +3473,7 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
     assert.deepEqual(detectedSloppy('review-loop', { rule: 'untouched', failed: ['code'] }), []);
     assert.deepEqual(detectedSloppy('build-note', { problems: [{ rule: 'rework-untouched' }] }), []);
     for (const [found] of [scope()[1], two, slash]) {
+      assert.ok(found);
       const entry = sloppyEntry(found.kind, { round: 2, at: 'T', detail: found.detail });
       assert.deepEqual([entry.kind, entry.stage, entry.detail], [found.kind, 'build', found.detail]);
       assert.equal(Object.hasOwn(entry, 'detail'), Object.hasOwn(found, 'detail'));
@@ -3411,9 +3481,9 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
   });
 
   test('decideReworkScope grows linearly (#245 AC7)', () => {
-    const call = (over) => () => decideReworkScope({ ...SCOPE, ...over });
-    const names = (size, make) => Array.from({ length: size }, (_, i) => make(i));
-    const shapes = {
+    const call = (over: object) => (): ReworkScope => decideReworkScope({ ...SCOPE, ...over });
+    const names = (size: number, make: (i: number) => string): string[] => Array.from({ length: size }, (_, i) => make(i));
+    const shapes: Record<string, MakeWork> = {
       g1: (size) => {
         const paths = names(size, (i) => `src/f${i}.js`);
         return call({ texts: { code: FAIL(...paths.map(WHERE)) }, files: paths });
@@ -3428,7 +3498,7 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
       g6: (size) => call({ texts: { code: FAIL(WHERE('a/'.repeat(size) + 'x.js')) } }),
     };
     for (const [label, make] of Object.entries(shapes)) assertLinear(label, make);
-    for (let t = 0; t < 8; t++) assertLinear(`g5 tail ${t}`, (size) => call({ texts: { code: FAIL(WHERE(hostileTails(size)[t])) } }));
+    for (let t = 0; t < 8; t++) assertLinear(`g5 tail ${t}`, (size) => call({ texts: { code: FAIL(WHERE(nth(hostileTails(size), t))) } }));
   });
 
   test('decideReworkScope is an anchor, straight before documentCitations (#245 AC8)', () => {
@@ -3438,8 +3508,8 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
   });
 
   test('decideReworkScope: every row of the spec\'s Boundary probes table (#245)', () => {
-    const where = (...paths) => ({ texts: { code: FAIL(...paths.map(WHERE)) } });
-    const rows = [
+    const where = (...paths: string[]) => ({ texts: { code: FAIL(...paths.map(WHERE)) } });
+    const rows: [string, object, [string, unknown[]]][] = [
       ['S1 missing', { texts: { code: FAIL() } }, quiet('no-citations')],
       ['S1 twice', where('src/parse.js:12', 'src/parse.js:12'), held('code')],
       ['S1 stray', where('src/parse.js:12, called from src/csv.js'), quiet('touched')],
@@ -3502,7 +3572,7 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
   });
 
   test('decideReworkScope: probes beyond the spec (#245)', () => {
-    const rows = [
+    const rows: [string, object, [string, unknown[]]][] = [
       ['a getter on one text throws', { texts: { get code() { throw new Error('boom'); } } }, quiet('unreadable')],
       ['head is the failed commit upper-cased', { head: A.toUpperCase() }, quiet('unreadable')],
       ['changed holds an odd item beside the cited path', { changed: [null, 7, 'src/parse.js'] }, quiet('touched')],
@@ -3517,16 +3587,16 @@ test('unbackedRunClaims: every row of the spec\'s Boundary probes table (#243)',
 
 test('context pack: the I/O trace lists each step and where the names it holds live (AC6)', () => {
   const step = TRACE_SPEC('7. Reads `pushStep` first.');
-  assert.equal(packSection(pack(step).text, 'I/O trace'), '### Step 7 (spec.md:9)\n\nReads `pushStep` first.\n\n- `pushStep`: not found');
+  assert.equal(packSection(defined(pack(step).text), 'I/O trace'), '### Step 7 (spec.md:9)\n\nReads `pushStep` first.\n\n- `pushStep`: not found');
   const P_SRC = src('src/p.mjs', '// p', '', 'export function pushStep() {}');
-  assert.equal(packSection(pack(step, [P_SRC]).text, 'I/O trace'), '### Step 7 (spec.md:9)\n\nReads `pushStep` first.\n\n- `pushStep`: src/p.mjs:3');
+  assert.equal(packSection(defined(pack(step, [P_SRC]).text), 'I/O trace'), '### Step 7 (spec.md:9)\n\nReads `pushStep` first.\n\n- `pushStep`: src/p.mjs:3');
   const many = TRACE_SPEC('1. Reads `dup`, `src/x.mjs` and `src/y.mjs`.', '   Then `dup` again and `cfg.k`.', '2) Writes.');
   const dups = ['a', 'b', 'c', 'd', 'e'].map((p) => src(`src/${p}.mjs`, 'export const dup = 1;'));
-  assert.equal(packSection(pack(many, dups, ['src/x.mjs']).text, 'I/O trace'), ['### Step 1 (spec.md:9)', '', 'Reads `dup`, `src/x.mjs` and `src/y.mjs`.', '',
+  assert.equal(packSection(defined(pack(many, dups, ['src/x.mjs']).text), 'I/O trace'), ['### Step 1 (spec.md:9)', '', 'Reads `dup`, `src/x.mjs` and `src/y.mjs`.', '',
     '- `dup`: src/a.mjs:1, src/b.mjs:1, src/c.mjs:1, and 2 more', '- `src/x.mjs`: tracked file', '- `src/y.mjs`: not found', '- `cfg.k`: not found', '',
     '### Step 2 (spec.md:11)', '', 'Writes.'].join('\n'));
-  assert.equal(packSection(pack(TRACE_SPEC('Reads `pushStep`.')).text, 'I/O trace'), "The spec's I/O trace has no numbered step.");
-  assert.equal(packSection(pack(FX_SPEC).text, 'I/O trace'), 'The spec has no I/O trace.');
+  assert.equal(packSection(defined(pack(TRACE_SPEC('Reads `pushStep`.')).text), 'I/O trace'), "The spec's I/O trace has no numbered step.");
+  assert.equal(packSection(defined(pack(FX_SPEC).text), 'I/O trace'), 'The spec has no I/O trace.');
   assert.deepEqual(ioTraceSteps(step), [{ number: '7', line: 8, lines: ['7. Reads `pushStep` first.', ''] }]);
   assert.equal(ioTraceSteps(FX_SPEC), null);
   assert.equal(ioTraceSteps(null), null);
@@ -3534,7 +3604,7 @@ test('context pack: the I/O trace lists each step and where the names it holds l
 
 test('context pack: the Boundary probes rows give the steps both the pack and the I/O trace check read (AC7)', () => {
   const NONE = "The spec's I/O trace has no numbered step.";
-  const ROWS = [
+  const ROWS: [string[], string[] | null][] = [
     [['7. Reads `pushStep` first.'], ['Step 7 (spec.md:9)']],
     [[''], null],
     [['1. Reads `pushStep`.', '2. Reads `pushStep` again.'], ['Step 1 (spec.md:9)', 'Step 2 (spec.md:10)']],
@@ -3558,7 +3628,7 @@ test('context pack: the Boundary probes rows give the steps both the pack and th
   ];
   for (const [rows, steps] of ROWS) {
     const spec = TRACE_SPEC(...rows);
-    const body = packSection(pack(spec).text, 'I/O trace');
+    const body = packSection(defined(pack(spec).text), 'I/O trace');
     if (steps) assert.deepEqual([...body.matchAll(/^### (Step .*)$/gm)].map((m) => m[1]), steps, JSON.stringify(rows));
     else assert.equal(body, NONE, JSON.stringify(rows));
     assert.deepEqual(rules(missingIoTrace(spec, { probes: { traceAnchors: ['pushStep'] } })), steps ? [] : ['trace-not-numbered', 'trace-anchor-missing'], JSON.stringify(rows));
@@ -3567,10 +3637,10 @@ test('context pack: the Boundary probes rows give the steps both the pack and th
 
 test('the interface body scan reads each fixture source as the spec says (#129 AC15)', () => {
   const clean = { sinks: 1, problems: [] };
-  const one = (why) => ({ sinks: 1, problems: [`line 1: ${why}`] });
-  const notDirect = (call) => one(`the body of ${call} is not a direct hostText( call`);
-  const hidden = (call) => one(`the body of ${call} is hidden by a spread or computed part`);
-  const fixtures = [
+  const one = (why: string): { sinks: number; problems: string[] } => ({ sinks: 1, problems: [`line 1: ${why}`] });
+  const notDirect = (call: string): { sinks: number; problems: string[] } => one(`the body of ${call} is not a direct hostText( call`);
+  const hidden = (call: string): { sinks: number; problems: string[] } => one(`the body of ${call} is hidden by a spread or computed part`);
+  const fixtures: [string, string, { sinks: number; problems: string[] }][] = [
     ['I1', 'tracker.comment(job.issue, hostText(job, `a`));', clean],
     ['I2', 'codeHost.openPull({ head: b, base: c, title: t, body: hostText(job, prBody(job)) });', clean],
     ['I3', 'const m = attempt(() => codeHost.merge(n, { method: x, head: p, body: hostText(job, body) }));', clean],
@@ -3592,8 +3662,8 @@ test('the interface body scan reads each fixture source as the spec says (#129 A
 });
 
 test('ci: each CI template runs one service pass as a fixed instance, one at a time, and GitHub never loops on its own comments (#138)', () => {
-  const read = (name) => readFileSync(new URL(`../factory/ci/${name}`, import.meta.url), 'utf8');
-  for (const [name, instance, serial] of [['github-actions.yml', 'ci-github', 'concurrency:'], ['gitlab-ci.yml', 'ci-gitlab', 'resource_group: factory'], ['azure-pipelines.yml', 'ci-azure', 'exclusive lock']]) {
+  const read = (name: string): string => readFileSync(new URL(`../factory/ci/${name}`, import.meta.url), 'utf8');
+  for (const [name, instance, serial] of table<[string, string, string]>([['github-actions.yml', 'ci-github', 'concurrency:'], ['gitlab-ci.yml', 'ci-gitlab', 'resource_group: factory'], ['azure-pipelines.yml', 'ci-azure', 'exclusive lock']])) {
     const text = read(name);
     assert.ok(text.includes('node factory/bin/serve.mjs --once'), name);
     assert.ok(text.includes(`FACTORY_INSTANCE: ${instance}`), name);
@@ -3609,7 +3679,7 @@ test('missingBudgetBasis refuses a line that counts the diff budget with slop.ig
   const spec = ['The diff budget leaves out slop.ignorePaths.', '```', 'maxDiffLines minus ignorePaths', '```', 'The line budget leaves out slop.generated paths.'].join('\n');
   const { problems } = missingBudgetBasis(spec);
   assert.deepEqual(problems.map((p) => p.rule), ['budget-basis']);
-  assert.match(problems[0].message, /^Line 1 counts the diff budget with slop\.ignorePaths/);
+  assert.match(first(problems).message, /^Line 1 counts the diff budget with slop\.ignorePaths/);
   assert.deepEqual(missingBudgetBasis(null).problems, []);
 });
 
@@ -3621,7 +3691,7 @@ test('missingClosedSpans refuses a criterion line whose code span is not closed 
 });
 
 test('missingFixtures refuses a fixture two units cite but no fenced block writes out; one written, defined or cited once passes (lesson L104)', () => {
-  const spec = (...extra) => ['## Acceptance criteria', '- [ ] AC1: `GRILL_1` without its gap is refused.', '- [ ] AC2: `GRILL_1` as written passes;', '  `JSON` and `ONLY_ONCE` are not fixtures here.',
+  const spec = (...extra: string[]): string => ['## Acceptance criteria', '- [ ] AC1: `GRILL_1` without its gap is refused.', '- [ ] AC2: `GRILL_1` as written passes;', '  `JSON` and `ONLY_ONCE` are not fixtures here.',
     '## Boundary probes', '| Input | Expect |', '|---|---|', '| `GRILL_1` | pass |', ...extra].join('\n');
   assert.deepEqual(missingFixtures(spec()).problems.map((p) => p.message.split(' but')[0]), ['Fixture GRILL_1 is cited by AC1, AC2, a Boundary probes row']);
   assert.deepEqual(missingFixtures(spec('', '### GRILL_1:', '', '```', '# Spec check', '```')).problems, []);
@@ -3641,15 +3711,15 @@ test('missingFreshTestNames refuses a top-level const a named test file already 
 // Lesson L108: the span readers stay linear on their worst shape, backtick runs of distinct lengths that nothing closes,
 // so a spec that reuses them on untrusted text needs no growth criterion of its own for them (blankCode: #272's test).
 test('codeSpans and spanRanges run in linear time on unclosed backtick runs of distinct lengths (lesson L108)', () => {
-  const runs = (n) => { const out = []; for (let k = 1, size = 0; size < n; k++) { out.push(`${'`'.repeat(k)}x`); size += k + 1; } return out.join(''); };
+  const runs = (n: number): string => { const out: string[] = []; for (let k = 1, size = 0; size < n; k++) { out.push(`${'`'.repeat(k)}x`); size += k + 1; } return out.join(''); };
   assertLinear('codeSpans, through relativeLinks', (n) => { const text = runs(n); return () => relativeLinks(text); });
   assertLinear('codeSpans, through parseBoundaryProbes', (n) => { const text = `## Boundary probes\n| ${runs(n)} | x |`; return () => parseBoundaryProbes(text); });
   assertLinear('spanRanges, through missingClosedSpans', (n) => { const text = `- [ ] AC1: ${runs(n)}`; return () => missingClosedSpans(text); });
 });
 
 test('missingRiskCriteria asks for a second-run criterion, odd-whitespace probe rows and a round trip when the Plan raises them (lessons L87, L113, L96)', () => {
-  const spec = (plan, criteria = [], probes = []) => ['## Plan', ...plan, '## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
-  const rules = (s) => missingRiskCriteria(s).problems.map((p) => p.rule);
+  const spec = (plan: readonly string[], criteria: readonly string[] = [], probes: readonly string[] = []): string => ['## Plan', ...plan, '## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
+  const rules = (s: unknown): string[] => missingRiskCriteria(s).problems.map((p) => p.rule);
   assert.deepEqual(rules(spec(['1. Write the file through `renameSync` from a .tmp name.'])), ['overlap-unstated']);
   assert.deepEqual(rules(spec(['1. Write through renameSync.'], ['- [ ] AC1: A second run at the same moment writes its own temp name, which differs by pid.'])), []);
   assert.deepEqual(rules(spec(['1. A tokenizer splits each line.'])), ['token-rows-missing']);
@@ -3663,8 +3733,8 @@ test('missingRiskCriteria asks for a second-run criterion, odd-whitespace probe 
 
 test('missingHostileValues asks for a Symbol and a throwing getter behind any-value and whole-fallback claims, only with probes.throwClaims set (lessons L120, L101)', () => {
   const cfg = mergeConfig(DEFAULT_CONFIG, { probes: { throwClaims: ['never throw'] } });
-  const spec = (criteria, probes = []) => ['## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
-  const rules = (s, c = cfg) => missingHostileValues(s, c).problems.map((p) => p.rule);
+  const spec = (criteria: readonly string[], probes: readonly string[] = []): string => ['## Acceptance criteria', ...criteria, '## Boundary probes', ...probes].join('\n');
+  const rules = (s: unknown, c: unknown = cfg): string[] => missingHostileValues(s, c).problems.map((p) => p.rule);
   const ANY = '- [ ] AC1: `f(x)` never throws for any value.';
   assert.deepEqual(rules(spec([ANY])), ['any-value-unprobed']);
   assert.deepEqual(rules(spec([ANY], ['| `Symbol()` | null |', '| an object whose getter throws | null |'])), []);
@@ -3677,8 +3747,8 @@ test('missingHostileValues asks for a Symbol and a throwing getter behind any-va
 });
 
 test('missingSpecPins: each of its six rules fires on its own shape and not on the fixed spec (lessons L52, L116, L107, L106, L50, L70)', () => {
-  const spec = (sections) => Object.entries(sections).map(([h, body]) => [`## ${h}`, ...body, ''].join('\n')).join('\n');
-  const rules = (s, base) => missingSpecPins(s, base).problems.map((p) => p.rule);
+  const spec = (sections: Record<string, readonly string[]>): string => Object.entries(sections).map(([h, body]) => [`## ${h}`, ...body, ''].join('\n')).join('\n');
+  const rules = (s: unknown, base?: unknown): string[] => missingSpecPins(s, base).problems.map((p) => p.rule);
   const DECIDE = ['| Decision | Chosen | Rejected | Why |', '|---|---|---|---|'];
   assert.deepEqual(rules(spec({ 'Decisions that are hard to reverse': [...DECIDE, '| Times | `visitTimes(job)` | `stageDurations(job, now)` | per visit |'] })), ['rival-unpinned']);
   assert.deepEqual(rules(spec({ 'Decisions that are hard to reverse': [...DECIDE, '| Times | `visitTimes(job)` | `stageDurations(job, now)` | AC3 tells them apart |'] })), []);
@@ -3698,7 +3768,7 @@ test('missingSpecPins: each of its six rules fires on its own shape and not on t
   assert.deepEqual(rules(spec(RED)), [], 'no base exports: skipped');
   assert.deepEqual(rules(spec({ ...RED, Plan: ['1. Red first: P1 on `gapRows`.', '2. Add `gapRows(text)`.'] }), new Set()), []);
   assert.deepEqual(missingSpecPins(undefined).problems, []);
-  assert.deepEqual([...exportedNames('export function a() {}\nexport const b = 1;\nexport {\n  c,\n  d as e,\n} from "./x.mjs";\n')], ['a', 'b', 'c', 'e']);
+  assert.deepEqual([...defined(exportedNames('export function a() {}\nexport const b = 1;\nexport {\n  c,\n  d as e,\n} from "./x.mjs";\n'))], ['a', 'b', 'c', 'e']);
   assert.equal(exportedNames(null), null);
 });
 
@@ -3719,7 +3789,7 @@ const LENS_SPEC = [
   '- Owner of new state: `src/invite.js` owns the `invites` table.',
   '- Dependency direction: `invite` depends on `auth`; nothing depends back.', '',
 ].join('\n');
-const lensRules = (spec, reviewers) => missingLensAnswers(spec, reviewers).problems.map((p) => p.rule);
+const lensRules = (spec: unknown, reviewers: unknown): string[] => missingLensAnswers(spec, reviewers).problems.map((p) => p.rule);
 const ALL_LENSES = ['code', 'security', 'privacy', 'architecture'];
 
 test('specLenses: the security, privacy and architecture reviewers a job has, in LENS_QUESTIONS order, from names or entries', () => {
@@ -3741,6 +3811,7 @@ test('missingLensAnswers: a section missing for each lens the job goes to, in le
   assert.deepEqual(lensRules('# Spec\n', ALL_LENSES), ['security-lens-missing', 'privacy-lens-missing', 'architecture-lens-missing']);
   assert.deepEqual(lensRules(null, ['privacy']), ['privacy-lens-missing']);
   const [first] = missingLensAnswers('', ['security']).problems;
+  assert.ok(first);
   assert.match(first.message, /^This job goes to the security reviewer, so its spec answers that lens's questions before the build/);
   assert.match(first.message, /Add a "## Security lens" section\. .*"- Who may call it: \.\.\.", "- Untrusted input: \.\.\.", "- Secrets: \.\.\."/);
 });
@@ -3753,12 +3824,13 @@ test('missingLensAnswers: a spec answering every question passes; only the lense
 });
 
 test('missingLensAnswers: an item missing, given twice or saying nothing is named by its lens', () => {
-  const edit = (from, to) => LENS_SPEC.replace(from, to);
+  const edit = (from: string, to: string): string => LENS_SPEC.replace(from, to);
   assert.deepEqual(lensRules(edit('- Secrets: none; the change reads no credentials.\n', ''), ALL_LENSES), ['security-lens-part-missing']);
   assert.deepEqual(lensRules(edit('- Secrets: none; the change reads no credentials.', '- Secrets: none'), ALL_LENSES), ['security-lens-part-empty']);
   assert.deepEqual(lensRules(edit('- Where it goes:', '- Where it goes: TBD\n- Where it goes:'), ALL_LENSES), ['privacy-lens-part-twice']);
   assert.deepEqual(lensRules(edit('- Owner of new state: `src/invite.js` owns the `invites` table.', '- **Owner of new state:** <owner>'), ALL_LENSES), ['architecture-lens-part-empty']);
   const [first, second] = missingLensAnswers(edit('- Personal data: the invited email address.\n', '').replace('- Boundary crossed: the mailer, through `sendMail`.', '- Boundary crossed: n/a'), ALL_LENSES).problems;
+  assert.ok(first && second);
   assert.match(first.message, /^This job goes to the privacy reviewer/);
   assert.match(second.message, /^This job goes to the architecture reviewer, .* The "- Boundary crossed:" item of the "## Architecture lens" section says nothing/);
 });
@@ -3794,9 +3866,10 @@ test('testImpactFiles: the paths the Tests that change section names, without li
 
 test('missingToolProbes: a claim about how a tool treats an input needs a Tool probes row with the command and its output (#449)', () => {
   const head = '# Spec\n\n## Acceptance criteria\n- AC1: Exports rows.\n';
-  const at = (section, text, probes = '') => missingToolProbes(`${head}${probes}\n## ${section}\n${text}\n`, DEFAULT_CONFIG).problems;
+  const at = (section: string, text: string, probes: string = ''): Probe[] => missingToolProbes(`${head}${probes}\n## ${section}\n${text}\n`, DEFAULT_CONFIG).problems;
   const claim = '- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.';
   const [p] = at('Assumptions', claim);
+  assert.ok(p);
   assert.equal(p.rule, 'tool-claim-unrun');
   assert.ok(p.message.startsWith('Lesson L68: the spec claims how mermaid treats an input ("mermaid accepts") without running it.'), p.message);
   // Criteria and Decisions rows are read too; Plan and Out of scope are not.
@@ -3805,7 +3878,7 @@ test('missingToolProbes: a claim about how a tool treats an input needs a Tool p
   assert.deepEqual(at('Plan', claim), []);
   assert.deepEqual(at('Out of scope', claim), []);
   // A probe row with the command and its output, or "no answer", satisfies it; a command alone does not.
-  const table = (row) => `\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n${row}\n`;
+  const table = (row: string): string => `\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n${row}\n`;
   assert.deepEqual(at('Assumptions', claim, table('| mermaid | `node oracle.mjs --file p.md` | `1 diagram: 1 parses` |')), []);
   assert.deepEqual(at('Assumptions', claim, table('| Mermaid | `node oracle.mjs --file p.md` | no answer: offline |')), []);
   assert.equal(at('Assumptions', claim, table('| mermaid | `node oracle.mjs --file p.md` | it parses |')).length, 1);
@@ -3824,16 +3897,16 @@ test('missingToolProbes: a claim about how a tool treats an input needs a Tool p
 });
 
 test('unansweredToolProbes: a Tool probes row that says no answer needs a question for a person or a cited note or source (#508)', () => {
-  const row = (tool, output) => `| ${tool} | \`curl -s https://example.test/api | jq .\` | ${output} |`;
-  const spec = (...rows) => ['# Spec', '', '## Tool probes', '| Tool | Command | Output |', '|---|---|---|', ...rows, '', '## Assumptions', '- none', ''].join('\n');
+  const row = (tool: string, output: string): string => `| ${tool} | \`curl -s https://example.test/api | jq .\` | ${output} |`;
+  const spec = (...rows: string[]): string => ['# Spec', '', '## Tool probes', '| Tool | Command | Output |', '|---|---|---|', ...rows, '', '## Assumptions', '- none', ''].join('\n');
   const grill = ({ question = '', claims = 'The claim about `src/app.js` holds.' } = {}) => ['# Spec check, round 1: ASK', '', '## Questions for a human',
     question || 'None.', '', '## Gaps the spec writer should close', 'None.', '', '## Claims checked', claims, ''].join('\n');
-  const ask = (tool, marker = 'yes') => `1. **How does ${tool} answer the probe?** Run the command in the Tool probes row.\n   **Recommended:** run it with a token.\n   **Needs a human:** ${marker}`;
-  const run = (s, text, noteIds) => unansweredToolProbes({ spec: s, text, file: 'grill-1.md', noteIds }).map((p) => p.rule);
+  const ask = (tool: string, marker: string = 'yes'): string => `1. **How does ${tool} answer the probe?** Run the command in the Tool probes row.\n   **Recommended:** run it with a token.\n   **Needs a human:** ${marker}`;
+  const run = (s: string, text: string, noteIds?: unknown): string[] => unansweredToolProbes({ spec: s, text, file: 'grill-1.md', noteIds }).map((p) => p.rule);
   const unanswered = spec(row('gitlab', '`{"message":"401 Unauthorized"}`: no answer'));
   // Job 506: nobody asked and nothing cited.
   assert.deepEqual(run(unanswered, grill()), ['tool-probe-unanswered']);
-  assert.match(unansweredToolProbes({ spec: unanswered, text: grill(), file: 'grill-1.md' })[0].message,
+  assert.match(first(unansweredToolProbes({ spec: unanswered, text: grill(), file: 'grill-1.md' })).message,
     /^Lesson L68: the "## Tool probes" row of spec\.md for gitlab says no answer, and grill-1\.md neither asks a person about it nor names what answers it\./);
   // A question for a person that names the tool answers it; one whose marker is no does not.
   assert.deepEqual(run(unanswered, grill({ question: ask('GitLab') })), []);
