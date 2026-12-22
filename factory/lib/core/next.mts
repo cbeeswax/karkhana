@@ -4,7 +4,6 @@
 // stops and exit codes. Pure functions, no I/O.
 import type { Config } from './config-types.mts';
 import type { ReviewJob } from './review.mts';
-import type { Reviewer } from './routing.mts';
 import type { ResumeFallback } from './spend.mts';
 import type { Job } from './types.mts';
 import { LINE_BREAKERS } from './base.mts';
@@ -179,14 +178,20 @@ export interface DoneStep extends StepBase {
 /** What the orchestrator does next for a job, as nextStep gives it. */
 export type NextStep = ReviewStep | AgentStep | CommandStep | HumanStep | DoneStep;
 
-/** A job in review as nextStep reads it: a round, and its planned reviewers with their models. */
+/** A reviewer as a job in review stores it. A stored reviewer with no model still gets its task (see modelOf). */
+interface StoredReviewer {
+  name: string;
+  model?: unknown;
+}
+
+/** A job in review as nextStep reads it: a round, and its planned reviewers. */
 interface ReviewStageJob extends ReviewJob {
-  reviewers: Reviewer[];
+  reviewers: StoredReviewer[];
 }
 
 /** Has a job in review the round and planned reviewer list nextStep reads? */
 const isReviewStageJob = (job: Job): job is Job & ReviewStageJob => typeof job.round === 'number'
-  && Array.isArray(job.reviewers) && job.reviewers.every((r: unknown) => isPlain(r) && typeof r.name === 'string' && typeof r.model === 'string');
+  && Array.isArray(job.reviewers) && job.reviewers.every((r: unknown) => isPlain(r) && typeof r.name === 'string');
 
 /**
  * What the orchestrator does next for `job`, as data: `{ job, stage, round, specRound, jobDir, worktree, kind, ... }`
@@ -205,7 +210,9 @@ export function nextStep(job: Job, facts: NextFacts): NextStep {
     const pending = outcome.done ? [] : outcome.pending;
     const ranges = dig(job.panels, String(job.round), 'ranges');
     const tasks = roundReviewers(job).filter((r) => pending.includes(r.name)).map((r) =>
-      task(reviewerAgent(r.name), r.model, 'review', { command: 'verdict', args: [job.id, r.name], result: 'review' }, r.name, reviewRange(ranges, r.name)));
+      // A reviewer stored with no model (a hand-edited job) is run on the medium reviewer model, so one such job does
+      // not stop `queue` for every other job.
+      task(reviewerAgent(r.name), typeof r.model === 'string' ? r.model : config.models.reviewer.medium, 'review', { command: 'verdict', args: [job.id, r.name], result: 'review' }, r.name, reviewRange(ranges, r.name)));
     return { ...base, kind: 'agents', parallel: true, tasks, continueRun: null, freshReason: null };
   }
   if (job.stage === 'gate') {
