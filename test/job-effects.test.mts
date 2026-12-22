@@ -23,7 +23,6 @@ const touchesDirectly = (text: string): boolean => imports(text).some((s) => s =
 const STILL_DIRECT = [
   'claims.mts',
   'context-files.mts',
-  'create.mts',
   'gate-base.mts',
   'gate-panel.mts',
   'gate-reroute.mts',

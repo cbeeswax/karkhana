@@ -4,6 +4,10 @@
 // not from here.
 export { decideApproveFile, decideApproveHuman, decideApproveRecord, decideApproveStart, decideMergeLock, decideMergeResume, decideMergeStart, decideMergeWatch } from './approve.mts';
 export type { ApproveHumanDecision, ApproveHumanInput, ApproveRecommendation, ApproveRecord, ApproveRecordInput, ApproveStart, ApproveStartInput, ApproverApproval, HintedMessage, MergeLock, MergeLockInput, MergeWatchInput } from './approve.mts';
+export { decideCreate, decideCreateIssue, decideCreateTicket, decideJobDirClaim, decideJobStart, decideNewJob, decideSetupFailed, decideStartBase, decideStartWorktree, decideTicketJob, decideWorktreeAdded, rerunJobId } from './create.mts';
+export type { CreateInput, CreateStart, CreateTicketInput, JobStart, JobStartInput, ListedCommandJob, NewJob, NewJobInput, PlannedStart, SaidStart, SetupRun, StartRequest, StartStop, StartWorktree, StartedJob, TicketJobInput, TicketJobStart } from './create.mts';
+export { decideIntake, decideIntakePlan, decideSplit, decideSplitFiled, decideSplitStart, decideSplitTicket } from './intake.mts';
+export type { IntakeClassification, IntakeDecision, IntakeInput, IntakePlan, IntakePlanInput, LabelRemoval, LocalTicket, SplitDecision, SplitFiled, SplitFiling, SplitInput, SplitTicket, StaleIntakeField, TicketRating } from './intake.mts';
 export { decideBlock, decideFeedback, decideReject, nextFeedbackNumber } from './feedback.mts';
 export type { BlockDecision, CommandJob, FeedbackDecision, FeedbackFollowUp, FeedbackInput, FlagInput, JobFileWrite, MistakeRecord, Refusal, RejectDecision, RejectInput, RejectStep, ResumeChanges, ResumeStage, SpecRoundStep } from './feedback.mts';
 export { decideAdoptClaim, decideAdoptFinish, decideAdoptRecord, decideAdoptStart, decidePlacement, decidePlacementStep, decideRecord, decideRecordStart, decideRestore, decideRestoreStart, decideTeam, decideTeamStart, recordLine, sharedJobFiles } from './team.mts';

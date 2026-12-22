@@ -212,11 +212,13 @@ test('job.mjs touches sloppyWork only in create, recordSloppy and refuseSloppy, 
   };
   const inside = [body('recordSloppy'), body('refuseSloppy')];
   const holding = lines.map((l, i) => [l, i] as const).filter(([l]) => l.includes('sloppyWork'));
-  const create = holding.filter(([l]) => l.includes('reviewSignatures: [], sloppyWork: [], usage: []'));
-  assert.equal(create.length, 1);
   for (const [line, i] of holding) {
-    assert.ok(first(create)[1] === i || inside.some(([a, b]) => i > a && i < b), `line ${i + 1}: ${line.trim()}`);
+    assert.ok(inside.some(([a, b]) => i > a && i < b), `line ${i + 1}: ${line.trim()}`);
   }
+  // The job create starts is made by decideNewJob in the core (#588), with no sloppy work, and is only saved from there.
+  const made = readFileSync(new URL('../factory/lib/core/commands/create.mts', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => l.includes('sloppyWork'));
+  assert.equal(made.length, 1);
+  assert.ok(first(made).includes('reviewSignatures: [], sloppyWork: [], usage: []'), first(made));
 });
 
 test('the body-sink scan reads each fixture source as the spec says (#218 AC11)', () => {

@@ -2,6 +2,7 @@
 // node:fs itself (#588). Each function is the one call the command used to make. Imports env.mts, never the reverse.
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobDir } from './env.mts';
 import { dig } from './core/values.mts';
@@ -63,6 +64,9 @@ export function makeDir(dir: string): void {
 /** Makes the folder `dir` alone: its parent must exist, and a folder already there throws. */
 export function makeFolder(dir: string): void {
   mkdirSync(dir);
+/** Makes the job's folder, whose parent must exist; one that is already there throws (EEXIST): the folder is the job's claim. */
+export function makeJobDir(id: string): void {
+  mkdirSync(jobDir(id));
 }
 
 /** Whether anything is at `path` (existsSync: a broken link is not there). */
@@ -108,6 +112,9 @@ export function regularFileText(file: string): string | null {
   } catch {
     return null;
   }
+/** Removes the job's folder, which must be empty; one that cannot be removed throws. */
+export function removeJobDir(id: string): void {
+  rmdirSync(jobDir(id));
 }
 
 /** Removes `name` from the job's folder; a file that cannot be removed throws. */
