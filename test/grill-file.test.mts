@@ -23,7 +23,7 @@ test('parseGrill and grillFormatProblems: a well-formed file reads clean, a brok
   const ok = parseGrill('# Spec check, round 1: ASK\n## Verdict\nASK\n## Questions for a human\n- Which port? **Recommended:** 8080 **Needs a human:** no\n## Gaps the spec writer should close\nNone.\n');
   assert.deepEqual(ok.sections, { question: 1, gap: 1 });
   assert.equal(ok.items.length, 1);
-  assert.deepEqual([ok.items[0].section, ok.items[0].n, ok.items[0].recommendation, ok.items[0].needsHuman, ok.items[0].subject], ['question', 1, '8080', false, 'Which port?']);
+  assert.deepEqual([ok.items[0]?.section, ok.items[0]?.n, ok.items[0]?.recommendation, ok.items[0]?.needsHuman, ok.items[0]?.subject], ['question', 1, '8080', false, 'Which port?']);
   assert.deepEqual(grillFormatProblems(ok), []);
   // The stray line and the fence that opens are both unclaimed.
   const bad = parseGrill('## Questions for a human\nstray text\n```\n');

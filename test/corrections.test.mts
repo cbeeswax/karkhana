@@ -14,11 +14,11 @@ import {
 
 const LF = String.fromCharCode(10);
 // A unified diff of one or more files: [path, removed lines, added lines].
-const diff = (...files) => files.map(([path, removed, added]) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, `@@ -1,${removed.length} +1,${added.length} @@`, ...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`)].join(LF)).join(LF) + LF;
+const diff = (...files: [string, string[], string[]][]) => files.map(([path, removed, added]) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, `@@ -1,${removed.length} +1,${added.length} @@`, ...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`)].join(LF)).join(LF) + LF;
 const JOB_DIFF = diff(['src/rules.js', [], ['export const limit = 10;', 'export const name = "rules";', 'export const mode = "fast";', '}', '', 'export const size = 3;']]);
 const ADDED = jobAddedLines(JOB_DIFF);
-const sha = (n) => String(n).repeat(40).slice(0, 40);
-const commit = (n, d, extra = {}) => ({ sha: sha(n), at: '2026-12-02T00:00:00Z', subject: 'Tidy rules', factoryJob: null, diff: d, ...extra });
+const sha = (n: number): string => String(n).repeat(40).slice(0, 40);
+const commit = (n: number, d: string, extra: Record<string, unknown> = {}) => ({ sha: sha(n), at: '2026-12-02T00:00:00Z', subject: 'Tidy rules', factoryJob: null, diff: d, ...extra });
 
 test('jobAddedLines keeps each meaningful added line once per path, and nothing for anything else', () => {
   assert.deepEqual(ADDED, { 'src/rules.js': ['export const limit = 10;', 'export const name = "rules";', 'export const mode = "fast";', 'export const size = 3;'] });
@@ -32,7 +32,7 @@ test('findCorrections records a focused human change of the job lines, with its 
 
 test('findCorrections leaves out unrelated edits, factory commits, reverts, moves and incidental passes', () => {
   const twoLines = diff(['src/rules.js', ['export const limit = 10;', 'export const mode = "fast";'], ['export const limit = 20;', 'export const mode = "safe";']]);
-  const cases = [
+  const cases: [string, unknown, unknown][] = [
     ['an edit of other lines', commit(1, diff(['src/rules.js', ['const other = 1;'], ['const other = 2;']])), { corrections: [], skipped: [] }],
     ['an edit of another file', commit(2, diff(['src/other.js', ['export const limit = 10;'], ['x']])), { corrections: [], skipped: [] }],
     ['a commit with a Factory-Job trailer', commit(3, twoLines, { factoryJob: '12-fix' }), { corrections: [], skipped: [{ sha: sha(3), why: 'factory' }] }],
@@ -87,12 +87,12 @@ test('correctionStats counts merged jobs, corrected ones, commits and lines', ()
 });
 
 test('jobAddedLines keeps a root file named __proto__, constructor or toString, and a correction to it counts (#541)', () => {
-  const names = (o) => Object.getOwnPropertyNames(o).sort();
+  const names = (o: object): string[] => Object.getOwnPropertyNames(o).sort();
   const proto = names(Object.prototype);
   const object = names(Object);
   const keys = ['__proto__', 'constructor', 'toString'];
   const lines = ['export const limit = 10;', 'export const name = "rules";'];
-  const added = jobAddedLines(diff(...keys.map((k) => [k, [], lines])));
+  const added = jobAddedLines(diff(...keys.map((k): [string, string[], string[]] => [k, [], lines])));
   assert.deepEqual(names(Object.prototype), proto);
   assert.deepEqual(names(Object), object);
   assert.equal(Object.getPrototypeOf(added), Object.prototype);

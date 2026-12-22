@@ -13,9 +13,9 @@ import {
 
 // Duplicated code (#504).
 const BODY = ['  const a = input.trim();', '  const b = a.split(",");', '  const c = b.map(Number);', '  const d = c.filter(Number.isFinite);', '  const e = d.reduce((x, y) => x + y, 0);', '  return e / d.length;'];
-const fn = (name) => [`export function ${name}(input) {`, ...BODY, '}'];
-const addDiff = (path, lines, from = 1) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +${from},${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n');
-const cfg = (duplication) => ({ ...DEFAULT_CONFIG, duplication });
+const fn = (name: string): string[] => [`export function ${name}(input) {`, ...BODY, '}'];
+const addDiff = (path: string, lines: string[], from = 1): string => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +${from},${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n');
+const cfg = (duplication: Record<string, unknown>) => ({ ...DEFAULT_CONFIG, duplication });
 
 test('duplicateFindings names each added run that repeats another file, once, with both places (#504)', () => {
   const r = duplicateFindings({ diff: addDiff('src/b.js', fn('mean')), files: { 'src/a.js': ['// avg', ...fn('average')].join('\n'), 'src/b.js': fn('mean').join('\n') }, cfg: DEFAULT_CONFIG });
@@ -24,7 +24,7 @@ test('duplicateFindings names each added run that repeats another file, once, wi
   const long = [...fn('mean').slice(0, -1), '  // done', '  const f = 1;', '}'];
   const longR = duplicateFindings({ diff: addDiff('src/b.js', long), files: { 'src/a.js': [...fn('average').slice(0, -1), '  const f = 1;', '}'].join('\n'), 'src/b.js': long.join('\n') }, cfg: DEFAULT_CONFIG });
   assert.deepEqual(longR.findings.map((f) => [f.line, f.end, f.lines]), [[2, 9, 7]], 'the comment line is skipped, the closing brace is noise');
-  assert.equal(duplicateFindings({ diff: addDiff('src/b.js', fn('mean')), files: { 'src/a.js': fn('average').join('\n'), 'src/b.js': fn('mean').join('\n') }, cfg: cfg({ mode: 'block' }) }).findings[0].blocking, true);
+  assert.equal(duplicateFindings({ diff: addDiff('src/b.js', fn('mean')), files: { 'src/a.js': fn('average').join('\n'), 'src/b.js': fn('mean').join('\n') }, cfg: cfg({ mode: 'block' }) }).findings[0]?.blocking, true);
 });
 
 test('duplicateFindings: whitespace and noise lines do not hide a copy, and do not make one (#504)', () => {

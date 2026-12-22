@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEW_PROBE, TABLE_SEPARATOR, commentedLines, probeKey, sectionTable, sectionTableRows, tableCells } from '../factory/lib/core/tables.mts';
 import { fenced } from '../factory/lib/core/markdown.mts';
+import type { CommentableLine } from '../factory/lib/core/tables.mts';
 
 test('tableCells and TABLE_SEPARATOR: a row\'s cells, an escaped pipe kept, and a three-cell separator', () => {
   assert.deepEqual(tableCells('| a | b \\| c | d |'), ['a', 'b | c', 'd']);
@@ -15,7 +16,7 @@ test('tableCells and TABLE_SEPARATOR: a row\'s cells, an escaped pipe kept, and 
 });
 
 test('commentedLines: lines an HTML comment covers, markers in code ignored, the same array back', () => {
-  const lines = fenced('a\n<!-- x\ny\n--> z\n`<!--` w\n```\n<!--\n```\nend');
+  const lines: CommentableLine[] = fenced('a\n<!-- x\ny\n--> z\n`<!--` w\n```\n<!--\n```\nend');
   const out = commentedLines(lines);
   assert.equal(out, lines);
   assert.deepEqual(out.map((l) => l.commented), [false, true, true, true, false, false, false, false, false]);

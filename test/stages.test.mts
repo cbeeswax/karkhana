@@ -10,7 +10,7 @@ import {
   stageRun,
 } from '../factory/lib/core.mts';
 
-const choice = (runner, models) => runnerChoice({ runner, ...(models ? { models } : {}) });
+const choice = (runner: unknown, models?: unknown) => runnerChoice({ runner, ...(models ? { models } : {}) });
 
 test('runnerChoice reads runner.stages and drops each invalid entry with one problem', () => {
   const ok = choice({ stages: { review: { adapter: 'codex', model: 'gpt-6.2-sol' }, build: { model: 'opus' } } });

@@ -17,7 +17,8 @@ test('a check written as plain text runs as a check whose name and command are t
 });
 
 test('an entry of checks that is neither text nor an object with a text cmd is refused by position (#560)', () => {
-  for (const [bad, at] of [[[{ name: 'x' }], 1], [['ok', 5], 2], [[{ cmd: '' }], 1], [['  '], 1], [[null], 1]]) {
+  const cases: [unknown[], number][] = [[[{ name: 'x' }], 1], [['ok', 5], 2], [[{ cmd: '' }], 1], [['  '], 1], [[null], 1]];
+  for (const [bad, at] of cases) {
     assert.throws(() => resolveChecks('.', { checks: bad }), new RegExp(`checks: entry ${at} is not a command`), JSON.stringify(bad));
   }
 });

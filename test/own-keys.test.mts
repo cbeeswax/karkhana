@@ -22,8 +22,8 @@ import {
 
 const KEYS = ['__proto__', 'constructor', 'toString'];
 // An object holding `value(key)` under each of KEYS as its own entry.
-const table = (value) => Object.fromEntries(KEYS.map((k) => [k, value(k)]));
-const names = (o) => Object.getOwnPropertyNames(o).sort();
+const table = <T,>(value: (key: string) => T): Record<string, T> => Object.fromEntries(KEYS.map((k) => [k, value(k)]));
+const names = (o: object): string[] => Object.getOwnPropertyNames(o).sort();
 const PROTO = names(Object.prototype);
 const OBJECT = names(Object);
 const TO_STRING = names(Object.prototype.toString);
@@ -34,7 +34,7 @@ function untouched() {
   assert.deepEqual(names(Object.prototype.toString), TO_STRING, 'Object.prototype.toString gained no property');
 }
 const T0 = Date.parse('2026-01-01T00:00:00Z');
-const at = (minutes) => new Date(T0 + minutes * 60_000).toISOString();
+const at = (minutes: number): string => new Date(T0 + minutes * 60_000).toISOString();
 
 test('reviewerYield counts a reviewer named __proto__, constructor or toString like any other (#541)', () => {
   const round = table(() => ({ verdict: 'fail' }));
@@ -127,12 +127,14 @@ test('chargeUsage counts a stage and a model named __proto__, constructor or toS
 
 test('a risk or type named __proto__, constructor or toString is an unknown name: the medium model and the feature playbook (#557)', () => {
   const unknownRoute = route({ risk: 'no-such-risk', type: 'no-such-type', surfaces: ['ui'] }, DEFAULT_CONFIG);
-  const unknownPlan = planJob({ type: 'no-such-type', risk: 'low', surfaces: [], title: 't' }, DEFAULT_CONFIG);
+  // The job as planJob is handed it, title and all.
+  const planInput = (type: string) => ({ type, risk: 'low', surfaces: [], title: 't' });
+  const unknownPlan = planJob(planInput('no-such-type'), DEFAULT_CONFIG);
   assert.ok(unknownRoute.length > 0);
   assert.ok(unknownRoute.every((r) => r.model === DEFAULT_CONFIG.models.reviewer.medium));
   assert.equal(unknownPlan.approach, DEFAULT_CONFIG.playbooks.feature.approach);
   for (const key of KEYS) {
     assert.deepEqual(route({ risk: key, type: key, surfaces: ['ui'] }, DEFAULT_CONFIG), unknownRoute, key);
-    assert.deepEqual(planJob({ type: key, risk: 'low', surfaces: [], title: 't' }, DEFAULT_CONFIG), unknownPlan, key);
+    assert.deepEqual(planJob(planInput(key), DEFAULT_CONFIG), unknownPlan, key);
   }
 });

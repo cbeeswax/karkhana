@@ -9,29 +9,31 @@ import {
   parseGrill,
   renderBuilderGaps,
 } from '../factory/lib/core.mts';
+import type { Job } from '../factory/lib/core/types.mts';
+import { untyped } from './untyped.mts';
 
 // One gap item as the spec check writes it, with its markers.
-const gap = (n, { human = 'no', builder = 'yes', answer = 'add the missing error message.' } = {}) => [
+const gap = (n: number, { human = 'no', builder = 'yes', answer = 'add the missing error message.' }: { human?: string; builder?: string | null; answer?: string } = {}) => [
   `- **Gap:** gap ${n}.`,
   `  **Answer:** ${answer} **Evidence:** conventional default.`,
   `  **Needs a human:** ${human}`,
   ...(builder === null ? [] : [`  **Builder can close:** ${builder}`]),
 ].join('\n');
-const grillText = (gaps, questions = 'None.') => [
+const grillText = (gaps: string[], questions = 'None.') => [
   '# Spec check, round 1: REVISE', '', '## Verdict', 'Small gaps.', '',
   '## Questions for a human', questions, '',
   '## Gaps the spec writer should close', ...gaps, '',
   '## Claims checked', 'Nothing to report.', '',
 ].join('\n');
-const JOB = { id: 'J1', specRound: 1, specSignatures: [], history: [], plan: {} };
+const JOB: Job = { id: 'J1', specRound: 1, specSignatures: [], history: [], plan: {} };
 
 test('parseGrill reads the Builder can close marker as yes, no or unreadable', () => {
-  const read = (builder) => parseGrill(grillText([gap(1, { builder })])).items[0].builderCanClose;
+  const read = (builder: string | null) => parseGrill(grillText([gap(1, { builder })])).items[0]?.builderCanClose;
   assert.deepEqual([read('yes'), read('no'), read(null), read('maybe')], [true, false, null, null]);
 });
 
 test('builderClosable: only gaps, every one builder-closable, none for a human, nothing that would hold an answer', () => {
-  const ok = (text, job = JOB) => builderClosable(job, DEFAULT_CONFIG, parseGrill(text), []);
+  const ok = (text: string, job = JOB) => builderClosable(job, DEFAULT_CONFIG, parseGrill(text), []);
   assert.equal(ok(grillText([gap(1), gap(2)])), true);
   assert.equal(ok(grillText([gap(1), gap(2, { builder: 'no' })])), false, 'one gap changes the design');
   assert.equal(ok(grillText([gap(1, { builder: null })])), false, 'no marker');
@@ -40,9 +42,9 @@ test('builderClosable: only gaps, every one builder-closable, none for a human, 
   assert.equal(ok(grillText([gap(1, { answer: 'edit `C:\\x\\y.mjs`.' })])), false, 'an absolute path holds');
   assert.equal(ok(grillText(['None.'])), false, 'no items');
   // The automatic-answer budget is not spent by this route, so a spent budget does not hold it.
-  assert.equal(ok(grillText([gap(1)]), { ...JOB, history: Array(9).fill({ note: 'factory accepted the recommended answers' }) }), true);
+  assert.equal(ok(grillText([gap(1)]), { ...JOB, history: Array<{ note: string }>(9).fill({ note: 'factory accepted the recommended answers' }) }), true);
   assert.equal(builderClosable(JOB, DEFAULT_CONFIG, null), false);
-  assert.equal(builderClosable(null, DEFAULT_CONFIG, { items: [{}] }), false, 'never throws');
+  assert.equal(untyped(builderClosable, null, DEFAULT_CONFIG, { items: [{}] }), false, 'never throws');
 });
 
 test('afterGrill sends a builder-closable revise round to build, or to plan review when one is ahead', () => {

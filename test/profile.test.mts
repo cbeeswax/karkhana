@@ -10,7 +10,7 @@ import {
   renderBrief,
 } from '../factory/lib/core.mts';
 
-const f = (path, bytes = 100) => ({ path, bytes });
+const f = (path: string, bytes = 100) => ({ path, bytes });
 const FILES = [
   f('src/split-rows.js'), f('src/join-rows.js'), f('src/csv-quote.js'), f('src/index.js', 90000),
   f('test/split-rows.test.js'), f('test/join-rows.test.js'), f('test/csv-quote.test.js'),
@@ -30,6 +30,7 @@ test('profileLimit reads profile.maxBytes, 0 turns it off, anything else falls b
 test('projectProfile states languages, tests, checks, file names, tool settings, commit style and large files', () => {
   const { text, reason } = projectProfile({ files: FILES, subjects: SUBJECTS }, CFG);
   assert.equal(reason, null);
+  assert.ok(text !== null);
   assert.match(text, /^# Project profile\n/);
   assert.match(text, /## Languages\n\nJavaScript 73%, Python 27% of 11 source files\./);
   assert.match(text, /## Tests\n\n4 test files\.\n- Named `x\.test\.js` \(3\), as `test\/csv-quote\.test\.js`\.\n- Named `test_x\.py` \(1\), as `tools\/test_build_site\.py`\.\n- Most live in `test\/` \(3\), `tools\/` \(1\)\./);
@@ -49,9 +50,11 @@ test('projectProfile: off, empty, cut to the limit, and any value of an input', 
   for (const v of [undefined, null, 5, 'x', [null, { path: 3 }, { path: '"q"', bytes: 1 }, { path: 'a.js', bytes: -1 }]]) assert.deepEqual(projectProfile({ files: v, subjects: v }, CFG), { text: null, reason: 'empty' });
   assert.equal(projectProfile(undefined, CFG).reason, 'empty');
   const cut = projectProfile({ files: FILES, subjects: SUBJECTS }, { ...CFG, profile: { maxBytes: 400 } }).text;
+  assert.ok(cut !== null);
   assert.ok(Buffer.byteLength(cut) <= 400, `${Buffer.byteLength(cut)} bytes`);
   assert.match(cut, /\n\(Cut to profile\.maxBytes, 400 bytes\.\)\n$/);
   const plain = projectProfile({ files: [f('a.js')], subjects: ['Add a thing', 'Fix it'] }, DEFAULT_CONFIG).text;
+  assert.ok(plain !== null);
   assert.match(plain, /No test files found\./);
   assert.match(plain, /plain sentences, no type prefix: 0 of the last 2/);
   assert.match(plain, /## Checks the gate runs\n\nNone configured\./);

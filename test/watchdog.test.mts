@@ -27,7 +27,7 @@ test('outageWaitMs doubles from one unit to 30 and gives up after OUTAGE_MAX_WAI
   assert.equal(outageWaitMs(OUTAGE_MAX_WAITS, 1), 30);
   assert.equal(outageWaitMs(OUTAGE_MAX_WAITS + 1), null);
   for (const bad of [0, -1, 1.5, '2', null]) assert.equal(outageWaitMs(bad), null, String(bad));
-  const total = Array.from({ length: OUTAGE_MAX_WAITS }, (_, i) => outageWaitMs(i + 1, 1)).reduce((a, b) => a + b, 0);
+  const total = Array.from({ length: OUTAGE_MAX_WAITS }, (_, i) => outageWaitMs(i + 1, 1)).reduce((a: number, b) => a + (b ?? 0), 0);
   assert.ok(total >= 4 * 60 && total <= 6 * 60, `about five hours of minutes in all, got ${total}`);
 });
 

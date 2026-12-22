@@ -10,7 +10,7 @@ import {
 } from '../factory/lib/core.mts';
 
 const LF = String.fromCharCode(10);
-const spec = (criteria, plan = 'Edit src/a.js.') => ['# Spec: A', '', '## Acceptance criteria', '', criteria, '', '## Plan', '', plan, ''].join(LF);
+const spec = (criteria: string, plan = 'Edit src/a.js.') => ['# Spec: A', '', '## Acceptance criteria', '', criteria, '', '## Plan', '', plan, ''].join(LF);
 
 test('specSizeLimits reads the config, falls back to 32000 and 64000, and never lets the ceiling fall below the budget', () => {
   assert.deepEqual(DEFAULT_CONFIG.specSize, { budget: 32000, ceiling: 64000 });
@@ -40,9 +40,9 @@ test('specSize counts UTF-8 bytes, ranks the sections, and refuses only past the
   assert.deepEqual([mid.over, mid.problems], [true, []]);
 
   const big = specSize(spec('- [ ] AC1: x', 'p'.repeat(300)), cfg);
-  assert.equal(big.sections[0].title, 'Plan');
+  assert.equal(big.sections[0]?.title, 'Plan');
   assert.deepEqual(big.problems.map((p) => p.rule), ['spec-over-ceiling']);
-  assert.match(big.problems[0].message, /^spec\.md is \d+ bytes, over the 200-byte ceiling \(specSize\.ceiling; the budget is 100\)\..*Largest sections: Plan \d+, Acceptance criteria \d+, \(top\) \d+\.$/);
+  assert.match(String(big.problems[0]?.message), /^spec\.md is \d+ bytes, over the 200-byte ceiling \(specSize\.ceiling; the budget is 100\)\..*Largest sections: Plan \d+, Acceptance criteria \d+, \(top\) \d+\.$/);
 
   const fencedHeading = specSize(['## A', '```', '## not a heading', '```', ''].join(LF), cfg);
   assert.deepEqual(fencedHeading.sections.map((s) => s.title), ['A']);

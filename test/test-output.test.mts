@@ -11,7 +11,7 @@ test('summarizeTestOutput: one complete summary, its counts in order, and the fa
   assert.deepEqual(Object.keys(s), ['format', 'tests', 'pass', 'fail', 'skipped', 'failing']);
   const tap = 'not ok 1 - a \\# b # TODO later\nnot ok 2 - c\n# tests 2\n# pass 0\n# fail 1\n# todo 1\n';
   assert.deepEqual(summarizeTestOutput(tap), { format: 'node-tap', tests: 2, pass: 0, fail: 1, todo: 1, failing: ['c'] });
-  assert.deepEqual(summarizeTestOutput('# tests 1\n# pass 0\n# fail 0\n# cancelled 1\n').failing, null);
+  assert.deepEqual(summarizeTestOutput('# tests 1\n# pass 0\n# fail 0\n# cancelled 1\n')?.failing, null);
   for (const out of [null, '', 'ℹ tests 1\nℹ pass 1', 'ℹ tests 1\nℹ pass 1\nℹ fail 0\n\nℹ tests 1\nℹ pass 1\nℹ fail 0', 'ℹ tests 1.5\nℹ pass 1\nℹ fail 0']) {
     assert.equal(summarizeTestOutput(out), null, String(out));
   }

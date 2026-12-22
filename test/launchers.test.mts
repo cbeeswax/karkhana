@@ -8,27 +8,28 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MIN_NODE, nodeProblem } from '../factory/bin/node-version.mjs';
+import { dig } from '../factory/lib/core/values.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const read = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+const read = (rel: string): string => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 const PROGRAMS = ['checks', 'collect', 'coordinator', 'guard', 'job', 'release', 'run', 'serve', 'skills', 'sync-agents', 'worker'];
 // [launcher, the version check as it imports it, the program it loads]
-const LAUNCHERS = [
-  ...PROGRAMS.map((n) => [`factory/bin/${n}.mjs`, './node-version.mjs', `../cli/${n}.mts`]),
+const LAUNCHERS: [string, string, string][] = [
+  ...PROGRAMS.map((n): [string, string, string] => [`factory/bin/${n}.mjs`, './node-version.mjs', `../cli/${n}.mts`]),
   ['factory/dashboard/server.mjs', '../bin/node-version.mjs', './app.mts'],
   ['install.mjs', './factory/bin/node-version.mjs', './factory/cli/install.mts'],
 ];
 
 test('nodeProblem: Node 22.18 and newer pass; anything older, or unreadable, gets one clear line', () => {
   for (const ok of ['22.18.0', '22.18.5', '22.24.0', '23.0.0', '26.13.1', 'v24.1.0']) assert.equal(nodeProblem(ok), null, ok);
-  for (const old of ['22.17.9', '22.0.0', '21.7.3', '20.19.0', '18.20.4', '4.9.1']) assert.match(nodeProblem(old), /^The software factory needs Node\.js 22\.18 or newer, and this is Node\.js \d+\.\d+\. /, old);
+  for (const old of ['22.17.9', '22.0.0', '21.7.3', '20.19.0', '18.20.4', '4.9.1']) assert.match(nodeProblem(old) ?? '', /^The software factory needs Node\.js 22\.18 or newer, and this is Node\.js \d+\.\d+\. /, old);
   assert.equal(nodeProblem('20.11.0'), 'The software factory needs Node.js 22.18 or newer, and this is Node.js 20.11. It runs its TypeScript files directly, which older versions cannot do. Install a newer Node.js and run the command again.');
-  for (const junk of [undefined, null, '', 'latest', 22, {}]) assert.match(nodeProblem(junk), /and this Node\.js version could not be read\. /, String(junk));
+  for (const junk of [undefined, null, '', 'latest', 22, {}]) assert.match(nodeProblem(junk) ?? '', /and this Node\.js version could not be read\. /, String(junk));
 });
 
 test('the minimum Node is written once: node-version.mjs and package.json agree', () => {
   assert.deepEqual(MIN_NODE, [22, 18]);
-  assert.equal(JSON.parse(read('package.json')).engines.node, `>=${MIN_NODE[0]}.${MIN_NODE[1]}.0`);
+  assert.equal(dig(JSON.parse(read('package.json')), 'engines', 'node'), `>=${MIN_NODE[0]}.${MIN_NODE[1]}.0`);
 });
 
 test('node-version.mjs imports nothing and uses syntax an old Node can parse', () => {
@@ -62,7 +63,7 @@ test('on an older Node every launcher prints the reason and exits 1 without load
 });
 
 test('on this Node a launcher loads its program: the commands in the docs still work', () => {
-  const run = (...args) => spawnSync(process.execPath, args.map((a, i) => (i === 0 ? join(root, a) : a)), { cwd: root, encoding: 'utf8', input: '' });
+  const run = (...args: string[]) => spawnSync(process.execPath, args.map((a, i) => (i === 0 ? join(root, a) : a)), { cwd: root, encoding: 'utf8', input: '' });
   const help = run('factory/bin/job.mjs', 'help');
   assert.equal(help.status, 0, help.stderr);
   assert.match(`${help.stdout}${help.stderr}`, /^Factory job control\. The only writer of factory\/jobs\/<id>\/job\.json\./);

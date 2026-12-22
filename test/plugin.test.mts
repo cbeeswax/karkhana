@@ -5,10 +5,21 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (path) => readFileSync(join(repo, path), 'utf8');
-const readJson = (path) => JSON.parse(read(path));
+const read = (path: string): string => readFileSync(join(repo, path), 'utf8');
+/** A JSON file of the repository that holds an object. */
+function readJson(path: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(read(path));
+  assert.ok(isPlain(value), `${path} holds an object`);
+  return value;
+}
+/** The list at `value`, which must be one. */
+function list(value: unknown): unknown[] {
+  assert.ok(Array.isArray(value));
+  return value;
+}
 const plugin = readJson('.claude-plugin/plugin.json');
 const marketplace = readJson('.claude-plugin/marketplace.json');
 const skill = read('.claude/skills/factory/SKILL.md');
@@ -36,17 +47,22 @@ test('plugin.json has exactly the agreed keys and values, and no component keys'
 test('marketplace.json lists the one plugin at the repository root', () => {
   assert.deepEqual(Object.keys(marketplace), ['name', 'description', 'owner', 'plugins']);
   assert.equal(marketplace.name, 'karkhana');
-  assert.equal(marketplace.owner.name, 'cbeeswax');
-  assert.equal(marketplace.plugins.length, 1);
-  assert.deepEqual(Object.keys(marketplace.plugins[0]), ['name', 'source']);
-  assert.equal(marketplace.plugins[0].source, './');
-  assert.equal(marketplace.plugins[0].name, plugin.name);
+  assert.equal(dig(marketplace, 'owner', 'name'), 'cbeeswax');
+  const plugins = list(marketplace.plugins);
+  assert.equal(plugins.length, 1);
+  const entry = plugins[0];
+  assert.ok(isPlain(entry));
+  assert.deepEqual(Object.keys(entry), ['name', 'source']);
+  assert.equal(entry.source, './');
+  assert.equal(entry.name, plugin.name);
 });
 
 test('the skills path holds SKILL.md, and the root holds no default plugin component location', () => {
-  const dir = resolve(repo, plugin.skills[0]);
+  const skillsPath = list(plugin.skills)[0];
+  assert.equal(typeof skillsPath, 'string');
+  const dir = resolve(repo, String(skillsPath));
   const rel = relative(repo, dir);
-  assert.ok(rel && !rel.startsWith('..') && !isAbsolute(rel), `${plugin.skills[0]} must resolve inside the repository`);
+  assert.ok(rel && !rel.startsWith('..') && !isAbsolute(rel), `${String(skillsPath)} must resolve inside the repository`);
   assert.ok(statSync(dir).isDirectory());
   assert.ok(existsSync(join(dir, 'SKILL.md')));
   for (const name of ['skills', 'agents', 'commands', 'hooks', 'bin', 'output-styles', 'workflows', 'themes', 'monitors', '.mcp.json', '.lsp.json']) {
@@ -73,9 +89,9 @@ test('SKILL.md has an upgrade command row', () => {
 test('README gives the plugin install lines built from the manifest names, and the upgrade command', () => {
   const readme = read('README.md');
   for (const line of [
-    `/plugin marketplace add cbeeswax/${marketplace.name}`,
-    `/plugin install ${plugin.name}@${marketplace.name}`,
-    `/${plugin.name}:factory upgrade`,
+    `/plugin marketplace add cbeeswax/${String(marketplace.name)}`,
+    `/plugin install ${String(plugin.name)}@${String(marketplace.name)}`,
+    `/${String(plugin.name)}:factory upgrade`,
   ]) {
     assert.ok(readme.includes(line), `README.md must contain ${line}`);
   }

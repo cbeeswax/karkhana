@@ -13,15 +13,15 @@ import {
   strictnessFindings,
 } from '../factory/lib/core.mts';
 
-const newFile = (path, lines) => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n');
-const rules = (r) => r.findings.map((f) => `${f.rule} ${f.file}`);
+const newFile = (path: string, lines: readonly string[]): string => [`diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n');
+const rules = (r: { findings: { rule: string; file: string }[] }): string[] => r.findings.map((f) => `${f.rule} ${f.file}`);
 const TS = newFile('web/src/app.ts', ['export const a = 1;']);
 const CS = newFile('api/Billing/Split.cs', ['class Split {}']);
 const PY = newFile('tools/split.py', ['x = 1']);
 const STRICT_TS = '{\n  // comments and trailing commas are allowed\n  "compilerOptions": { "strict": true, "noUncheckedIndexedAccess": true, "noImplicitReturns": true, "noFallthroughCasesInSwitch": true, },\n}';
 const CSPROJ_ON = '<Project><PropertyGroup><Nullable>enable</Nullable><CheckForOverflowUnderflow>true</CheckForOverflowUnderflow><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>';
 const CHECKS = [{ name: 'types', cmd: 'npx tsc --noEmit' }, { name: 'dotnet', cmd: 'dotnet test' }, { name: 'mypy', cmd: 'mypy tools' }];
-const run = (diff, files, checks = CHECKS, cfg = DEFAULT_CONFIG) => strictnessFindings({ diff, files, checks, cfg });
+const run = (diff: string, files: unknown, checks: unknown = CHECKS, cfg: unknown = DEFAULT_CONFIG) => strictnessFindings({ diff, files, checks, cfg });
 
 test('strictness: the mode reads only off, flag and block, and anything else as block', () => {
   assert.equal(DEFAULT_CONFIG.strictCompiler, 'block');
@@ -57,18 +57,18 @@ test('strictness: TypeScript options come through relative extends, and an unrea
   assert.deepEqual(rules(run(TS, files)), []);
   const lax = run(TS, { 'web/tsconfig.json': '{ "compilerOptions": { "strict": false } }' });
   assert.deepEqual(rules(lax), ['strict-settings-off web/tsconfig.json']);
-  assert.match(lax.findings[0].detail, /"strict": true, "noUncheckedIndexedAccess": true/);
-  assert.equal(lax.findings[0].blocking, true);
+  assert.match(lax.findings[0]?.detail ?? '', /"strict": true, "noUncheckedIndexedAccess": true/);
+  assert.equal(lax.findings[0]?.blocking, true);
   const pkg = run(TS, { 'web/tsconfig.json': '{ "extends": "@tsconfig/strictest/tsconfig.json" }' });
   assert.deepEqual(rules(pkg), ['strict-settings-unverified web/tsconfig.json']);
-  assert.equal(pkg.findings[0].blocking, false);
+  assert.equal(pkg.findings[0]?.blocking, false);
   assert.deepEqual(rules(run(TS, {})), ['strict-settings-missing web/src/app.ts']);
   // strict turns a family of checks on; one of them set back to false after it is a miss, named in the finding.
   const family = run(TS, { 'web/tsconfig.json': STRICT_TS.replace('"strict": true,', '"strict": true, "strictNullChecks": false,') });
   assert.deepEqual(rules(family), ['strict-settings-off web/tsconfig.json']);
-  assert.match(family.findings[0].detail, /"strictNullChecks": true/);
+  assert.match(family.findings[0]?.detail ?? '', /"strictNullChecks": true/);
   // The two checks outside the family are required by name too.
-  assert.match(run(TS, { 'web/tsconfig.json': '{ "compilerOptions": { "strict": true, "noUncheckedIndexedAccess": true } }' }).findings[0].detail, /"noImplicitReturns": true, "noFallthroughCasesInSwitch": true/);
+  assert.match(run(TS, { 'web/tsconfig.json': '{ "compilerOptions": { "strict": true, "noUncheckedIndexedAccess": true } }' }).findings[0]?.detail ?? '', /"noImplicitReturns": true, "noFallthroughCasesInSwitch": true/);
   // A file that does not parse is unverified, never strict.
   assert.deepEqual(rules(run(TS, { 'web/tsconfig.json': '{ "compilerOptions": ' })), ['strict-settings-unverified web/tsconfig.json']);
 });
@@ -78,9 +78,9 @@ test('strictness: C# properties are read through Directory.Build.props, the proj
   assert.deepEqual(rules(run(CS, { 'Directory.Build.props': props, 'api/Billing/Billing.csproj': '<Project></Project>' })), []);
   const overridden = run(CS, { 'Directory.Build.props': props, 'api/Billing/Billing.csproj': '<Project><PropertyGroup><Nullable>disable</Nullable></PropertyGroup></Project>' });
   assert.deepEqual(rules(overridden), ['strict-settings-off api/Billing/Billing.csproj']);
-  assert.match(overridden.findings[0].detail, /<Nullable>enable<\/Nullable>/);
+  assert.match(overridden.findings[0]?.detail ?? '', /<Nullable>enable<\/Nullable>/);
   const none = run(CS, { 'api/Billing/Billing.csproj': '<Project></Project>' });
-  assert.match(none.findings[0].detail, /<Nullable>enable<\/Nullable>, <CheckForOverflowUnderflow>true<\/CheckForOverflowUnderflow>, <TreatWarningsAsErrors>true<\/TreatWarningsAsErrors>/);
+  assert.match(none.findings[0]?.detail ?? '', /<Nullable>enable<\/Nullable>, <CheckForOverflowUnderflow>true<\/CheckForOverflowUnderflow>, <TreatWarningsAsErrors>true<\/TreatWarningsAsErrors>/);
   assert.deepEqual(rules(run(CS, {})), ['strict-settings-missing api/Billing/Split.cs']);
 });
 
@@ -118,8 +118,8 @@ test('strictness: the functions never throw for any JSON value', () => {
 });
 
 // Contracts: technical preconditions and tests.
-const SPLIT = ['/**', ' * Ensures: the shares add up to cents.', ' */', 'export function split(cents, people) {', '  return [cents];', '}'];
-const contracts = (lines, tests) => contractFindings({ diff: newFile('src/split.js', lines), sources: { 'src/split.js': lines.join('\n') }, tests, cfg: DEFAULT_CONFIG });
+const SPLIT = ['/**', ' * Ensures: the shares add up to cents.', ' */', 'export function split(cents, people) {', '  return [cents];', '}'] as const;
+const contracts = (lines: readonly string[], tests?: unknown) => contractFindings({ diff: newFile('src/split.js', lines), sources: { 'src/split.js': lines.join('\n') }, tests, cfg: DEFAULT_CONFIG });
 
 test('contracts: a function that takes parameters needs a Requires line; one with none does not', () => {
   assert.deepEqual(rules(contracts(SPLIT)), ['contract-no-requires src/split.js']);
@@ -151,8 +151,8 @@ test('strictness: a section header that names an inherited property is read as a
   const beforeObject = Object.getOwnPropertyNames(Object).sort();
   const hostile = '[__proto__]\npolluted = yes\n[constructor]\nstolen = yes\n[toString]\nx = 1\n';
   assert.deepEqual(rules(run(PY, { 'mypy.ini': hostile })), ['strict-settings-missing tools/split.py']);
-  assert.equal(({}).polluted, undefined);
-  assert.equal(Object.stolen, undefined);
+  assert.equal(Reflect.get({}, 'polluted'), undefined);
+  assert.equal(Reflect.get(Object, 'stolen'), undefined);
   assert.deepEqual(Object.getOwnPropertyNames(Object.prototype).sort(), before);
   assert.deepEqual(Object.getOwnPropertyNames(Object).sort(), beforeObject);
   // A real section in the same file is still read.

@@ -12,11 +12,13 @@ import {
   reusableCheckRun,
 } from '../factory/lib/core.mts';
 import { readCheckRun, recordCheckRun, treeState } from '../factory/lib/checks.mts';
+import { dig } from '../factory/lib/core/values.mts';
+import type { TestContext } from 'node:test';
 
 const HEAD = 'a'.repeat(40);
 const CMD = 'npm test';
 const PASSED = { cmd: CMD, pass: true, code: 0, ms: 1200, out: 'ok' };
-const record = (over = {}, result = PASSED) => ({ head: HEAD, clean: true, results: [result], ...over });
+const record = (over: Record<string, unknown> = {}, result: Record<string, unknown> = PASSED) => ({ head: HEAD, clean: true, results: [result], ...over });
 
 test('reusableCheckRun reuses a passing run of the same command on the same commit with a clean tree', () => {
   assert.deepEqual(reusableCheckRun({ record: record(), head: HEAD, check: { name: 'test', cmd: CMD } }), { ...PASSED, reused: true });
@@ -27,7 +29,7 @@ test('reusableCheckRun reuses a passing run of the same command on the same comm
 
 test('reusableCheckRun runs the check again for any other record', () => {
   const check = { cmd: CMD };
-  const cases = [
+  const cases: [string, { record?: unknown; head?: unknown; check?: unknown }][] = [
     ['another commit', { record: record({ head: 'c'.repeat(40) }), head: HEAD, check }],
     ['a short hash', { record: record({ head: 'aaaaaaa' }), head: 'aaaaaaa', check }],
     ['a dirty tree', { record: record({ clean: false }), head: HEAD, check }],
@@ -52,9 +54,9 @@ test('the gate file says when a check was reused', () => {
   assert.ok(!renderCheck(PASSED).includes('Reused'));
 });
 
-const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (args: string[], cwd: string): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-function repo(t) {
+function repo(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'check-reuse-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   git(['init', '-q'], dir);
@@ -70,17 +72,19 @@ test('checks.mjs records a run only when the tree stayed clean and HEAD did not 
   const dir = repo(t);
   const clean = treeState(dir);
   assert.deepEqual(clean, { head: git(['rev-parse', 'HEAD'], dir), clean: true });
-  assert.equal(recordCheckRun(dir, clean, treeState(dir), [{ ...PASSED, name: 'test', set: 'main' }]), clean.head);
+  // A run as checks.mjs hands it over, with the name and set it does not store.
+  const ran = [{ ...PASSED, name: 'test', set: 'main' }];
+  assert.equal(recordCheckRun(dir, clean, treeState(dir), ran), clean.head);
   const stored = readCheckRun(dir);
-  assert.equal(stored.head, clean.head);
-  assert.deepEqual(stored.results, [PASSED]);
+  assert.equal(dig(stored, 'head'), clean.head);
+  assert.deepEqual(dig(stored, 'results'), [PASSED]);
   assert.equal(git(['status', '--porcelain'], dir), '', 'the record lives in the git folder, so the tree stays clean');
   assert.equal(reusableCheckRun({ record: stored, head: clean.head, check: { cmd: CMD } })?.reused, true);
 
   // A dirty tree, before or after, records nothing and removes the earlier record.
   writeFileSync(join(dir, 'b.txt'), 'b\n');
   const dirty = treeState(dir);
-  assert.equal(dirty.clean, false);
+  assert.equal(dirty?.clean, false);
   assert.equal(recordCheckRun(dir, dirty, dirty, [PASSED]), null);
   assert.equal(readCheckRun(dir), null);
   assert.equal(recordCheckRun(dir, clean, dirty, [PASSED]), null);
@@ -113,6 +117,7 @@ test('checks.mjs, run on a clean checkout, records its run for the gate', (t) =>
   const head = git(['rev-parse', 'HEAD'], dir);
   assert.match(r.stdout, new RegExp(`Recorded for commit ${head.slice(0, 12)}`));
   const stored = readCheckRun(dir);
-  assert.equal(stored.head, head);
-  assert.ok(stored.results.length >= 1 && stored.results.every((x) => x.pass), JSON.stringify(stored.results));
+  assert.equal(dig(stored, 'head'), head);
+  const results = dig(stored, 'results');
+  assert.ok(Array.isArray(results) && results.length >= 1 && results.every((x) => dig(x, 'pass')), JSON.stringify(results));
 });

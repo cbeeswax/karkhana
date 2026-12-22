@@ -35,16 +35,16 @@ test('a name every object inherits is never read as a table entry: HTML entities
   assert.equal(azureText('<p>a &amp; b &constructor; &lt;</p>'), 'a & b &constructor; <');
   assert.equal(azureText('<p>&toString; &valueOf; &nbsp;x</p>'), '&toString; &valueOf;  x');
   for (const state of ['toString', 'constructor', 'hasOwnProperty', ['opened'], 5, null]) {
-    assert.equal(gitlabPullView({ state, detailed_merge_status: 'mergeable' }).state, '', `gitlab ${String(state)}`);
-    assert.equal(azurePullView({ status: state, mergeStatus: 'succeeded' }, []).state, '', `azure ${String(state)}`);
+    assert.equal(gitlabPullView({ state, detailed_merge_status: 'mergeable' })?.state, '', `gitlab ${String(state)}`);
+    assert.equal(azurePullView({ status: state, mergeStatus: 'succeeded' }, [])?.state, '', `azure ${String(state)}`);
   }
-  assert.equal(gitlabPullView({ state: 'opened' }).state, 'OPEN');
-  assert.equal(azurePullView({ status: 'active' }, []).state, 'OPEN');
-  assert.equal(gitlabPullView({ state: 'opened', detailed_merge_status: 'constructor' }).reviewDecision, '');
+  assert.equal(gitlabPullView({ state: 'opened' })?.state, 'OPEN');
+  assert.equal(azurePullView({ status: 'active' }, [])?.state, 'OPEN');
+  assert.equal(gitlabPullView({ state: 'opened', detailed_merge_status: 'constructor' })?.reviewDecision, '');
 });
 
 test('own: an entry is made once, under any name, and never reaches what every object inherits', () => {
-  const buckets = {};
+  const buckets: Record<string, { n: number }> = {};
   let made = 0;
   const init = () => { made++; return { n: 0 }; };
   own(buckets, 'build', init).n += 2;

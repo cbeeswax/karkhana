@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMENT_LINE, MANIFESTS, TOML_KEY, TOML_TABLE, addedDependencies, isDependencyManifest, lower, manifestKind, pep503 } from '../factory/lib/core/manifests.mts';
 import { plainPath } from '../factory/lib/core/paths.mts';
+import type { DiffLine } from '../factory/lib/core/diff.mts';
 
 test('manifestKind and plainPath: a manifest by its basename, a git-quoted path decoded first', () => {
   assert.equal(plainPath('"b/src/\\303\\251.json"'), 'src/é.json');
@@ -27,7 +28,7 @@ test('lower, pep503, the TOML patterns and COMMENT_LINE', () => {
 });
 
 test('addedDependencies: names a diff adds, a bump or a peer dependency told apart', () => {
-  const file = (path, added, removed = [], context = []) => ({ path, added, removed, context });
+  const file = (path: string, added: DiffLine[], removed: DiffLine[] = [], context: DiffLine[] = []) => ({ path, added, removed, context });
   const npm = '{\n  "dependencies": {\n    "left-pad": "1.0.0",\n    "react": "19.0.0"\n  },\n  "peerDependencies": {\n    "vue": "3"\n  }\n}';
   const added = [{ n: 3, text: '    "left-pad": "1.0.0",' }, { n: 4, text: '    "react": "19.0.0"' }, { n: 7, text: '    "vue": "3"' }];
   assert.deepEqual(addedDependencies(file('package.json', added, [{ n: 3, text: '    "React": "18.0.0"' }]), npm), [
