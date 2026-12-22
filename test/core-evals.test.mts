@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/evals.mts, split out of core.test.mjs (#566).
+// Tests of the evals area (factory/lib/core/evals/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

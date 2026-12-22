@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/routing.mts, split out of core.test.mjs (#566).
+// Tests of the routing area (factory/lib/core/routing/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

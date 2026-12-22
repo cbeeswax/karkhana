@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/memory.mts, split out of core.test.mjs (#566).
+// Tests of the memory area (factory/lib/core/memory/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/presets.mts, split out of core.test.mjs (#566).
+// Tests of the presets area (factory/lib/core/presets/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

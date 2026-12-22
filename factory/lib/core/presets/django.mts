@@ -5,8 +5,7 @@ import { TOML_KEY, TOML_TABLE, addedDependencies, pep503 } from '../manifests.mt
 import type { PresetCheck, PresetConfig, StackFacts } from './types.mts';
 
 // The Django preset reads TOML and lock files with these, at install time only (never on diff text, so they are not in
-// SCAN_PATTERNS). The manifest patterns it reuses (TOML_TABLE, TOML_KEY, addedDependencies) are declared further down;
-// they are read only when detect or config runs, after the module has loaded.
+// SCAN_PATTERNS). The manifest patterns it reuses (TOML_TABLE, TOML_KEY, addedDependencies) come from manifests.mts.
 const PY_PACKAGES = /^\s*\[\s*(?:dev-)?packages\s*\]/;
 const LOCKED_PACKAGE = /^name = "([^"]*)"$/;
 const RUFF_TABLE = /^\s*\[\s*tool\.ruff\s*[.\]]/;

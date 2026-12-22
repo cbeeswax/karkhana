@@ -16,7 +16,7 @@ import {
   stackReads,
 } from '../lib/core.mts';
 import { dig, isObject, isPlain } from '../lib/core/values.mts';
-import type { StackPresetResult } from '../lib/core/presets.mts';
+import type { StackPresetResult } from '../lib/core/presets/index.mts';
 
 /** What readStackFacts read: StackFacts for core's stackPreset, which this file still adds to. */
 interface ReadFacts {
@@ -69,12 +69,17 @@ function removeUntypedTwins(rel: string): string[] {
 const untyped = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard'].flatMap(removeUntypedTwins);
 for (const p of untyped) done.push(`${p} (removed: it is now ${p.replace(/\.mjs$/, '.mts')})`);
 
-/** Each core module that became a folder of smaller modules (#574), and the folder's entry file that replaces it. */
+/** Each core module that became a folder of smaller modules (#574, #576), and the folder's entry file that replaces it. */
 const SPLIT_MODULES: [string, string][] = [
   ['factory/lib/core/spec-checks', 'factory/lib/core/spec/index.mts'],
   ['factory/lib/core/spend', 'factory/lib/core/spend/index.mts'],
   ['factory/lib/core/context', 'factory/lib/core/context/index.mts'],
   ['factory/lib/core/gate', 'factory/lib/core/gate/index.mts'],
+  ['factory/lib/core/routing', 'factory/lib/core/routing/index.mts'],
+  ['factory/lib/core/evals', 'factory/lib/core/evals/index.mts'],
+  ['factory/lib/core/contracts', 'factory/lib/core/contracts/index.mts'],
+  ['factory/lib/core/memory', 'factory/lib/core/memory/index.mts'],
+  ['factory/lib/core/presets', 'factory/lib/core/presets/index.mts'],
 ];
 /**
  * Removes from the target the single-file copy of each module that now ships as a folder: copying never deletes, so
