@@ -1,6 +1,6 @@
 // Everything that touches the outside world: the filesystem, git, gh, and shell commands.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -451,6 +451,16 @@ export function readJobFile(id: string, name: string): string {
 /** Removes `name` from the job's folder; a file that cannot be removed throws. */
 export function removeJobFile(id: string, name: string): void {
   unlinkSync(join(jobDir(id), name));
+}
+
+/** Removes `name` from the job's folder when it is there (rmSync with force): a missing one is no error. */
+export function removeJobFileIfPresent(id: string, name: string): void {
+  rmSync(join(jobDir(id), name), { force: true });
+}
+
+/** Whether `path` exists, as a file, a folder or anything else (existsSync: a broken link is not there). */
+export function pathExists(path: string): boolean {
+  return existsSync(path);
 }
 
 /** The size in bytes of `name` in the job's folder, null when it is missing or not a regular file (lstat: a link is not one). */

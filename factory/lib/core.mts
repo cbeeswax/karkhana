@@ -691,6 +691,7 @@ export {
   planReviewAhead,
 } from './core/plan-review.mts';
 export {
+  decideAcceptRecommendations,
   decideAdoptClaim,
   decideAdoptFinish,
   decideAdoptRecord,
@@ -701,6 +702,14 @@ export {
   decideBlock,
   decideCodeDecisionClear,
   decideFeedback,
+  decideGrillAutoAnswer,
+  decideGrillCheck,
+  decideGrillDesignCopy,
+  decideGrillFollowUp,
+  decideGrillLessons,
+  decideGrillOutcome,
+  decideGrillSettled,
+  decideGrillStart,
   decidePlacement,
   decidePlacementStep,
   decidePushRefusedPin,

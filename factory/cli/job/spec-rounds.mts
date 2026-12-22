@@ -1,17 +1,15 @@
 // Part of the job program (factory/cli/job.mts): spec rounds: the earlier spec check items, the round 2+ scope, and settling a round (#582).
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// What accepting the recommended answers does is decideAcceptRecommendations in factory/lib/core/commands/grill.mts (#588).
 import {
-  AUTO_ANSWER_NOTE,
   countedSpecRounds,
+  decideAcceptRecommendations,
   decideSpecScope,
   earlierGrillItems,
   nextFeedbackNumber,
-  waivedNote,
 } from '../../lib/core.mts';
 import {
-  jobDir,
   jobFiles,
+  readJobFile,
   writeJobFile,
 } from '../../lib/env.mts';
 import { cfg } from './session.mts';
@@ -28,7 +26,7 @@ export function earlierFor(job: JobRecord): EarlierGrillItems {
   const texts: Record<number, string | null> = {};
   for (const round of countedSpecRounds(job)) {
     try {
-      texts[round] = readFileSync(join(jobDir(job.id), `grill-${round}.md`), 'utf8');
+      texts[round] = readJobFile(job.id, `grill-${round}.md`);
     } catch {
       texts[round] = null;
     }
@@ -58,21 +56,17 @@ export function scopeFor(job: JobRecord): SpecScope | null {
 /**
  * The spec check's recommended answers are accepted, by a human (`by` is 'human') or by the factory
  * itself ('factory'): the spec writer gets them as feedback-<n>.md, with the protected-path reasons the factory
- * `waived` listed for the spec's decisions table. Returns n.
+ * `waived` listed for the spec's decisions table. Returns n. What it does is decideAcceptRecommendations (#588).
  */
 export function acceptRecommendations(job: JobRecord, by: string, waived?: readonly string[] | null): number {
   const n = nextFeedbackNumber(jobFiles(job.id));
-  const grill = 'grill-' + job.specRound + '.md';
-  writeJobFile(job, 'feedback-' + n + '.md', by === 'human'
-    ? '# Human feedback ' + n + '\n\nThe human accepted every recommended answer in ' + grill + '. Write them into the spec as decisions.'
-    : '# Factory feedback ' + n + '\n\nThe factory accepted every recommended answer in ' + grill + ', because no item needed a human. Write them into the spec as decisions.'
-      + waivedNote(waived, grill, 'feedback-' + n + '.md').feedback);
-  settleSpecRound(job, 'accepted');
-  job.specRound += 1;
+  const accepted = decideAcceptRecommendations(job, { by, waived, feedbackNumber: n });
+  writeJobFile(job, accepted.feedback.name, accepted.feedback.content);
+  settleSpecRound(job, accepted.settle);
+  job.specRound = accepted.specRound;
   // A person who accepts the answers has seen the loop, so the stall brake starts over; the factory's own answer never clears it.
-  if (by === 'human') job.specSignatures = [];
-  job.blockedReason = null;
-  job.waitingFor = null;
-  transition(job, 'spec', by === 'human' ? 'human accepted the recommended answers' : AUTO_ANSWER_NOTE);
+  if (accepted.specSignatures) job.specSignatures = [...accepted.specSignatures];
+  Object.assign(job, accepted.cleared);
+  transition(job, 'spec', accepted.note);
   return n;
 }
