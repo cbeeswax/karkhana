@@ -320,6 +320,8 @@ const CONVERTED = [
   'test/job-shard-5.test.mts',
   'test/job-shard-6.test.mts',
   'test/job-shard-7.test.mts',
+  // #572: the size limit.
+  'test/sizes.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
