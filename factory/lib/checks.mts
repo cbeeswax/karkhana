@@ -9,7 +9,7 @@ import {
   resultsSetting,
 } from './core.mts';
 import type { TestResults } from './core/results.mts';
-import { dig, isObject } from './core/values.mts';
+import { dig, isObject, isPlain } from './core/values.mts';
 import {
   gitTry,
   sh,
@@ -31,7 +31,7 @@ export interface CheckSpec {
 
 /** The part of a config runChecks and resolveChecks read: its `checks`, which detectChecks stands in for when empty. */
 export interface ChecksConfig {
-  checks?: readonly CheckSpec[] | null;
+  checks?: readonly unknown[] | null;
 }
 
 /** One check's run as runChecks gives it. `baselineMs` is there only when the check has one. */
@@ -149,8 +149,21 @@ export function detectChecks(dir: string): CheckSpec[] {
   return checks;
 }
 
+/** A configured check that has the text `cmd` every reader of a check relies on. */
+const isCheckSpec = (v: unknown): v is CheckSpec => isPlain(v) && typeof v.cmd === 'string' && v.cmd.trim() !== '';
+
+/**
+ * The checks to run: the configured ones, or the detected ones when none is configured. An entry written as plain
+ * text is the check whose name and command are that text (#560). Throws on an entry that names no command, by its
+ * position, so the gate says what to fix in factory.config.json.
+ */
 export function resolveChecks(dir: string, cfg: ChecksConfig): readonly CheckSpec[] {
-  return cfg.checks && cfg.checks.length ? cfg.checks : detectChecks(dir);
+  if (!cfg.checks || !cfg.checks.length) return detectChecks(dir);
+  return cfg.checks.map((entry, i): CheckSpec => {
+    if (typeof entry === 'string' && entry.trim()) return { name: entry, cmd: entry };
+    if (isCheckSpec(entry)) return entry;
+    throw new Error(`checks: entry ${i + 1} is not a command. Write it as text, or as { "name": ..., "cmd": ... }.`);
+  });
 }
 
 // File times can be rounded down by up to two seconds (FAT, some network shares), so a file this much older than the
