@@ -14,9 +14,19 @@ const SOURCE_DIRS = ['factory/lib', 'factory/cli', 'factory/dashboard', 'factory
 const SKIP_DIRS = new Set(['node_modules', 'fixtures', 'jobs', 'cases', 'runs']);
 
 // Each file over its limit, and the most lines it may hold. Splitting one takes it off this list (#514).
-const OVERSIZED: Record<string, number> = {
-  'factory/lib/core.mts': 692,
+const OVERSIZED: Record<string, number> = {};
+
+// Files the limit does not apply to, each with the reason. Such a file holds nothing but re-exports, which the test
+// below checks, so it has no code to split and grows by one line with each public name (#586).
+const REEXPORT_ONLY: Record<string, string> = {
+  'factory/lib/core.mts': 'the one way into factory/lib/core: it re-exports each public name on its own line',
 };
+
+/** Is `source` only comment lines and `export { names } from '<relative .mts file>';` lists? */
+function onlyReexports(source: string): boolean {
+  const code = source.split(/\r?\n/).filter((line) => !line.startsWith('//')).join('\n').trim();
+  return /^(?:export \{[\s\w,$]+\} from '\.{1,2}\/[\w./-]+\.mts';\s*)+$/.test(code);
+}
 
 /** Every `.mts` and `.mjs` file under `dir`, as paths from the repository root with forward slashes. */
 function files(dir: string): string[] {
@@ -50,9 +60,11 @@ function sizeProblems(sizes: Record<string, number>, listed: Record<string, numb
 
 test('no source file is over 600 lines and no test file over 1,500, except the listed ones, which may not grow (#572)', (t) => {
   const sizes: Record<string, number> = {};
-  for (const path of [...SOURCE_DIRS.flatMap(files), ...files('test')]) sizes[path] = lineCount(path);
+  for (const path of [...SOURCE_DIRS.flatMap(files), ...files('test')]) if (!Object.hasOwn(REEXPORT_ONLY, path)) sizes[path] = lineCount(path);
   const { failures, lower } = sizeProblems(sizes, OVERSIZED);
   assert.deepEqual(failures, []);
+  // Nothing waits to be split: the list stays empty unless a file is put on it with a number it may not pass (#586).
+  assert.deepEqual(Object.keys(OVERSIZED), []);
   if (lower.length) t.diagnostic(`listed files that shrank; lower their numbers in OVERSIZED: ${lower.join('; ')}`);
 });
 
@@ -68,4 +80,19 @@ test('the size rule: a new oversized file fails, a listed one may shrink but not
   assert.deepEqual(sizeProblems({ 'test/big.test.mts': 2000 }, listed).failures, ['factory/lib/big.mts is listed as oversized but is gone: take it off the OVERSIZED list']);
   // A file named like an inherited member is read as its own entry, not as Object.prototype's.
   assert.deepEqual(sizeProblems({ constructor: 601 }, {}).failures, ['constructor has 601 lines, over the limit of 600: split it']);
+});
+
+test('a file exempt from the size limit holds only re-exports, so no code hides behind the exemption (#586)', () => {
+  for (const [path, reason] of Object.entries(REEXPORT_ONLY)) {
+    assert.ok(reason.trim().length > 20, `${path} has a reason`);
+    assert.ok(onlyReexports(readFileSync(join(root, path), 'utf8')), `${path} holds something other than re-exports: move it to a module, or take the file off REEXPORT_ONLY`);
+    assert.ok(lineCount(path) > SOURCE_LIMIT, `${path} is within the limit: take it off REEXPORT_ONLY`);
+  }
+  const list = "// The way in.\nexport {\n  a,\n  b as c,\n} from './core/x.mts';\nexport { d } from './core/y/index.mts';\n";
+  assert.equal(onlyReexports(list), true);
+  assert.equal(onlyReexports(list.replace(/\n/g, '\r\n')), true);
+  for (const code of ['export function f(): number { return 1; }', 'export const X = 1;', "import { a } from './core/x.mts';", 'export { a };', "export * from './core/x.mts';", "export { a } from 'node:fs';", 'f();']) {
+    assert.equal(onlyReexports(`${list}${code}\n`), false, code);
+  }
+  assert.equal(onlyReexports('// only a comment\n'), false);
 });
