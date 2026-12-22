@@ -37,13 +37,31 @@ import {
   reviewWith,
   without,
 } from './core-shared.mts';
+import type { ModelsConfig } from '../factory/lib/core/config-types.mts';
+import type { ModelEvidenceReport, ModelSlotReport, TrialResult, TrialSide } from '../factory/lib/core/evals.mts';
+import { dig } from '../factory/lib/core/values.mts';
 
 
 // ---------------------------------------------------------------- the agent eval set (#158)
 
-const evalRules = (files, id = 'grill-demo') => evalCaseProblems({ id, files }).map((p) => p.rule);
-const gCase = (change) => { const c = structuredClone(CASE_G); change(c); return { ...FILES_G, 'case.json': JSON.stringify(c) }; };
-const grillWith = (from, to) => GRILL_OUT.replace(from, to);
+/** A copy of CASE_G a row edits freely, as a hand-edited case.json would be. */
+interface CaseEdit { expected: { terms?: unknown; key?: unknown }[]; from: { at?: unknown }; [field: string]: unknown }
+/** The expected finding at `i` of a case copy, checked to be there. */
+const entryAt = (c: CaseEdit, i: number) => {
+  const e = c.expected[i];
+  assert.ok(e, `expected[${i}]`);
+  return e;
+};
+/** The line at `i`, checked to be there. */
+const lineAt = (l: readonly string[], i: number): string => {
+  const s = l[i];
+  assert.ok(s !== undefined, `line ${i}`);
+  return s;
+};
+
+const evalRules = (files: unknown, id = 'grill-demo') => evalCaseProblems({ id, files }).map((p) => p.rule);
+const gCase = (change: (c: CaseEdit) => void) => { const c: CaseEdit = structuredClone(CASE_G); change(c); return { ...FILES_G, 'case.json': JSON.stringify(c) }; };
+const grillWith = (from: string, to: string) => GRILL_OUT.replace(from, to);
 
 test('agent eval set: the case shape constants (#158 AC1)', () => {
   assert.deepEqual(EVAL_INPUTS, { grill: { required: ['issue.md', 'intake.md', 'spec.md'], optional: ['design.md'] }, review: { required: ['issue.md', 'intake.md', 'spec.md', 'build-1.md', 'gate-1.md'], optional: ['design.md'] } });
@@ -55,9 +73,9 @@ test('agent eval set: the case shape constants (#158 AC1)', () => {
 test('agent eval set: evalCaseProblems rules and their order (#158 AC2 to AC8)', () => {
   assert.deepEqual(evalCaseProblems({ id: 'grill-demo', files: FILES_G }), []);
   assert.deepEqual(evalCaseProblems({ id: 'qa-demo', files: FILES_R }), []);
-  const without = (files, path) => { const f = { ...files }; delete f[path]; return f; };
+  const without = (files: Record<string, unknown>, path: string) => { const f = { ...files }; delete f[path]; return f; };
   const credential = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
-  const rows = [
+  const rows: [Record<string, unknown>, string[]][] = [
     [{ ...FILES_G, 'inputs/decision.md': 'x' }, ['unknown-file']],
     [{ ...FILES_G, 'grill-1.md': 'x' }, ['unknown-file']],
     [{ ...FILES_G, 'change.patch': '' }, ['unknown-file']],
@@ -66,30 +84,30 @@ test('agent eval set: evalCaseProblems rules and their order (#158 AC2 to AC8)',
     [{ ...FILES_G, 'case.json': '{"format":2}', 'inputs/issue.md': 'see /home/someone/x' }, ['personal-data', 'case-json']],
     [{ ...FILES_G, 'inputs/spec.md': `key ${credential}` }, ['secret']],
     [{ ...FILES_G, 'inputs/spec.md': null }, ['unreadable-file']],
-    [gCase((c) => { c.expected[0].terms = [['gap'], ['recommended']]; }), ['expected', 'expected']],
-    [gCase((c) => { c.expected[1].terms = [['order']]; }), ['weak-matcher']],
-    [gCase((c) => { c.expected[1].key = 'missing-null-row'; }), ['duplicate-key']],
+    [gCase((c) => { entryAt(c, 0).terms = [['gap'], ['recommended']]; }), ['expected', 'expected']],
+    [gCase((c) => { entryAt(c, 1).terms = [['order']]; }), ['weak-matcher']],
+    [gCase((c) => { entryAt(c, 1).key = 'missing-null-row'; }), ['duplicate-key']],
     [gCase((c) => { c.kind = 'clean'; }), ['kind-expected']],
     [gCase((c) => { c.stage = 'nope'; c.extra = 1; }), ['field', 'field', 'expected']],
-    [{ ...gCase((c) => { c.expected[1].terms = [['order']]; }), 'inputs/issue.md': 'see /home/someone/x', 'inputs/decision.md': 'x' }, ['personal-data', 'unknown-file', 'weak-matcher']],
+    [{ ...gCase((c) => { entryAt(c, 1).terms = [['order']]; }), 'inputs/issue.md': 'see /home/someone/x', 'inputs/decision.md': 'x' }, ['personal-data', 'unknown-file', 'weak-matcher']],
   ];
   for (const [files, expected] of rows) assert.deepEqual(evalRules(files), expected, JSON.stringify(expected));
-  const message = (files) => evalCaseProblems({ id: 'grill-demo', files }).map((p) => p.message);
+  const message = (files: Record<string, unknown>) => evalCaseProblems({ id: 'grill-demo', files }).map((p) => p.message);
   assert.deepEqual(message({ ...FILES_G, 'case.json': 'x' }), ['case.json is not valid JSON.']);
   assert.deepEqual(message({ ...FILES_G, 'case.json': '[]' }), ['case.json is not a JSON object.']);
   assert.deepEqual(message(without(FILES_G, 'case.json')), ['case.json is missing.']);
   assert.deepEqual(message(gCase((c) => { c.id = 'Grill-Demo'; })), ['case.json: id must match EVAL_ID and equal the folder name grill-demo.']);
   const fromProblem = 'case.json: from must hold issue and round as whole numbers from 1, at as an ISO time such as 2026-12-10T14:36:44.751Z, and a note of 1 to 300 characters.';
-  for (const change of [(c) => { c.from.at = '2026-12-01'; }, (c) => { delete c.from.at; }, (c) => { c.from.at = 'not a time'; }]) assert.deepEqual(message(gCase(change)), [fromProblem]);
-  assert.deepEqual(message(gCase((c) => { c.expected[0].terms = [['gap'], ['recommended']]; })), ['gap', 'recommended'].map((t) => `case.json: expected[0] term ${t} is a word of the output template, so every finding holds it.`));
+  for (const change of [(c: CaseEdit) => { c.from.at = '2026-12-01'; }, (c: CaseEdit) => { delete c.from.at; }, (c: CaseEdit) => { c.from.at = 'not a time'; }]) assert.deepEqual(message(gCase(change)), [fromProblem]);
+  assert.deepEqual(message(gCase((c) => { entryAt(c, 0).terms = [['gap'], ['recommended']]; })), ['gap', 'recommended'].map((t) => `case.json: expected[0] term ${t} is a word of the output template, so every finding holds it.`));
   assert.deepEqual(message({ ...FILES_G, 'reference.md': GRILL_OUT.replace('- **Gap:** The order of the returned list is not stated.\n  **Recommended:** say ascending.\n', '') }), ['reference.md no longer scores as the case expects: missed order-unstated.']);
   assert.deepEqual(evalCaseProblems({ id: 'qa-demo', files: { ...FILES_R, 'reference.md': REVIEW_OUT.replace('- **Repeats:** no\n', '') } }).map((p) => p.message), ['reference.md no longer scores as the case expects: 1 format problem(s).']);
 });
 
 test('agent eval set: terms match as whole words in the normal form (#158 AC9, AC10)', () => {
-  const finding = (title) => reviewWith((l) => { l[6] = `### ${title}`; l[7] = '- **Where:** factory/bin/job.mjs:110-112'; });
-  const one = (text, term) => scoreEvalAttempt({ ...CASE_R, expected: [{ ...CASE_R.expected[0], terms: [[term]], where: undefined }] }, finding(text)).caught.length === 1;
-  const rows = [
+  const finding = (title: string) => reviewWith((l) => { l[6] = `### ${title}`; l[7] = '- **Where:** factory/bin/job.mjs:110-112'; });
+  const one = (text: string, term: string) => scoreEvalAttempt({ ...CASE_R, expected: [{ ...CASE_R.expected[0], terms: [[term]], where: undefined }] }, finding(text)).caught.length === 1;
+  const rows: [string, string, boolean][] = [
     ['the **pending** branch', 'pending', true], ['pend`ing`', 'pending', true], ['pending-merge', 'pending', true], ['pending_merge', 'pending', false],
     ['the _pending_ branch', 'pending', true], ['the __pending__ branch', 'pending', true], ['pendings', 'pending', false],
     [`no${String.fromCharCode(160)}test`, 'no test', true], [`no${String.fromCharCode(13)}test`, 'no test', true], ['NO TEST', 'no test', true],
@@ -118,18 +136,19 @@ test('agent eval set: scoreEvalAttempt (#158 AC12 to AC16)', () => {
   const odd = scoreEvalAttempt({ ...CASE_G, expected: [{ key: 'k-one', terms: 'x' }, { terms: [['gap']] }, 5, ...CASE_G.expected] }, GRILL_OUT);
   assert.deepEqual([odd.caught, odd.missed], [['missing-null-row', 'order-unstated'], ['k-one']]);
 });
-const EVAL_PROBES = [
+// [label, edit of the review's lines, caught, findings (default 1)]
+const EVAL_PROBES: [string, (l: string[]) => unknown, boolean, number?][] = [
   ['S1 missing', (l) => l.splice(6, 1), false, 0],
   ['S1 twice', (l) => l.splice(10, 0, ...l.slice(6, 10)), true, 2],
-  ['S1 stray', (l) => { l.splice(3, 0, l[6]); l.splice(7, 1); }, false, 0],
+  ['S1 stray', (l) => { l.splice(3, 0, lineAt(l, 6)); l.splice(7, 1); }, false, 0],
   ['title any', (l) => { l[6] = '### Untested: the pending branch'; }, true],
   ['title substring', (l) => { l[6] = '### The pendings are untestable'; }, false],
   ['title underscore', (l) => { l[6] = '### The _pending_ branch is untested'; }, true],
   ['title other', (l) => { l[6] = '### The retry loop is slow'; }, false],
   ['S2 missing', (l) => l.splice(7, 1), false],
-  ['S2 twice', (l) => l.splice(8, 0, l[7]), true],
-  ['S2 stray', (l) => { l.splice(6, 0, l[7]); l.splice(8, 1); }, false],
-  ['path fenced', (l) => l.splice(7, 1, '```', l[7], '```'), false],
+  ['S2 twice', (l) => l.splice(8, 0, lineAt(l, 7)), true],
+  ['S2 stray', (l) => { l.splice(6, 0, lineAt(l, 7)); l.splice(8, 1); }, false],
+  ['path fenced', (l) => l.splice(7, 1, '```', lineAt(l, 7), '```'), false],
   ['path any', at8('- **Where:** ./factory/bin/job.mjs:110-112'), true],
   ['path backslash', at8(`- **Where:** factory${BS}bin${BS}job.mjs:110-112`), true],
   ['path code-span', at8('- **Where:** `factory/bin/job.mjs:110-112`'), true],
@@ -172,18 +191,23 @@ test('agent eval set: run numbers, comparison and results (#158 AC18 to AC22, AC
     attempts: [{ ...first, case: 'nope' }, ...RUN_INPUT.attempts, { ...first, caught: [] }, { ...first, k: 3, caught: ['stray'] }],
   });
   assert.deepEqual(edges.byCase['grill-idle'], { attempts: 0, caught: { 'k-one': 0 }, falseAlarms: 0, verdictsRight: 0, unreadable: 0 });
-  assert.deepEqual([edges.caught, edges.expected, edges.byAgent['factory-grill'].attempts], [2, 6, 3]);
+  assert.deepEqual([edges.caught, edges.expected, edges.byAgent['factory-grill']?.attempts], [2, 6, 3]);
   const zero = { caught: 0, expected: 0, falseAlarms: 0, cleanAttempts: 0, verdictsRight: 0, verdicts: 0, scored: 0, unreadable: 0, unprepared: 0, notRun: 0, byAttempt: [], byCase: {}, byAgent: {} };
   for (const input of [{ cases: {}, attempts: [] }, null, [null]]) assert.deepEqual(summarizeEvalRun(input), zero);
   const proto = summarizeEvalRun({ cases: { constructor: { stage: 'grill', kind: 'planted', agent: 'constructor', expected: ['toString'] } }, attempts: [{ ...first, case: 'constructor', caught: ['toString'] }] });
-  assert.ok(Object.hasOwn(proto.byCase, 'constructor') && Object.hasOwn(proto.byCase.constructor.caught, 'toString') && Object.hasOwn(proto.byAgent, 'constructor'));
-  assert.deepEqual([proto.byCase.constructor.caught.toString, proto.byAgent.constructor.caught], [1, 1]);
+  // Keys typed as string, so they read the records' own entries and not Object's constructor and toString members.
+  const CTOR: string = 'constructor';
+  const TO_STRING: string = 'toString';
+  const protoCase = proto.byCase[CTOR];
+  assert.ok(Object.hasOwn(proto.byCase, 'constructor') && protoCase !== undefined && Object.hasOwn(protoCase.caught, 'toString') && Object.hasOwn(proto.byAgent, 'constructor'));
+  assert.deepEqual([protoCase.caught[TO_STRING], proto.byAgent[CTOR]?.caught], [1, 1]);
 
   const cmp = compareEvalRuns(RUN_A, RUN_B);
   assert.deepEqual([cmp.comparable, cmp.reasons, cmp.rows.map((r) => r.agent)], [false, ['case qa-clean changed between the runs', 'run-a has 1 attempt per case, so its spread is unknown'], ['factory-grill', 'factory-reviewer-qa']]);
-  assert.deepEqual(compareEvalRuns({ ...RUN_B, cases: { 'grill-demo': RUN_B.cases['grill-demo'] } }, RUN_B).reasons, ['case qa-clean is in run-b only']);
-  const unreadable = (side) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
-  for (const [b, a, side] of [[null, null, 'before'], [[null], [null], 'before'], [RUN_A, { ...RUN_A, format: 2 }, 'after']]) assert.deepEqual(compareEvalRuns(b, a), unreadable(side));
+  assert.deepEqual(compareEvalRuns({ ...RUN_B, cases: { 'grill-demo': dig(RUN_B.cases, 'grill-demo') } }, RUN_B).reasons, ['case qa-clean is in run-b only']);
+  const unreadable = (side: string) => ({ comparable: false, reasons: [`the ${side} run is not readable`], rows: [], totals: { before: null, after: null } });
+  const sides: [unknown, unknown, string][] = [[null, null, 'before'], [[null], [null], 'before'], [RUN_A, { ...RUN_A, format: 2 }, 'after']];
+  for (const [b, a, side] of sides) assert.deepEqual(compareEvalRuns(b, a), unreadable(side));
   const md = renderEvalComparison(cmp).split('\n');
   assert.deepEqual(md.slice(0, 3), ['## Agent eval: run-a to run-b', '', 'Not comparable: case qa-clean changed between the runs; run-a has 1 attempt per case, so its spread is unknown.']);
   assert.ok(md.includes('| (all) | 2 of 4 | 2 of 4 | 2 on 1 | 2 on 1 | 1 of 3 | 1 of 3 |'));
@@ -218,8 +242,8 @@ test('agent eval set: the readers never throw on JSON values (#158 AC23)', () =>
 test('agent eval set: scoring grows linearly with the output (#158 AC24)', () => {
   const head = '# QA review, round 1: FAIL\n\n## Findings\n';
   const tail = '\n\n## What I checked\n- Read.\n';
-  const ticks = (n) => Array.from({ length: n }, (_, i) => '`'.repeat(i % 50 + 1) + 'a').join(' ');
-  const shapes = [
+  const ticks = (n: number) => Array.from({ length: n }, (_, i) => '`'.repeat(i % 50 + 1) + 'a').join(' ');
+  const shapes: [string, unknown, (n: number) => string][] = [
     ['review with n findings', CASE_R, (n) => head + '### x\n- **Where:** factory/bin/job.mjs:1-2\npending\n'.repeat(n) + tail],
     ['Where: line of unclosed backtick runs', CASE_R, (n) => `${head}### x\n- **Where:** ${ticks(n)}${tail}`],
     ['grill with n gaps', CASE_G, (n) => `# Spec check, round 1: REVISE\n\n## Gaps the spec writer should close\n${`- **Gap:** ${'a'.repeat(60)}\n`.repeat(n)}`],
@@ -233,18 +257,44 @@ test('agent eval set: scoring grows linearly with the output (#158 AC24)', () =>
 // ------------------------------------------------ model trials (#159): does a cheaper model keep quality, per stage
 {
 const GRILL = 'factory-grill';
-const trialPair = () => [structuredClone(TRIAL_BASE), structuredClone(TRIAL_CAND)];
-const eachAttempt = (run, pick, change) => { for (const a of run.attempts.filter(pick)) change(a); };
-const isCase = (id, k) => (a) => a.case === id && (k === undefined || a.k === k);
+/** A case of a trial run copy a row edits freely. */
+interface EditableCase { hash?: unknown }
+/** An attempt of a trial run copy a row edits freely. */
+interface EditableAttempt { case?: unknown; k?: unknown; status?: unknown; identity?: Record<string, unknown> | null; [field: string]: unknown }
+/** A copy of a trial run a row edits freely, as a damaged or hand-edited run file would be. */
+interface EditableRun { model?: unknown; format?: unknown; attemptsPerCase?: unknown; cases: Record<string, EditableCase | null>; attempts: EditableAttempt[]; [field: string]: unknown }
+const trialPair = (): [EditableRun, EditableRun] => [structuredClone(TRIAL_BASE), structuredClone(TRIAL_CAND)];
+const eachAttempt = (run: EditableRun, pick: (a: EditableAttempt) => boolean, change: (a: EditableAttempt) => void) => { for (const a of run.attempts.filter(pick)) change(a); };
+const isCase = (id: string, k?: number) => (a: EditableAttempt) => a.case === id && (k === undefined || a.k === k);
+/** An attempt's identity, checked to be there. */
+const identityOf = (a: EditableAttempt | undefined) => {
+  assert.ok(a?.identity, 'the attempt has an identity');
+  return a.identity;
+};
+/** A run copy's case, checked to be there. */
+const caseOf = (run: EditableRun, id: string) => {
+  const c = run.cases[id];
+  assert.ok(c, `case ${id}`);
+  return c;
+};
+/** One side of a trial, checked to be there. */
+const sideOf = (side: TrialSide | null): TrialSide => {
+  assert.ok(side, 'the trial side is readable');
+  return side;
+};
 const NOT_READABLE = { outcome: 'not-comparable', reasons: ['the baseline run is not readable', 'the candidate run is not readable'], cases: [], planted: 0, clean: 0, attemptsPerCase: null, baseline: null, candidate: null };
 const NO_CASES = ['the agent has no planted case in both runs', 'the agent has no clean case in both runs'];
 const AGENTS = ['factory-approver', 'factory-builder', 'factory-decompose', 'factory-design', 'factory-grill', 'factory-intake', 'factory-retro', 'factory-reviewer-code', 'factory-reviewer-qa', 'factory-scout', 'factory-spec'];
 const CASE_AGENTS = ['factory-grill', 'factory-grill', 'factory-reviewer-qa'];
 const TRIAL_RUNS = { 'trial-opus': TRIAL_BASE, 'trial-sonnet': TRIAL_CAND, 'trial-sonnet-b': TRIAL_LOSE };
-const reportInput = (evidence, change = {}) => ({ models: DEFAULT_CONFIG.models, evidence, runs: TRIAL_RUNS, agents: AGENTS, caseAgents: CASE_AGENTS, ...change });
-const withModels = (change) => { const m = structuredClone(DEFAULT_CONFIG.models); change(m); return m; };
-const trialOf = (slot, agent, candidate, baseline = 'trial-opus') => ({ [slot]: { [agent]: { baseline, candidate } } });
-const slotOf = (report, slot) => report.slots.find((s) => s.slot === slot);
+const reportInput = (evidence: unknown, change: Record<string, unknown> = {}) => ({ models: DEFAULT_CONFIG.models, evidence, runs: TRIAL_RUNS, agents: AGENTS, caseAgents: CASE_AGENTS, ...change });
+const withModels = (change: (m: ModelsConfig) => void) => { const m = structuredClone(DEFAULT_CONFIG.models); change(m); return m; };
+const trialOf = (slot: string, agent: string, candidate: string, baseline = 'trial-opus') => ({ [slot]: { [agent]: { baseline, candidate } } });
+const slotOf = (report: ModelEvidenceReport, slot: string): ModelSlotReport => {
+  const found = report.slots.find((s) => s.slot === slot);
+  assert.ok(found, `slot ${slot}`);
+  return found;
+};
 const MALFORMED = {
   approver: { 'factory-approver': { baseline: 'Bad Name', candidate: 'trial-sonnet' } },
   builder: { 'factory-builder': { baseline: 'trial-opus', candidate: 'trial-sonnet', note: 'x' } },
@@ -256,41 +306,41 @@ const MALFORMED = {
 };
 const R1_STATUSES = ['no-eval', 'no-eval', 'no-eval', 'no-eval', 'untried', 'no-eval', 'no-eval', 'untried', 'untried', 'untried'];
 // AC10's rows: [row, report input, check of the report].
-const REPORT_ROWS = [
+const REPORT_ROWS: [string, unknown, (r: ModelEvidenceReport) => void][] = [
   ['R1', reportInput(undefined), (r) => {
     assert.deepEqual([r.ok, r.problems, r.unslotted, r.slots.map((s) => s.status)], [true, [], ['factory-scout'], R1_STATUSES]);
     assert.deepEqual(slotOf(r, 'approver').agents, ['factory-approver', 'factory-retro']);
     assert.deepEqual([slotOf(r, 'reviewer.low').agents, slotOf(r, 'reviewer.low').measured], [['factory-reviewer-code', 'factory-reviewer-qa'], ['factory-reviewer-qa']]);
   }],
-  ['R2', reportInput(trialOf('grill', GRILL, 'trial-sonnet')), (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why, r.ok], ['backed', 'on the baseline model; sonnet also kept quality', true])],
+  ['R2', reportInput(trialOf('grill', GRILL, 'trial-sonnet')), (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why, r.ok], ['backed', 'on the baseline model; sonnet also kept quality', true])],
   ['R3', reportInput(trialOf('grill', GRILL, 'trial-sonnet'), { models: withModels((m) => { m.grill = 'sonnet'; }) }),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why], ['backed', 'sonnet kept quality against opus'])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why], ['backed', 'sonnet kept quality against opus'])],
   ['R4', reportInput(trialOf('grill', GRILL, 'trial-sonnet-b'), { models: withModels((m) => { m.grill = 'sonnet'; }) }),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why, r.ok], ['unsupported', 'sonnet lost quality against opus', false])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why, r.ok], ['unsupported', 'sonnet lost quality against opus', false])],
   ['R5', reportInput(trialOf('grill', GRILL, 'trial-sonnet-b')),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why, r.ok], ['backed', 'on the baseline model; sonnet lost quality', true])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why, r.ok], ['backed', 'on the baseline model; sonnet lost quality', true])],
   ['R6', reportInput(trialOf('grill', GRILL, 'trial-sonnet'), { models: withModels((m) => { m.grill = 'fable'; }) }),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why], ['unsupported', "the slot's model fable is neither run's model"])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why], ['unsupported', "the slot's model fable is neither run's model"])],
   ['R7', reportInput(trialOf('grill', GRILL, 'trial-sonnet'), { runs: { 'trial-opus': TRIAL_BASE, 'trial-sonnet-b': TRIAL_LOSE } }),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why], ['unsupported', 'not comparable: the candidate run is not readable'])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why], ['unsupported', 'not comparable: the candidate run is not readable'])],
   ['R8', reportInput(trialOf('reviewer.high', 'factory-reviewer-qa', 'trial-sonnet-b')),
-    (r) => assert.deepEqual([slotOf(r, 'reviewer.high').status, slotOf(r, 'reviewer.high').trials[0].why, r.ok], ['partly-backed', 'on the baseline model; sonnet also kept quality', true])],
+    (r) => assert.deepEqual([slotOf(r, 'reviewer.high').status, slotOf(r, 'reviewer.high').trials[0]?.why, r.ok], ['partly-backed', 'on the baseline model; sonnet also kept quality', true])],
   ['R9', reportInput(trialOf('reviewer.high', 'factory-reviewer-qa', 'trial-sonnet-b'), { models: withModels((m) => { m.reviewer.high = 'sonnet'; }) }),
-    (r) => assert.deepEqual([slotOf(r, 'reviewer.high').status, slotOf(r, 'reviewer.high').trials[0].supports, r.ok], ['unsupported', true, false])],
+    (r) => assert.deepEqual([slotOf(r, 'reviewer.high').status, slotOf(r, 'reviewer.high').trials[0]?.supports, r.ok], ['unsupported', true, false])],
   ['R10', reportInput(trialOf('grill', GRILL, 'trial-sonnet', 'constructor')),
-    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why], ['unsupported', 'not comparable: the baseline run is not readable'])],
+    (r) => assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why], ['unsupported', 'not comparable: the baseline run is not readable'])],
   ['R11', reportInput(trialOf('grill', GRILL, 'trial-sonnet'), { models: null }), (r) => {
     assert.deepEqual(r.slots.map((s) => s.model), Array(10).fill(null));
-    assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why, r.ok], ['unsupported', "the slot's model - is neither run's model", false]);
+    assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why, r.ok], ['unsupported', "the slot's model - is neither run's model", false]);
   }],
-  ['R12', reportInput(undefined, { models: withModels((m) => { m.reviewer = 'opus'; }) }), (r) => {
+  ['R12', reportInput(undefined, { models: withModels((m) => { Object.assign(m, { reviewer: 'opus' }); }) }), (r) => {
     assert.deepEqual(r.slots.map((s) => [s.model, s.status]).slice(7), Array(3).fill([null, 'untried']));
     assert.deepEqual(r.slots.map((s) => s.model).slice(0, 7), ['fable', 'opus', 'opus', 'opus', 'opus', 'opus', 'opus']);
     assert.equal(r.ok, true);
   }],
   ['R13', reportInput(trialOf('grill', GRILL, 'trial-sonnet'), { runs: null, agents: GRILL, caseAgents: null }), (r) => {
     assert.deepEqual(r.unslotted, []);
-    assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0].why], ['unsupported', 'not comparable: the baseline run is not readable; the candidate run is not readable']);
+    assert.deepEqual([slotOf(r, 'grill').status, slotOf(r, 'grill').trials[0]?.why], ['unsupported', 'not comparable: the baseline run is not readable; the candidate run is not readable']);
     assert.deepEqual(r.slots.filter((s) => s.slot !== 'grill').map((s) => s.status), Array(9).fill('no-eval'));
     assert.deepEqual(r.slots.slice(7).map((s) => s.agents), [[], [], []]);
     assert.equal(r.ok, false);
@@ -302,8 +352,12 @@ const REPORT_ROWS = [
     assert.deepEqual([slotOf(r, 'approver').status, slotOf(r, 'approver').trials.map((t) => [t.agent, t.why]), r.ok], ['unsupported', [['factory-approver', why], ['factory-retro', why]], false]);
   }],
 ];
-const reportOf = (row) => modelEvidenceReport(REPORT_ROWS.find(([name]) => name === row)[1]);
-const renderedRow = (row, slot) => renderModelEvidence(reportOf(row)).split('\n').find((l) => l.startsWith(`| ${slot} |`));
+const reportOf = (row: string) => {
+  const found = REPORT_ROWS.find(([name]) => name === row);
+  assert.ok(found, `row ${row}`);
+  return modelEvidenceReport(found[1]);
+};
+const renderedRow = (row: string, slot: string) => renderModelEvidence(reportOf(row)).split('\n').find((l) => l.startsWith(`| ${slot} |`));
 
 test('model trials: the attempt bounds and the model slots (#159 AC1)', () => {
   assert.deepEqual([EVAL_MIN_ATTEMPTS, EVAL_MAX_ATTEMPTS], [3, 10]);
@@ -339,21 +393,22 @@ test('model trials: the rule reads only the named agent\'s cases (#159 AC5)', ()
   assert.deepEqual([qa.outcome, qa.cases, qa.reasons], ['loses', ['qa-clean', 'qa-demo'], ['raised 3 false alarm(s), the baseline 0', 'got 5 verdict(s) right, the baseline 6']]);
   const lose = evalKeepsQuality(TRIAL_BASE, TRIAL_LOSE, 'factory-reviewer-qa');
   assert.deepEqual([lose.outcome, lose.reasons], ['keeps', []]);
-  assert.deepEqual(lose.baseline.numbers, { caught: 3, expected: 3, falseAlarms: 0, cleanAttempts: 3, verdictsRight: 6, verdicts: 6, unreadable: 0, caughtByKey: { 'qa-demo/pending-untested': 3 } });
+  assert.deepEqual(sideOf(lose.baseline).numbers, { caught: 3, expected: 3, falseAlarms: 0, cleanAttempts: 3, verdictsRight: 6, verdicts: 6, unreadable: 0, caughtByKey: { 'qa-demo/pending-untested': 3 } });
 });
 
 test('model trials: when two runs are not a trial, every failed rule in order (#159 AC6)', () => {
   const lf = `grill-clean${String.fromCharCode(10)}x`;
-  const onModel = (name, model) => (b, c) => { c.model = name; eachAttempt(c, () => true, (a) => { a.identity.model = model; }); };
+  const onModel = (name: string, model: string) => (b: EditableRun, c: EditableRun) => { c.model = name; eachAttempt(c, () => true, (a) => { identityOf(a).model = model; }); };
   // [edit of the BASE and CAND copies, reasons, optional further check of the result]
-  const rows = [
+  type TrialRow = [(b: EditableRun, c: EditableRun) => void, string[], ((r: TrialResult, b: EditableRun, c: EditableRun) => void)?];
+  const rows: TrialRow[] = [
     [(b, c) => { c.model = null; }, ['the candidate run was not started with --model'], (r, b, c) => assert.equal(compareEvalRuns(TRIAL_BASE, c).comparable, true)],
     [onModel('opus', 'claude-opus-5-5'), ['both runs are on model opus']],
     [onModel('Opus', 'claude-opus-5-5'), ['both runs are on model opus']],
     [onModel('opus-fast', 'claude-opus-fast'), ['both runs are on model opus']],
     [(b, c) => { delete c.cases['grill-clean']; c.attempts = c.attempts.filter((a) => a.case !== 'grill-clean'); }, ['case grill-clean is in the baseline only', 'the agent has no clean case in both runs']],
     [(b, c) => { c.cases['grill-demo'] = null; }, ['case grill-demo is in the baseline only', 'the agent has no planted case in both runs']],
-    [(b, c) => { c.cases['grill-demo'].hash = 'h-x'; }, ['case grill-demo differs between the runs', 'the agent has no planted case in both runs']],
+    [(b, c) => { caseOf(c, 'grill-demo').hash = 'h-x'; }, ['case grill-demo differs between the runs', 'the agent has no planted case in both runs']],
     [(b, c) => { c.attemptsPerCase = 2; c.attempts = c.attempts.filter((a) => a.k !== 3); }, ['the candidate run does not have 3 or more attempts per case']],
     [(b, c) => { c.attemptsPerCase = 11; }, ['the candidate run has more than 10 attempts per case']],
     [(b, c) => { b.attemptsPerCase = c.attemptsPerCase = Number.MAX_SAFE_INTEGER; }, ['the baseline run has more than 10 attempts per case', 'the candidate run has more than 10 attempts per case'],
@@ -362,15 +417,15 @@ test('model trials: when two runs are not a trial, every failed rule in order (#
       'attempt grill-clean.4 in the candidate is not scored or unreadable', 'attempt grill-demo.4 in the candidate is not scored or unreadable']],
     [(b, c) => eachAttempt(c, isCase('grill-demo', 2), (a) => { a.status = 'not-run'; a.identity = null; }), ['attempt grill-demo.2 in the candidate is not scored or unreadable']],
     [(b, c) => { c.attempts = c.attempts.filter((a) => !isCase('grill-demo', 3)(a)); }, ['attempt grill-demo.3 in the candidate is not scored or unreadable']],
-    [(b, c) => { c.attempts.find(isCase('grill-demo')).identity.agentHash = 'agent-other'; }, ['the agent file differs between the runs or is not recorded']],
-    [(b, c) => eachAttempt(c, () => true, (a) => { a.identity.overlayHash = null; }), ['the overlay differs between the runs or is not recorded']],
-    [(b, c) => eachAttempt(c, () => true, (a) => { a.identity.cli = 'copilot-cli'; }), ['the command-line tool differs between the runs or is not recorded']],
-    [(b, c) => eachAttempt(c, isCase('grill-clean'), (a) => { a.identity.briefHash = 'brief-new'; }), ['the brief of case grill-clean differs between the runs or is not recorded']],
-    [(b, c) => eachAttempt(c, isCase('grill-demo', 1), (a) => { a.identity.model = 'claude-opus-5-5'; }), ['attempt grill-demo.1 in the candidate ran on another model']],
-    [(b, c) => eachAttempt(c, isCase('grill-demo', 1), (a) => { a.identity.model = 'unknown'; }), [], (r) => assert.equal(r.outcome, 'keeps')],
+    [(b, c) => { identityOf(c.attempts.find(isCase('grill-demo'))).agentHash = 'agent-other'; }, ['the agent file differs between the runs or is not recorded']],
+    [(b, c) => eachAttempt(c, () => true, (a) => { identityOf(a).overlayHash = null; }), ['the overlay differs between the runs or is not recorded']],
+    [(b, c) => eachAttempt(c, () => true, (a) => { identityOf(a).cli = 'copilot-cli'; }), ['the command-line tool differs between the runs or is not recorded']],
+    [(b, c) => eachAttempt(c, isCase('grill-clean'), (a) => { identityOf(a).briefHash = 'brief-new'; }), ['the brief of case grill-clean differs between the runs or is not recorded']],
+    [(b, c) => eachAttempt(c, isCase('grill-demo', 1), (a) => { identityOf(a).model = 'claude-opus-5-5'; }), ['attempt grill-demo.1 in the candidate ran on another model']],
+    [(b, c) => eachAttempt(c, isCase('grill-demo', 1), (a) => { identityOf(a).model = 'unknown'; }), [], (r) => assert.equal(r.outcome, 'keeps')],
     [(b) => { b.format = 2; }, ['the baseline run is not readable'], (r) => assert.deepEqual([r.baseline, r.cases, r.attemptsPerCase], [null, [], null])],
-    [(b, c) => { c.model = null; c.cases['grill-demo'].hash = 'h-x'; }, ['the candidate run was not started with --model', 'case grill-demo differs between the runs', 'the agent has no planted case in both runs']],
-    [(b, c) => { c.cases[lf] = c.cases['grill-clean']; delete c.cases['grill-clean']; eachAttempt(c, isCase('grill-clean'), (a) => { a.case = lf; }); },
+    [(b, c) => { c.model = null; caseOf(c, 'grill-demo').hash = 'h-x'; }, ['the candidate run was not started with --model', 'case grill-demo differs between the runs', 'the agent has no planted case in both runs']],
+    [(b, c) => { c.cases[lf] = caseOf(c, 'grill-clean'); delete c.cases['grill-clean']; eachAttempt(c, isCase('grill-clean'), (a) => { a.case = lf; }); },
       ['case grill-clean is in the baseline only', 'case grill-clean x is in the candidate only', 'the agent has no clean case in both runs']],
   ];
   for (const [i, [edit, reasons, more]] of rows.entries()) {
@@ -392,7 +447,7 @@ test('model trials: the first record of a case and k counts, and attempts beyond
   extra.attempts.push({ ...structuredClone(extra.attempts.find(isCase('grill-demo', 1))), k: 4, caught: [], verdict: { expected: null, got: null, right: false } });
   const r = evalKeepsQuality(TRIAL_BASE, extra, GRILL);
   assert.equal(r.outcome, 'keeps');
-  assert.deepEqual(r.candidate.numbers, evalKeepsQuality(TRIAL_BASE, TRIAL_CAND, GRILL).candidate.numbers);
+  assert.deepEqual(sideOf(r.candidate).numbers, sideOf(evalKeepsQuality(TRIAL_BASE, TRIAL_CAND, GRILL).candidate).numbers);
   const grillCases = { 'grill-clean': extra.cases['grill-clean'], 'grill-demo': extra.cases['grill-demo'] };
   assert.equal(summarizeEvalRun({ cases: grillCases, attempts: extra.attempts }).verdicts, 7, 'without the k filter');
 });
@@ -418,7 +473,7 @@ test('model trials: the four functions never throw on JSON values (#159 AC8)', (
 test('model trials: modelEvidenceReport reads its input and checks the record (#159 AC9)', () => {
   const notObject = { ok: false, problems: ['the report input is not an object'], slots: [], unslotted: [] };
   for (const v of [null, [null], 'x', undefined]) assert.deepEqual(modelEvidenceReport(v), notObject);
-  const input = (evidence) => ({ models: DEFAULT_CONFIG.models, evidence, runs: {}, agents: AGENTS, caseAgents: CASE_AGENTS });
+  const input = (evidence: unknown) => ({ models: DEFAULT_CONFIG.models, evidence, runs: {}, agents: AGENTS, caseAgents: CASE_AGENTS });
   const r = modelEvidenceReport(input(MALFORMED));
   assert.equal(r.ok, false);
   assert.deepEqual(r.problems, [
@@ -483,7 +538,7 @@ test('model trials: modelEvidenceRuns picks the run names a record points to (#1
 }
 
 test('compareEvalRuns: each side says whether its briefs carried lessons and what its recorded attempts spent (#489)', () => {
-  const run = (name, extra, tokens) => ({ format: 1, run: name, attemptsPerCase: 2, cases: {}, attempts: tokens.map((t, k) => ({ case: 'x', k: k + 1, tokens: t })), ...extra });
+  const run = (name: string, extra: Record<string, unknown>, tokens: unknown[]) => ({ format: 1, run: name, attemptsPerCase: 2, cases: {}, attempts: tokens.map((t, k) => ({ case: 'x', k: k + 1, tokens: t })), ...extra });
   const on = run('with', {}, [{ total: 1000 }, { total: 1200 }, null, { total: -1 }, { total: 1.5 }]);
   const off = run('without', { lessons: 'off' }, [{ total: 700 }]);
   const cmp = compareEvalRuns(on, off);

@@ -30,18 +30,35 @@ import {
   specOf,
   withoutRecord,
 } from './core-shared.mts';
+import { untyped } from './untyped.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { ApprovalConfig, ApprovalJob, ReviewJob, ReviewVerdict } from '../factory/lib/core/review.mts';
+import { dig, isPlain } from '../factory/lib/core/values.mts';
+
+/** Is `x` a whole config, as mergeConfig over a whole config gives one: an object with every key DEFAULT_CONFIG has? */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+/** `base` with `over` laid on it by mergeConfig, checked to be a whole config. */
+const merged = (base: unknown, over: unknown): Config => {
+  const c = mergeConfig(base, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+};
+/** `x` without its `record` field, as withoutRecord gives it, for a value of any type. */
+const dropRecord = (x: unknown): unknown => (isPlain(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'record')) : x);
+/** Is `x` a job the approval rules read: an object with a string id? */
+const isApprovalJob = (x: unknown): x is ApprovalJob => isPlain(x) && typeof x.id === 'string';
 
 
 test('afterReviews: waits, passes, reworks, then gives up', () => {
   const reviewers = [{ name: 'code' }, { name: 'qa' }];
-  const v = (verdict) => ({ verdict });
-  assert.deepEqual(afterReviews({ round: 1, reviewers, verdicts: { 1: { code: v('pass') } } }, cfg).pending, ['qa']);
-  assert.equal(afterReviews({ round: 1, reviewers, verdicts: { 1: { code: v('pass'), qa: v('pass') } } }, cfg).stage, 'approve');
+  const v = (verdict: string): ReviewVerdict => ({ verdict });
+  assert.deepEqual(dig(afterReviews({ round: 1, reviewers, verdicts: { 1: { code: v('pass') } } }, cfg), 'pending'), ['qa']);
+  assert.equal(dig(afterReviews({ round: 1, reviewers, verdicts: { 1: { code: v('pass'), qa: v('pass') } } }, cfg), 'stage'), 'approve');
   const rework = afterReviews({ round: 1, reviewers, verdicts: { 1: { code: v('fail'), qa: v('pass') } } }, cfg);
-  assert.equal(rework.stage, 'build');
-  assert.equal(rework.round, 2);
-  assert.deepEqual(rework.failed, ['code']);
-  assert.equal(afterReviews({ round: 3, reviewers, verdicts: { 3: { code: v('fail'), qa: v('pass') } } }, cfg).stage, 'needs-human');
+  assert.equal(dig(rework, 'stage'), 'build');
+  assert.equal(dig(rework, 'round'), 2);
+  assert.deepEqual(dig(rework, 'failed'), ['code']);
+  assert.equal(dig(afterReviews({ round: 3, reviewers, verdicts: { 3: { code: v('fail'), qa: v('pass') } } }, cfg), 'stage'), 'needs-human');
 });
 
 test('roundsUsed: which rounds count against maxRounds and which against maxBaseRounds', () => {
@@ -55,21 +72,21 @@ test('roundsUsed: which rounds count against maxRounds and which against maxBase
 });
 
 test('afterReviews: base-conflict rounds do not use up review rounds, and an unreadable count or cap goes to a human', () => {
-  const failing = (job, c = cfg) => afterReviews({ reviewers: [{ name: 'code' }], verdicts: { [job.round]: { code: { verdict: 'fail' } } }, ...job }, c);
-  assert.deepEqual(withoutRecord(failing({ round: 4, baseRounds: 2 })), { done: true, stage: 'build', failed: ['code'], round: 5 });
-  assert.deepEqual(withoutRecord(failing({ round: 5, baseRounds: 2 })), { done: true, stage: 'needs-human', failed: ['code'], reason: 'Still failing review after 3 review rounds (round 5): code' });
-  assert.equal(failing({ round: 3, baseRounds: 0 }).reason, 'Still failing review after 3 review rounds (round 3): code');
-  const unreadable = (round) => `Still failing review at round ${round}, and the review round cap (maxRounds) or the job's count of base-conflict rounds cannot be read: code`;
-  const noCap = { ...cfg };
-  delete noCap.maxRounds;
-  assert.deepEqual(withoutRecord(failing({ round: 1 }, noCap)), { done: true, stage: 'needs-human', failed: ['code'], reason: unreadable(1) });
-  assert.equal(failing({ round: 3, baseRounds: 3 }).reason, unreadable(3));
-  assert.equal(failing({ round: 3, baseRounds: null }).reason, unreadable(3));
-  assert.equal(failing({ round: 3, baseRounds: 1 }, { ...cfg, maxRounds: '3' }).reason, unreadable(3));
-  assert.equal(failing({ round: 2, baseRounds: 1 }, { ...cfg, maxRounds: 1 }).reason, 'Still failing review after 1 review rounds (round 2): code');
-  assert.equal(failing({ round: 1, baseRounds: 0 }, { ...cfg, maxRounds: 0 }).reason, 'Still failing review after 1 review rounds (round 1): code');
-  assert.deepEqual(failing({ round: 1 }, { ...cfg, maxRounds: 1000 }).round, 2);
-  assert.deepEqual(failing({ round: 3, baseRounds: 2 }).round, 4);
+  const failJob = (job: { round: number; baseRounds?: unknown }): ReviewJob => ({ reviewers: [{ name: 'code' }], verdicts: { [job.round]: { code: { verdict: 'fail' } } }, ...job });
+  const failing = (job: { round: number; baseRounds?: unknown }, c: Pick<Config, 'maxRounds'> = cfg) => afterReviews(failJob(job), c);
+  assert.deepEqual(dropRecord(failing({ round: 4, baseRounds: 2 })), { done: true, stage: 'build', failed: ['code'], round: 5 });
+  assert.deepEqual(dropRecord(failing({ round: 5, baseRounds: 2 })), { done: true, stage: 'needs-human', failed: ['code'], reason: 'Still failing review after 3 review rounds (round 5): code' });
+  assert.equal(dig(failing({ round: 3, baseRounds: 0 }), 'reason'), 'Still failing review after 3 review rounds (round 3): code');
+  const unreadable = (round: number) => `Still failing review at round ${round}, and the review round cap (maxRounds) or the job's count of base-conflict rounds cannot be read: code`;
+  const { maxRounds: _dropped, ...noCap } = cfg;
+  assert.deepEqual(dropRecord(untyped(afterReviews, failJob({ round: 1 }), noCap)), { done: true, stage: 'needs-human', failed: ['code'], reason: unreadable(1) });
+  assert.equal(dig(failing({ round: 3, baseRounds: 3 }), 'reason'), unreadable(3));
+  assert.equal(dig(failing({ round: 3, baseRounds: null }), 'reason'), unreadable(3));
+  assert.equal(dig(untyped(afterReviews, failJob({ round: 3, baseRounds: 1 }), { ...cfg, maxRounds: '3' }), 'reason'), unreadable(3));
+  assert.equal(dig(failing({ round: 2, baseRounds: 1 }, { ...cfg, maxRounds: 1 }), 'reason'), 'Still failing review after 1 review rounds (round 2): code');
+  assert.equal(dig(failing({ round: 1, baseRounds: 0 }, { ...cfg, maxRounds: 0 }), 'reason'), 'Still failing review after 1 review rounds (round 1): code');
+  assert.deepEqual(dig(failing({ round: 1 }, { ...cfg, maxRounds: 1000 }), 'round'), 2);
+  assert.deepEqual(dig(failing({ round: 3, baseRounds: 2 }), 'round'), 4);
 });
 
 test('approval: the agent can escalate but cannot override the rules', () => {
@@ -79,15 +96,15 @@ test('approval: the agent can escalate but cannot override the rules', () => {
   assert.equal(decideApproval({ job: { id: 'j1', risk: 'high' }, recommendation: 'merge', files: [] }, noAudit).merge, false);
   assert.equal(decideApproval({ job, recommendation: 'merge', files: ['db/migrations/1.sql'] }, noAudit).merge, false);
   assert.equal(decideApproval({ job, recommendation: 'merge', files: ['factory/bin/job.mjs'] }, noAudit).merge, false);
-  assert.equal(decideApproval({ job, recommendation: 'merge', files: [] }, mergeConfig(noAudit, { approval: { autoMerge: false } })).merge, false);
+  assert.equal(decideApproval({ job, recommendation: 'merge', files: [] }, merged(noAudit, { approval: { autoMerge: false } })).merge, false);
 });
 
 test('decideApproval: every skipped check sends the job to a human, with the test count (AC10)', () => {
-  const skip = (over = {}) => ({ name: 'test', cmd: 'node --test test/', set: 'main', rule: 'replaced-proven', replacedBy: 'npm test', ...over });
-  const ran = (tests) => ({ name: 'test', cmd: 'npm test', set: 'job', pass: true, code: 0, ms: 1, tests });
-  const job = (lastGate) => ({ id: 'j1', risk: 'low', lastGate: { none: false, ...lastGate } });
-  const reasons = (lastGate) => decideApproval({ job: job(lastGate), recommendation: 'merge', files: ['src/a.js'] }, noAudit).reasons;
-  const says = (cmd, by, n) => `The gate skipped main's check \`${cmd}\`: this job's config replaced it with \`${by}\`, which ran ${n}`;
+  const skip = (over: Record<string, unknown> = {}) => ({ name: 'test', cmd: 'node --test test/', set: 'main', rule: 'replaced-proven', replacedBy: 'npm test', ...over });
+  const ran = (tests: unknown) => ({ name: 'test', cmd: 'npm test', set: 'job', pass: true, code: 0, ms: 1, tests });
+  const job = (lastGate: Record<string, unknown>): ApprovalJob => ({ id: 'j1', risk: 'low', lastGate: { none: false, ...lastGate } });
+  const reasons = (lastGate: Record<string, unknown>) => decideApproval({ job: job(lastGate), recommendation: 'merge', files: ['src/a.js'] }, noAudit).reasons;
+  const says = (cmd: string, by: string, n: string) => `The gate skipped main's check \`${cmd}\`: this job's config replaced it with \`${by}\`, which ran ${n}`;
   assert.deepEqual(reasons({ checks: [ran({ tests: 365 })], skipped: [skip()] }), [says('node --test test/', 'npm test', '365 tests')]);
   assert.deepEqual(decideApproval({ job: job({ checks: [], skipped: [] }), recommendation: 'merge', files: ['src/a.js'] }, noAudit), { merge: true, reasons: [] });
   assert.equal(decideApproval({ job: job({ checks: [ran({ tests: 3 })], skipped: [skip()] }), recommendation: 'merge', files: ['src/a.js'] }, noAudit).merge, false);
@@ -105,7 +122,7 @@ test('decideApproval: every skipped check sends the job to a human, with the tes
 });
 
 test('approval: spot-check audit is deterministic and roughly the configured rate', () => {
-  const audit = mergeConfig(cfg, { approval: { auditRate: 0.2, autoMerge: true } });
+  const audit = merged(cfg, { approval: { auditRate: 0.2, autoMerge: true } });
   const run = () => Array.from({ length: 500 }, (_, i) => decideApproval({ job: { id: `job-${i}`, risk: 'low', lastGate: { none: false } }, recommendation: 'merge', files: [] }, audit).merge);
   const first = run();
   assert.deepEqual(first, run());
@@ -130,8 +147,8 @@ test('approval: a gate that ran no checks, or no gate at all, never auto-merges'
 
 const CHARTER = 'Changes the product charter: ';
 const UNLISTED = 'Could not list the files this job changed, so protected paths and the product charter were not checked';
-const BENCH = mergeConfig(DEFAULT_CONFIG, { approval: { autoMerge: true, auditRate: 0 } });
-const approveFiles = (files, over = {}) => decideApproval({ job: { id: 'j1', risk: 'low', lastGate: { none: false }, plan: {} }, recommendation: 'merge', files }, mergeConfig(BENCH, over));
+const BENCH = merged(DEFAULT_CONFIG, { approval: { autoMerge: true, auditRate: 0 } });
+const approveFiles = (files: unknown, over: unknown = {}) => decideApproval({ job: { id: 'j1', risk: 'low', lastGate: { none: false }, plan: {} }, recommendation: 'merge', files }, merged(BENCH, over));
 
 test('charter: any change to a charter file needs a human, whatever escalatePaths says', () => {
   assert.deepEqual(approveFiles(['src/a.js']), { merge: true, reasons: [] });
@@ -153,8 +170,8 @@ test('charter: any change to a charter file needs a human, whatever escalatePath
 
 test('charter: the Boundary probes rows over decideApproval', () => {
   const pass = { merge: true, reasons: [] };
-  const hold = (...reasons) => ({ merge: false, reasons });
-  const rows = [
+  const hold = (...reasons: string[]) => ({ merge: false, reasons });
+  const rows: [string, unknown, { merge: boolean; reasons: string[] }, unknown?][] = [
     ['path any', ['PRODUCT.md'], hold(`${CHARTER}PRODUCT.md`)], ['path lower case', ['product.md'], hold(`${CHARTER}product.md`)],
     ['path mixed case', ['Design.md'], hold(`${CHARTER}Design.md`)], ['path glossary', ['GLOSSARY.md'], hold(`${CHARTER}GLOSSARY.md`)],
     ['path context', ['CONTEXT.md'], hold(`${CHARTER}CONTEXT.md`)], ['path constraints', ['CONSTRAINTS.md'], hold(`${CHARTER}CONSTRAINTS.md`)],
@@ -188,15 +205,16 @@ test('afterReviews records a failed round and stops one that repeats the last be
   const A = 'a'.repeat(40);
   const B = 'b'.repeat(40);
   const reviewers = [{ name: 'code' }, { name: 'qa' }];
-  const job = (round, verdicts, reviewSignatures) => ({ round, reviewers, verdicts: { [round]: verdicts }, reviewSignatures });
-  const fail = (commit, repeated) => ({ verdict: 'fail', commit, ...(repeated === undefined ? {} : { repeated }) });
-  const pass = (commit) => ({ verdict: 'pass', commit });
+  const job = (round: number, verdicts: Record<string, ReviewVerdict>, reviewSignatures?: unknown): ReviewJob => ({ round, reviewers, verdicts: { [round]: verdicts }, reviewSignatures });
+  const fail = (commit: string, repeated?: unknown): ReviewVerdict => ({ verdict: 'fail', commit, ...(repeated === undefined ? {} : { repeated }) });
+  const pass = (commit: string): ReviewVerdict => ({ verdict: 'pass', commit });
   const r1 = afterReviews(job(1, { code: fail(A, []), qa: pass(A) }, []), cfg);
   assert.deepEqual(r1, { done: true, stage: 'build', failed: ['code'], round: 2, record: { round: 1, checked: A, failure: '', repeated: [], failed: ['code'] } });
-  assert.equal(afterReviews(job(1, { code: fail(A), qa: pass(B) }), cfg).record.checked, null, 'mixed commits');
-  assert.equal(afterReviews(job(1, { code: fail(A), qa: { verdict: 'pass' } }), cfg).record.checked, null, 'a verdict without a commit');
-  assert.deepEqual(afterReviews(job(1, { code: fail(A, [0, 1.5, '2', 3]), qa: pass(A) }), cfg).record.repeated, ['code finding 3']);
-  assert.deepEqual(afterReviews(job(1, { code: fail(A, 'x'), qa: fail(A, [2]) }), cfg).record.repeated, ['qa finding 2']);
+  assert.ok('record' in r1);
+  assert.equal(dig(afterReviews(job(1, { code: fail(A), qa: pass(B) }), cfg), 'record', 'checked'), null, 'mixed commits');
+  assert.equal(dig(afterReviews(job(1, { code: fail(A), qa: { verdict: 'pass' } }), cfg), 'record', 'checked'), null, 'a verdict without a commit');
+  assert.deepEqual(dig(afterReviews(job(1, { code: fail(A, [0, 1.5, '2', 3]), qa: pass(A) }), cfg), 'record', 'repeated'), ['code finding 3']);
+  assert.deepEqual(dig(afterReviews(job(1, { code: fail(A, 'x'), qa: fail(A, [2]) }), cfg), 'record', 'repeated'), ['qa finding 2']);
   const repeated = afterReviews(job(2, { code: fail(B, [1]), qa: pass(B) }, [r1.record]), cfg);
   assert.deepEqual(repeated, {
     done: true,
@@ -206,30 +224,33 @@ test('afterReviews records a failed round and stops one that repeats the last be
     stall: { rules: ['repeated'] },
     record: { round: 2, checked: B, failure: '', repeated: ['code finding 1'], failed: ['code'] },
   });
-  assert.equal(afterReviews(job(2, { code: fail(A, []), qa: pass(A) }, [r1.record]), cfg).reason,
+  assert.equal(dig(afterReviews(job(2, { code: fail(A, []), qa: pass(A) }, [r1.record]), cfg), 'reason'),
     `Review round 2 failed the same way as round 1, so the rework is not converging: the reviewers saw the same commit (${A.slice(0, 7)}) as in round 1. See review-2-code.md.`);
-  assert.equal(afterReviews(job(2, { code: fail(B, []), qa: pass(B) }, [r1.record]), cfg).stage, 'build', 'a new finding on a new commit');
+  assert.equal(dig(afterReviews(job(2, { code: fail(B, []), qa: pass(B) }, [r1.record]), cfg), 'stage'), 'build', 'a new finding on a new commit');
   const capped = afterReviews(job(3, { code: fail(B, [1]), qa: pass(B) }, [r1.record]), cfg);
-  assert.deepEqual([capped.stall?.rules, capped.reason.startsWith('Review round 3 failed')], [['repeated'], true], 'the stall comes before the cap');
-  for (const reviewSignatures of [undefined, null, {}, [null]]) assert.equal(afterReviews(job(2, { code: fail(A, [1]), qa: pass(A) }, reviewSignatures), cfg).stall, undefined, JSON.stringify(reviewSignatures));
+  const cappedReason = dig(capped, 'reason');
+  assert.deepEqual([dig(capped, 'stall', 'rules'), typeof cappedReason === 'string' && cappedReason.startsWith('Review round 3 failed')], [['repeated'], true], 'the stall comes before the cap');
+  for (const reviewSignatures of [undefined, null, {}, [null]]) assert.equal(dig(afterReviews(job(2, { code: fail(A, [1]), qa: pass(A) }, reviewSignatures), cfg), 'stall'), undefined, JSON.stringify(reviewSignatures));
   assert.deepEqual(afterReviews(job(2, { code: pass(B), qa: pass(B) }, [r1.record]), cfg), { done: true, stage: 'approve', failed: [] }, 'an all-pass round has no record');
   assert.deepEqual(afterReviews(job(2, { code: fail(B, [1]) }, [r1.record]), cfg), { done: false, pending: ['qa'] }, 'pending has no record');
 });
 
 test('afterGrill puts the spec substance on every record, and the first round never stalls (#246 AC6)', () => {
-  assert.deepEqual(firstRecord(SPEC_BASE), { round: 1, checked: firstRecord(SPEC_BASE).checked, substance: specSubstance(SPEC_BASE), failure: '', repeated: [] });
+  assert.deepEqual(firstRecord(SPEC_BASE), { round: 1, checked: firstRecord(SPEC_BASE)?.checked, substance: specSubstance(SPEC_BASE), failure: '', repeated: [] });
   assert.equal(afterGrill({ specRound: 1, specSignatures: [] }, 'revise', DEFAULT_CONFIG, null, [], null, SPEC_REWORDED, []).stall, undefined);
-  assert.equal(afterGrill({ specRound: 1, specSignatures: [] }, 'revise', DEFAULT_CONFIG, null, [], null, null, []).record.substance, null);
-  const job = { round: 1, reviewers: [{ name: 'code' }], verdicts: { 1: { code: { verdict: 'fail', commit: 'a'.repeat(40) } } }, reviewSignatures: [] };
-  assert.equal(Object.hasOwn(afterReviews(job, DEFAULT_CONFIG).record, 'substance'), false, 'review records gain no substance');
+  assert.equal(afterGrill({ specRound: 1, specSignatures: [] }, 'revise', DEFAULT_CONFIG, null, [], null, null, []).record?.substance, null);
+  const job: ReviewJob = { round: 1, reviewers: [{ name: 'code' }], verdicts: { 1: { code: { verdict: 'fail', commit: 'a'.repeat(40) } } }, reviewSignatures: [] };
+  const reviewed = afterReviews(job, DEFAULT_CONFIG);
+  assert.ok('record' in reviewed);
+  assert.equal(Object.hasOwn(reviewed.record, 'substance'), false, 'review records gain no substance');
 });
 
 // ---------------------------------------------------------------- the approver runs only when no rule needs a human (#275)
 
-const AP_C = mergeConfig(DEFAULT_CONFIG, { approval: { autoMerge: true, auditRate: 0 } });
-const AP_J = { id: 'j1', type: 'feature', risk: 'low', plan: { autoMerge: true }, lastGate: { none: false, checks: [], skipped: [] }, hostCheck: { next: 'merge' } };
+const AP_C = merged(DEFAULT_CONFIG, { approval: { autoMerge: true, auditRate: 0 } });
+const AP_J: ApprovalJob = { id: 'j1', type: 'feature', risk: 'low', plan: { autoMerge: true }, lastGate: { none: false, checks: [], skipped: [] }, hostCheck: { next: 'merge' } };
 const AP_SKIP = { cmd: 'npm test', replacedBy: 'npm run unit' };
-const apAt = (job, files = ['src/a.js'], c = AP_C) => decideApprover({ job, files }, c);
+const apAt = (job: ApprovalJob, files: unknown = ['src/a.js'], c: ApprovalConfig = AP_C) => decideApprover({ job, files }, c);
 const R_OFF = 'Auto-merge is turned off';
 const R_PLAN = 'A feature is never merged without a human';
 const R_RISK = 'Risk is high';
@@ -240,13 +261,19 @@ const R_GATE = 'The gate ran no checks, so nothing verified this build';
 const R_SKIP = "The gate skipped main's check `npm test`: this job's config replaced it with `npm run unit`, which ran ? tests";
 const R_HOST = 'The host will refuse the merge: The pull request is a draft.';
 const R_AUDIT = 'Spot-check audit (100% of auto-mergeable jobs get a human look)';
-const AP_AUDIT = mergeConfig(AP_C, { approval: { auditRate: 1 } });
-const apOff = mergeConfig(AP_C, { approval: { autoMerge: false } });
+const AP_AUDIT = merged(AP_C, { approval: { auditRate: 1 } });
+const apOff = merged(AP_C, { approval: { autoMerge: false } });
 /** AP_J without one field. */
-const apWithout = (key) => Object.fromEntries(Object.entries(AP_J).filter(([k]) => k !== key));
+const apWithout = (key: string): ApprovalJob => {
+  const job = Object.fromEntries(Object.entries(AP_J).filter(([k]) => k !== key));
+  assert.ok(isApprovalJob(job));
+  return job;
+};
+/** [label, job, files (undefined: omitted), cfg, expected reasons] */
+type ApproverCase = [string, ApprovalJob, unknown, ApprovalConfig, string[]];
 
 // [label, job, files, cfg, expected reasons ([] means the approver runs)]
-const APPROVER_CASES = [
+const APPROVER_CASES: ApproverCase[] = [
   ['AC1 auto-merge off', AP_J, ['src/a.js'], apOff, [R_OFF]],
   ['AC1 plan', { ...AP_J, plan: { autoMerge: false } }, ['src/a.js'], AP_C, [R_PLAN]],
   ['AC1 spike', { ...AP_J, type: 'spike', plan: { autoMerge: false } }, ['src/a.js'], AP_C, ['A spike is never merged without a human']],
@@ -293,7 +320,7 @@ test('decideApprover and decideApproval give the same rule reasons, so run: fals
 });
 
 // Boundary probes: [probe, job, files (undefined: omitted), cfg, expected reasons ([] is pass)]
-const APPROVER_PROBES = [
+const APPROVER_PROBES: ApproverCase[] = [
   ['S1 missing lastGate', apWithout('lastGate'), ['src/a.js'], AP_C, [R_GATE]],
   ['S1 missing hostCheck', apWithout('hostCheck'), ['src/a.js'], AP_C, []],
   ['S1 missing plan', apWithout('plan'), ['src/a.js'], AP_C, []],
@@ -309,8 +336,8 @@ const APPROVER_PROBES = [
   ['S2 stray entries', AP_J, ['src/a.js', 7, null], AP_C, []],
   ['S2 stray string', AP_J, 'factory/a.js', AP_C, [R_LIST]],
   ['S3 missing', AP_J, ['src/a.js'], apOff, [R_OFF]],
-  ['S3 twice', AP_J, ['src/a.js'], mergeConfig(AP_C, { approval: { escalateRisk: ['low', 'low'] } }), ['Risk is low']],
-  ['S3 stray', AP_J, ['factory/a.js'], mergeConfig(AP_C, { approval: { runApproverWhenEscalated: true } }), [R_PATH]],
+  ['S3 twice', AP_J, ['src/a.js'], merged(AP_C, { approval: { escalateRisk: ['low', 'low'] } }), ['Risk is low']],
+  ['S3 stray', AP_J, ['factory/a.js'], merged(AP_C, { approval: { runApproverWhenEscalated: true } }), [R_PATH]],
   ['id any', { ...AP_J, id: 'x' }, ['src/a.js'], AP_C, []],
   ['type any', { ...AP_J, type: 'spike' }, ['src/a.js'], AP_C, []],
   ['type spike', { ...AP_J, type: 'spike', plan: { autoMerge: false } }, ['src/a.js'], AP_C, ['A spike is never merged without a human']],
@@ -332,7 +359,7 @@ const APPROVER_PROBES = [
     ['Touches protected paths: factory/1, factory/2, factory/3, factory/4, factory/5']],
   ['rate=0', AP_J, ['src/a.js'], AP_C, []],
   ['rate=max', AP_J, ['src/a.js'], AP_AUDIT, []],
-  ['rate=max+1', AP_J, ['src/a.js'], mergeConfig(AP_C, { approval: { auditRate: 2 } }), []],
+  ['rate=max+1', AP_J, ['src/a.js'], merged(AP_C, { approval: { auditRate: 2 } }), []],
   ['path protected audited', AP_J, ['factory/a.js'], AP_AUDIT, [R_PATH]],
 ];
 
@@ -345,7 +372,7 @@ test('decideApprover: boundary probes', () => {
 
 // The code-written decision.md (#275). Texts are built from lines, so no escape sequence is written (lesson L37).
 const NOT_CHECKED = '- Not checked by anyone: whether the diff does what the issue asked, whether it stays inside the scope in intake.md, whether pr.md is true, and whether the reviews were deep enough. The approver checks these, and it did not run.';
-const decisionHead = (reasonLines, prLine) => [
+const decisionHead = (reasonLines: string[], prLine: string) => [
   '# Decision: escalate (written by the factory; the approver did not run)',
   '',
   '## Why',
@@ -400,7 +427,7 @@ test('renderCodeDecision states every gap instead of failing (AC8)', () => {
   for (const [job, reasons] of [[null, null], [[null], [null]], [{}, 'Risk is high']]) {
     assert.equal(renderCodeDecision(job, reasons), EMPTY_DECISION, JSON.stringify([job, reasons]));
   }
-  const lines = (job, reasons) => renderCodeDecision(job, reasons).split(LF);
+  const lines = (job: unknown, reasons: unknown) => renderCodeDecision(job, reasons).split(LF);
   const local = lines({ round: 3, branch: 'factory/9-y', lastGate: { none: true, checks: [] } }, []);
   assert.ok(local.includes('- No pull request: review the branch `factory/9-y` locally.'));
   const gate = local.indexOf('### Gate, round 3');
@@ -410,7 +437,7 @@ test('renderCodeDecision states every gap instead of failing (AC8)', () => {
 
   const stray = renderCodeDecision({ round: '2', branch: 'b', pr: { url: 7 }, lastGate: { head: 'abc', checks: [{ pass: true }, null], skipped: [null] },
     verdicts: { 2: { code: { verdict: 'pass', summary: 'x' } } } }, ['x']);
-  assert.ok(stray.split('## For the human' + LF)[1].startsWith('- No pull request: review the branch `b` locally.'));
+  assert.ok(stray.split('## For the human' + LF)[1]?.startsWith('- No pull request: review the branch `b` locally.'));
   assert.equal(stray.slice(stray.indexOf('## Checked')), specOf([
     '## Checked', '### Gate, round ?', '- Commit: abc', '- PASS `?` (?)', '- SKIPPED `?`: replaced by `?`', '', '### Reviews, round ?', '- No verdicts recorded for round ?.',
   ]));

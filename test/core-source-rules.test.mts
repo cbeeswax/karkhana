@@ -20,12 +20,21 @@ import {
   regexLiterals,
   trigSource,
 } from './core-shared.mts';
+import type { RegexLiteral } from './core-shared.mts';
+import type { AgentOutcome, AgentRequest } from '../factory/lib/adapters.mts';
+
+/** The part of DESIGN.md after its `## Known gaps` heading. */
+function knownGaps(design: string): string {
+  const part = design.split('\n## Known gaps\n')[1];
+  assert.ok(part !== undefined, 'DESIGN.md has a ## Known gaps section');
+  return part;
+}
 
 
 test('agents: every stage agent stops or waits for its background commands before it hands back (#223)', () => {
   const RULE = 'Before you hand back with your final `RESULT:` line, stop or wait for every background command you started, and never hand back while one is still running: once you have handed back, nobody acts on its result, and nobody is left to stop it.';
-  const wrong = [];
-  for (const [folder, pattern] of [['../.claude/agents/', /^factory-.*\.md$/], ['../.github/agents/', /^factory-.*\.agent\.md$/]]) {
+  const wrong: string[] = [];
+  for (const [folder, pattern] of [['../.claude/agents/', /^factory-.*\.md$/], ['../.github/agents/', /^factory-.*\.agent\.md$/]] as const) {
     const dir = new URL(folder, import.meta.url);
     const files = readdirSync(dir).filter((f) => pattern.test(f));
     assert.ok(files.length >= 18, `${folder} should hold every stage agent, found ${files.length}`);
@@ -47,9 +56,9 @@ test('keywordsOf feeds one-character prefixes and the Rust attribute opener thei
 
 test('regexLiterals finds regex literals and skips comments, strings and division', () => {
   const backslash = String.fromCharCode(92);
-  const lines = (...l) => l.join('\n');
-  const one = (source, flags = '', line = 1) => [{ source, flags, line }];
-  const cases = [
+  const lines = (...l: string[]) => l.join('\n');
+  const one = (source: string, flags = '', line = 1): RegexLiteral[] => [{ source, flags, line }];
+  const cases: [string, RegexLiteral[]][] = [
     ['const a = /x[/]y/g;', one('x[/]y', 'g')],
     [`const a = /x${backslash}/y/;`, one(`x${backslash}/y`)],
     ['const b = a / 2 / c;', []],
@@ -69,7 +78,7 @@ test('regexLiterals finds regex literals and skips comments, strings and divisio
 });
 
 // The block of lines that starts with the line beginning `start` and runs up to the next blank line or heading.
-function blockStartingWith(text, start) {
+function blockStartingWith(text: string, start: string): string | undefined {
   const lines = text.split(/\r?\n/);
   const first = lines.findIndex((l) => l.startsWith(start));
   if (first === -1) return undefined;
@@ -78,8 +87,8 @@ function blockStartingWith(text, start) {
 }
 
 // Where the docs list the gate's rules: the gate block of docs/how-it-works.md, and the one-line brake in DESIGN.md.
-function gateRuleDocs() {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+function gateRuleDocs(): [string, string | undefined][] {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   return [
     ['docs/how-it-works.md', blockStartingWith(read('docs/how-it-works.md'), '**A gate agents cannot talk their way past.**')],
     ['factory/DESIGN.md', read('factory/DESIGN.md').split(/\r?\n/).find((l) => l.startsWith('- **Automated checks:**'))],
@@ -114,7 +123,7 @@ test('factory-grill.md tells the grill to ask for the whole class in one gap (#9
 });
 
 test('charter: the stage agents are told to read it and docs/configuration.md documents it', () => {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   for (const agent of ['spec', 'builder', 'reviewer-code', 'reviewer-ui', 'approver']) {
     assert.ok(read(`.claude/agents/factory-${agent}.md`).includes('"Product charter"'), `factory-${agent}.md does not name the brief's "Product charter" section`);
   }
@@ -134,13 +143,13 @@ const PACK_READ = {
 };
 
 test('context pack: the builder, the reviewers and the approver read context.md first, and as before when it is absent (#283)', () => {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   const { absent, scope, range, diff, continued } = PACK_READ;
   for (const [file, wanted] of [
     ['.claude/agents/factory-builder.md', ['context.md', absent, continued]],
     ['factory/REVIEW_CONTRACT.md', ['context.md', absent, scope, range]],
     ['.claude/agents/factory-approver.md', ['context.md', absent, scope, diff]],
-  ]) {
+  ] as const) {
     const section = inputsSection(read(file), file);
     for (const s of wanted) assert.ok(section.includes(s), `${file}: ${s}`);
   }
@@ -166,7 +175,7 @@ const ATLAS_BULLET = "- `<job dir>/atlas.md`, when present: the repo atlas, the 
   + `${ATLAS_READ.worktree} ${ATLAS_READ.narrows} ${ATLAS_READ.absent}`;
 
 test('repo atlas delivery: every stage that opens code reads atlas.md first, and as before when it is absent (#322 AC20)', () => {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   const withContext = ATLAS_BULLET.replace(ATLAS_READ.first, `${ATLAS_READ.first} ${ATLAS_READ.context}`);
   for (const [file, after, bullet] of [
     ['.claude/agents/factory-intake.md', '- `<job dir>/brief-intake.md`', ATLAS_BULLET],
@@ -177,11 +186,11 @@ test('repo atlas delivery: every stage that opens code reads atlas.md first, and
     ['.claude/agents/factory-builder.md', '- `<job dir>/context.md`', withContext],
     ['.claude/agents/factory-approver.md', '- `context.md`', withContext],
     ['factory/REVIEW_CONTRACT.md', '- `<job dir>/context.md`', withContext],
-  ]) {
+  ] as const) {
     const lines = inputsSection(read(file), file).split('\n');
     const at = lines.indexOf(bullet);
     assert.ok(at > 0, `${file}: the atlas.md bullet`);
-    assert.ok(lines[at - 1].startsWith(after), `${file}: directly after ${after}`);
+    assert.ok(lines[at - 1]?.startsWith(after), `${file}: directly after ${after}`);
     assert.equal(lines.filter((l) => l.startsWith('- `<job dir>/atlas.md`')).length, 1, file);
   }
   for (const file of ['.claude/agents/factory-scout.md', '.claude/agents/factory-retro.md']) assert.ok(!read(file).includes('atlas.md'), file);
@@ -189,24 +198,32 @@ test('repo atlas delivery: every stage that opens code reads atlas.md first, and
 
 test('repo atlas delivery: DESIGN.md names atlas.md in the Tasks rows of every stage that reads it (#322 AC21)', () => {
   const rows = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => l.startsWith('| **'));
-  const rowOf = (task) => rows.find((l) => l.startsWith(`| **${task}** (`));
+  const rowOf = (task: string): string => {
+    const row = rows.find((l) => l.startsWith(`| **${task}** (`));
+    assert.ok(row !== undefined, `DESIGN.md has a Tasks row for ${task}`);
+    return row;
+  };
   for (const task of ['Explore', 'Decompose', 'Design', 'Spec', 'Spec check', 'Implement', 'Automated review', 'Rework', 'Approve']) assert.ok(rowOf(task).includes('`atlas.md`'), task);
   for (const task of ['Retro', 'Architecture', 'Ratchet']) assert.ok(!rowOf(task).includes('atlas.md'), task);
   assert.ok(rowOf('Explore').includes('Reads the ticket, and `atlas.md` first when present.'));
-  for (const task of ['Decompose', 'Design', 'Spec']) assert.equal(rowOf(task).split(' | ')[3].startsWith('Reads `atlas.md` first when present. '), true, task);
+  for (const task of ['Decompose', 'Design', 'Spec']) assert.equal(rowOf(task).split(' | ')[3]?.startsWith('Reads `atlas.md` first when present. '), true, task);
   for (const task of ['Spec check', 'Implement', 'Automated review', 'Rework', 'Approve']) {
     assert.ok(rowOf(task).includes('Reads `context.md` first for what the spec names and `atlas.md` first for the rest, each when present.'), task);
   }
 });
 
 test('research notes delivery: DESIGN.md and the docs say which stages read notes.md (#324 AC29, AC30, AC31)', () => {
-  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   const design = read('factory/DESIGN.md');
   const rows = design.split(/\r?\n/).filter((l) => l.startsWith('| **'));
-  const rowOf = (task) => rows.find((l) => l.startsWith(`| **${task}** (`));
+  const rowOf = (task: string): string => {
+    const row = rows.find((l) => l.startsWith(`| **${task}** (`));
+    assert.ok(row !== undefined, `DESIGN.md has a Tasks row for ${task}`);
+    return row;
+  };
   const reads = 'when present. Reads `notes.md`, when present, before it researches a fact outside the repository, and may record a research note through `job.mjs note`. Writes ';
-  for (const task of ['Design', 'Spec', 'Spec check', 'Implement', 'Rework']) assert.equal(rowOf(task).split(' | ')[3].split(reads).length, 2, task);
-  for (const task of ['Design', 'Spec']) assert.ok(rowOf(task).split(' | ')[3].startsWith('Reads `atlas.md` first when present. '), task);
+  for (const task of ['Design', 'Spec', 'Spec check', 'Implement', 'Rework']) assert.equal(rowOf(task).split(' | ')[3]?.split(reads).length, 2, task);
+  for (const task of ['Design', 'Spec']) assert.ok(rowOf(task).split(' | ')[3]?.startsWith('Reads `atlas.md` first when present. '), task);
   assert.equal(rows.filter((l) => l.includes('notes.md')).length, 5);
   assert.ok(design.includes('Stale notes are kept and listed as stale. Jobs read the fresh ones through `notes.md` (Research notes delivery, below).'));
   assert.ok(!design.includes('Nothing reads notes during a job yet.'));
@@ -217,18 +234,18 @@ test('research notes delivery: DESIGN.md and the docs say which stages read note
   assert.ok(read('docs/learning.md').includes('Each job gets the fresh ones in `notes.md` in its folder'));
   const config = read('docs/configuration.md').split(/\r?\n/);
   const fresh = config.findIndex((l) => l.startsWith('| `notes.freshDays` |'));
-  assert.ok(config[fresh + 1].startsWith('| `notes.maxBytes` | `8000` | The size cap, in UTF-8 bytes, of the fresh notes each job\'s `notes.md` shows;'));
+  assert.ok(config[fresh + 1]?.startsWith('| `notes.maxBytes` | `8000` | The size cap, in UTF-8 bytes, of the fresh notes each job\'s `notes.md` shows;'));
   assert.ok(read('.claude/skills/factory/SKILL.md').includes('read before opening files by every stage but the scout and the retro), `notes.md` (the fresh research notes,'));
 });
 
 test('context pack: inputsSection reads only the one ## Inputs section (#283)', () => {
   const BULLET = `- \`<job dir>/context.md\`, when present: the pack. ${PACK_READ.absent}`;
   const INPUTS_FIXTURE = ['# Fixture agent', '', 'Intro line.', '', '## Inputs', '', '- `<job dir>/spec.md`: what to build.', BULLET, '', '## Next', '', 'Body.', ''].join('\n');
-  const before = (line) => INPUTS_FIXTURE.replace(BULLET, `${line}\n${BULLET}`);
+  const before = (line: string) => INPUTS_FIXTURE.replace(BULLET, `${line}\n${BULLET}`);
   const fence = '`'.repeat(3);
   const tab = String.fromCharCode(9);
   const cr = String.fromCharCode(13);
-  const rows = [
+  const rows: [string, string, 'pass' | 'returns' | number][] = [
     ['heading any', INPUTS_FIXTURE, 'pass'],
     ['S1 missing', INPUTS_FIXTURE.replace('## Inputs\n', ''), 0],
     ['S1 twice', INPUTS_FIXTURE.replace('Body.\n', 'Body.\n## Inputs\n'), 2],
@@ -274,7 +291,7 @@ test('simplification: the reviewer agent states its name, its bar and that it ne
 
 test('the design describes the return to design and its limits (#116)', () => {
   const design = readFileSync(new URL('../factory/DESIGN.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const gaps = design.split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  const gaps = knownGaps(design).trimEnd().split('\n').filter((l) => l.startsWith('- '));
   // The six gaps of the tracker and code host interfaces (#129 AC27) follow these three, in this order, and then the two of the Jira tracker (#374) and the one of GitLab (#131) and the one of Azure DevOps (#132) and the one of the deploy stations (#143) and the one of the production watch (#145) and the four of team mode (#135, #136, #138, #139), before the eight of the agent eval set (#158) and the five of the stack presets (#117) and the one of the benchmark's stack preset seam (#368) and the six of the Django preset (#369) and the seven of the .NET preset (#370) and the four of the Java preset (#371) and the three of the Go preset (#372) and the ten of the model trials (#159) and the ten of the backlog planner (#385) and the three of function contracts (#446) and the one of the base branch (#445) and the one of strict compiler settings and the one of GitLab bots (#506).
   assert.deepEqual(gaps.slice(-79, -70).map((l) => l.split('**')[1]), [
     'Only the listed surfaces send a job back to design.',
@@ -334,13 +351,14 @@ test('the body-sink scan fails each of the seven sinks once its hostText call is
     ['tracker.create({ title: ticket.title,', 'tracker.create'],
     ['tracker.edit(issue,', 'tracker.edit'],
     ['codeHost.merge(', 'codeHost.merge'],
-  ];
+  ] as const;
   for (const [fragment, call] of sinks) {
     const at = lines.flatMap((l, i) => (l.includes(fragment) ? [i] : []));
     assert.equal(at.length, 1, fragment);
-    assert.ok(lines[at[0]].includes('hostText('), fragment);
-    const changed = lines.map((l, i) => (i === at[0] ? l.replace('hostText(', 'String(') : l)).join('\n');
-    assert.deepEqual(interfaceSinkProblems(changed).problems, [`line ${at[0] + 1}: the body of ${call} is not a direct hostText( call`], fragment);
+    const [first = -1] = at;
+    assert.ok(lines[first]?.includes('hostText('), fragment);
+    const changed = lines.map((l, i) => (i === first ? l.replace('hostText(', 'String(') : l)).join('\n');
+    assert.deepEqual(interfaceSinkProblems(changed).problems, [`line ${first + 1}: the body of ${call} is not a direct hostText( call`], fragment);
   }
 });
 
@@ -383,8 +401,8 @@ test('the grill-refused detail with all five checks fits SLOPPY_DETAIL (E9.12 AC
 });
 
 test('the comments, the builder instructions and the docs describe the attribution check (#105 AC22 to AC25)', () => {
-  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const has = (p, ...texts) => { const t = read(p); for (const x of texts) assert.ok(t.includes(x), `${p}: ${x}`); };
+  const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const has = (p: string, ...texts: string[]) => { const t = read(p); for (const x of texts) assert.ok(t.includes(x), `${p}: ${x}`); };
   has('factory/cli/job.mts',
     ' * It also checks the commits the job added for this job\'s trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.',
     '/** Merges exactly the pinned head (job.lastGate.head), with mergeMessage as the landed commit\'s body (none for the rebase method), and records it only once the host or git says it merged. */',
@@ -409,7 +427,7 @@ test('the comments, the builder instructions and the docs describe the attributi
     ' The landed commit\'s body is `mergeMessage` in `core.mts` (the branch\'s commit subjects, then `Factory-Job`, `Factory-Stage: approve` and each `Co-authored-by`), passed with `--body-file -` for `squash` and `merge`, never for `rebase`, and used as the local merge commit\'s message.');
   has('.claude/skills/factory/SKILL.md',
     'When the base branch moved since the build, it merges the base into the job\'s branch first, unless a commit the job added lacks this job\'s trailers, which fails the gate without a merge.');
-  const gaps = read('factory/DESIGN.md').split('\n## Known gaps\n')[1].trimEnd().split('\n').filter((l) => l.startsWith('- ')).map((l) => l.split('**')[1]);
+  const gaps = knownGaps(read('factory/DESIGN.md')).trimEnd().split('\n').filter((l) => l.startsWith('- ')).map((l) => l.split('**')[1]);
   // The six attribution gaps, in order and together; later jobs append their own gaps after them.
   const first = gaps.indexOf('A commit trailer is a claim.');
   assert.ok(first >= 0, 'the attribution gaps are in ## Known gaps');
@@ -452,19 +470,19 @@ test('only env.mts and github.mts call gh or ghTry or name GH_ENABLED, and job.m
   const files = ['factory/bin', 'factory/lib', 'factory/dashboard']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`));
-  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
   assert.deepEqual(offending, []);
   for (const file of allowed) assert.ok(files.includes(file), file);
   for (const file of ['factory/cli/job.mts', 'factory/cli/collect.mts']) {
-    const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => m[1].split(',').map((n) => n.trim()));
+    const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => (m[1] ?? '').split(',').map((n) => n.trim()));
     assert.deepEqual(imported.filter((n) => ['gh', 'ghTry', 'GH_ENABLED'].includes(n)), [], file);
   }
 });
 
 test('the Claude Code adapter starts claude -p with the agent, model, session and permission flags (#120 AC17)', () => {
   const a = openAdapter('claude-code', { command: null });
-  const req = { agent: 'factory-intake', agentFile: '/r/.claude/agents/factory-intake.md', model: 'fable', prompt: 'P', sessionId: 'S', permissionMode: 'auto', maxBudgetUsd: null };
+  const req: AgentRequest = { agent: 'factory-intake', agentFile: '/r/.claude/agents/factory-intake.md', model: 'fable', prompt: 'P', sessionId: 'S', permissionMode: 'auto', maxBudgetUsd: null };
   const args = ['-p', '--output-format', 'json', '--agent', 'factory-intake', '--model', 'fable', '--session-id', 'S', '--permission-mode', 'auto', '--permission-prompts', 'none'];
   assert.equal(a.name, 'claude-code');
   assert.deepEqual(a.invocation(req), { file: 'claude', args, stdin: 'P' });
@@ -479,14 +497,14 @@ test('the Claude Code adapter starts claude -p with the agent, model, session an
 
 test('the Claude Code adapter reads how a run went, row by row (#120 AC18)', () => {
   const { readOutcome } = openAdapter('claude-code', {});
-  const json = (over = {}, drop = null) => {
-    const v = { type: 'result', subtype: 'success', is_error: false, result: 'ok\nRESULT: built', session_id: 's-1', modelUsage: { 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40 } }, ...over };
+  const json = (over: Record<string, unknown> = {}, drop: string | null = null) => {
+    const v: Record<string, unknown> = { type: 'result', subtype: 'success', is_error: false, result: 'ok\nRESULT: built', session_id: 's-1', modelUsage: { 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40 } }, ...over };
     if (drop) delete v[drop];
     return JSON.stringify(v);
   };
-  const run = (code, stdout, stderr = '', signal = null) => readOutcome({ code, signal, stdout, stderr, ms: 5 });
+  const run = (code: number | null, stdout: string, stderr = '', signal: string | null = null) => readOutcome({ code, signal, stdout, stderr, ms: 5 });
   assert.deepEqual(run(0, json()), { status: 'ok', finalText: 'ok\nRESULT: built', models: [{ model: 'claude-sonnet-5-5', input: 10, output: 20, cacheRead: 30, cacheWrite: 40 }], sessionId: 's-1', detail: null });
-  const pick = (o) => [o.status, o.detail];
+  const pick = (o: AgentOutcome) => [o.status, o.detail];
   assert.deepEqual([...pick(run(0, 'not json')), run(0, 'not json').models], ['agent-error', 'the CLI printed no JSON result', null]);
   assert.deepEqual(pick(run(0, '[1]')), ['agent-error', 'the CLI printed no JSON result']);
   assert.deepEqual(pick(run(1, '', '\n  Error: agent "x" not found\nmore')), ['cli-error', 'Error: agent "x" not found']);
@@ -507,7 +525,7 @@ test('the Claude Code adapter finds the transcripts of a run under the config fo
   const { transcripts } = openAdapter('claude-code', {});
   const dir = mkdtempSync(join(tmpdir(), 'factory-claude-config-'));
   try {
-    const put = (rel) => { const file = join(dir, ...rel.split('/')); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, '{}\n'); return file; };
+    const put = (rel: string) => { const file = join(dir, ...rel.split('/')); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, '{}\n'); return file; };
     const main = put('projects/p-a/S.jsonl');
     const sub = put('projects/p-a/S/subagents/agent-x1.jsonl');
     put('projects/p-b/other.jsonl');
@@ -519,7 +537,7 @@ test('the Claude Code adapter finds the transcripts of a run under the config fo
 });
 
 test('the docs name the headless orchestrator (#120 AC31 to AC34)', () => {
-  const lines = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split(/\r?\n/);
+  const lines = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').split(/\r?\n/);
   const design = lines('factory/DESIGN.md');
   assert.ok(design.some((l) => l.startsWith('| Orchestrator | An agent session running the `/factory` skill, or the headless orchestrator (`node factory/bin/run.mjs`, `runFactory` in `factory/lib/runner.mts`), with') && l.includes('| The skill or the headless orchestrator starts runs; the script decides which run is next (`nextStep` in `core.mts`, shown as the `NEXT:` prose and by `next --json`), and holds back')));
   assert.ok(design.some((l) => l.startsWith('| Runner | A fresh subagent context, or for a spec or build revision a continued one when `resumeDecision` allows it, or a fresh CLI process the headless orchestrator starts through a CLI adapter (`factory/lib/adapters.mts`) and never continues, in a git worktree')));

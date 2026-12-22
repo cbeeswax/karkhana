@@ -62,49 +62,80 @@ import {
   skipped,
   without,
 } from './core-shared.mts';
+import type { ConflictFact, ReasonCode } from './core-shared.mts';
+import { untyped } from './untyped.mts';
+import type { Config } from '../factory/lib/core/config-types.mts';
+import type { ResolvedFile } from '../factory/lib/core/gate.mts';
+import type { GateBaseFacts, HeadPinFacts } from '../factory/lib/core/host.mts';
+import { dig, isPlain, lookup } from '../factory/lib/core/values.mts';
+
+/** Is `x` a whole config, as mergeConfig over a whole config gives one: an object with every key DEFAULT_CONFIG has? */
+const isConfig = (x: unknown): x is Config => isPlain(x) && Object.keys(DEFAULT_CONFIG).every((key) => Object.hasOwn(x, key));
+/** `base` with `over` laid on it by mergeConfig, checked to be a whole config. */
+const merged = (base: unknown, over: unknown): Config => {
+  const c = mergeConfig(base, over);
+  assert.ok(isConfig(c), 'mergeConfig gives a whole config');
+  return c;
+};
+/** The list at `key` of a decision, checked to be a list. */
+const listAt = (x: unknown, key: string): unknown[] => {
+  const list = dig(x, key);
+  assert.ok(Array.isArray(list), `${key} is a list`);
+  return list;
+};
+/** The text at `key` of a decision, checked to be a string. */
+const textAt = (x: unknown, key: string, message?: string): string => {
+  const text = dig(x, key);
+  assert.ok(typeof text === 'string', message ?? `${key} is a string`);
+  return text;
+};
+/** A file the import-union resolver resolved, checked to be one. */
+const importFile = (f: ResolvedFile | undefined) => {
+  assert.ok(f && f.how === 'text', 'an import-list resolution');
+  return f;
+};
 
 
 test('base check: a failed re-check goes back to the builder for review again, or to a human at the round cap', () => {
   assert.deepEqual(decideBaseCheck(facts({ head: H, merge: 'conflict' }), { round: 1 }, cfg), { next: 'build', rule: 'base-conflict', reviewAgain: true, round: 2, baseRounds: 1 });
   assert.deepEqual(decideBaseCheck(facts({ head: H, merge: 'clean', checks: 'fail' }), { round: 2 }, cfg), { next: 'build', rule: 'base-checks', reviewAgain: true, round: 3 });
   const checksFail = decideBaseCheck(facts({ head: H, merge: 'clean', checks: 'fail' }), { round: cfg.maxRounds }, cfg);
-  assert.deepEqual([checksFail.next, checksFail.rule, checksFail.reviewAgain], ['human', 'base-checks', true]);
-  assert.match(checksFail.reason, new RegExp(`base branch moved.*all ${cfg.maxRounds} rounds are used`));
+  assert.deepEqual([checksFail.next, dig(checksFail, 'rule'), dig(checksFail, 'reviewAgain')], ['human', 'base-checks', true]);
+  assert.match(textAt(checksFail, 'reason'), new RegExp(`base branch moved.*all ${cfg.maxRounds} rounds are used`));
   assert.equal(decideBaseCheck(facts({ head: H, merge: 'conflict' }), { round: cfg.maxRounds }, cfg).next, 'build', 'a base conflict does not use up review rounds');
 });
 
 const CONFLICT = { gatedHead: G, head: G, baseInHead: false, worktree: true, merge: 'conflict', checks: null };
-const CONFLICT_USED = (n) => `The base branch moved and merging it into the branch conflicts, and all ${n} base-conflict rounds (maxBaseRounds) are used.`;
+const CONFLICT_USED = (n: number) => `The base branch moved and merging it into the branch conflicts, and all ${n} base-conflict rounds (maxBaseRounds) are used.`;
 const CONFLICT_UNREADABLE = "The base branch moved and merging it into the branch conflicts, and the base-conflict round cap (maxBaseRounds) or the job's count of base-conflict rounds cannot be read.";
 
 test('base check: a base conflict at merge counts against maxBaseRounds, not maxRounds (#190)', () => {
-  const back = (round, baseRounds) => ({ next: 'build', rule: 'base-conflict', reviewAgain: true, round, baseRounds });
+  const back = (round: number, baseRounds: number) => ({ next: 'build', rule: 'base-conflict', reviewAgain: true, round, baseRounds });
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 4, baseRounds: 0 }, cfg), back(5, 1), 'whatever the review count');
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 2, baseRounds: 1 }, { ...cfg, maxRounds: 1 }), back(3, 2), 'whatever maxRounds is');
-  let job = { round: 1, baseRounds: 0 };
-  for (const [round, baseRounds] of [[2, 1], [3, 2], [4, 3]]) {
+  let job: { round: unknown; baseRounds: unknown } = { round: 1, baseRounds: 0 };
+  for (const [round, baseRounds] of [[2, 1], [3, 2], [4, 3]] as const) {
     const d = decideBaseCheck(CONFLICT, job, cfg);
     assert.deepEqual(d, back(round, baseRounds));
-    job = { round: d.round, baseRounds: d.baseRounds };
+    job = { round: dig(d, 'round'), baseRounds: dig(d, 'baseRounds') };
   }
-  const human = (reason) => ({ next: 'human', rule: 'base-conflict', reviewAgain: true, reason });
+  const human = (reason: string) => ({ next: 'human', rule: 'base-conflict', reviewAgain: true, reason });
   assert.deepEqual(decideBaseCheck(CONFLICT, job, cfg), human(CONFLICT_USED(3)));
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 5, baseRounds: 4 }, cfg), human(CONFLICT_USED(3)));
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 1, baseRounds: 0 }, { ...cfg, maxBaseRounds: 0 }), human(CONFLICT_USED(0)));
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 1, baseRounds: 0 }, { ...cfg, maxBaseRounds: -1 }), human(CONFLICT_USED(-1)));
-  const noCap = { ...cfg };
-  delete noCap.maxBaseRounds;
-  const noCaps = { ...noCap };
-  delete noCaps.maxRounds;
-  for (const [job, c] of [
+  const { maxBaseRounds: _base, ...noCap } = cfg;
+  const { maxRounds: _rounds, ...noCaps } = noCap;
+  const rows: [unknown, unknown][] = [
     [{ round: 3, baseRounds: 3 }, cfg], [{ round: 2, baseRounds: '1' }, cfg], [{}, cfg], [{ round: 2, baseRounds: true }, cfg], [{ round: 3, baseRounds: null }, cfg],
     [{ round: 1 }, noCap], [{ round: 1 }, noCaps], [{ round: 1 }, { ...cfg, maxBaseRounds: '3' }], [{ round: 1 }, { ...cfg, maxBaseRounds: 2.5 }],
     [{ round: 1, baseRounds: 0 }, { ...cfg, maxBaseRounds: Infinity }], [{ round: 1, baseRounds: 0 }, { ...cfg, maxBaseRounds: NaN }], [{ round: 4, baseRounds: 3 }, { ...cfg, maxBaseRounds: 2.5 }],
-  ]) assert.deepEqual(decideBaseCheck(CONFLICT, job, c), human(CONFLICT_UNREADABLE), JSON.stringify([job, c.maxBaseRounds]));
+  ];
+  for (const [job, c] of rows) assert.deepEqual(untyped(decideBaseCheck, CONFLICT, job, c), human(CONFLICT_UNREADABLE), JSON.stringify([job, dig(c, 'maxBaseRounds')]));
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 3 }, cfg), back(4, 1), 'a job created before baseRounds counts it as 0');
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 1000, baseRounds: 2 }, cfg), back(1001, 3));
   assert.deepEqual(decideBaseCheck(CONFLICT, { round: 1, baseRounds: 0 }, { ...cfg, maxBaseRounds: 1000 }), back(2, 1));
-  assert.deepEqual(decideBaseCheck(CONFLICT, { round: 4, baseRounds: 3 }, mergeConfig(cfg, { maxBaseRounds: 5 })), back(5, 4));
+  assert.deepEqual(decideBaseCheck(CONFLICT, { round: 4, baseRounds: 3 }, merged(cfg, { maxBaseRounds: 5 })), back(5, 4));
   assert.deepEqual(decideBaseCheck({ ...CONFLICT, checks: 'fail' }, { round: 3, baseRounds: 0 }, cfg), back(4, 1), 'a conflict with failing checks is a base conflict');
   assert.deepEqual(decideBaseCheck({ ...CONFLICT, merge: 'CONFLICT' }, { round: 2, baseRounds: 1 }, cfg), { next: 'recheck' });
 });
@@ -125,15 +156,15 @@ test('base check: a clean merge that passes the gate merges with no new review, 
 test('base check: before any re-check, the facts decide between merge, re-check and a human', () => {
   const changed = decideBaseCheck(facts({ head: H, baseInHead: true, keepsPinned: true }), { round: 1 }, cfg);
   assert.deepEqual(changed, decideHeadPin({ pinned: G, local: H, keepsPinned: true }, { round: 1 }, cfg), 'a moved head comes before containment');
-  assert.deepEqual([changed.next, changed.round, changed.sha], ['gate', 2, H]);
+  assert.deepEqual([changed.next, dig(changed, 'round'), dig(changed, 'sha')], ['gate', 2, H]);
   const reset = decideBaseCheck(facts({ head: H, baseInHead: true }), { round: 1 }, cfg);
-  assert.deepEqual([reset.next, reset.rule], ['human', 'head-diverged']);
-  assert.match(reset.reason, /reset or force-pushed.*bbbbbbb.*aaaaaaa.*feedback/s);
+  assert.deepEqual([reset.next, dig(reset, 'rule')], ['human', 'head-diverged']);
+  assert.match(textAt(reset, 'reason'), /reset or force-pushed.*bbbbbbb.*aaaaaaa.*feedback/s);
   assert.deepEqual(decideBaseCheck(facts({ baseInHead: true }), { round: 1 }, cfg), { next: 'merge', recheck: false });
   assert.deepEqual(decideBaseCheck(facts(), { round: 1 }, cfg), { next: 'recheck' });
   const gone = decideBaseCheck(facts({ worktree: false }), { round: 1 }, cfg);
-  assert.deepEqual([gone.next, gone.rule], ['human', 'base-unchecked']);
-  assert.match(gone.reason, /worktree is gone/);
+  assert.deepEqual([gone.next, dig(gone, 'rule')], ['human', 'base-unchecked']);
+  assert.match(textAt(gone, 'reason'), /worktree is gone/);
   assert.deepEqual(decideBaseCheck(facts({ worktree: false, baseInHead: true }), { round: 1 }, cfg), { next: 'merge', recheck: false });
 });
 
@@ -144,13 +175,14 @@ test('base check: a job gated before the head was recorded is decided by contain
 
 test('decideHeadPin: the Boundary probes rows S1 to S3 and R1 (#30)', () => {
   const [P, Q, T, L64] = [G, H, 'd'.repeat(40), 'e'.repeat(64)];
-  const pin = (facts, round = 1, maxRounds = 3) => {
-    const c = { ...cfg, maxRounds };
-    if (maxRounds === 'absent') delete c.maxRounds;
-    const d = decideHeadPin({ keepsPinned: true, ...facts }, { round }, c);
-    return [d.next, d.rule ?? null, d.round ?? null, d.sha ?? null].filter((x) => x !== null).join(' ');
+  const pin = (facts: HeadPinFacts, round: unknown = 1, maxRounds: number | 'absent' = 3) => {
+    const { maxRounds: _rounds, ...absent } = cfg;
+    const d = maxRounds === 'absent'
+      ? untyped(decideHeadPin, { keepsPinned: true, ...facts }, { round }, absent)
+      : decideHeadPin({ keepsPinned: true, ...facts }, { round }, { ...cfg, maxRounds });
+    return [dig(d, 'next'), dig(d, 'rule') ?? null, dig(d, 'round') ?? null, dig(d, 'sha') ?? null].filter((x) => x !== null).join(' ');
   };
-  for (const [probe, facts, want, round, maxRounds] of [
+  const rows: [string, HeadPinFacts, string, unknown?, (number | 'absent')?][] = [
     ['pinned any, local any, remote any', { pinned: P, local: P, remote: P }, 'merge'], ['S1 missing', { pinned: null, local: P }, 'human head-unpinned'], ['S1 twice', { pinned: P, local: Q, remote: Q }, `gate head-moved 2 ${Q}`], ['S1 stray', { pinned: P, local: P, remote: 'deadbeef' }, 'human head-unreadable'],
     ['pinned upper case', { pinned: P.toUpperCase(), local: P, remote: null }, 'merge'], ['pinned newline', { pinned: `${P}\n`, local: P }, 'merge'], ['pinned short', { pinned: P.slice(0, 7), local: P }, 'human head-unpinned'], ['pinned number', { pinned: 0, local: P }, 'human head-unpinned'],
     ['local ref name', { pinned: P, local: 'HEAD' }, 'human head-unreadable'], ['local moved only', { pinned: P, local: Q, remote: null }, `gate head-moved 2 ${Q}`], ['remote moved only', { pinned: P, local: P, remote: Q }, `gate head-moved 2 ${Q}`], ['local and remote diverged', { pinned: P, local: Q, remote: T }, 'human head-diverged'],
@@ -161,28 +193,29 @@ test('decideHeadPin: the Boundary probes rows S1 to S3 and R1 (#30)', () => {
     ['round=0', { pinned: P, local: Q }, 'human head-moved', 0, 3], ['round=max', { pinned: P, local: Q }, 'human head-moved', 3, 3], ['round=max+1', { pinned: P, local: Q }, 'human head-moved', 4, 3], ['max_rounds=0', { pinned: P, local: Q }, 'human head-moved', 1, 0],
     ['max_rounds=max', { pinned: P, local: Q }, `gate head-moved 2 ${Q}`, 1, 1000], ['R1 edge', { pinned: P, local: Q }, `gate head-moved 3 ${Q}`, 2, 3], ['R1 past', { pinned: P, local: Q }, 'human head-moved', 3, 3], ['S3 missing', { pinned: P, local: Q }, 'human head-moved', 1, 'absent'],
     ['S3 twice', { pinned: P, local: Q }, 'human head-moved', '1', 3], ['S3 stray', { pinned: P, local: P, remote: null }, 'merge', 3, 3],
-  ]) assert.equal(pin(facts, round, maxRounds), want, probe);
-  assert.match(decideHeadPin({ pinned: P, local: Q, keepsPinned: true }, { round: 3 }, cfg).reason, /all 3 rounds are used\. Send it back with feedback, or reject it\.$/);
-  assert.match(decideHeadPin({ pinned: P, local: P, remote: Q, keepsPinned: false }, { round: 1 }, cfg).reason, /reset or force-pushed.*Send it back with feedback, or reject it\.$/);
+  ];
+  for (const [probe, facts, want, round, maxRounds] of rows) assert.equal(pin(facts, round, maxRounds), want, probe);
+  assert.match(textAt(decideHeadPin({ pinned: P, local: Q, keepsPinned: true }, { round: 3 }, cfg), 'reason'), /all 3 rounds are used\. Send it back with feedback, or reject it\.$/);
+  assert.match(textAt(decideHeadPin({ pinned: P, local: P, remote: Q, keepsPinned: false }, { round: 1 }, cfg), 'reason'), /reset or force-pushed.*Send it back with feedback, or reject it\.$/);
 });
 
 test('decideHeadPin: base-conflict rounds do not use up review rounds (#190)', () => {
-  const moved = (job) => decideHeadPin({ pinned: G, local: H, keepsPinned: true }, job, cfg);
-  assert.deepEqual([moved({ round: 4, baseRounds: 2 }).next, moved({ round: 4, baseRounds: 2 }).round], ['gate', 5]);
-  assert.match(moved({ round: 4, baseRounds: 1 }).reason, /all 3 rounds are used/);
+  const moved = (job: unknown) => decideHeadPin({ pinned: G, local: H, keepsPinned: true }, job, cfg);
+  assert.deepEqual([moved({ round: 4, baseRounds: 2 }).next, dig(moved({ round: 4, baseRounds: 2 }), 'round')], ['gate', 5]);
+  assert.match(textAt(moved({ round: 4, baseRounds: 1 }), 'reason'), /all 3 rounds are used/);
   assert.equal(moved({ round: 2, baseRounds: 2 }).next, 'human');
 });
 
 test('decideHostMerge: the Boundary probes rows S4 and S9 (#37)', () => {
   const [P, Q] = [G, H];
   const VIEW = { state: 'OPEN', headRefOid: P, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' };
-  const without = (key) => Object.fromEntries(Object.entries(VIEW).filter(([k]) => k !== key));
-  const run = (status) => ({ __typename: 'CheckRun', name: `ci/${status}`, status: 'COMPLETED', conclusion: status });
-  const host = (view, when = 'merge') => {
-    const d = decideHostMerge(view, P, when);
-    return [d.next, d.rule, d.merged && 'merged', d.remote].filter(Boolean).join(' ');
+  const without = (key: string) => Object.fromEntries(Object.entries(VIEW).filter(([k]) => k !== key));
+  const run = (status: string) => ({ __typename: 'CheckRun', name: `ci/${status}`, status: 'COMPLETED', conclusion: status });
+  const host = (view: unknown, when: unknown = 'merge') => {
+    const d = decideHostMerge(view, P, when, undefined);
+    return [d.next, dig(d, 'rule'), dig(d, 'merged') && 'merged', dig(d, 'remote')].filter(Boolean).join(' ');
   };
-  for (const [probe, view, want, when] of [
+  const rows: [string, unknown, string, unknown?][] = [
     ['state any, oid any, mergeable any, status any', VIEW, 'merge'], ['S4 missing', null, 'merge'], ['S4 twice', { ...VIEW, headRefOid: Q }, `head-moved ${Q}`], ['S4 stray', [], 'wait host-unreadable'],
     ['state lower case', { ...VIEW, state: 'open' }, 'merge'], ['state merged', { ...VIEW, state: 'MERGED' }, 'merge merged'], ['state merged elsewhere', { ...VIEW, state: 'MERGED', headRefOid: Q }, `head-moved ${Q}`], ['state closed', { ...VIEW, state: 'CLOSED' }, 'wait host-closed'],
     ['state closed before approval', { ...VIEW, state: 'CLOSED' }, 'wait host-closed', 'approve'], ['state unlisted', { ...VIEW, state: 'LOCKED' }, 'wait host-unreadable'], ['state absent', without('state'), 'wait host-unreadable'], ['oid moved', { ...VIEW, headRefOid: Q }, `head-moved ${Q}`],
@@ -191,20 +224,21 @@ test('decideHostMerge: the Boundary probes rows S4 and S9 (#37)', () => {
     ['status draft', { ...VIEW, mergeStateStatus: 'DRAFT' }, 'wait host-draft'], ['status unstable', { ...VIEW, mergeStateStatus: 'UNSTABLE' }, 'merge'], ['status unlisted', { ...VIEW, mergeStateStatus: 'SOMETHING_NEW' }, 'merge'], ['status absent', without('mergeStateStatus'), 'merge'],
     ['when any', { ...VIEW, mergeStateStatus: 'BEHIND' }, 'wait host-behind'], ['S9 missing', { ...VIEW, mergeStateStatus: 'BEHIND' }, 'wait host-behind', undefined], ['S9 stray', { ...VIEW, mergeStateStatus: 'BEHIND' }, 'wait host-behind', 'Approve'], ['when approve', { ...VIEW, mergeStateStatus: 'BEHIND' }, 'merge', 'approve'],
     ['status blocked unexplained', { ...VIEW, mergeStateStatus: 'BLOCKED' }, 'wait host-blocked'],
-  ]) assert.equal(host(view, when), want, probe);
-  const notes = (view, when) => decideHostMerge(view, P, when).note;
+  ];
+  for (const [probe, view, want, when] of rows) assert.equal(host(view, when), want, probe);
+  const notes = (view: unknown, when?: unknown) => dig(decideHostMerge(view, P, when, undefined), 'note');
   assert.deepEqual([notes(null), notes({ ...VIEW, mergeStateStatus: 'UNKNOWN' }), notes({ ...VIEW, mergeStateStatus: 'UNSTABLE' }), notes({ ...VIEW, mergeStateStatus: 'BEHIND' }, 'approve')],
     ['the host could not be read', 'the host has not worked out mergeability yet', 'checks that are not required are failing', 'the base check will bring the branch up to date']);
-  const blocked = (extra) => decideHostMerge({ ...VIEW, mergeStateStatus: 'BLOCKED', ...extra }, P, 'merge');
-  assert.deepEqual(blocked({}).blockers, ['a ruleset or another branch rule']);
+  const blocked = (extra: Record<string, unknown>) => decideHostMerge({ ...VIEW, mergeStateStatus: 'BLOCKED', ...extra }, P, 'merge', undefined);
+  assert.deepEqual(dig(blocked({}), 'blockers'), ['a ruleset or another branch rule']);
   const named = blocked({ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [run('FAILURE'), run('SUCCESS'), { context: 'ci/test', state: 'FAILURE' }, { context: 'ok', state: 'SUCCESS' }] });
-  assert.deepEqual(named.blockers, ['a required review', 'ci/FAILURE', 'ci/test'], 'status blocked');
-  assert.equal(named.reason, 'The host blocks the merge: a required review, ci/FAILURE, ci/test.');
-  assert.equal(named.nextStep, 'Clear what blocks it, then approve-human to retry.');
-  assert.equal(blocked({ statusCheckRollup: Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, status: 'COMPLETED', conclusion: 'FAILURE' })) }).blockers.length, 10, 'status many failing');
-  assert.deepEqual(blocked({ statusCheckRollup: [{ name: 'slow', status: 'IN_PROGRESS' }] }).blockers, ['slow'], 'status running');
-  assert.deepEqual(blocked({ reviewDecision: 'CHANGES_REQUESTED' }).blockers, ['changes requested by a reviewer']);
-  assert.deepEqual([host({ ...VIEW, state: 'MERGED' }), decideHostMerge({ ...VIEW, state: 'MERGED' }, null, 'merge').next], ['merge merged', 'head-moved'], 'pinned null with a host view');
+  assert.deepEqual(dig(named, 'blockers'), ['a required review', 'ci/FAILURE', 'ci/test'], 'status blocked');
+  assert.equal(dig(named, 'reason'), 'The host blocks the merge: a required review, ci/FAILURE, ci/test.');
+  assert.equal(dig(named, 'nextStep'), 'Clear what blocks it, then approve-human to retry.');
+  assert.equal(listAt(blocked({ statusCheckRollup: Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, status: 'COMPLETED', conclusion: 'FAILURE' })) }), 'blockers').length, 10, 'status many failing');
+  assert.deepEqual(dig(blocked({ statusCheckRollup: [{ name: 'slow', status: 'IN_PROGRESS' }] }), 'blockers'), ['slow'], 'status running');
+  assert.deepEqual(dig(blocked({ reviewDecision: 'CHANGES_REQUESTED' }), 'blockers'), ['changes requested by a reviewer']);
+  assert.deepEqual([host({ ...VIEW, state: 'MERGED' }), decideHostMerge({ ...VIEW, state: 'MERGED' }, null, 'merge', undefined).next], ['merge merged', 'head-moved'], 'pinned null with a host view');
   const hostWait = { next: 'wait', reason: 'The pull request is a draft.' };
   const job = { id: 'j1', risk: 'low', lastGate: { none: false } };
   assert.deepEqual(decideApproval({ job: { ...job, hostCheck: hostWait }, recommendation: 'merge' }, noAudit).reasons, ['The host will refuse the merge: The pull request is a draft.']);
@@ -212,8 +246,8 @@ test('decideHostMerge: the Boundary probes rows S4 and S9 (#37)', () => {
 });
 // The spec's fixed clock and views for #211: a BLOCKED pull request whose checks may only still be running.
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
-const iso = (ms) => new Date(ms).toISOString();
-const running = (name) => ({ __typename: 'CheckRun', name, status: 'IN_PROGRESS' });
+const iso = (ms: number) => new Date(ms).toISOString();
+const running = (name: string) => ({ __typename: 'CheckRun', name, status: 'IN_PROGRESS' });
 const BLOCKED_VIEW = { state: 'OPEN', headRefOid: G, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED' };
 const NOT_REPORTED = ['checks the host has not reported yet'];
 const RULESET = ['a ruleset or another branch rule'];
@@ -223,17 +257,19 @@ test('decideHostMerge: waiting for running checks, the Boundary probes rows (#21
   const RUN = running('ci/test');
   const W = { now: NOW, pushed: null, since: null };
   const fresh = { pushed: { head: P, at: iso(NOW - 60000) } };
-  const pushedAt = (at, head = P) => ({ pushed: { head, at } });
-  const minutes = (v) => ({ ...cfg, hostWaitMinutes: v });
-  const one = (entry) => ({ statusCheckRollup: [entry] });
-  const run = (status, extra) => one({ name: 'ci/test', status, ...extra });
-  const ctx = (state, extra) => ({ context: 'ci/required', state, ...extra });
+  const pushedAt = (at: unknown, head = P) => ({ pushed: { head, at } });
+  const minutes = (v: unknown) => ({ ...cfg, hostWaitMinutes: v });
+  const one = (entry: unknown) => ({ statusCheckRollup: [entry] });
+  const run = (status: unknown, extra?: Record<string, unknown>) => one({ name: 'ci/test', status, ...extra });
+  const ctx = (state: string, extra?: Record<string, unknown>) => ({ context: 'ci/required', state, ...extra });
   const { mergeStateStatus, ...noStatus } = BLOCKED_VIEW;
   const [pending, blocked, slow] = ['pending host-pending', 'wait host-blocked', 'wait host-slow-checks'];
-  const decide = ({ view = {}, wait = {}, cfg: c = cfg, when = 'merge', args }) => (args
-    ? decideHostMerge(...args)
+  /** One row's input: the view, wait facts and config laid over the defaults, or the whole argument list. */
+  interface DecideRow { view?: Record<string, unknown>; wait?: Record<string, unknown>; cfg?: unknown; when?: string; args?: unknown[] }
+  const decide = ({ view = {}, wait = {}, cfg: c = cfg, when = 'merge', args }: DecideRow): unknown => (args
+    ? untyped(decideHostMerge, ...args)
     : decideHostMerge({ ...BLOCKED_VIEW, statusCheckRollup: [RUN], ...view }, P, when, { ...W, ...wait }, c));
-  for (const [probe, row, want, blockers, reason] of [
+  const rows: [string, DecideRow, string, (string[] | null)?, RegExp?][] = [
     ['S1 missing', { args: [{ ...noStatus, statusCheckRollup: [RUN] }, P, 'merge', W] }, 'merge'],
     ['S1 twice', { when: 'approve' }, pending, ['ci/test']],
     ['S1 stray', { view: { autoMergeRequest: { enabledBy: 'x' } } }, pending],
@@ -318,43 +354,44 @@ test('decideHostMerge: waiting for running checks, the Boundary probes rows (#21
     ['R1 past', { view: { statusCheckRollup: [] }, wait: pushedAt(iso(NOW - 1800000)) }, blocked],
     ['R2 edge', { wait: { since: iso(NOW - 1799999) } }, pending],
     ['R2 past', { wait: { since: iso(NOW - 1800000) } }, slow, null, /after 30 minutes: ci\/test\.$/],
-  ]) {
+  ];
+  for (const [probe, row, want, blockers, reason] of rows) {
     const d = decide(row);
-    assert.equal(`${d.next} ${d.rule ?? ''}`.trim(), want, probe);
-    if (blockers) assert.deepEqual(d.blockers, blockers, probe);
-    if (reason) assert.match(d.reason, reason, probe);
+    assert.equal(`${dig(d, 'next')} ${dig(d, 'rule') ?? ''}`.trim(), want, probe);
+    if (blockers) assert.deepEqual(dig(d, 'blockers'), blockers, probe);
+    if (reason) assert.match(textAt(d, 'reason', probe), reason, probe);
   }
 });
 
 test('decideHostMerge: the shape of a wait for running checks, and when waiting is off (#211, AC2 to AC7)', () => {
-  const view = (rollup) => ({ ...BLOCKED_VIEW, statusCheckRollup: rollup });
+  const view = (rollup: unknown) => ({ ...BLOCKED_VIEW, statusCheckRollup: rollup });
   const W = { now: NOW, pushed: null, since: null };
   assert.deepEqual(decideHostMerge(view([{ name: 'ci/lint', status: 'COMPLETED', conclusion: 'FAILURE' }, running('ci/test')]), G, 'merge', W), {
     next: 'wait', rule: 'host-blocked', reason: 'The host blocks the merge: ci/lint, ci/test.', nextStep: HOST_NEXT_STEP['host-blocked'], blockers: ['ci/lint', 'ci/test'],
   });
-  assert.deepEqual(decideHostMerge(view([running('ci/test')]), G, 'merge'), {
+  assert.deepEqual(decideHostMerge(view([running('ci/test')]), G, 'merge', undefined), {
     next: 'pending', rule: 'host-pending', reason: "The host's checks are still running: ci/test.", nextStep: HOST_NEXT_STEP['host-pending'], blockers: ['ci/test'],
   });
-  assert.deepEqual(decideHostMerge(view([running('ci\ntest')]), G, 'merge').blockers, ['ci test']);
-  assert.deepEqual(decideHostMerge(view(Array.from({ length: 12 }, (_, i) => running(`c${i}`))), G, 'merge').blockers.length, 10);
+  assert.deepEqual(dig(decideHostMerge(view([running('ci\ntest')]), G, 'merge', undefined), 'blockers'), ['ci test']);
+  assert.deepEqual(listAt(decideHostMerge(view(Array.from({ length: 12 }, (_, i) => running(`c${i}`))), G, 'merge', undefined), 'blockers').length, 10);
   const nothing = decideHostMerge(view(null), G, 'merge', { ...W, pushed: { head: G, at: iso(NOW - 60000) } });
-  assert.deepEqual([nothing.next, nothing.reason, nothing.blockers], ['pending', "The host's checks are still running: checks the host has not reported yet.", NOT_REPORTED]);
-  assert.equal(decideHostMerge(view([]), G, 'merge', W).reason, 'The host blocks the merge: a ruleset or another branch rule.');
+  assert.deepEqual([nothing.next, dig(nothing, 'reason'), dig(nothing, 'blockers')], ['pending', "The host's checks are still running: checks the host has not reported yet.", NOT_REPORTED]);
+  assert.equal(dig(decideHostMerge(view([]), G, 'merge', W), 'reason'), 'The host blocks the merge: a ruleset or another branch rule.');
   const slow = decideHostMerge(view([running('ci/test')]), G, 'merge', { ...W, since: iso(NOW - 31 * 60000) });
   assert.deepEqual(slow, { next: 'wait', rule: 'host-slow-checks', reason: "The host's checks are still running after 31 minutes: ci/test.", nextStep: HOST_NEXT_STEP['host-slow-checks'], blockers: ['ci/test'] });
-  assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', { ...W, since: 'soon' }).reason,
+  assert.equal(dig(decideHostMerge(view([running('ci/test')]), G, 'merge', { ...W, since: 'soon' }), 'reason'),
     "The host's checks are still running, and when the factory began waiting for them cannot be read: ci/test.");
   assert.equal(HOST_NEXT_STEP['host-pending'], 'Wait: `merge <id>` merges once the checks pass.');
   assert.equal(HOST_NEXT_STEP['host-slow-checks'], 'Find out why the checks have not finished; once they pass, approve-human to retry.');
   assert.equal(DEFAULT_CONFIG.hostWaitMinutes, 30);
   const off = decideHostMerge(view([running('slow')]), G, 'merge', W, { ...cfg, hostWaitMinutes: 0 });
-  assert.deepEqual([off.rule, off.blockers], ['host-blocked', ['slow']]);
+  assert.deepEqual([dig(off, 'rule'), dig(off, 'blockers')], ['host-blocked', ['slow']]);
   // Never throws and never reads the clock: Date.now throws while it decides.
   const realNow = Date.now;
   Date.now = () => { throw new Error('decideHostMerge read the clock'); };
   try {
     for (const wait of [undefined, null, 'x', [null], { now: 'x' }]) assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', wait).next, 'pending', String(wait));
-    assert.equal(decideHostMerge(view([running('ci/test')]), G, 'merge', W, null).rule, 'host-blocked');
+    assert.equal(dig(decideHostMerge(view([running('ci/test')]), G, 'merge', W, null), 'rule'), 'host-blocked');
   } finally { Date.now = realNow; }
 });
 
@@ -364,11 +401,13 @@ test('hostWaitSlice and hostWaitDeadline: one slice of the wait, and when it end
   assert.equal(hostWaitSlice({ now: NOW, since: iso(NOW - 29 * 60000) }), 60000);
   assert.equal(hostWaitSlice({ now: NOW, since: iso(NOW - 31 * 60000) }), 0);
   assert.equal(hostWaitSlice({ now: NOW - 1, since: iso(NOW) }), 0, 'a wait that has not begun');
-  for (const [arg, c] of [[{ now: String(NOW), since: iso(NOW) }], [null], [undefined], [[null]], [{ now: NOW, since: NOW }], [{ now: NOW, since: iso(NOW) }, null], [{ now: NOW, since: iso(NOW) }, { ...cfg, hostWaitMinutes: 0 }]]) {
+  const slices: [unknown, unknown?][] = [[{ now: String(NOW), since: iso(NOW) }], [null], [undefined], [[null]], [{ now: NOW, since: NOW }], [{ now: NOW, since: iso(NOW) }, null], [{ now: NOW, since: iso(NOW) }, { ...cfg, hostWaitMinutes: 0 }]];
+  for (const [arg, c] of slices) {
     assert.equal(hostWaitSlice(arg, ...(c === undefined ? [] : [c])), 0, JSON.stringify([arg, c]));
   }
   assert.equal(hostWaitDeadline(iso(NOW)), iso(NOW + 30 * 60000));
-  for (const [since, c] of [[iso(NOW), null], [iso(NOW), { ...cfg, hostWaitMinutes: Number.MAX_VALUE }], [null, cfg], [undefined, cfg], [[null], cfg], [NOW, cfg], ['soon', cfg]]) {
+  const deadlines: [unknown, unknown][] = [[iso(NOW), null], [iso(NOW), { ...cfg, hostWaitMinutes: Number.MAX_VALUE }], [null, cfg], [undefined, cfg], [[null], cfg], [NOW, cfg], ['soon', cfg]];
+  for (const [since, c] of deadlines) {
     assert.equal(hostWaitDeadline(since, c), null, JSON.stringify([since, c]));
   }
   const job = { id: 'j1', risk: 'low', lastGate: { none: false } };
@@ -377,9 +416,9 @@ test('hostWaitSlice and hostWaitDeadline: one slice of the wait, and when it end
 
 test('waitingOnChecks: the Boundary probes rows (#211)', () => {
   const JOB = { id: 'j', stage: 'approve', waitingFor: 'checks', checksWait: { by: 'factory', since: iso(NOW) } };
-  const wait = (over) => ({ ...JOB, checksWait: { ...JOB.checksWait, ...over } });
+  const wait = (over: Record<string, unknown>) => ({ ...JOB, checksWait: { ...JOB.checksWait, ...over } });
   const { checksWait, ...noWait } = JOB;
-  for (const [probe, job, want] of [
+  const rows: [string, unknown, boolean][] = [
     ['S7 missing', null, false], ['S7 twice', JOB, true], ['S7 twice reloaded', JSON.parse(JSON.stringify(JOB)), true], ['S7 stray', wait({ note: 'x' }), true],
     ['job_stage any', { ...JOB, stage: 'needs-human' }, false], ['job_stage merged', { ...JOB, stage: 'merged' }, false],
     ['waiting_for any', { ...JOB, waitingFor: 'host' }, false], ['waiting_for null', { ...JOB, waitingFor: null }, false],
@@ -387,30 +426,34 @@ test('waitingOnChecks: the Boundary probes rows (#211)', () => {
     ['wait_by no checksWait', noWait, false], ['wait_by checksWait null', { ...JOB, checksWait: null }, false], ['wait_by checksWait array', { ...JOB, checksWait: [] }, false],
     ['wait_by unreadable since', wait({ since: 'soon' }), true],
     ['undefined', undefined, false], ['array', [], false], ['string', 'x', false],
-  ]) assert.equal(waitingOnChecks(job), want, probe);
+  ];
+  for (const [probe, job, want] of rows) assert.equal(waitingOnChecks(job), want, probe);
 });
 
 test('mergeLockHeld: held only for a live, recent, readable lock (#211)', () => {
-  const L = (pid, at) => JSON.stringify({ pid, at });
+  const L = (pid: unknown, at: unknown) => JSON.stringify({ pid, at });
   const yes = () => true;
   // The run's own liveness test, as factory/bin/job.mjs writes it.
-  const alive = (pid) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const alive = (pid: number) => { if (pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e instanceof Error && 'code' in e && e.code === 'EPERM'; } };
   assert.equal(MERGE_LOCK_MAX_MS, 3600000);
-  for (const [text, now, check, want] of [
+  /** [lock file text, now, liveness check, held] */
+  type LockRow = [unknown, unknown, unknown, boolean];
+  const rows: LockRow[] = [
     [L(123, iso(NOW)), NOW, yes, true], [L(123, iso(NOW)), NOW, () => false, false], [L(123, iso(NOW)), NOW, () => { throw new Error('x'); }, false],
     [L(123, iso(NOW)), NOW, undefined, false], [L(123, iso(NOW - 3599999)), NOW, yes, true], [L(123, iso(NOW - 3600000)), NOW, yes, false],
-    [L(123, iso(NOW + 1)), NOW, yes, false], ...[0, -1, 1.5, '123'].map((pid) => [L(pid, iso(NOW)), NOW, yes, false]),
+    [L(123, iso(NOW + 1)), NOW, yes, false], ...[0, -1, 1.5, '123'].map((pid): LockRow => [L(pid, iso(NOW)), NOW, yes, false]),
     [L(123, 'soon'), NOW, yes, false], [L(123, NOW), NOW, yes, false], [L(123, iso(NOW)), 'x', yes, false],
-    ...['not json', '', 'null', '[]', '7', null, undefined].map((t) => [t, NOW, yes, false]),
+    ...['not json', '', 'null', '[]', '7', null, undefined].map((t): LockRow => [t, NOW, yes, false]),
     [L(2 ** 53, iso(NOW)), NOW, alive, false], [String.fromCharCode(0xfeff) + L(123, iso(NOW)), NOW, yes, false],
-  ]) assert.equal(mergeLockHeld(text, now, check), want, JSON.stringify([text, now]));
+  ];
+  for (const [text, now, check, want] of rows) assert.equal(mergeLockHeld(text, now, check), want, JSON.stringify([text, now]));
 });
 
 test('base check: a clean re-run that skips a check the approved record did not goes to a human (AC11)', () => {
-  const skip = (cmd) => ({ name: 'test', cmd, set: 'main', rule: 'replaced-proven', replacedBy: 'npm test' });
-  const green = (skipped) => facts({ head: H, merge: 'clean', checks: 'pass', ...(skipped !== undefined && { skipped }) });
-  const job = (skipped) => ({ round: 1, lastGate: { skipped } });
-  const human = (cmds) => ({ next: 'human', rule: 'base-new-skip', reason: `The base branch moved, and the gate on the merged head skipped main's check \`${cmds}\`, which the approved record did not skip, so a human must approve the merge.` });
+  const skip = (cmd: string) => ({ name: 'test', cmd, set: 'main', rule: 'replaced-proven', replacedBy: 'npm test' });
+  const green = (skipped?: unknown) => facts({ head: H, merge: 'clean', checks: 'pass', ...(skipped !== undefined && { skipped }) });
+  const job = (skipped: unknown) => ({ round: 1, lastGate: { skipped } });
+  const human = (cmds: string) => ({ next: 'human', rule: 'base-new-skip', reason: `The base branch moved, and the gate on the merged head skipped main's check \`${cmds}\`, which the approved record did not skip, so a human must approve the merge.` });
   const merge = { next: 'merge', recheck: true, reviewAgain: false };
   assert.deepEqual(decideBaseCheck(green([skip('node --test test/')]), job([]), cfg), human('node --test test/'));
   assert.deepEqual(decideBaseCheck(green([skip('node --test test/')]), job([skip('node --test test/')]), cfg), merge);
@@ -423,11 +466,11 @@ test('base check: a clean re-run that skips a check the approved record did not 
   assert.deepEqual(decideBaseCheck(green([skip('node --test\ntest/'), skip('a')]), job([skip('a')]), cfg), human('node --test test/'));
   assert.deepEqual(decideBaseCheck(green([skip('a'), skip('b')]), job([]), cfg), human('a`, `b'));
   assert.deepEqual(decideBaseCheck(green([skip('a')]), job([null]), cfg), human('a'));
-  assert.deepEqual(decideBaseCheck(facts({ head: H, merge: 'clean', checks: 'fail', skipped: [skip('a')] }), { round: 2 }, cfg).rule, 'base-checks', 'a failing re-run decides as today');
+  assert.deepEqual(dig(decideBaseCheck(facts({ head: H, merge: 'clean', checks: 'fail', skipped: [skip('a')] }), { round: 2 }, cfg), 'rule'), 'base-checks', 'a failing re-run decides as today');
 });
 
 test('gate base: merge a moved base only into a clean branch with work on it, and send a conflict back', () => {
-  const at = (over) => decideGateBase({ baseInHead: false, dirty: false, ahead: 1, merge: null, ...over });
+  const at = (over: GateBaseFacts) => decideGateBase({ baseInHead: false, dirty: false, ahead: 1, merge: null, ...over });
   assert.deepEqual(at({ merge: 'conflict' }), { next: 'build', rule: 'gate-base-conflict' });
   assert.deepEqual(at({ merge: 'clean' }), { next: 'gate' });
   assert.deepEqual(at({ dirty: true }), { next: 'gate' }, 'a dirty tree with a moved base is never merged into');
@@ -437,11 +480,13 @@ test('gate base: merge a moved base only into a clean branch with work on it, an
 });
 const S1_TWICE = F({ tail: ['  delta,', CORE_CLOSE, 'import {', ...diff3(['  two,'], [], ['  three,']), CORE_CLOSE, '', 'export const x = alpha;'] });
 const S12_MISSING = `${['import {', '  alpha,', '  beta,', '  delta,', CORE_CLOSE, '', ...diff3(['export const x = beta;'], ['export const x = alpha;'], ['export const x = charlie;'])].join('\n')}\n`;
-const TWO_BLOCKS = (second) => F({ tail: ['  delta,', ...diff3([second], [], ['  echo,']), CORE_CLOSE, '', 'export const x = alpha;'] });
-const EXACT = { next: 'build', rule: 'gate-base-conflict' };
+const TWO_BLOCKS = (second: string) => F({ tail: ['  delta,', ...diff3([second], [], ['  echo,']), CORE_CLOSE, '', 'export const x = alpha;'] });
+/** What a probe expects of a resolved conflict; EXACT, today's answer, is one too. */
+interface GateResolved { next?: string; rule?: string; text?: string; ours?: string[]; theirs?: string[]; resolved?: unknown[]; statement?: number; files?: string[] }
+const EXACT: GateResolved = { next: 'build', rule: 'gate-base-conflict' };
 
 // [probe, conflicted, expected, kinds]: a list of reason ids holds, an object passes, EXACT is today's answer.
-const GATE_PROBES = [
+const GATE_PROBES: [string, unknown, string[] | GateResolved, unknown?][] = [
   ['S1 missing', [fact(F({ head: ['const names = {', '  alpha,'] }))], ['I5']],
   ['S1 twice', [fact(S1_TWICE)], ['I4']],
   ['S1 stray comment', [fact(F({ head: ['import { // names', '  alpha,'] }))], ['I5']],
@@ -535,7 +580,7 @@ const GATE_PROBES = [
   ['mode differs', [fact(F(), { stages: { ...REGULAR, 3: '100755' } })], ['F2']],
   ['mode base executable', [fact(F(), { stages: { ...REGULAR, 1: '100755' } })], {}],
   ['mode submodule', [fact(F(), { stages: modes('160000') })], ['F2']],
-  ['mode as a number', [fact(F(), { stages: modes(100644) })], ['F2']],
+  ['mode as a number', [fact(F(), { stages: untyped(modes, 100644) })], ['F2']],
   ['mode seven digits', [fact(F(), { stages: modes('1006440') })], ['F2']],
   ['mode symlink read', [fact(F(), { stages: modes('120000') })], ['F2']],
   ['path upper-case extension', [fact(F(), { path: 'app.MJS' })], ['F4']],
@@ -591,39 +636,47 @@ test('gate base: the boundary probes of the rule that lets the gate resolve a ba
     const d = gateAt(conflicted, ...kinds);
     if (expected === EXACT) assert.deepEqual(d, EXACT, probe);
     else if (Array.isArray(expected)) {
-      assert.deepEqual([d.next, d.rule], ['build', 'gate-base-conflict'], probe);
-      assert.deepEqual(d.refused.map((r) => r.reason), expected.map((id) => REASON[id] ?? id), probe);
+      assert.deepEqual([d.next, dig(d, 'rule')], ['build', 'gate-base-conflict'], probe);
+      assert.ok(d.next === 'build', probe);
+      assert.deepEqual(d.refused?.map((r) => r.reason), expected.map((id) => lookup(REASON, id) ?? id), probe);
     } else {
-      assert.deepEqual([d.next, d.rule], ['resolve', 'gate-base-mechanical'], `${probe}: ${JSON.stringify(d.refused)}`);
+      assert.deepEqual([d.next, dig(d, 'rule')], ['resolve', 'gate-base-mechanical'], `${probe}: ${JSON.stringify(dig(d, 'refused'))}`);
+      assert.ok(d.next === 'resolve', probe);
       const { files } = d.resolution;
-      assert.deepEqual(files.map((f) => f.blocks.map((b) => b.resolved)), expected.resolved ?? [[BC]], probe);
-      if (expected.statement) assert.equal(files[0].blocks[0].statement, expected.statement, probe);
-      if (expected.text !== undefined) assert.equal(files[0].text, expected.text, probe);
-      if (expected.ours) assert.deepEqual([files[0].blocks[0].ours, files[0].blocks[0].theirs], [expected.ours, expected.theirs], probe);
+      assert.deepEqual(files.map((f) => importFile(f).blocks.map((b) => b.resolved)), expected.resolved ?? [[BC]], probe);
+      if (expected.statement) assert.equal(importFile(files[0]).blocks[0]?.statement, expected.statement, probe);
+      if (expected.text !== undefined) assert.equal(importFile(files[0]).text, expected.text, probe);
+      if (expected.ours) assert.deepEqual([importFile(files[0]).blocks[0]?.ours, importFile(files[0]).blocks[0]?.theirs], [expected.ours, expected.theirs], probe);
       if (expected.files) assert.deepEqual(files.map((f) => f.path), expected.files, probe);
     }
   }
 });
 
 test('gate base: resolving a conflict grows linearly with a hostile line', () => {
-  const facts = {
+  const facts: Record<string, (n: number) => ConflictFact> = {
     'long entry': (n) => fact(lineOf(F(), 9, `  ${'a'.repeat(n)} as`)),
     'deep specifier': (n) => fact(lineOf(F(), 10, `} from './${'a/'.repeat(n / 2)}core.mtsx';`)),
     'long label': (n) => fact(lineOf(F(), 3, `${OPEN} ${'x'.repeat(n)}`)),
     'long one-line import': (n) => fact(G_TEXT(`import { ${'a, '.repeat(Math.floor(n / 3))}} from './core.mts';`)),
   };
-  const expected = { 'long entry': ['I5'], 'deep specifier': ['I5'], 'long label': null, 'long one-line import': ['I5'] };
+  const expected: Record<string, ReasonCode[] | null> = { 'long entry': ['I5'], 'deep specifier': ['I5'], 'long label': null, 'long one-line import': ['I5'] };
   for (const [label, make] of Object.entries(facts)) {
     const d = gateAt([make(100_000)]);
-    if (expected[label]) assert.deepEqual(d.refused.map((r) => r.reason), expected[label].map((id) => REASON[id]), label);
-    else assert.deepEqual(d.resolution.files.map((f) => f.blocks.map((b) => b.resolved)), [[BC]], label);
+    const want = expected[label];
+    if (want) {
+      assert.ok(d.next === 'build', label);
+      assert.deepEqual(d.refused?.map((r) => r.reason), want.map((id) => REASON[id]), label);
+    } else {
+      assert.ok(d.next === 'resolve', label);
+      assert.deepEqual(d.resolution.files.map((f) => importFile(f).blocks.map((b) => b.resolved)), [[BC]], label);
+    }
     assertLinear(label, (n) => { const conflicted = [make(n)]; return () => gateAt(conflicted); });
   }
 });
 
 test('decideGateBase does not merge the base above a commit that fails the attribution check (#105 AC8)', () => {
-  const next = (input) => decideGateBase({ baseInHead: false, dirty: false, merge: null, ...input }).next;
-  const rows = [
+  const next = (input: GateBaseFacts) => decideGateBase({ baseInHead: false, dirty: false, merge: null, ...input }).next;
+  const rows: [GateBaseFacts & Record<string, unknown>, string][] = [
     [{ ahead: 1 }, 'merge'],
     [{ ahead: 1, unattributed: [0, 0] }, 'gate'],
     [{ ahead: 1, unattributed: 0, foreign: 2 }, 'merge'],
@@ -662,7 +715,7 @@ test('branchName: a plain branch name passes unchanged, anything git or a shell 
 
 test('pickBaseBranch: config, then a plain host answer, then origin/HEAD, the current branch and main, with the set-head note on a mismatch (#445 AC2, AC3)', () => {
   const note = 'The base branch is trunk, the code host\'s default branch, but origin/HEAD in this checkout points at old. To bring it in step, run: git remote set-head origin trunk';
-  const rows = [
+  const rows: [Record<string, unknown>, [string, string, string | null]][] = [
     [{ configured: 'dev', host: 'trunk', originHead: 'origin/old', current: 'x' }, ['dev', 'config', null]],
     [{ configured: '', host: 'trunk', originHead: 'origin/old' }, ['trunk', 'host', note]],
     [{ host: 'trunk', originHead: 'origin/old' }, ['trunk', 'host', note]],
