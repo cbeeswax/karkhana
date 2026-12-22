@@ -2,14 +2,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOneOf } from '../factory/lib/core/values.mts';
 
 const dir = fileURLToPath(new URL('../factory/lib/core/', import.meta.url));
-const TYPED = readdirSync(dir).filter((n) => n.endsWith('.mts')).sort();
+/** Every module under the core, as paths from factory/lib/core with forward slashes: `values.mts`, `spec/index.mts`. An area's folder holds its modules (#574). */
+function modules(sub = ''): string[] {
+  return readdirSync(dir + sub, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? modules(`${sub}${e.name}/`) : /\.m[jt]s$/.test(e.name) ? [`${sub}${e.name}`] : [])).sort();
+}
+const EVERY = modules();
+const TYPED = EVERY.filter((n) => n.endsWith('.mts'));
 // Imports Node loads: `import type` lines are erased before the file runs, so they tie no module to another.
-const IMPORT = /^(?:import\s+(?!type\b)[^'"\n]*?from\s+|export\s+(?!type\b)[^'"\n]*?from\s+|\}\s*from\s+)'\.\/([\w-]+\.m[jt]s)'/gm;
-const runtimeImports = (name: string): string[] => [...new Set([...readFileSync(dir + name, 'utf8').matchAll(IMPORT)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])))];
+const IMPORT = /^(?:import\s+(?!type\b)[^'"\n]*?from\s+|export\s+(?!type\b)[^'"\n]*?from\s+|\}\s*from\s+)'(\.{1,2}\/(?:[\w-]+\/|\.\.\/)*[\w-]+\.m[jt]s)'/gm;
+/** The core modules `name` imports at run time, as paths from factory/lib/core; an import that leaves the core is not one of them. */
+const runtimeImports = (name: string): string[] => [...new Set([...readFileSync(dir + name, 'utf8').matchAll(IMPORT)].flatMap((m) => {
+  if (m[1] === undefined) return [];
+  const target = posix.normalize(posix.join(posix.dirname(name), m[1]));
+  return target.startsWith('../') ? [] : [target];
+}))];
 // A multi-line `import type { ... } from` ends in a `} from` line the pattern cannot tell from a value import, so the
 // typed core writes type imports on one line; this holds it to that.
 const multiLineTypeImport = (name: string): boolean => /^import\s+type\s*\{[^}\n]*\n/m.test(readFileSync(dir + name, 'utf8'));
@@ -42,7 +53,7 @@ test('the typed core modules import each other in one direction: no cycle', () =
 
 test('the whole core, typed and untyped modules alike, has no import cycle (#514, #551)', () => {
   // So each untyped module can be typed once the modules it imports are.
-  const ALL = readdirSync(dir).filter((n) => /\.m[jt]s$/.test(n)).sort();
+  const ALL = EVERY;
   const graph = new Map(ALL.map((name) => [name, runtimeImports(name)]));
   const cycles: string[] = [];
   const done = new Set<string>();

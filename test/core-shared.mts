@@ -68,8 +68,8 @@ export interface CoreSourceFile {
   text: string;
 }
 
-// core.mts re-exports the modules in factory/lib/core/, so a test that reads the source reads them all.
-export const CORE_FILES: string[] = ['factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url)).filter((f) => /\.m[jt]s$/.test(f)).sort().map((f) => `factory/lib/core/${f}`)];
+// core.mts re-exports the modules in factory/lib/core/ and its area folders, so a test that reads the source reads them all.
+export const CORE_FILES: string[] = ['factory/lib/core.mts', ...readdirSync(new URL('../factory/lib/core/', import.meta.url), { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => /\.m[jt]s$/.test(f)).sort().map((f) => `factory/lib/core/${f}`)];
 export const coreSources = (): CoreSourceFile[] => CORE_FILES.map((path) => ({ path, text: readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') }));
 export const coreSource = (): string => coreSources().map((s) => s.text).join('\n');
 
