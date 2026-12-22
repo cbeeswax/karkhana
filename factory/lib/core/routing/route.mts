@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the routing area (#576), whose public names routing/index.mts lists.
 // Which reviewers a job gets, and on which model.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { lookup } from '../values.mts';
 import { riskIndex } from './risk.mts';
 import { decideFastLane } from './fast-lane.mts';

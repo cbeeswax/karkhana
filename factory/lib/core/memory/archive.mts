@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { countable, dig, isPlain, timeOf } from '../values.mts';
 import { finishedAtOf } from '../history.mts';
 import { appliesTo, jobFacts } from './lesson-match.mts';

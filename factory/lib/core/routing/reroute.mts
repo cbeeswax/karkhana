@@ -2,7 +2,7 @@
 // What the diff adds to a job's routing at each gate pass, and the gate file's Re-route section.
 // Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
-import { DEFAULT_CONFIG, SURFACES } from '../config.mts';
+import { DEFAULT_CONFIG, SURFACES } from '../config/index.mts';
 import { isObject, isOneOf, isPlain } from '../values.mts';
 import { decideFastLane, surfacesFromPaths } from './fast-lane.mts';
 import { route } from './route.mts';

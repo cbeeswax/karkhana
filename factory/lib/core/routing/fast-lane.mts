@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the routing area (#576), whose public names routing/index.mts lists.
 // The fast lane, and the surfaces the changed paths touch.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG, SURFACES } from '../config.mts';
+import { DEFAULT_CONFIG, SURFACES } from '../config/index.mts';
 import { charterGlobs, matchesAny } from '../paths.mts';
 import { isObject, isPlain } from '../values.mts';
 import type { Surface } from '../config-types.mts';

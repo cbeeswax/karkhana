@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Human corrections (#469): a person changing lines a factory job added, soon after it merged, is the plainest sign of
 // what the factory got wrong on this project. job.mjs reads git; these functions judge what it read.
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { parseDiff } from './diff.mts';
 import type { DiffFile } from './diff.mts';
 import { dig, isCount, isOneOf, isPlain } from './values.mts';

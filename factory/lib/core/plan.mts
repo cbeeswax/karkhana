@@ -6,7 +6,7 @@ import { LINE_BREAKERS, ticketRef } from './base.mts';
 import {
   DEFAULT_CONFIG,
   SURFACES,
-} from './config.mts';
+} from './config/index.mts';
 import {
   frontPageFiles,
   globToRegExp,

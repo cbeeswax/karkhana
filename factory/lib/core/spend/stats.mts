@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // computeStats: the aggregate numbers across jobs a retro reads.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isObject, isPlain, own } from '../values.mts';
 import { validRates } from '../pricing.mts';
 import { autoAnswerCount } from '../history.mts';

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the contracts area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG, contractsMode } from '../config.mts';
+import { DEFAULT_CONFIG, contractsMode } from '../config/index.mts';
 import { parseDiff } from '../diff.mts';
 import { matchesAny } from '../paths.mts';
 import { languageOf, languageTestGlobs } from '../languages.mts';

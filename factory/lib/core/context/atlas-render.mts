@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { scanSecrets } from '../secrets.mts';
 import { byCodeUnit, countable, isCount, isPlain } from '../values.mts';
 import { NAME_RUN, atlasHashes, atlasStaleness, cleanList, isClean, isReadableAtlas } from './atlas.mts';

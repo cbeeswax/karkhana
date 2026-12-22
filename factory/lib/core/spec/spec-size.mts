@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { countable, isPlain } from '../values.mts';
 import { fenced } from '../markdown.mts';
 import { probe } from './probe.mts';

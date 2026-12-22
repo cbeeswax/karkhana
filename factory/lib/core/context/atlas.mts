@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { posix } from 'node:path';
 import { sha256 } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { matchesAny } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
 import { SOURCE_EXTENSIONS } from '../spec/index.mts';

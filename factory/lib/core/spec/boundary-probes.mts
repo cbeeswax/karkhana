@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { fenced, isHeading, sectionLines } from '../markdown.mts';
 import { TABLE_SEPARATOR, commentedLines, tableCells } from '../tables.mts';
 import type { CommentableLine } from '../tables.mts';

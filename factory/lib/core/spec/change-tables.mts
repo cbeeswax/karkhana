@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { INVISIBLE, fenced, sectionLines } from '../markdown.mts';
 import { probeKey, sectionTable } from '../tables.mts';
 import { anchorHits, docAnchorList, testAnchorList } from './anchors.mts';

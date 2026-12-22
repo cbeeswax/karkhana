@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // Continuing an earlier agent run, and the first, fresh and continued passes it makes.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isObject, isOneOf, isPlain, timeOf } from '../values.mts';
 import { isFiniteNumber, listOf } from './shared.mts';
 import { TRANSCRIPT_ID, addToBucket, usageBucket } from './usage.mts';

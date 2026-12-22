@@ -2,7 +2,7 @@
 // The backlog planner (#385): which open issues a planning run may rank, which one code picks from the agent's ranking,
 // when the next run may start, and the files a run reads and writes. The agent only ranks; every decision is here.
 import { LINE_BREAKERS } from './base.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import type { Config } from './config-types.mts';
 import { blankRoots, scanSecrets } from './secrets.mts';
 import { isOneOf, isPlain, wholeIn } from './values.mts';

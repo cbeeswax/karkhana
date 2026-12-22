@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // Time spent in each stage, and the jobs that look stalled.
 // Callers import from core.mts, not from here.
-import { TERMINAL } from '../config.mts';
+import { TERMINAL } from '../config/index.mts';
 import { isObject, isOneOf } from '../values.mts';
 import type { Job } from '../types.mts';
 import { bump, listOf, medianOf } from './shared.mts';

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { CRITERION_ITEM, fenced } from '../markdown.mts';
 import type { CitingUnit } from './fixtures-and-test-names.mts';
 import { holdsClaim, throwClaimList } from './null-safety.mts';

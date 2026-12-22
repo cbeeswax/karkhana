@@ -5,7 +5,7 @@
 // know is unverified, never assumed strict.
 import { LINE_BREAKERS } from './base.mts';
 import type { CheckMode } from './config-types.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { parseDiff } from './diff.mts';
 import { languageOf, uncheckedLines } from './languages.mts';
 import { matchesAny } from './paths.mts';

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG, LESSON_AGENTS, SURFACES, TYPES } from '../config.mts';
+import { DEFAULT_CONFIG, LESSON_AGENTS, SURFACES, TYPES } from '../config/index.mts';
 import { isObject, isOneOf, isPlain } from '../values.mts';
 import { isArchived } from './archive.mts';
 import type { StoredLesson } from './lesson-match.mts';

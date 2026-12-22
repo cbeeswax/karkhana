@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // Code growth: the spec's size estimate, the repository's size, and lines grown against the estimate.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { globMatcher } from '../paths.mts';
 import { isCount, isPlain } from '../values.mts';
 import { fenced, sectionLines, trimSpaceTab } from '../markdown.mts';

@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import type { Config } from './config-types.mts';
 import type { PanelJob, StallRule } from './review-loop.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import {
   charterFiles,
   matchesAny,

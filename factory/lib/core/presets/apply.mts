@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the presets area (#576), whose public names presets/index.mts lists.
 // Laying a preset's config over the project's config without losing anything.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isPlain, ownField } from '../values.mts';
 
 /**

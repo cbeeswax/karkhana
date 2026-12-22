@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { countable, dig, filled, isPlain } from '../values.mts';
 
 /** The most jobs one retro reads, unless memory.retroBatch is larger. Not a config key. */

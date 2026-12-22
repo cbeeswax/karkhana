@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // Whether a human approves a job's plan before any code is written: what routing, planning and the spec check ask.
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 
 /** The config setting these read: `planReview`, 'high-pain', 'always' or 'never'. */
 export interface PlanReviewConfig {

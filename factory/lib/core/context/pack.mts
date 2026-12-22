@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { scanSecrets } from '../secrets.mts';
 import { BODY_GOES_ON, ioTraceSteps, spanBodies } from '../spec/index.mts';
 import type { IoTraceStep } from '../spec/index.mts';

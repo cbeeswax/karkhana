@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // The size budget a job is held to at approval.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { countable, isCount, isPlain } from '../values.mts';
 import { growthOf } from './growth.mts';
 

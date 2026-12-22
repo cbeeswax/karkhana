@@ -1,7 +1,7 @@
 // The dashboard's decisions: the executive summary it shows first, and the settings a person may change from it.
 // Pure: the server (factory/dashboard/server.mjs) reads the jobs and the config file and writes the file back.
 import { budgetSettings, chargeUsage, instanceBudget } from './budget.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { RECORDS_DEFAULTS } from './records.mts';
 import { isObject, isOneOf, isPlain, ownField, timeOf } from './values.mts';
 import type { InstanceBudget, UsageCharge } from './budget.mts';

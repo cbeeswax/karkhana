@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area: the gate area, whose index.mts lists its public names. Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
-import { STAGES } from '../config.mts';
+import { STAGES } from '../config/index.mts';
 import { isOneOf, isPlain } from '../values.mts';
 
 // ---------------------------------------------------------------- commit attribution

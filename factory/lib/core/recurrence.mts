@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from './base.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import type { Config } from './config-types.mts';
 import { countable, isCount, isPlain } from './values.mts';
 import { trimSpaceTab } from './markdown.mts';

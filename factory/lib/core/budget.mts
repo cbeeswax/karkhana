@@ -5,7 +5,7 @@
 // job.mjs asks budgetHold before it hands a job its next agent stage, and instanceBudget before it starts a job. A job
 // over a limit waits for a human (waitingFor 'budget'); approving it records a grant, which opens fresh limits counted
 // from that moment. In USD, unpriced spend is charged at the highest rates the price list holds, never as nothing.
-import { DEFAULT_CONFIG, RISKS } from './config.mts';
+import { DEFAULT_CONFIG, RISKS } from './config/index.mts';
 import { isObject, isOneOf, isPlain, lookup, own, timeOf } from './values.mts';
 import { RATE_KINDS, priceRecord, validRates } from './pricing.mts';
 import type { Risk } from './config-types.mts';

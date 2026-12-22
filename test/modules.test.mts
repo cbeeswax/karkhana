@@ -45,10 +45,10 @@ test('the typed core modules import each other in one direction: no cycle', () =
   for (const name of TYPED) visit(name, []);
   assert.deepEqual<string[]>(cycles, []);
   // The check itself finds a cycle when there is one.
-  graph.set('values.mts', ['config.mts']);
+  graph.set('values.mts', ['config/merge.mts']);
   done.clear();
-  visit('config.mts', []);
-  assert.ok(cycles.some((c) => c.startsWith('config.mts > ') && c.endsWith(' > config.mts')), cycles.join('; '));
+  visit('config/merge.mts', []);
+  assert.ok(cycles.some((c) => c.startsWith('config/merge.mts > ') && c.endsWith(' > config/merge.mts')), cycles.join('; '));
 });
 
 test('the whole core, typed and untyped modules alike, has no import cycle (#514, #551)', () => {
@@ -67,14 +67,16 @@ test('the whole core, typed and untyped modules alike, has no import cycle (#514
   assert.deepEqual<string[]>(cycles, []);
   assert.ok([...graph.values()].some((deps) => deps.length), 'the check reads the imports');
   // The check itself finds a cycle when there is one.
-  graph.set('values.mts', ['config.mts']);
+  graph.set('values.mts', ['config/merge.mts']);
   done.clear();
-  visit('config.mts', []);
-  assert.ok(cycles.some((c) => c.startsWith('config.mts > ') && c.endsWith(' > config.mts')), cycles.join('; '));
+  visit('config/merge.mts', []);
+  assert.ok(cycles.some((c) => c.startsWith('config/merge.mts > ') && c.endsWith(' > config/merge.mts')), cycles.join('; '));
 });
 
-test('config.mts depends on leaf modules only, and types-only files hold no code Node would run', () => {
-  assert.deepEqual(runtimeImports('config.mts').sort(), ['azure.mts', 'base.mts', 'jira.mts', 'values.mts']);
+test('the config area depends on leaf modules only, and types-only files hold no code Node would run', () => {
+  const area = TYPED.filter((n) => n.startsWith('config/'));
+  assert.ok(area.length > 0, 'the config area has files');
+  assert.deepEqual([...new Set(area.flatMap(runtimeImports).filter((dep) => !dep.startsWith('config/')))].sort(), ['azure.mts', 'base.mts', 'jira.mts', 'values.mts']);
   assert.deepEqual(runtimeImports('values.mts'), [], 'values.mts imports nothing, so any module may use it');
   for (const name of ['types.mts', 'config-types.mts']) {
     const code = readFileSync(dir + name, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');

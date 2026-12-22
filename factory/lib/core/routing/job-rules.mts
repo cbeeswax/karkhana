@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the routing area (#576), whose public names routing/index.mts lists.
 // What a job's own branch config adds at the gate, a replaced check, and how main's rules and the job's combine.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG, mergeConfig } from '../config.mts';
+import { DEFAULT_CONFIG, mergeConfig } from '../config/index.mts';
 import { slopValue } from '../paths.mts';
 import { optionalCounts, resultsSetting } from '../results.mts';
 import { isObject, isPlain } from '../values.mts';

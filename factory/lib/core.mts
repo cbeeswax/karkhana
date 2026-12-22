@@ -26,7 +26,7 @@ export {
   reviewerFamilyProblems,
   runnerChoice,
   stageRun,
-} from './core/config.mts';
+} from './core/config/index.mts';
 export {
   contractFindings,
   contractSourcePaths,

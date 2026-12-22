@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { isCount, isPlain } from './values.mts';
 
 // Untyped modules still import isPlain from here; typed ones take it from values.mts.

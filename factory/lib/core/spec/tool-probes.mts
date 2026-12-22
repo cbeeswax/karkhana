@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { dig, isPlain, stringList } from '../values.mts';
 import { fenced } from '../markdown.mts';
 import { parseGrill } from '../grill-file.mts';

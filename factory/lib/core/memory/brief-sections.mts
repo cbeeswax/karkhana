@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
 import { ticketRef } from '../base.mts';
-import { LESSON_AGENTS } from '../config.mts';
+import { LESSON_AGENTS } from '../config/index.mts';
 import { charterGlobs } from '../paths.mts';
 import { isPlain } from '../values.mts';
 import { promoteAt, promotionOf } from './promotion.mts';

@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isPlain } from '../values.mts';
 import { onlyStrings } from './lesson-match.mts';
 import { promoteAt, promotionOf } from './promotion.mts';

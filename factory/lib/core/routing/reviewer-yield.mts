@@ -2,7 +2,7 @@
 // Reviewer yield (routing.yield): each reviewer's record, and which reviewers a job skips for it.
 // Callers import from core.mts, not from here.
 import { sampled } from '../base.mts';
-import { DEFAULT_CONFIG, RISKS } from '../config.mts';
+import { DEFAULT_CONFIG, RISKS } from '../config/index.mts';
 import { isObject, isOneOf, isPlain, own } from '../values.mts';
 import { riskIndex } from './risk.mts';
 import { BUILTIN_REVIEWERS } from './custom-reviewers.mts';

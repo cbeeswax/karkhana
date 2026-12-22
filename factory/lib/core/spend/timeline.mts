@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // One job's timeline: each stage visit with its usage, verdicts, sloppy work and approvals.
 // Callers import from core.mts, not from here.
-import { TERMINAL } from '../config.mts';
+import { TERMINAL } from '../config/index.mts';
 import { isOneOf, isPlain, lookup, timeOf } from '../values.mts';
 import { isFiniteNumber, isSafeInt, listOf } from './shared.mts';
 import { summarizeUsage } from './usage.mts';

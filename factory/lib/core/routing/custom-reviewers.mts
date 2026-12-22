@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the routing area (#576), whose public names routing/index.mts lists.
 // Custom reviewers (routing.custom): their names, agent, rules file and triggers.
 // Callers import from core.mts, not from here.
-import { RISKS, SURFACES, TYPES } from '../config.mts';
+import { RISKS, SURFACES, TYPES } from '../config/index.mts';
 import { isOneOf, isPlain } from '../values.mts';
 import { riskIndex } from './risk.mts';
 import type { JobType, Risk, Surface } from '../config-types.mts';

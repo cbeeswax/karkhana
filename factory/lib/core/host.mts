@@ -2,7 +2,7 @@
 import type { Config } from './config-types.mts';
 import type { ConflictClassification, RefusedFile } from './gate/index.mts';
 import { LINE_BREAKERS, SHA } from './base.mts';
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import {
   newSkipReason,
   roundsUsed,

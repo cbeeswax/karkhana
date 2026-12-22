@@ -4,7 +4,7 @@
 // above `mutation.minRisk`, the gate makes a few small mutants of the lines the build added (a flipped comparison, a
 // swapped && or ||, a flipped boolean), runs the branch's test files against each (`regression.cmd` with `{files}`),
 // and records which mutants no test caught. Code makes the mutants, so the check costs test runs, not tokens.
-import { DEFAULT_CONFIG, RISKS } from './config.mts';
+import { DEFAULT_CONFIG, RISKS } from './config/index.mts';
 import { regressionPlan } from './regression.mts';
 import { parseDiff } from './diff.mts';
 import { languageOf } from './languages.mts';

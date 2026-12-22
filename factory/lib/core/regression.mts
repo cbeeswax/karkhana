@@ -1,6 +1,6 @@
 // The regression check's plan: which test files a bug job's branch touches, and the command that runs them; and its
 // result test by test. Apart from the gate so the checks that reuse the plan (acceptance, mutation) do not need the gate.
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { globMatcher, unquoteGitPath } from './paths.mts';
 import { resultsSetting } from './results.mts';
 import { isObject, isPlain } from './values.mts';

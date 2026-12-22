@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts: the evals area (#576), whose public names evals/index.mts lists. Checking an eval case folder: its files, its case.json fields and its expected findings.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { scanSecrets } from '../secrets.mts';
 import { personalData } from '../context/index.mts';
 import { byCodeUnit, countable, isOneOf, isPlain } from '../values.mts';

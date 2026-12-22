@@ -6,7 +6,7 @@
 // into the job folder. The gate lays those files over the worktree, runs them through `regression.cmd`, and takes them
 // away again. The builder may read them: they are independent because someone else wrote them from the spec, and the
 // gate runs the copy whose hash it recorded, so editing them changes nothing.
-import { DEFAULT_CONFIG, RISKS } from './config.mts';
+import { DEFAULT_CONFIG, RISKS } from './config/index.mts';
 import { regressionPlan } from './regression.mts';
 import type { RegressionPlan, RegressionRule } from './regression.mts';
 import { LINE_BREAKERS } from './base.mts';

@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area: the gate area, whose index.mts lists its public names. Callers import from core.mts, not from here.
 import { sha256 } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isObject, isOneOf, isPlain } from '../values.mts';
 import { blankRoots } from '../secrets.mts';
 import { summarizeTestOutput } from '../test-output.mts';

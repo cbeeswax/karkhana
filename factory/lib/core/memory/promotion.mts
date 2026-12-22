@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area: the memory area, whose index.mts lists its public names. Callers import from core.mts, not from here.
 import { isTicketId } from '../tickets.mts';
 import { LINE_BREAKERS, ticketRef } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { countable, dig, filled, isOneOf, isPlain } from '../values.mts';
 import { appliesTo, jobFacts, onlyStrings } from './lesson-match.mts';
 import type { TicketId } from '../tickets.mts';

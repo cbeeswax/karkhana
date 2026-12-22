@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area: the gate area, whose index.mts lists its public names. Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isOneOf } from '../values.mts';
 import { parseDiff } from '../diff.mts';
 import { conflictRegions } from './conflict-blocks.mts';

@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // A job's history as job.json holds it: the notes the factory leaves there, and when the job finished.
-import { TERMINAL } from './config.mts';
+import { TERMINAL } from './config/index.mts';
 import { isOneOf, isPlain, timeOf } from './values.mts';
 import type { Job } from './types.mts';
 

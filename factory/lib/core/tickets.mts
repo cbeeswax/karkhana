@@ -4,7 +4,7 @@ import {
   SURFACES,
   TERMINAL,
   TYPES,
-} from './config.mts';
+} from './config/index.mts';
 import type { Job } from './types.mts';
 import { isObject, isOneOf, isPlain } from './values.mts';
 import { ticketRef } from './base.mts';

@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the spend area (#574), whose public names spend/index.mts lists.
 // Overspending: why a job cost more than jobs of its type and size.
 // Callers import from core.mts, not from here.
-import { TERMINAL } from '../config.mts';
+import { TERMINAL } from '../config/index.mts';
 import { byCodeUnit, countable, isCount, isOneOf, isPlain, own } from '../values.mts';
 import { tokenCount } from '../pricing.mts';
 import { isFiniteNumber, listOf, medianOf } from './shared.mts';

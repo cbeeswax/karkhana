@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The project profile (#470): what a job's agents would otherwise rediscover by listing folders and reading files, worked
 // out once from the tracked file list and the base branch's recent commit subjects. Pure: job.mjs hands it the inputs.
-import { DEFAULT_CONFIG } from './config.mts';
+import { DEFAULT_CONFIG } from './config/index.mts';
 import { languageOf, languageTestGlobs } from './languages.mts';
 import { matchesAny } from './paths.mts';
 import { byCodeUnit, isCount, isPlain } from './values.mts';

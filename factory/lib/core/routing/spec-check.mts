@@ -2,7 +2,7 @@
 // Where a spec check sends the job: the next stage, the stall brake's record, and the waived protected-path reasons.
 // Callers import from core.mts, not from here.
 import { sha256 } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { autoAnswerHeld } from '../grill/index.mts';
 import { filled, isPlain } from '../values.mts';
 import { decideLoopStall, renderLoopStall } from '../review-loop.mts';
