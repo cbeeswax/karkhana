@@ -288,7 +288,7 @@ export {
   transcriptContext,
   usagePasses,
   usageRecords,
-} from './core/spend.mts';
+} from './core/spend/index.mts';
 export {
   decideRecurrence,
   filesRecord,

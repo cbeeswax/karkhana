@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { untyped } from './untyped.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
-import type { DetectedSloppy, RepoSize, SloppyEntry, SloppyRate, SloppyRates, SpendCause, SpendReport, UsageBucket, UsagePass } from '../factory/lib/core/spend.mts';
+import type { DetectedSloppy, RepoSize, SloppyEntry, SloppyRate, SloppyRates, SpendCause, SpendReport, UsageBucket, UsagePass } from '../factory/lib/core/spend/index.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
 import type { HistoryEntry, Job } from '../factory/lib/core/types.mts';
 import {

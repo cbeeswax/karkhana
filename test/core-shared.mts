@@ -46,7 +46,7 @@ import type { Rates } from '../factory/lib/core/pricing.mts';
 import type { Recurrence } from '../factory/lib/core/recurrence.mts';
 import type { AddedSurface, FastLane, FastLaneRule, GrillOutcome, Reroute, RerouteAdded, Reviewer, SpecRecord } from '../factory/lib/core/routing.mts';
 import type { PlanCaller, Probe, RunClaim, SectionChange, TouchedSection } from '../factory/lib/core/spec-checks.mts';
-import type { ResumeDecision, ResumeFallback, SloppyEntry, SloppyRate, SloppyRates } from '../factory/lib/core/spend.mts';
+import type { ResumeDecision, ResumeFallback, SloppyEntry, SloppyRate, SloppyRates } from '../factory/lib/core/spend/index.mts';
 import type { SplitStatus, SplitTicket, TicketState } from '../factory/lib/core/tickets.mts';
 import type { GateCheck, HistoryEntry, Job } from '../factory/lib/core/types.mts';
 import { isPlain } from '../factory/lib/core/values.mts';

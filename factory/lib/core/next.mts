@@ -4,7 +4,7 @@
 // stops and exit codes. Pure functions, no I/O.
 import type { Config } from './config-types.mts';
 import type { ReviewJob } from './review.mts';
-import type { ResumeFallback } from './spend.mts';
+import type { ResumeFallback } from './spend/index.mts';
 import type { Job } from './types.mts';
 import { LINE_BREAKERS } from './base.mts';
 import {
@@ -28,7 +28,7 @@ import {
   RESUME_REASON_TEXT,
   resumeDecision,
   retroReason,
-} from './spend.mts';
+} from './spend/index.mts';
 import { dig, isObject, isOneOf, isPlain, lookup, own, timeOf } from './values.mts';
 import { reviewRange, roundReviewers } from './review-loop.mts';
 

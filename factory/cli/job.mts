@@ -384,7 +384,7 @@ import type { AddedReviewer, AddedSurface, BranchCheck, ReplacementDecision, Rer
 import type { CheckResult, CheckSpec } from '../lib/checks.mts';
 import type { RegressionPlan } from '../lib/core/regression.mts';
 import type { TestResults } from '../lib/core/results.mts';
-import type { DetectedSloppy, RepoSize, SpendCause, SpendGroup, SpendReport, SpendRules, SpendVerdict, UsageBucket, UsagePass } from '../lib/core/spend.mts';
+import type { DetectedSloppy, RepoSize, SpendCause, SpendGroup, SpendReport, SpendRules, SpendVerdict, UsageBucket, UsagePass } from '../lib/core/spend/index.mts';
 import type { BaseCheckDecision, BaseCheckFacts, HeadPinDecision, HostMergeDecision, HostPending } from '../lib/core/host.mts';
 import type { LessonSetFile, PromotionTicket, RetroBatch } from '../lib/core/memory.mts';
 import type { AcceptedFields } from '../lib/core/plan.mts';

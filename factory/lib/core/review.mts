@@ -6,7 +6,7 @@ import {
   charterFiles,
   matchesAny,
 } from './paths.mts';
-import { sizeBudgetReason } from './spend.mts';
+import { sizeBudgetReason } from './spend/index.mts';
 import { dig, filled, isObject, isPlain, isWhole, readable, under } from './values.mts';
 import { hashFraction } from './base.mts';
 import { cleanText } from './markdown.mts';
