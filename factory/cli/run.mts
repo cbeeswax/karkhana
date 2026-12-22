@@ -39,7 +39,7 @@ if (problems.length) {
 const target = watch ? undefined : args[0];
 const signal = new AbortController();
 const force = new AbortController();
-let firstAt = null;
+let firstAt: number | null = null;
 const onSignal = () => {
   const action = signalAction(firstAt, performance.now());
   if (action === 'stop') {
@@ -51,7 +51,7 @@ process.on('SIGINT', onSignal);
 process.on('SIGTERM', onSignal);
 
 /** Waits `ms`, or less when the run is told to stop. */
-const pauseFor = (ms) => new Promise((done) => {
+const pauseFor = (ms: number): Promise<void> => new Promise((done) => {
   const wake = () => { clearTimeout(t); done(); };
   // The listener is removed when the wait ends by itself, so a week of passes does not pile them up.
   const t = setTimeout(() => { signal.signal.removeEventListener('abort', wake); done(); }, ms);

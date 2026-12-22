@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Launcher for factory/cli/guard.mjs: checks the Node version before any factory code is loaded (#519).
+// Launcher for factory/cli/guard.mts: checks the Node version before any factory code is loaded (#519).
 import { requireNode } from './node-version.mjs';
 
 requireNode();
-await import('../cli/guard.mjs');
+await import('../cli/guard.mts');

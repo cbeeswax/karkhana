@@ -193,6 +193,18 @@ const CONVERTED = [
   'bench/cases/untested-change.mts',
   'bench/cases/untested-criterion.mts',
   'bench/cases/untraced-criterion.mts',
+  // #562: the programs in factory/cli but job.mjs; their launchers in factory/bin stay JavaScript.
+  'factory/cli/checks.mts',
+  'factory/cli/collect.mts',
+  'factory/cli/coordinator.mts',
+  'factory/cli/guard.mts',
+  'factory/cli/install.mts',
+  'factory/cli/release.mts',
+  'factory/cli/run.mts',
+  'factory/cli/serve.mts',
+  'factory/cli/skills.mts',
+  'factory/cli/sync-agents.mts',
+  'factory/cli/worker.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
@@ -319,17 +331,29 @@ test('an installed project runs typed modules with no install and no build, and 
     mkdirSync(join(dir, 'factory', 'lib', 'core'), { recursive: true });
     writeFileSync(join(dir, 'factory', 'lib', 'core', 'base.mjs'), 'export const OLD = true;\n');
     writeFileSync(join(dir, 'factory', 'lib', 'core', 'mine.mjs'), 'export const MINE = true;\n');
+    // A program an earlier install copied as factory/cli/collect.mjs, now collect.mts; its launcher keeps its name (#562).
+    mkdirSync(join(dir, 'factory', 'cli'), { recursive: true });
+    writeFileSync(join(dir, 'factory', 'cli', 'collect.mjs'), 'export const OLD = true;\n');
     const out = execFileSync(process.execPath, [join(root, 'install.mjs'), dir, '--no-labels', '--no-hook', '--no-skills'], { encoding: 'utf8' });
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'base.mjs')), false, 'the untyped copy is removed');
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'base.mts')), true);
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'mine.mjs')), true, 'a file with no typed twin is left alone');
     assert.match(out, /factory\/lib\/core\/base\.mjs \(removed: it is now factory\/lib\/core\/base\.mts\)/);
+    assert.equal(existsSync(join(dir, 'factory', 'cli', 'collect.mjs')), false, 'the untyped copy of a program is removed');
+    assert.match(out, /factory\/cli\/collect\.mjs \(removed: it is now factory\/cli\/collect\.mts\)/);
+    for (const name of readdirSync(join(root, 'factory', 'bin'))) assert.equal(existsSync(join(dir, 'factory', 'bin', name)), true, `the launcher factory/bin/${name} stays`);
+    assert.equal(existsSync(join(dir, 'install.mjs')), false, 'the root launcher is not copied into a project');
     // No package.json, no node_modules, no build: the CLI still runs, so .mts is an ES module there.
     assert.equal(existsSync(join(dir, 'package.json')), false);
     assert.equal(existsSync(join(dir, 'node_modules')), false);
     const run = spawnSync(process.execPath, [join(dir, 'factory', 'bin', 'job.mjs'), 'queue'], { cwd: dir, encoding: 'utf8', env: { ...process.env, FACTORY_NO_GH: '1' } });
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
     assert.doesNotMatch(run.stderr, /ExperimentalWarning|ERR_UNKNOWN_FILE_EXTENSION/);
+    // A typed program in factory/cli, through its launcher (#562).
+    const sync = spawnSync(process.execPath, [join(dir, 'factory', 'bin', 'sync-agents.mjs'), '--check'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(sync.status, 0, `${sync.stdout}${sync.stderr}`);
+    assert.match(sync.stdout, /^Copilot agents are in sync \(\d+\)\.$/m);
+    assert.doesNotMatch(sync.stderr, /ExperimentalWarning|ERR_UNKNOWN_FILE_EXTENSION/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

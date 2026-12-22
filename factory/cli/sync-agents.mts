@@ -13,10 +13,10 @@ const from = join(root, '.claude', 'agents');
 const to = join(root, '.github', 'agents');
 const check = process.argv.includes('--check');
 
-export function toCopilot(text) {
+export function toCopilot(text: string): string {
   const m = text.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (!m) throw new Error('Agent file has no frontmatter');
-  const keep = m[1].split('\n').filter((l) => /^(name|description):/.test(l));
+  const keep = (m[1] ?? '').split('\n').filter((l) => /^(name|description):/.test(l));
   return `---\n${keep.join('\n')}\n---\n<!-- Generated from .claude/agents by factory/bin/sync-agents.mjs. Edit the source, not this file. -->\n${m[2]}`;
 }
 

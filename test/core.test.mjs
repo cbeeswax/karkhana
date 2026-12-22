@@ -6746,11 +6746,11 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
   const required = [
     'bench/adapter.mts ../factory/lib/core.mts',
     'evals/eval.mjs ../factory/lib/core.mts',
-    'factory/cli/collect.mjs ../lib/env.mts',
+    'factory/cli/collect.mts ../lib/env.mts',
     'factory/cli/job.mjs ../lib/core.mts',
     'factory/cli/job.mjs ../lib/env.mts',
-    'factory/cli/skills.mjs ../lib/core.mts',
-    'factory/cli/skills.mjs ../lib/env.mts',
+    'factory/cli/skills.mts ../lib/core.mts',
+    'factory/cli/skills.mts ../lib/env.mts',
     'factory/dashboard/app.mjs ../lib/core.mts',
     'factory/dashboard/app.mjs ../lib/env.mts',
     'factory/lib/env.mts ./core.mts',
@@ -20895,7 +20895,7 @@ test('only env.mts and github.mts call gh or ghTry or name GH_ENABLED, and job.m
   const offending = files.filter((file) => !allowed.includes(file) && (call.test(read(file)) || read(file).includes('GH_ENABLED')));
   assert.deepEqual(offending, []);
   for (const file of allowed) assert.ok(files.includes(file), file);
-  for (const file of ['factory/cli/job.mjs', 'factory/cli/collect.mjs']) {
+  for (const file of ['factory/cli/job.mjs', 'factory/cli/collect.mts']) {
     const imported = [...read(file).matchAll(/^import \{([^}]*)\} from '[^']*';$/gm)].flatMap((m) => m[1].split(',').map((n) => n.trim()));
     assert.deepEqual(imported.filter((n) => ['gh', 'ghTry', 'GH_ENABLED'].includes(n)), [], file);
   }
@@ -22801,7 +22801,7 @@ test('ci: each CI template runs one service pass as a fixed instance, one at a t
     assert.ok(!text.includes('\r'), `${name} keeps LF line ends`);
   }
   assert.ok(read('github-actions.yml').includes("(github.event_name != 'issue_comment' || startsWith(github.event.comment.body, '/factory'))"));
-  assert.ok(readFileSync(new URL('../factory/cli/install.mjs', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
+  assert.ok(readFileSync(new URL('../factory/cli/install.mts', import.meta.url), 'utf8').includes("'factory/docker', 'factory/ci',"));
 });
 
 test('coordinator: leases go oldest ticket first, heartbeats keep them, a lapse requeues to resume, and a release ends them by stage (#139)', () => {
@@ -23091,8 +23091,8 @@ test('every top-level config key the factory reads is known to the settings chec
     for (const f of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, f.name);
       if (f.isDirectory()) walk(p);
-      // skills.mjs calls the skills section cfg.
-      else if (/\.m[jt]s$/.test(f.name) && f.name !== 'skills.mjs') for (const m of readFileSync(p, 'utf8').matchAll(/(?<![.\w])cfg\??\.([a-zA-Z]+)/g)) if (!known.has(m[1])) unknown.add(`${m[1]} (${f.name})`);
+      // skills.mts calls the skills section cfg. A typed file reads a key as dig(cfg, '<key>', ...) (#562).
+      else if (/\.m[jt]s$/.test(f.name) && f.name !== 'skills.mts') for (const m of readFileSync(p, 'utf8').matchAll(/(?<![.\w])cfg\??\.([a-zA-Z]+)|\bdig\(cfg, '([a-zA-Z]+)'/g)) if (!known.has(m[1] ?? m[2])) unknown.add(`${m[1] ?? m[2]} (${f.name})`);
     }
   };
   walk(fileURLToPath(new URL('../factory', import.meta.url)));

@@ -19,8 +19,31 @@ import {
   loadConfig,
   sh,
 } from '../lib/env.mts';
+import { dig, isPlain } from '../lib/core/values.mts';
+import type { SkillSource } from '../lib/core/config-types.mts';
 
-const cfg = loadConfig().skills;
+/** The `skills` block of the config, its sources narrowed to `{ source, skills, claudePlugin? }`. */
+interface SkillsSetting {
+  sources: SkillSource[];
+  autoInstall: unknown;
+  installer: string;
+}
+
+/** One configured source, or null when it does not name a source and its skills. */
+function sourceOf(v: unknown): SkillSource | null {
+  if (!isPlain(v) || typeof v.source !== 'string' || !Array.isArray(v.skills)) return null;
+  const skills = v.skills.filter((n: unknown): n is string => typeof n === 'string');
+  return typeof v.claudePlugin === 'string' ? { source: v.source, claudePlugin: v.claudePlugin, skills } : { source: v.source, skills };
+}
+
+const block = dig(loadConfig(), 'skills');
+const sources = dig(block, 'sources');
+const installer = dig(block, 'installer');
+const cfg: SkillsSetting = {
+  sources: (Array.isArray(sources) ? sources : []).map(sourceOf).filter((s): s is SkillSource => s !== null),
+  autoInstall: dig(block, 'autoInstall'),
+  installer: typeof installer === 'string' ? installer : '',
+};
 const mode = process.argv[2] || 'check';
 
 const SKILL_DIRS = [
@@ -28,21 +51,21 @@ const SKILL_DIRS = [
   join(homedir(), '.claude', 'skills'), join(homedir(), '.agents', 'skills'), join(homedir(), '.copilot', 'skills'),
 ];
 
-function present() {
+function present(): string[] {
   const names = cfg.sources.flatMap((s) => s.skills);
   const found = new Set(names.filter((n) => SKILL_DIRS.some((d) => existsSync(join(d, n, 'SKILL.md')))));
   // A Claude Code plugin provides all of a source's skills at once, under a "plugin:" prefix.
   const viaPlugin = cfg.sources.filter((s) => s.claudePlugin && s.skills.some((n) => !found.has(n)));
   if (viaPlugin.length) {
     const list = sh('claude plugin list', ROOT);
-    if (list.code === 0) for (const s of viaPlugin) if (list.out.includes(s.claudePlugin)) s.skills.forEach((n) => found.add(n));
+    if (list.code === 0) for (const s of viaPlugin) if (s.claudePlugin && list.out.includes(s.claudePlugin)) s.skills.forEach((n) => found.add(n));
   }
   return [...found];
 }
 
 let missing = missingSkills(cfg.sources, present());
-const installed = [];
-const errors = [];
+const installed: { source: string; skills: string[] }[] = [];
+const errors: (string | { source: string; command: string; exit: number; output: string })[] = [];
 
 if (mode === 'ensure' && missing.length) {
   if (!cfg.autoInstall) errors.push('skills.autoInstall is off in factory/factory.config.json');

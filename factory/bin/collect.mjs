@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Launcher for factory/cli/collect.mjs: checks the Node version before any factory code is loaded (#519).
+// Launcher for factory/cli/collect.mts: checks the Node version before any factory code is loaded (#519).
 import { requireNode } from './node-version.mjs';
 
 requireNode();
-await import('../cli/collect.mjs');
+await import('../cli/collect.mts');

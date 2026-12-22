@@ -6,10 +6,13 @@
 import { resolve } from 'node:path';
 import { loadConfig } from '../lib/env.mts';
 import { recordCheckRun, runChecks, tail, treeState } from '../lib/checks.mts';
+import { dig } from '../lib/core/values.mts';
 
 const dir = resolve(process.argv[2] || process.cwd());
 const before = treeState(dir);
-const { results, pass, none } = runChecks(dir, loadConfig());
+// The config's `checks` list; a config without one has the checks detected.
+const checks = dig(loadConfig(), 'checks');
+const { results, pass, none } = runChecks(dir, { checks: Array.isArray(checks) ? checks : null });
 if (none) console.log('WARNING: no checks configured or detected. Add `checks` to factory/factory.config.json.');
 for (const r of results) {
   console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.cmd}  (${Math.round(r.ms / 1000)}s)`);
