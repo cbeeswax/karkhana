@@ -154,7 +154,7 @@ function merged(base: unknown, over: unknown): Config {
 /**
  * Cases are judged as the factory ships, with auto-merge on so a `human` outcome means something, and with the
  * Never throws check (lesson L78), the Docs that change check (lesson L51) and the Known gaps check (lesson L119) on as this repository turns them on: the phrases, names and path its factory/factory.config.json lists
- * (test/bench.test.mjs keeps them in step).
+ * (test/bench.test.mts keeps them in step).
  */
 export const BENCH_CONFIG: Config = merged(DEFAULT_CONFIG, {
   approval: { autoMerge: true, auditRate: 0 },

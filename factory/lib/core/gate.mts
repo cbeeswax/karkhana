@@ -195,7 +195,7 @@ export const BENCH_MARKERS: readonly string[] = Object.freeze(['install.mjs', 'b
 export const BENCH_OUTPUTS: readonly string[] = Object.freeze(['bench/SCORECARD.md', 'bench/scorecard.json']);
 /** The bench the gate reruns on a merged tree: fixed, with no arguments, so it never passes --advance-replay. */
 export const BENCH_COMMAND: Readonly<{ script: string; timeoutMs: number }> = Object.freeze({ script: 'bench/run.mts', timeoutMs: 300_000 });
-/** The README headline line that headline() in bench/bench.mts renders; test/bench.test.mjs pins that they agree. */
+/** The README headline line that headline() in bench/bench.mts renders; test/bench.test.mts pins that they agree. */
 export const BENCH_HEADLINE = /^Planted problems detected: \d+ of \d+; false positives: \d+ of \d+; replay findings: \d+$/;
 
 const MARKERS = { ours: /^<{7}(?: |$)/, base: /^\|{7}(?: |$)/, middle: /^={7}$/, theirs: /^>{7}(?: |$)/ };

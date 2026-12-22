@@ -204,7 +204,7 @@ export function fixture(...parts: [...FileChange[], FixtureExtra] | FileChange[]
  */
 /**
  * One bench case. A blocking case names the rules it was planted for after the outcome, `block:<rule>` or
- * `block:<rule>+<rule>` when one defect trips two rules of one check (lesson L94): test/bench.test.mjs holds the case's
+ * `block:<rule>+<rule>` when one defect trips two rules of one check (lesson L94): test/bench.test.mts holds the case's
  * block signals to exactly that set, so a case cannot pass because an unrelated rule fired.
  */
 export function defineCase(id: string, expect: Expectation, title: string, fx: Fixture, tolerate?: string[]): BenchCase {
@@ -227,7 +227,7 @@ export const credential = (kind: keyof typeof CREDENTIALS): string => CREDENTIAL
 
 // The glob factory/factory.config.json lists under slop.generated for recorded eval case fixtures (#360); the test
 // 'eval case fixtures count apart in the repository config, and the credential scan still reads them (#360)' in
-// test/bench.test.mjs keeps the two in step.
+// test/bench.test.mts keeps the two in step.
 export const EVAL_FIXTURES = 'evals/cases/**';
 export const pattern = (kind: keyof typeof PATTERNS): string => PATTERNS[kind].join('');
 

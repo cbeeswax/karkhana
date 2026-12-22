@@ -118,7 +118,7 @@ function isCommittedReplay(x: unknown): x is CommittedReplay {
     && optional(x.flags, 'number') && (x.flagsByRule === undefined || counts(x.flagsByRule));
 }
 
-/** Is `x` a case as a case file exports it? test/bench.test.mjs and validateCases check the rest. */
+/** Is `x` a case as a case file exports it? test/bench.test.mts and validateCases check the rest. */
 function isBenchCase(x: unknown): x is BenchCase {
   return isPlainObject(x) && typeof x.id === 'string' && typeof x.class === 'string' && typeof x.title === 'string' && typeof x.expect === 'string' && isPlainObject(x.fixture);
 }

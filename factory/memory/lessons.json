@@ -123,7 +123,7 @@
   },
   {
     "id": "L9",
-    "text": "A change that moves a number in bench/SCORECARD.md must also update README.md's headline line ('Planted problems detected: N of M; false positives: ...') to match it exactly; staleProblems in bench/bench.mts fails test/bench.test.mjs otherwise. Put that README line in the spec's plan and line budget.",
+    "text": "A change that moves a number in bench/SCORECARD.md must also update README.md's headline line ('Planted problems detected: N of M; false positives: ...') to match it exactly; staleProblems in bench/bench.mts fails test/bench.test.mts otherwise. Put that README line in the spec's plan and line budget.",
     "agents": [
       "spec",
       "builder"
@@ -1325,7 +1325,7 @@
   },
   {
     "id": "L63",
-    "text": "scanDiff reads untrusted paths, and test/core.test.mjs checks that a 'a/'.repeat(50_000) path scans in linear time with assertLinear from test/hostile-inputs.mjs. Never build a string per parent directory or prefix of a diff path (quadratic); filter the tracked list once and compare directories with startsWith(ldir + '/'). Put that deep-path case in the spec's growth criterion (job 20).",
+    "text": "scanDiff reads untrusted paths, and test/core.test.mjs checks that a 'a/'.repeat(50_000) path scans in linear time with assertLinear from test/hostile-inputs.mts. Never build a string per parent directory or prefix of a diff path (quadratic); filter the tracked list once and compare directories with startsWith(ldir + '/'). Put that deep-path case in the spec's growth criterion (job 20).",
     "agents": [
       "spec",
       "grill",
@@ -1347,7 +1347,7 @@
   },
   {
     "id": "L64",
-    "text": "Size a cap or a timed fixture from timings taken the way the tests run: every worst shape in one process after a warm pass (V8's steady state ran 2-3x slower than fresh processes), with node --test running files in parallel. Count every run on a failing input: linearGrowth in test/hostile-inputs.mjs makes up to 3 attempts of 3 large runs (jobs 22, 180).",
+    "text": "Size a cap or a timed fixture from timings taken the way the tests run: every worst shape in one process after a warm pass (V8's steady state ran 2-3x slower than fresh processes), with node --test running files in parallel. Count every run on a failing input: linearGrowth in test/hostile-inputs.mts makes up to 3 attempts of 3 large runs (jobs 22, 180).",
     "agents": [
       "design",
       "spec",
@@ -1388,7 +1388,7 @@
   },
   {
     "id": "L66",
-    "text": "Regexes validatePrDescription in factory/lib/core.mts runs read PR text, so keep them linear as L30 asks of scanDiff: no unanchored leading run before a literal (\\.+-> is quadratic on a long run of dots; \\.-> matches the same lines). Time a 50,000-character worst line with assertLinear from test/hostile-inputs.mjs in a criterion (job 182).",
+    "text": "Regexes validatePrDescription in factory/lib/core.mts runs read PR text, so keep them linear as L30 asks of scanDiff: no unanchored leading run before a literal (\\.+-> is quadratic on a long run of dots; \\.-> matches the same lines). Time a 50,000-character worst line with assertLinear from test/hostile-inputs.mts in a criterion (job 182).",
     "agents": [
       "spec",
       "grill",
@@ -2052,7 +2052,7 @@
   },
   {
     "id": "L94",
-    "text": "Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter.mts turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mjs. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).",
+    "text": "Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter.mts turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mts. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).",
     "agents": [
       "spec",
       "grill",
@@ -2072,10 +2072,10 @@
     "promotion": {
       "state": "landed",
       "kind": "gate-check",
-      "draft": "Gate check in test/bench.test.mjs (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mts and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
+      "draft": "Gate check in test/bench.test.mts (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mts and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
       "issue": 291,
       "filedAt": "2026-12-10T09:57:52.825Z",
-      "check": "test/bench.test.mjs: each detected block case is blocked by exactly the rules it names in block:<rule>; validateCases refuses a block case that names none",
+      "check": "test/bench.test.mts: each detected block case is blocked by exactly the rules it names in block:<rule>; validateCases refuses a block case that names none",
       "landedAt": "2026-12-14T15:38:22.660Z",
       "since": "2026-12-10T09:57:11.007Z"
     }
@@ -2414,7 +2414,7 @@
   },
   {
     "id": "L108",
-    "text": "A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mjs) covers every existing core.mts helper the new code runs on untrusted text, not only new regexes, and names each one's worst input shape. codeSpans, spanRanges and blankCode are pinned linear on unclosed backtick runs of distinct lengths (job 254, #272).",
+    "text": "A spec's growth criterion (linearGrowth, assertLinear in test/hostile-inputs.mts) covers every existing core.mts helper the new code runs on untrusted text, not only new regexes, and names each one's worst input shape. codeSpans, spanRanges and blankCode are pinned linear on unclosed backtick runs of distinct lengths (job 254, #272).",
     "agents": [
       "spec",
       "grill"
