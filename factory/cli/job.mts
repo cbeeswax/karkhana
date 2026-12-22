@@ -379,7 +379,7 @@ import type { GateCheck, HistoryEntry, Job, JobClaim, JobVerdict, LastGate } fro
 import type { PendingIssue, ReadyTicket, TicketId } from '../lib/core/tickets.mts';
 import type { RecordFile } from '../lib/core/records.mts';
 import type { Config, SlopConfig, Surface } from '../lib/core/config-types.mts';
-import type { AttributedCommit, Attribution, CommitRecord, ConflictClassification, FileRecord, RefusedFile, RenderedFile, ReusedCheckRun, ScanResult } from '../lib/core/gate.mts';
+import type { AttributedCommit, Attribution, CommitRecord, ConflictClassification, FileRecord, RefusedFile, RenderedFile, ReusedCheckRun, ScanResult } from '../lib/core/gate/index.mts';
 import type { AddedReviewer, AddedSurface, BranchCheck, ReplacementDecision, RerouteAdded, SizeReason } from '../lib/core/routing.mts';
 import type { CheckResult, CheckSpec } from '../lib/checks.mts';
 import type { RegressionPlan } from '../lib/core/regression.mts';

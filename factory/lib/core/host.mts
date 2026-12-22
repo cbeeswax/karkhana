@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import type { Config } from './config-types.mts';
-import type { ConflictClassification, RefusedFile } from './gate.mts';
+import type { ConflictClassification, RefusedFile } from './gate/index.mts';
 import { LINE_BREAKERS, SHA } from './base.mts';
 import { DEFAULT_CONFIG } from './config.mts';
 import {
@@ -10,7 +10,7 @@ import {
 import {
   MECHANICAL_KINDS,
   classifyBaseConflict,
-} from './gate.mts';
+} from './gate/index.mts';
 import {
   NOTES_LOCK_MAX_MS,
 } from './context.mts';

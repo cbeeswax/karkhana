@@ -133,7 +133,7 @@ import {
   withNotes,
 } from './core-shared.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { PanelDecision } from '../factory/lib/core/gate.mts';
+import type { PanelDecision } from '../factory/lib/core/gate/index.mts';
 import type { SpecScope } from '../factory/lib/core/grill.mts';
 import type { SectionChange, TouchedSection } from '../factory/lib/core/spec-checks.mts';
 import type { AgentStep, ReviewStep } from '../factory/lib/core/next.mts';

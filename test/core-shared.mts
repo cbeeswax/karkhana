@@ -34,7 +34,7 @@ import {
 } from '../factory/lib/core.mts';
 import type { Config, SlopRule } from '../factory/lib/core/config-types.mts';
 import type { AtlasName, ContextPack, NoteWithheld, ResearchNote } from '../factory/lib/core/context.mts';
-import type { ConflictKind, Finding, PanelDecision, PanelFacts, PanelJob, PanelResolution, ScanResult } from '../factory/lib/core/gate.mts';
+import type { ConflictKind, Finding, PanelDecision, PanelFacts, PanelJob, PanelResolution, ScanResult } from '../factory/lib/core/gate/index.mts';
 import type { ParsedGrill } from '../factory/lib/core/grill-file.mts';
 import type { BuildNoteCheck, EarlierGapAnswers, EarlierGrillItem, EarlierGrillItems, SpecScope } from '../factory/lib/core/grill.mts';
 import type { GateBaseDecision } from '../factory/lib/core/host.mts';

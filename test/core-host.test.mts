@@ -65,7 +65,7 @@ import {
 import type { ConflictFact, ReasonCode } from './core-shared.mts';
 import { untyped } from './untyped.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { ResolvedFile } from '../factory/lib/core/gate.mts';
+import type { ResolvedFile } from '../factory/lib/core/gate/index.mts';
 import type { GateBaseFacts, HeadPinFacts } from '../factory/lib/core/host.mts';
 import { dig, isPlain, lookup } from '../factory/lib/core/values.mts';
 
