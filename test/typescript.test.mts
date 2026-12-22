@@ -236,6 +236,8 @@ const CONVERTED = [
   'factory/lib/core/commands/create.mts',
   'factory/lib/core/commands/intake.mts',
   'factory/lib/core/commands/context.mts',
+  'factory/lib/core/commands/learn.mts',
+  'factory/lib/core/commands/lesson.mts',
   'factory/lib/core/next/cli.mts',
   'factory/lib/core/next/commands.mts',
   'factory/lib/core/next/index.mts',
@@ -651,6 +653,8 @@ const CONVERTED = [
   'test/core-commands-create.test.mts',
   'test/core-commands-intake.test.mts',
   'test/core-commands-context.test.mts',
+  'test/core-commands-learn.test.mts',
+  'test/core-commands-lesson.test.mts',
   'test/job-effects.test.mts',
 ];
 

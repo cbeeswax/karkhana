@@ -1,16 +1,19 @@
 // Part of the job program (factory/cli/job.mts): the tracker tickets of lessons waiting for a check, and saving the memory (#582).
+// What is filed or edited, and every line said about it, is decided in factory/lib/core/commands/lesson.mts (#588);
+// these helpers ask the tracker and apply each answer's decision.
 import {
-  changePromotion,
-  isTicketId,
-  lessonsToFile,
-  promotionOf,
-  promotionTicket,
+  decideTicketCreated,
+  decideTicketFiled,
+  decideTicketFiling,
+  decideTicketSearch,
+  decideTicketUpdate,
   renderLessons,
-  ticketRef,
+  ticketFilingFailure,
+  ticketUpdateFailure,
+  waitingTicket,
 } from '../../lib/core.mts';
 import { saveLessons } from '../../lib/env.mts';
 import { attempt } from '../../lib/hosts.mts';
-import { dig } from '../../lib/core/values.mts';
 import { cfg, say, tracker } from './session.mts';
 import { hasOrigin } from './git.mts';
 import { firstLine, hostText } from './host-text.mts';
@@ -21,28 +24,18 @@ export const saveMemory = (lessons: readonly unknown[]): void => saveLessons(les
 
 /** A waiting lesson's ticket as it leaves the machine: local roots blanked through hostText in the text and draft before the title is cut, then in the whole. */
 function trackerTicket(lesson: unknown): PromotionTicket {
-  const blank = (s: unknown): string => hostText(null, s);
-  const t = promotionTicket(lesson, cfg, blank);
-  // Only a lesson waiting for a check is filed or edited, and such a lesson has a ticket.
-  if (!t) throw new Error('the lesson is not waiting for a check');
-  return { ...t, title: blank(t.title), body: blank(t.body) };
+  return waitingTicket(lesson, cfg, (s: unknown): string => hostText(null, s));
 }
 
 /** The tracker issue for a ticket: the one its Factory-Source line finds, else one filed now. Throws when either fails. */
 function ticketIssue(ticket: PromotionTicket, labels: readonly string[]): { issue: TicketId; found: boolean } {
-  const search = attempt(() => tracker.findBySource(ticket.key, 'all'));
-  if (!search.ok) throw new Error(search.err || 'the search failed');
-  const found = search.value;
-  if (found) {
-    if (!isTicketId(found.id)) throw new Error('the search returned an issue without a ticket id');
-    return { issue: found.id, found: true };
-  }
+  const search = decideTicketSearch(attempt(() => tracker.findBySource(ticket.key, 'all')));
+  if (search.kind === 'throw') throw new Error(search.message);
+  if (search.kind === 'found') return { issue: search.issue, found: true };
   for (const l of labels) tracker.ensureLabel(l);
-  const made = attempt(() => tracker.create({ title: ticket.title, labels: [...labels], body: hostText(null, ticket.body) }));
-  if (!made.ok) throw new Error(made.err || 'issue create failed');
-  const issue = made.value.id;
-  if (!isTicketId(issue)) throw new Error(`issue create printed no issue number (${String(made.value.url).split('/').pop()})`);
-  return { issue, found: false };
+  const made = decideTicketCreated(attempt(() => tracker.create({ title: ticket.title, labels: [...labels], body: hostText(null, ticket.body) })));
+  if (made.kind === 'throw') throw new Error(made.message);
+  return { issue: made.issue, found: false };
 }
 
 /**
@@ -50,31 +43,36 @@ function ticketIssue(ticket: PromotionTicket, labels: readonly string[]): { issu
  * known so an interruption never files twice. Silent with the tracker off or no origin. Never throws; a failure is one line.
  */
 export function fileLessonTickets(lessons: readonly unknown[]): void {
-  if (!lessonsToFile(lessons, cfg).length || !tracker.enabled || !hasOrigin()) return;
-  const labels = [cfg.collect.label, ...(cfg.collect.autoQueue === true ? [cfg.label] : [])];
+  const start = decideTicketFiling(lessons, { trackerEnabled: tracker.enabled, cfg });
+  // Origin is asked only when a lesson is due and the tracker is on, as before.
+  const plan = start.kind === 'by-origin' ? (hasOrigin() ? start.withOrigin : start.withoutOrigin) : start;
+  if (plan.kind === 'none') return;
   let current: readonly unknown[] = lessons;
-  for (const lesson of lessonsToFile(lessons, cfg)) {
+  for (const lesson of plan.due) {
     try {
-      const { issue, found } = ticketIssue(trackerTicket(lesson), labels);
-      current = changePromotion(current, lesson.id, { filed: { issue } }, cfg).lessons;
+      const ticket = ticketIssue(trackerTicket(lesson), plan.labels);
+      const filed = decideTicketFiled(current, lesson.id, ticket, { cfg, now: new Date().toISOString() });
+      if (filed.kind === 'throw') throw new Error(filed.message);
+      current = filed.lessons;
       saveMemory(current);
-      say(found ? `Lesson ${lesson.id}'s ticket is ${ticketRef(issue)} (found by its Factory-Source line).` : `Filed ticket ${ticketRef(issue)} for lesson ${lesson.id}.`);
+      say(filed.message);
     } catch (e) {
-      say(`Could not file a ticket for lesson ${lesson.id}: ${firstLine(e)}. It is tried again on the next lesson command or learned.`);
+      say(ticketFilingFailure(lesson.id, firstLine(e)));
     }
   }
 }
 
 /** The lesson's filed ticket shows its current draft and count. A failure is one line; it never throws. */
 export function updateLessonTicket(lesson: unknown): void {
-  const issue = promotionOf(lesson, cfg)?.issue;
-  if (!issue || !tracker.enabled || !hasOrigin()) return;
-  const failed = (why: unknown): void => say(`Could not update ticket ${ticketRef(issue)} for lesson ${dig(lesson, 'id')}: ${firstLine(why)}.`);
+  const start = decideTicketUpdate(lesson, { trackerEnabled: tracker.enabled, cfg });
+  const step = start.kind === 'by-origin' ? (hasOrigin() ? start.withOrigin : start.withoutOrigin) : start;
+  if (step.kind === 'none') return;
+  const { issue } = step;
   try {
     const t = trackerTicket(lesson);
     const r = attempt(() => tracker.edit(issue, { title: t.title, body: hostText(null, t.body) }));
-    if (!r.ok) failed(r.err);
+    if (!r.ok) say(ticketUpdateFailure(issue, lesson, firstLine(r.err)));
   } catch (e) {
-    failed(e);
+    say(ticketUpdateFailure(issue, lesson, firstLine(e)));
   }
 }

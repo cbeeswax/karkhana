@@ -547,7 +547,6 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'factory/cli/job/lesson-sets.mts ../../lib/env.mts',
     'factory/cli/job/lesson-tickets.mts ../../lib/core.mts',
     'factory/cli/job/lesson.mts ../../lib/core.mts',
-    'factory/cli/job/lesson.mts ../../lib/env.mts',
     'factory/cli/job/next.mts ../../lib/core.mts',
     'factory/cli/job/next.mts ../../lib/env.mts',
     'factory/cli/job/note.mts ../../lib/core.mts',

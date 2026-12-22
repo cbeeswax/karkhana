@@ -30,6 +30,7 @@ const STILL_DIRECT = [
   'git.mts',
   'jobs.mts',
   'lesson-sets.mts',
+  'prose.mts',
   'records.mts',
   'session.mts',
   'shared-jobs.mts',
