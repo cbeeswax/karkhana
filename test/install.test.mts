@@ -98,7 +98,7 @@ test('a new install leaves the Known gaps check off, though this repository opts
 
 test('a new install leaves the regression check off, though this repository sets its command (#109 AC1)', () => {
   const own = plain(readFileSync(configPath(root), 'utf8'));
-  assert.deepEqual(own.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs'] });
+  assert.deepEqual(own.regression, { cmd: 'node scripts/regression-test.mts {files}', paths: ['test/*.test.mjs', 'test/*.test.mts'] });
   withRepo((dir) => {
     install(dir);
     const cfg = plain(readFileSync(configPath(dir), 'utf8'));
