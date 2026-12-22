@@ -5,7 +5,7 @@ import type { Config } from '../config-types.mts';
 import type { ReviewJob } from '../review.mts';
 import type { ResumeFallback } from '../spend/index.mts';
 import type { Job } from '../types.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { afterReviews } from '../review.mts';
 import { CUSTOM_REVIEWER_AGENT, reviewerAgent } from '../routing/index.mts';
 import { hostWaitDeadline, waitingOnChecks } from '../host.mts';

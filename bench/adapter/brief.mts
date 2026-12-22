@@ -1,7 +1,7 @@
 // Part of the bench adapter (bench/adapter/), whose index.mts lists its public names: what an agent is told to read (briefs, the spec scope, the job files, a reviewer's range).
 import type { Config } from '../../factory/lib/core/config-types.mts';
 import type { Job } from '../../factory/lib/core/types.mts';
-import type { SpecScope } from '../../factory/lib/core/grill.mts';
+import type { SpecScope } from '../../factory/lib/core/grill/index.mts';
 import {
   BRIEF_ROLES,
   decideReviewRanges,

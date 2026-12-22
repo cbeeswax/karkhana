@@ -1,7 +1,7 @@
 // Tests of the gate area (factory/lib/core/gate/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   BENCH_COMMAND,
@@ -199,6 +199,9 @@ test('gate base: the mechanical kinds are three frozen kinds, and the resolvers 
   assert.ok([MECHANICAL_KINDS, ...MECHANICAL_KINDS, ...MECHANICAL_KINDS.map((k) => k.paths)].every(Object.isFrozen));
   assert.deepEqual([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND], [MARKS, OUTS, { script: 'bench/run.mts', timeoutMs: 300_000 }]);
   assert.ok([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND].every(Object.isFrozen));
+  // The gate takes a checkout for the factory's own repository only when every marker is tracked (#578): a marker that
+  // names a moved file would silently turn the bench resolvers off here.
+  for (const path of [...BENCH_MARKERS, ...BENCH_OUTPUTS, BENCH_COMMAND.script]) assert.equal(existsSync(new URL(`../${path}`, import.meta.url)), true, `${path} exists in this repository`);
   assert.equal(BENCH_HEADLINE.source, String.raw`^Planted problems detected: \d+ of \d+; false positives: \d+ of \d+; replay findings: \d+$`);
   assert.equal('RESOLVERS' in await import('../factory/lib/core.mts'), false);
 });
@@ -251,7 +254,7 @@ test('gate base: the gate file lists each resolved block, and the review contrac
 
 // Job 193: the bench kinds. HF is a README conflict only in the benchmark headline, JF one in bench/scorecard.json.
 const HL = (d: number | string, p: number | string): string => `Planted problems detected: ${d} of ${p}; false positives: 0 of 2; replay findings: 0`;
-const MARKS = ['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter.mts', 'bench/floor.json'];
+const MARKS = ['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter/index.mts', 'bench/floor.json'];
 const [SCM, SCJ] = ['bench/SCORECARD.md', 'bench/scorecard.json'];
 const OUTS = [SCM, SCJ];
 const H_TEXT = `${['# demo', '', ...diff3([HL(3, 4)], [HL(1, 2)], [HL(2, 3)]), '', 'more'].join('\n')}\n`;

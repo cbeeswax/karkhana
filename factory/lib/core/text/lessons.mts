@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the text area (#578), whose public names text/index.mts lists.
 // The human-readable view of the factory's memory, LESSONS.md.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { isArchived, lessonLines, lessonsToPromote, promotionOf, promotionTicket } from '../memory/index.mts';
 import { dig, isPlain, timeOf } from '../values.mts';
 import { ticketRef } from '../base.mts';

@@ -1134,7 +1134,7 @@ const put = (dir: string, files: Record<string, string>) => Object.entries(files
 const commitAll = (r: Repo, message: string) => { r.g('add', '-A'); r.g('commit', '-q', '-m', message); };
 // Main gets the bench (without install.mjs when `markers` is false); the job commits `job`, then main commits `main`.
 function benchConflict(r: Repo, { job, main, markers = true }: { job: Record<string, string>; main: Record<string, string>; markers?: boolean }) {
-  const stubs = { 'bench/bench.mts': '// stub\n', 'bench/adapter.mts': '// stub\n', 'bench/floor.json': '{}\n', 'bench/run.mts': FAKE_BENCH };
+  const stubs = { 'bench/bench.mts': '// stub\n', 'bench/adapter/index.mts': '// stub\n', 'bench/floor.json': '{}\n', 'bench/run.mts': FAKE_BENCH };
   put(r.root, { ...(markers ? { 'install.mjs': '// stub\n' } : {}), ...stubs, ...cases('a.mjs'), ...benchOutputs(['a.mjs']) });
   commitAll(r, 'bench');
   const id = toBuild(r, 'Add bench cases');

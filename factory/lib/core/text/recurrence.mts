@@ -3,7 +3,7 @@
 // Callers import from core.mts, not from here.
 import type { Surface } from '../config-types.mts';
 import type { RecurrenceOutcome } from '../recurrence.mts';
-import { SURFACES } from '../config.mts';
+import { SURFACES } from '../config/index.mts';
 import { RECURRENCE_PATHS_SHOWN, recurrencePaths, recurrenceTitle, recurrenceUrl } from '../recurrence.mts';
 import { countable, isCount, isOneOf, isPlain } from '../values.mts';
 import { ticketRef } from '../base.mts';

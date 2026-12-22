@@ -2,7 +2,7 @@
 // The build check: whether the builder's note accounts for every acceptance criterion, and the gate's evidence section.
 // Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { parseBoundaryProbes, ruleAnchors } from '../spec/index.mts';
 import { missingProbesBeyond } from '../context/index.mts';
 import { fenced, itemEvidence, noteItems, sectionLines, specCriteria } from '../markdown.mts';

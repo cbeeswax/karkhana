@@ -3,7 +3,7 @@
 // Callers import from core.mts, not from here.
 import type { Config, ContractsMode } from '../config-types.mts';
 import type { Job } from '../types.mts';
-import { BRIEF_ROLES, DEFAULT_CONFIG, LESSON_AGENTS, contractsMode } from '../config.mts';
+import { BRIEF_ROLES, DEFAULT_CONFIG, LESSON_AGENTS, contractsMode } from '../config/index.mts';
 import { designTriggerText } from '../plan.mts';
 import { AGENT_LABEL, ATLAS_POINTER, NOTES_POINTER, NOTE_ROLES, PROFILE_POINTER, charterLines, earlierLines, isArchived, lessonLines, scopeLines, selectLessons, waitingLessonsFor, waitingLines } from '../memory/index.mts';
 import { LENS_QUESTIONS, specLenses } from '../spec/index.mts';

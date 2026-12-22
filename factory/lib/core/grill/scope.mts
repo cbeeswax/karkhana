@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts: the grill area (#578), whose public names grill/index.mts lists.
 // How much of the spec a round 2+ spec check reads, and why.
 // Callers import from core.mts, not from here.
-import { DEFAULT_CONFIG } from '../config.mts';
+import { DEFAULT_CONFIG } from '../config/index.mts';
 import { specSectionDiff, touchedSections } from '../spec/index.mts';
 import { dig, isOneOf, isPlain, lookup, timeOf } from '../values.mts';
 import { SCOPE_ERROR, SCOPE_RULES } from '../spec-scope.mts';

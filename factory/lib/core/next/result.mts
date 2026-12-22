@@ -2,7 +2,7 @@
 // Reading an agent's RESULT: line, and the job.mjs follow-up it allows. Pure functions, no I/O.
 // Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
-import { RISKS, SURFACES, TYPES } from '../config.mts';
+import { RISKS, SURFACES, TYPES } from '../config/index.mts';
 import { blankRoots } from '../secrets.mts';
 import { isOneOf, isPlain, lookup } from '../values.mts';
 import { headPoints } from './outside-text.mts';

@@ -424,7 +424,7 @@ test('probes.traceAnchors holds every required name once (AC7)', () => {
 // One name per line, so two jobs that add different names touch different lines and git merges them.
 test('import lists and probes arrays have one name per line (AC10)', () => {
   const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const files = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard', 'test', 'bench', 'evals']
+  const files = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/lib/runner', 'factory/dashboard', 'test', 'bench', 'bench/adapter', 'evals']
     .flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })
       .filter((e) => e.isFile() && /\.m[jt]s$/.test(e.name)).map((e) => `${dir}/${e.name}`))
     .concat('install.mjs');

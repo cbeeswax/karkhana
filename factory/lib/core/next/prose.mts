@@ -2,7 +2,7 @@
 // The next step as NEXT: prose (renderNextStep), and the retro hand-off. Pure functions, no I/O.
 // Callers import from core.mts, not from here.
 import type { NextStep } from './step.mts';
-import { SURFACES, TYPES } from '../config.mts';
+import { SURFACES, TYPES } from '../config/index.mts';
 import { CUSTOM_REVIEWER_AGENT } from '../routing/index.mts';
 import { HOST_WATCH_SLICE_MS } from '../host.mts';
 import { RESUME_REASON_TEXT } from '../spend/index.mts';

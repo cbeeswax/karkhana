@@ -33,7 +33,7 @@ import {
   withFailure,
 } from './core.mts';
 import type { AdapterName, RunnerConfig } from './core/config-types.mts';
-import type { RunnerStop, StepBase } from './core/next.mts';
+import type { RunnerStop, StepBase } from './core/next/index.mts';
 import { dig, isPlain } from './core/values.mts';
 import type { AgentOutcome, HarnessAdapter, Invocation } from './adapters.mts';
 import {

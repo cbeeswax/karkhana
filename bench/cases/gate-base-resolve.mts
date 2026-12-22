@@ -13,7 +13,7 @@ const REGULAR = { 1: '100644', 2: '100644', 3: '100644' };
 const gate = (fileText: string, stages: Record<string, string> = REGULAR): Fixture => f({ gateBase: { baseInHead: false, dirty: false, ahead: 1, merge: 'conflict', conflicted: [{ path: 'app.mjs', stages, text: fileText }] } });
 // Job 193: in the factory's own repository (every bench marker tracked) the bench files and README headline regenerate.
 const HL = (d: number, p: number): string => `Planted problems detected: ${d} of ${p}; false positives: 0 of 2; replay findings: 0`;
-const MARKS = ['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter.mts', 'bench/floor.json'];
+const MARKS = ['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter/index.mts', 'bench/floor.json'];
 const J = { path: 'bench/scorecard.json', stages: REGULAR, text: text(diff3(['{"n": 3}'], ['{"n": 1}'], ['{"n": 2}'])) };
 const H = (ours = [HL(3, 4)]) => ({ path: 'README.md', stages: REGULAR, text: text(['# demo', '', ...diff3(ours, [HL(1, 2)], [HL(2, 3)]), '', 'more']) });
 const files = (conflicted: unknown[], bench: string[] | null = MARKS): Fixture => f({ gateBase: { baseInHead: false, dirty: false, ahead: 1, merge: 'conflict', conflicted, ...(bench && { bench }) } });

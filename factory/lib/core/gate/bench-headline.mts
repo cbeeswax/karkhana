@@ -2,7 +2,7 @@
 import { diff3Blocks } from './conflict-blocks.mts';
 
 /** The tracked files that show a checkout is the factory's own repository: install.mjs never copies them into a project. */
-export const BENCH_MARKERS: readonly string[] = Object.freeze(['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter.mts', 'bench/floor.json']);
+export const BENCH_MARKERS: readonly string[] = Object.freeze(['install.mjs', 'bench/run.mts', 'bench/bench.mts', 'bench/adapter/index.mts', 'bench/floor.json']);
 export const BENCH_OUTPUTS: readonly string[] = Object.freeze(['bench/SCORECARD.md', 'bench/scorecard.json']);
 /** The bench the gate reruns on a merged tree: fixed, with no arguments, so it never passes --advance-replay. */
 export const BENCH_COMMAND: Readonly<{ script: string; timeoutMs: number }> = Object.freeze({ script: 'bench/run.mts', timeoutMs: 300_000 });
