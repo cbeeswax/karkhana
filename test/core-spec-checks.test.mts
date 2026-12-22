@@ -54,7 +54,7 @@ import { assertLinear, hostileTails } from './hostile-inputs.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
 import { isPlain } from '../factory/lib/core/values.mts';
 import type { GrowthOptions, MakeWork } from './hostile-inputs.mts';
-import type { AnchorCheck, KnownGapsCheck, PlanCaller, Probe, ReworkRule, ReworkScope, TouchedSections } from '../factory/lib/core/spec-checks.mts';
+import type { AnchorCheck, KnownGapsCheck, PlanCaller, Probe, ReworkRule, ReworkScope, TouchedSections } from '../factory/lib/core/spec/index.mts';
 import type { DetectedSloppy } from '../factory/lib/core/spend/index.mts';
 import { FX_SPEC } from './context-pack-fixtures.mts';
 import { untyped } from './untyped.mts';

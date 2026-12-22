@@ -135,7 +135,7 @@ import {
 import type { Config } from '../factory/lib/core/config-types.mts';
 import type { PanelDecision } from '../factory/lib/core/gate/index.mts';
 import type { SpecScope } from '../factory/lib/core/grill.mts';
-import type { SectionChange, TouchedSection } from '../factory/lib/core/spec-checks.mts';
+import type { SectionChange, TouchedSection } from '../factory/lib/core/spec/index.mts';
 import type { AgentStep, ReviewStep } from '../factory/lib/core/next.mts';
 import type { Classification, TicketIntake, TicketIntakeSkip } from '../factory/lib/core/plan.mts';
 import type { SplitStatus } from '../factory/lib/core/tickets.mts';

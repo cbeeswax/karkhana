@@ -7,7 +7,7 @@ import { untyped } from './untyped.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
 import type { Config } from '../factory/lib/core/config-types.mts';
 import type { Finding, ScanResult } from '../factory/lib/core/gate/index.mts';
-import type { Probe } from '../factory/lib/core/spec-checks.mts';
+import type { Probe } from '../factory/lib/core/spec/index.mts';
 import type { Job } from '../factory/lib/core/types.mts';
 import {
   BUILTIN_REVIEWERS,

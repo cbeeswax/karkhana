@@ -22,7 +22,7 @@ import { planReviewAhead } from './plan-review.mts';
 import type { Config, JobType, Playbook, Risk, Surface } from './config-types.mts';
 import type { ParsedGrill } from './grill-file.mts';
 import type { StallRule } from './review-loop.mts';
-import type { Probe } from './spec-checks.mts';
+import type { Probe } from './spec/index.mts';
 import type { Job } from './types.mts';
 
 /** Where a risk stands in RISKS, -1 for anything that is not one: RISKS.indexOf for a value from outside. */

@@ -38,7 +38,7 @@ import {
   LENS_QUESTIONS,
   codeSpans,
   specLenses,
-} from './spec-checks.mts';
+} from './spec/index.mts';
 import { countable, dig, isCount, isOneOf, isPlain, timeOf } from './values.mts';
 import { ticketRef } from './base.mts';
 import { fenced, inlineCode } from './markdown.mts';

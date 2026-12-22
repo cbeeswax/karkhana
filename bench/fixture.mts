@@ -2,7 +2,7 @@
 // The types below name factory types with `import type`, which Node erases: at run time bench/adapter.mts stays the
 // one file under bench/ that loads factory code.
 import type { CheckMode, Config, JobType, Risk, SlopConfig, Surface } from '../factory/lib/core/config-types.mts';
-import type { Probe } from '../factory/lib/core/spec-checks.mts';
+import type { Probe } from '../factory/lib/core/spec/index.mts';
 import type { Job } from '../factory/lib/core/types.mts';
 
 // The factory's own types a case writes its data in.

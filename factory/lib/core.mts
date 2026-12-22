@@ -389,7 +389,7 @@ export {
   touchedSections,
   unansweredToolProbes,
   unbackedRunClaims,
-} from './core/spec-checks.mts';
+} from './core/spec/index.mts';
 export {
   NOTES_LOCK_MAX_MS,
   NOTES_VERSION,
