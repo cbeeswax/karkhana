@@ -451,6 +451,8 @@ export function readJobFile(id: string, name: string): string {
 /** Removes `name` from the job's folder; a file that cannot be removed throws. */
 export function removeJobFile(id: string, name: string): void {
   unlinkSync(join(jobDir(id), name));
+}
+
 /** The size in bytes of `name` in the job's folder, null when it is missing or not a regular file (lstat: a link is not one). */
 export function jobFileSize(id: string, name: string): number | null {
   try {
