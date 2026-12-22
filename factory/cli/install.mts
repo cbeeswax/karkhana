@@ -69,6 +69,31 @@ function removeUntypedTwins(rel: string): string[] {
 const untyped = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard'].flatMap(removeUntypedTwins);
 for (const p of untyped) done.push(`${p} (removed: it is now ${p.replace(/\.mjs$/, '.mts')})`);
 
+/** Each core module that became a folder of smaller modules (#574), and the folder's entry file that replaces it. */
+const SPLIT_MODULES: [string, string][] = [
+  ['factory/lib/core/spec-checks', 'factory/lib/core/spec/index.mts'],
+  ['factory/lib/core/spend', 'factory/lib/core/spend/index.mts'],
+  ['factory/lib/core/context', 'factory/lib/core/context/index.mts'],
+  ['factory/lib/core/gate', 'factory/lib/core/gate/index.mts'],
+];
+/**
+ * Removes from the target the single-file copy of each module that now ships as a folder: copying never deletes, so
+ * an upgraded project would keep `spend.mts` (or `spend.mjs`, from before #515) beside the new `spend/`, as dead code
+ * that still reads as the live module. A file is removed only when the source no longer has it and has its replacement.
+ * Returns what was removed, each with the file that replaces it.
+ */
+function removeSplitModules(): [string, string][] {
+  const removed: [string, string][] = [];
+  for (const [stem, entry] of SPLIT_MODULES) {
+    if (!existsSync(join(src, entry))) continue;
+    for (const old of [`${stem}.mts`, `${stem}.mjs`]) {
+      if (!existsSync(join(src, old)) && existsSync(join(target, old))) { rmSync(join(target, old)); removed.push([old, entry]); }
+    }
+  }
+  return removed;
+}
+for (const [old, entry] of removeSplitModules()) done.push(`${old} (removed: it is now ${entry})`);
+
 /** The most a stack probe file is read: the first MiB is enough to find a gem, and a huge file cannot stall the install. */
 const PROBE_BYTES = 1048576;
 /** The names of the regular files directly in `root`, or [] when it cannot be listed. */
