@@ -150,7 +150,8 @@ const jobSource = (): string => ['job.mts', ...readdirSync(new URL('../factory/c
 test('regex literals in core.mts and job.mjs avoid two backtracking shapes (lesson L30)', () => {
   const coverage = {
     'factory/lib/core.mts': { floor: 350, mustFind: [/^<{7}(?: |$)/, /^(?:(?:export|async)\s+)*(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\()/, /^[A-Za-z0-9]{1,10}$/] },
-    'factory/cli/job': { floor: 14, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
+    // 13 since note's --fresh-days pattern moved into factory/lib/core/commands/context.mts, which the core scan reads (#588).
+    'factory/cli/job': { floor: 13, mustFind: [/^\d{6} [0-9a-f]{40,64} 0\t(.+)$/s, /^[A-Za-z0-9._-]+$/] },
   };
   const files = Object.entries(coverage).map(([path, { floor, mustFind }]) => ({ path, floor, mustFind, text: path === 'factory/lib/core.mts' ? coreSource() : jobSource() }));
   for (const { path, text, floor, mustFind } of files) {

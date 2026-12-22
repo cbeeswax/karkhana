@@ -33,6 +33,16 @@ export function folderEntries(dir: string): { name: string; directory: boolean }
   return readdirSync(dir, { withFileTypes: true }).map((d) => ({ name: d.name, directory: d.isDirectory() }));
 }
 
+/** Whether `path` is a folder (lstat: a link to one is not); a path that cannot be looked at is not. Never throws. */
+export function isFolder(path: string): boolean {
+  try { return lstatSync(path).isDirectory(); } catch { return false; }
+}
+
+/** Whether `path` is a regular file (lstat: a link or a folder is not); a path that cannot be looked at is not. Never throws. */
+export function isRegularFile(path: string): boolean {
+  try { return lstatSync(path).isFile(); } catch { return false; }
+}
+
 /** Whether `name` exists in the job's folder, as a file or anything else (existsSync: a broken link is not there). */
 export function jobFileExists(id: string, name: string): boolean {
   return existsSync(join(jobDir(id), name));

@@ -4,6 +4,8 @@
 // not from here.
 export { decideApproveFile, decideApproveHuman, decideApproveRecord, decideApproveStart, decideMergeLock, decideMergeResume, decideMergeStart, decideMergeWatch } from './approve.mts';
 export type { ApproveHumanDecision, ApproveHumanInput, ApproveRecommendation, ApproveRecord, ApproveRecordInput, ApproveStart, ApproveStartInput, ApproverApproval, HintedMessage, MergeLock, MergeLockInput, MergeWatchInput } from './approve.mts';
+export { atlasProseUse, decideAtlasBuild, decideAtlasSaved, decideAtlasStart, decideNoteChange, decideNoteRead, decideNoteStart, decideNoteStore, decideProseListed, decideProseRemove, decideProseSet, decideProseStamp, decideProseStart, decideProseStore, decideProseTarget, jobFileLine, notesWriteFailure, proseWriteFailure } from './context.mts';
+export type { AtlasBuildInput, AtlasSave, AtlasStart, JobFileRemoval, JobFileWritten, NoteChangeStart, NoteFacts, NoteRead, NoteStart, NoteUpdate, NotesFileRead, ProseFileRead, ProseListing, ProseModules, ProseSetStart, ProseStart, ProseStoreRead, ProseTarget, StoreSave } from './context.mts';
 export { decideCreate, decideCreateIssue, decideCreateTicket, decideJobDirClaim, decideJobStart, decideNewJob, decideSetupFailed, decideStartBase, decideStartWorktree, decideTicketJob, decideWorktreeAdded, rerunJobId } from './create.mts';
 export type { CreateInput, CreateStart, CreateTicketInput, JobStart, JobStartInput, ListedCommandJob, NewJob, NewJobInput, PlannedStart, SaidStart, SetupRun, StartRequest, StartStop, StartWorktree, StartedJob, TicketJobInput, TicketJobStart } from './create.mts';
 export { decideIntake, decideIntakePlan, decideSplit, decideSplitFiled, decideSplitStart, decideSplitTicket } from './intake.mts';

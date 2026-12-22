@@ -1,14 +1,17 @@
 // Part of the job program (factory/cli/job.mts): the atlas, profile and notes files of a job, and the atlas, notes and prose stores they read (#582).
-import { existsSync, lstatSync, unlinkSync } from 'node:fs';
+// The report lines and the stores' refusals are pure functions in factory/lib/core/commands/context.mts (#588).
 import { join } from 'node:path';
 import {
   BRIEF_ROLES,
   atlasHash,
   atlasLimit,
   atlasModulePaths,
+  atlasProseUse,
   customGuidelinePath,
+  decideNoteStore,
   jobAtlas,
   jobAtlasNote,
+  jobFileLine,
   jobNotes,
   jobNotesNote,
   notesLimit,
@@ -22,7 +25,6 @@ import {
   ROOT,
   errorCode,
   gitTry,
-  jobDir,
   readAtlas,
   readAtlasProseFile,
   readNotesFile,
@@ -30,17 +32,30 @@ import {
   trackedFileBytes,
   writeJobFile,
 } from '../../lib/env.mts';
+import { isRegularFile, jobFileSize, pathExists, removeJobFile } from '../../lib/job-files.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg } from './session.mts';
 import { jobText } from './jobs.mts';
+import type { JobFileRemoval, JobFileWritten, NotesFileRead } from '../../lib/core/commands/index.mts';
 import type { JobAtlas, JobNotes, ProseRecord, ResearchNote } from '../../lib/core/context/index.mts';
 import type { JobRecord } from './jobs.mts';
 
 const ATLAS_MD = 'atlas.md';
 
+/** Removes the job file `name` before it is written again: removed, or how it failed (a missing one is no failure to report). */
+function removeEarlier(job: JobRecord, name: string): JobFileRemoval {
+  try { removeJobFile(job.id, name); return { ok: true }; } catch (e) { return { ok: false, missing: dig(e, 'code') === 'ENOENT', code: errorCode(e) }; }
+}
+
+/** Writes the job file `name` when there is `text` to write: not tried, written, or how it failed. */
+function writeWhenText(job: JobRecord, name: string, text: string | null): JobFileWritten {
+  if (typeof text !== 'string') return { kind: 'none' };
+  try { writeJobFile(job, name, text); return { kind: 'written' }; } catch (e) { return { kind: 'failed', code: errorCode(e) }; }
+}
+
 /** Whether the job folder holds atlas.md as a regular file (lstat: a link or a directory is not). */
 export function hasAtlasFile(job: JobRecord) {
-  try { return lstatSync(join(jobDir(job.id), ATLAS_MD)).isFile(); } catch { return false; }
+  return jobFileSize(job.id, ATLAS_MD) !== null;
 }
 
 /**
@@ -59,9 +74,7 @@ export function writeAtlasFile(job: JobRecord): string {
     let current: { path: string; sha256: string | null }[] = [];
     let prose: ProseRecord[] | null = null;
     if (stored !== undefined) {
-      const read = proseStore();
-      if (read.modules) prose = read.modules;
-      else proseNote = `Recorded module prose was left out of atlas.md: factory/memory/atlas-prose.json cannot be read (${'code' in read ? read.code : read.problem}).`;
+      ({ prose, note: proseNote } = atlasProseUse(proseStore()));
       if (!job.worktree) throw new Error('The job has no worktree.');
       current = trackedFileBytes(job.worktree, (files) => atlasModulePaths(files, cfg)).sources.map((s) => ({ path: s.path, sha256: atlasHash(s.bytes) }));
     }
@@ -69,26 +82,21 @@ export function writeAtlasFile(job: JobRecord): string {
   } catch {
     result = { text: null, reason: 'error' };
   }
-  let removed = '';
-  try { unlinkSync(join(jobDir(job.id), ATLAS_MD)); } catch (e) { if (dig(e, 'code') !== 'ENOENT') removed = `An earlier atlas.md could not be removed (${errorCode(e)}).`; }
-  let written = jobAtlasNote(result);
-  if (typeof result.text === 'string') {
-    try { writeJobFile(job, ATLAS_MD, result.text); } catch (e) { written = `atlas.md not written: it could not be written (${errorCode(e)}).`; }
-  }
-  return [written, removed, proseNote].filter(Boolean).join(' ');
+  const removal = removeEarlier(job, ATLAS_MD);
+  return jobFileLine(ATLAS_MD, { note: jobAtlasNote(result), removal, write: writeWhenText(job, ATLAS_MD, result.text), after: proseNote });
 }
 
 /** The BRIEF_ROLES with a project guidelines file (#483), read from the job's worktree, or the main checkout before it has one. */
 export function guidelineRoles(job: JobRecord) {
-  const base = job.worktree && existsSync(job.worktree) ? job.worktree : ROOT;
-  return BRIEF_ROLES.filter((role) => { try { return lstatSync(join(base, customGuidelinePath(role))).isFile(); } catch { return false; } });
+  const base = job.worktree && pathExists(job.worktree) ? job.worktree : ROOT;
+  return BRIEF_ROLES.filter((role) => isRegularFile(join(base, customGuidelinePath(role))));
 }
 
 const PROFILE_MD = 'profile.md';
 
 /** Whether the job folder holds profile.md as a regular file (lstat: a link or a directory is not). */
 export function hasProfileFile(job: JobRecord) {
-  try { return lstatSync(join(jobDir(job.id), PROFILE_MD)).isFile(); } catch { return false; }
+  return jobFileSize(job.id, PROFILE_MD) !== null;
 }
 
 /**
@@ -129,7 +137,7 @@ const NOTES_MD = 'notes.md';
 
 /** Whether the job folder holds notes.md as a regular file (lstat: a link or a directory is not). */
 export function hasNotesFile(job: JobRecord) {
-  try { return lstatSync(join(jobDir(job.id), NOTES_MD)).isFile(); } catch { return false; }
+  return jobFileSize(job.id, NOTES_MD) !== null;
 }
 
 /** The store's notes for notes.md: { ok: true, notes }, or { ok: false, why }, why being " (<code>)" or ": <problem>". */
@@ -159,13 +167,8 @@ export function writeNotesFile(job: JobRecord): string {
   } catch {
     result = { text: null, reason: 'error' };
   }
-  let removed = '';
-  try { unlinkSync(join(jobDir(job.id), NOTES_MD)); } catch (e) { if (dig(e, 'code') !== 'ENOENT') removed = `An earlier notes.md could not be removed (${errorCode(e)}).`; }
-  let written = problem || jobNotesNote(result);
-  if (typeof result.text === 'string') {
-    try { writeJobFile(job, NOTES_MD, result.text); } catch (e) { written = `notes.md not written: it could not be written (${errorCode(e)}).`; }
-  }
-  return [written, removed].filter(Boolean).join(' ');
+  const removal = removeEarlier(job, NOTES_MD);
+  return jobFileLine(NOTES_MD, { note: problem || jobNotesNote(result), removal, write: writeWhenText(job, NOTES_MD, result.text), after: '' });
 }
 
 /**
@@ -191,11 +194,11 @@ export function refreshAtlasFile(): string {
 
 /** The notes in factory/memory/notes.json, or an Error that says why they cannot be read. Takes no lock: a write replaces the file whole. */
 export function readNoteStore(): ResearchNote[] {
-  let text: unknown;
-  try { text = readNotesFile(); } catch (e) { throw new Error(`factory/memory/notes.json cannot be read (${errorCode(e)}). Nothing was changed.`); }
-  const read = readNotes(text);
-  if (!read.ok) throw new Error(`factory/memory/notes.json cannot be read: ${read.problem}. Nothing was changed. Fix the file by hand, or restore it with git checkout factory/memory/notes.json.`);
-  return read.notes;
+  let read: NotesFileRead;
+  try { read = { ok: true, text: readNotesFile() }; } catch (e) { read = { ok: false, code: errorCode(e) }; }
+  const store = decideNoteStore(read);
+  if (store.kind === 'throw') throw new Error(store.message);
+  return store.notes;
 }
 
 /** The module prose records, or `{ modules: null, code }` when the file cannot be read, or `{ modules: null, problem }` when readAtlasProse refuses it. Never throws. */

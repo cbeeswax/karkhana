@@ -22,7 +22,6 @@ const touchesDirectly = (text: string): boolean => imports(text).some((s) => s =
 // factory/lib/env.mts (#588). Each step of #588 takes names off this list; a name is never added to it.
 const STILL_DIRECT = [
   'claims.mts',
-  'context-files.mts',
   'gate-base.mts',
   'gate-panel.mts',
   'gate-reroute.mts',
@@ -31,7 +30,6 @@ const STILL_DIRECT = [
   'git.mts',
   'jobs.mts',
   'lesson-sets.mts',
-  'prose.mts',
   'records.mts',
   'session.mts',
   'shared-jobs.mts',
