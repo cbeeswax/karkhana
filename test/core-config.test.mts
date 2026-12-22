@@ -1,4 +1,4 @@
-// Tests of factory/lib/core/config.mts, split out of core.test.mjs (#566).
+// Tests of the config area (factory/lib/core/config/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -430,7 +430,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     .concat('install.mjs');
   const checked: string[] = [];
   for (const file of files) {
-    for (const [, body = '', specifier = ''] of read(file).matchAll(/^import \{([^}]*)\} from '((?:\.{1,2}\/)(?:[\w-]+\/)*(?:core|env)\.m[jt]s)';$/gm)) {
+    for (const [, body = '', specifier = ''] of read(file).matchAll(/^import \{([^}]*)\} from '((?:\.{1,2}\/)+(?:[\w-]+\/)*(?:core|env)\.m[jt]s)';$/gm)) {
       const names = body.split(',').map((n) => n.trim()).filter(Boolean);
       if (names.length < 2) continue;
       checked.push(`${file} ${specifier}`);
@@ -439,6 +439,13 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     }
   }
   const required = [
+    'bench/adapter/brief.mts ../../factory/lib/core.mts',
+    'bench/adapter/config.mts ../../factory/lib/core.mts',
+    'bench/adapter/evaluate.mts ../../factory/lib/core.mts',
+    'bench/adapter/lessons.mts ../../factory/lib/core.mts',
+    'bench/adapter/scan.mts ../../factory/lib/core.mts',
+    'factory/lib/runner/run.mts ../core.mts',
+    'factory/lib/runner/run.mts ../env.mts',
     'evals/eval.mts ../factory/lib/core.mts',
     'factory/cli/collect.mts ../lib/env.mts',
     'factory/cli/job.mts ../lib/core.mts',

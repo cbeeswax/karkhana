@@ -1,6 +1,6 @@
 // What runFactory is given and what it resolves with: the run's options and the jobs it ended and blocked.
 import type { AdapterName, RunnerConfig } from '../core/config-types.mts';
-import type { RunnerStop } from '../core/next.mts';
+import type { RunnerStop } from '../core/next/index.mts';
 import type { HarnessAdapter } from '../adapters.mts';
 
 /** What runFactory is given. `signal` stops the run gently, `force` at once; `openAdapter` opens a stage's other CLI. */

@@ -1,5 +1,5 @@
 // The next area of factory/lib/core.mts (#578): the next step of a job as data and as NEXT: prose, and the rules the
-// headless orchestrator (factory/lib/runner.mts) follows: reading an agent's RESULT: line, the follow-up it allows,
+// headless orchestrator (factory/lib/runner/) follows: reading an agent's RESULT: line, the follow-up it allows,
 // retries, the watchdog, CLI adapters, the runner lock, stops and exit codes. Its public interface: exactly the names
 // the single next.mts exported. Callers import from core.mts, not from here.
 export { nextStep } from './step.mts';

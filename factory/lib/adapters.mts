@@ -1,4 +1,4 @@
-// CLI adapters: how the headless orchestrator (runner.mts) starts one agent CLI and reads what it printed. An adapter
+// CLI adapters: how the headless orchestrator (runner/run.mts) starts one agent CLI and reads what it printed. An adapter
 // never spawns anything itself: the runner owns processes, stdin, timeouts and killing process trees.
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';

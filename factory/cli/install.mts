@@ -69,7 +69,7 @@ function removeUntypedTwins(rel: string): string[] {
 const untyped = ['factory/bin', 'factory/cli', 'factory/lib', 'factory/dashboard'].flatMap(removeUntypedTwins);
 for (const p of untyped) done.push(`${p} (removed: it is now ${p.replace(/\.mjs$/, '.mts')})`);
 
-/** Each core module that became a folder of smaller modules (#574, #576), and the folder's entry file that replaces it. */
+/** Each factory module that became a folder of smaller modules (#574, #576, #578), and the folder's entry file that replaces it. */
 const SPLIT_MODULES: [string, string][] = [
   ['factory/lib/core/spec-checks', 'factory/lib/core/spec/index.mts'],
   ['factory/lib/core/spend', 'factory/lib/core/spend/index.mts'],
@@ -80,6 +80,11 @@ const SPLIT_MODULES: [string, string][] = [
   ['factory/lib/core/contracts', 'factory/lib/core/contracts/index.mts'],
   ['factory/lib/core/memory', 'factory/lib/core/memory/index.mts'],
   ['factory/lib/core/presets', 'factory/lib/core/presets/index.mts'],
+  ['factory/lib/core/text', 'factory/lib/core/text/index.mts'],
+  ['factory/lib/core/grill', 'factory/lib/core/grill/index.mts'],
+  ['factory/lib/core/next', 'factory/lib/core/next/index.mts'],
+  ['factory/lib/core/config', 'factory/lib/core/config/index.mts'],
+  ['factory/lib/runner', 'factory/lib/runner/index.mts'],
 ];
 /**
  * Removes from the target the single-file copy of each module that now ships as a folder: copying never deletes, so

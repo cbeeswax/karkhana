@@ -49,7 +49,13 @@ const CONVERTED = [
   'factory/lib/core/jira.mts',
   // #523: the config, out of the import cycle, and its type.
   'factory/lib/core/config-types.mts',
-  'factory/lib/core/config.mts',
+  'factory/lib/core/config/contracts-mode.mts',
+  'factory/lib/core/config/defaults.mts',
+  'factory/lib/core/config/hosts.mts',
+  'factory/lib/core/config/index.mts',
+  'factory/lib/core/config/merge.mts',
+  'factory/lib/core/config/runner-settings.mts',
+  'factory/lib/core/config/vocabulary.mts',
   // #525: the markdown-reading helpers every area shares.
   'factory/lib/core/markdown.mts',
   // #527
@@ -205,9 +211,27 @@ const CONVERTED = [
   'factory/lib/core/evals/scoring.mts',
   'factory/lib/core/evals/shared.mts',
   'factory/lib/core/evals/trials.mts',
-  'factory/lib/core/grill.mts',
+  'factory/lib/core/grill/auto-answer.mts',
+  'factory/lib/core/grill/build-note.mts',
+  'factory/lib/core/grill/builder-gaps.mts',
+  'factory/lib/core/grill/earlier-items.mts',
+  'factory/lib/core/grill/index.mts',
+  'factory/lib/core/grill/restated.mts',
+  'factory/lib/core/grill/review.mts',
+  'factory/lib/core/grill/scope.mts',
+  'factory/lib/core/grill/spec-check-file.mts',
   'factory/lib/core/host.mts',
-  'factory/lib/core/next.mts',
+  'factory/lib/core/next/cli.mts',
+  'factory/lib/core/next/commands.mts',
+  'factory/lib/core/next/index.mts',
+  'factory/lib/core/next/lock.mts',
+  'factory/lib/core/next/outside-text.mts',
+  'factory/lib/core/next/prose.mts',
+  'factory/lib/core/next/result.mts',
+  'factory/lib/core/next/retries.mts',
+  'factory/lib/core/next/step.mts',
+  'factory/lib/core/next/stops.mts',
+  'factory/lib/core/next/watchdog.mts',
   'factory/lib/core/plan.mts',
   'factory/lib/core/routing/custom-reviewers.mts',
   'factory/lib/core/routing/fast-lane.mts',
@@ -220,14 +244,25 @@ const CONVERTED = [
   'factory/lib/core/routing/skills.mts',
   'factory/lib/core/routing/spec-check.mts',
   'factory/lib/core/routing/spec-substance.mts',
-  'factory/lib/core/text.mts',
+  'factory/lib/core/text/brief.mts',
+  'factory/lib/core/text/diagram-lines.mts',
+  'factory/lib/core/text/index.mts',
+  'factory/lib/core/text/lessons.mts',
+  'factory/lib/core/text/links.mts',
+  'factory/lib/core/text/mermaid.mts',
+  'factory/lib/core/text/pr-description.mts',
+  'factory/lib/core/text/recurrence.mts',
   // #559: the file that re-exports the core, then the adapters in factory/lib.
   'factory/lib/core.mts',
   'factory/lib/env.mts',
   'factory/lib/rest-request.mts',
   'factory/lib/checks.mts',
   'factory/lib/adapters.mts',
-  'factory/lib/runner.mts',
+  'factory/lib/runner/index.mts',
+  'factory/lib/runner/process.mts',
+  'factory/lib/runner/run.mts',
+  'factory/lib/runner/tasks.mts',
+  'factory/lib/runner/types.mts',
   'factory/lib/azure.mts',
   'factory/lib/fake-tracker.mts',
   'factory/lib/github.mts',
@@ -237,7 +272,12 @@ const CONVERTED = [
   'factory/lib/rest.mts',
   // #562: the bench, its seam over the factory and its cases.
   'bench/fixture.mts',
-  'bench/adapter.mts',
+  'bench/adapter/brief.mts',
+  'bench/adapter/config.mts',
+  'bench/adapter/evaluate.mts',
+  'bench/adapter/index.mts',
+  'bench/adapter/lessons.mts',
+  'bench/adapter/scan.mts',
   'bench/costs.mts',
   'bench/bench.mts',
   'bench/run.mts',
@@ -439,6 +479,8 @@ const CONVERTED = [
   'test/job-shard-7.test.mts',
   // #572: the size limit.
   'test/sizes.test.mts',
+  // #578: the bench markers name real files.
+  'test/core-gate-bench.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
@@ -639,7 +681,7 @@ test('an installed project runs typed modules with no install and no build, and 
     assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', 'gate.mjs')), false, 'and its untyped copy from before #515');
     assert.match(out, /factory\/lib\/core\/spend\.mts \(removed: it is now factory\/lib\/core\/spend\/index\.mts\)/);
     assert.match(out, /factory\/lib\/core\/gate\.mjs \(removed: it is now factory\/lib\/core\/gate\/index\.mts\)/);
-    for (const area of ['spec', 'spend', 'context', 'gate', 'routing', 'evals', 'contracts', 'memory', 'presets']) assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', area, 'index.mts')), true, `the ${area} area is installed`);
+    for (const area of ['spec', 'spend', 'context', 'gate', 'routing', 'evals', 'contracts', 'memory', 'presets', 'text', 'grill', 'next', 'config']) assert.equal(existsSync(join(dir, 'factory', 'lib', 'core', area, 'index.mts')), true, `the ${area} area is installed`);
     assert.match(out, /factory\/cli\/collect\.mjs \(removed: it is now factory\/cli\/collect\.mts\)/);
     for (const name of readdirSync(join(root, 'factory', 'bin'))) assert.equal(existsSync(join(dir, 'factory', 'bin', name)), true, `the launcher factory/bin/${name} stays`);
     assert.equal(existsSync(join(dir, 'install.mjs')), false, 'the root launcher is not copied into a project');

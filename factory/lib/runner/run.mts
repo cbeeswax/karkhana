@@ -1,7 +1,7 @@
 // The headless orchestrator: drives every job the way the /factory skill does, with no chat session. It reads each
 // job's next step from `job.mjs next --json`, starts every agent as a fresh CLI process through a CLI adapter, records
 // its usage, runs the follow-up job.mjs command, and stops when every job is merged, rejected, split or waiting for a
-// person. The decisions it follows are pure functions in core.mts (core/next.mts); this file only runs processes.
+// person. The decisions it follows are pure functions in core.mts (core/next/); this file only runs processes.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, linkSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
@@ -32,7 +32,7 @@ import {
   usageArgs,
   withFailure,
 } from '../core.mts';
-import type { RunnerStop } from '../core/next.mts';
+import type { RunnerStop } from '../core/next/index.mts';
 import { dig, isPlain } from '../core/values.mts';
 import type { AgentOutcome, HarnessAdapter, Invocation } from '../adapters.mts';
 import {

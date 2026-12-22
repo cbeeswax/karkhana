@@ -1,5 +1,5 @@
 // The tasks of an agents step as the runner runs them, and why one run of a task or a command failed.
-import type { StepBase } from '../core/next.mts';
+import type { StepBase } from '../core/next/index.mts';
 import { isPlain } from '../core/values.mts';
 
 /** One task of an agents step as the runner runs it: the task's fields, with the step's stage, round and spec round. */

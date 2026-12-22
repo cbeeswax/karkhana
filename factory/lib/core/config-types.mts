@@ -1,4 +1,4 @@
-// The shape of the factory's config: DEFAULT_CONFIG in config.mts with a project's factory.config.json laid over it.
+// The shape of the factory's config: DEFAULT_CONFIG in config/defaults.mts with a project's factory.config.json laid over it.
 // Types only: nothing here exists at run time, so every import of this file is `import type`.
 //
 // A config file is written by hand, so these types say what a checked config holds. Code that reads a config before

@@ -310,7 +310,7 @@
   },
   {
     "id": "L20",
-    "text": "Criteria that assert decideApproval's reasons must state the setup once: config merged with {approval:{autoMerge:true,auditRate:0}} (as BENCH_CONFIG in bench/adapter.mts), recommendation merge, lastGate set. Under DEFAULT_CONFIG, 'Auto-merge is turned off' is always among the reasons, so an exact-reasons criterion is false.",
+    "text": "Criteria that assert decideApproval's reasons must state the setup once: config merged with {approval:{autoMerge:true,auditRate:0}} (as BENCH_CONFIG in bench/adapter/), recommendation merge, lastGate set. Under DEFAULT_CONFIG, 'Auto-merge is turned off' is always among the reasons, so an exact-reasons criterion is false.",
     "agents": [
       "spec"
     ],
@@ -456,7 +456,7 @@
   },
   {
     "id": "L27",
-    "text": "When a spec or grill answer makes one function mirror a decision another makes (a renderer vs the gate, bench/adapter.mts vs scanDiff), copy the decider's exact expression: blocking is truthiness, as scanDiff's findings.some((f) => f.blocking), never === true or !== true. Grill: test a proposed answer on truthy and falsy non-boolean inputs before writing it (job 16 took 3 rounds).",
+    "text": "When a spec or grill answer makes one function mirror a decision another makes (a renderer vs the gate, bench/adapter/ vs scanDiff), copy the decider's exact expression: blocking is truthiness, as scanDiff's findings.some((f) => f.blocking), never === true or !== true. Grill: test a proposed answer on truthy and falsy non-boolean inputs before writing it (job 16 took 3 rounds).",
     "agents": [
       "spec",
       "grill"
@@ -941,7 +941,7 @@
   },
   {
     "id": "L49",
-    "text": "When a spec adds a bench measure, the scorecard row in renderMarkdown (bench/bench.mts) interpolates every number from the measure's fields, as fl.outputLines does; config values such as a cap come from BENCH_CONFIG via bench/adapter.mts. Name where the red run is recorded: build-N.md under that criterion, which gives the PR's measured 'before' value (job 88).",
+    "text": "When a spec adds a bench measure, the scorecard row in renderMarkdown (bench/bench.mts) interpolates every number from the measure's fields, as fl.outputLines does; config values such as a cap come from BENCH_CONFIG via bench/adapter/. Name where the red run is recorded: build-N.md under that criterion, which gives the PR's measured 'before' value (job 88).",
     "agents": [
       "spec",
       "builder"
@@ -2052,7 +2052,7 @@
   },
   {
     "id": "L94",
-    "text": "Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter.mts turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mts. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).",
+    "text": "Each new bench/cases case must fail without the new rule. A block case is detected by the new rule alone: bench/adapter/ turns every existing check into a signal and scoreCase counts any, so name the new rule's signal as its only block signal and assert it in test/bench.test.mts. A clean case holds the input the rule would fire on if its exemption broke (jobs 152, 247, 274, 275).",
     "agents": [
       "spec",
       "grill",
@@ -2072,7 +2072,7 @@
     "promotion": {
       "state": "landed",
       "kind": "gate-check",
-      "draft": "Gate check in test/bench.test.mts (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter.mts and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
+      "draft": "Gate check in test/bench.test.mts (run by npm test): for every case under bench/cases/ whose expect.outcome is block, run it through bench/adapter/ and assert the block signals are exactly [expect.rule], the rule the case was planted for; a case without expect.rule, or with a second block signal, fails the test with 'bench case <name>: blocked by <signals>, not only by <rule>'. For every clean case naming expect.rule, assert that rule fires once the case's exemption line is removed.",
       "issue": 291,
       "filedAt": "2026-12-10T09:57:52.825Z",
       "check": "test/bench.test.mts: each detected block case is blocked by exactly the rules it names in block:<rule>; validateCases refuses a block case that names none",

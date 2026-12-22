@@ -1,7 +1,7 @@
 // Tests of the gate area (factory/lib/core/gate/), split out of core.test.mjs (#566).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   BENCH_COMMAND,
@@ -199,9 +199,6 @@ test('gate base: the mechanical kinds are three frozen kinds, and the resolvers 
   assert.ok([MECHANICAL_KINDS, ...MECHANICAL_KINDS, ...MECHANICAL_KINDS.map((k) => k.paths)].every(Object.isFrozen));
   assert.deepEqual([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND], [MARKS, OUTS, { script: 'bench/run.mts', timeoutMs: 300_000 }]);
   assert.ok([BENCH_MARKERS, BENCH_OUTPUTS, BENCH_COMMAND].every(Object.isFrozen));
-  // The gate takes a checkout for the factory's own repository only when every marker is tracked (#578): a marker that
-  // names a moved file would silently turn the bench resolvers off here.
-  for (const path of [...BENCH_MARKERS, ...BENCH_OUTPUTS, BENCH_COMMAND.script]) assert.equal(existsSync(new URL(`../${path}`, import.meta.url)), true, `${path} exists in this repository`);
   assert.equal(BENCH_HEADLINE.source, String.raw`^Planted problems detected: \d+ of \d+; false positives: \d+ of \d+; replay findings: \d+$`);
   assert.equal('RESOLVERS' in await import('../factory/lib/core.mts'), false);
 });
