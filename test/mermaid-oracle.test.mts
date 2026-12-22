@@ -1,4 +1,4 @@
-// The mermaid oracle (test/tools/mermaid-oracle.mjs), offline: npm and mermaid are replaced by stubs, and the cache lives in
+// The mermaid oracle (test/tools/mermaid-oracle.mts), offline: npm and mermaid are replaced by stubs, and the cache lives in
 // throwaway folders. The one run against real mermaid is by hand (spec AC26).
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -14,12 +14,11 @@ import { fileURLToPath } from 'node:url';
 import {
   LAYOUT, PINS, USAGE, cacheDir, classify, crashLine, diagramsFrom, ensureInstalled, findNpmCli, firstLine, isMain, npmCandidates,
   npmRunner, ownershipProblem, readyVersions, runMain, runOracle,
-} from './tools/mermaid-oracle.mjs';
+} from './tools/mermaid-oracle.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
-import { untyped } from './untyped.mts';
 
 const [LF, CR] = [String.fromCharCode(10), String.fromCharCode(13)];
-const toolUrl = new URL('./tools/mermaid-oracle.mjs', import.meta.url);
+const toolUrl = new URL('./tools/mermaid-oracle.mts', import.meta.url);
 const toolPath = fileURLToPath(toolUrl);
 const POSIX = { skip: process.platform === 'win32' && 'symbolic links and modes need POSIX' };
 
@@ -436,10 +435,8 @@ test('mermaid-oracle: a failed rename is retried on lock errors, and another ins
 
   const permDir = cacheDir(tempDir(t));
   const perm = counted(() => { throw error('EPERM'); });
-  // The rename and sleep seams are typed from the tool's untyped defaults (sleep must return what Atomics.wait does), so
-  // the calls that replace them go through untyped.
   const sleeps: number[] = [];
-  const result = untyped(ensureInstalled, { dir: permDir, npm: fakeNpm(), log: () => {}, rename: perm, sleep: (ms: number) => sleeps.push(ms) });
+  const result = ensureInstalled({ dir: permDir, npm: fakeNpm(), log: () => {}, rename: perm, sleep: (ms: number) => sleeps.push(ms) });
   assert.deepEqual(result, { ok: false, problem: `could not move the new install into ${permDir}: EPERM: rename.` });
   assert.deepEqual([perm.calls, sleeps], [6, [200, 200, 200, 200, 200]]);
   assert.deepEqual(staging(dirname(permDir)), []);
@@ -447,8 +444,8 @@ test('mermaid-oracle: a failed rename is retried on lock errors, and another ins
   const xdevDir = cacheDir(tempDir(t));
   const xdev = counted(() => { throw error('EXDEV'); });
   const xdevSleeps: number[] = [];
-  const crossed = untyped(ensureInstalled, { dir: xdevDir, npm: fakeNpm(), log: () => {}, rename: xdev, sleep: (ms: number) => xdevSleeps.push(ms) });
-  assert.equal(dig(crossed, 'ok'), false);
+  const crossed = ensureInstalled({ dir: xdevDir, npm: fakeNpm(), log: () => {}, rename: xdev, sleep: (ms: number) => xdevSleeps.push(ms) });
+  assert.equal(crossed.ok, false);
   assert.match(problemOf(crossed), /EXDEV: rename/);
   assert.deepEqual([xdev.calls, xdevSleeps.length], [1, 0]);
 
@@ -458,7 +455,7 @@ test('mermaid-oracle: a failed rename is retried on lock errors, and another ins
     renameSync(from, to);
   });
   const busySleeps: number[] = [];
-  assert.deepEqual(untyped(ensureInstalled, { dir: busyDir, npm: fakeNpm(), log: () => {}, rename: busy, sleep: (ms: number) => busySleeps.push(ms) }), { ok: true, versions: VERSIONS });
+  assert.deepEqual(ensureInstalled({ dir: busyDir, npm: fakeNpm(), log: () => {}, rename: busy, sleep: (ms: number) => busySleeps.push(ms) }), { ok: true, versions: VERSIONS });
   assert.deepEqual([busy.calls, busySleeps.length], [3, 2]);
   assert.deepEqual(readyVersions(busyDir), VERSIONS);
 });

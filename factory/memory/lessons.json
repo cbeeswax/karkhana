@@ -1429,7 +1429,7 @@
   },
   {
     "id": "L68",
-    "text": "Before a rule claims another tool accepts or rejects an input (mermaid, YAML, a CLI), run the real tool, not a reading of its grammar: for mermaid, put the probes as mermaid fences in a file, run node test/tools/mermaid-oracle.mjs --file on it, cite its output (exit 2 is no answer). If you cannot, put each probe in one grill question for a human. Job 184 misread ~~~ and edge text: 4 human rounds.",
+    "text": "Before a rule claims another tool accepts or rejects an input (mermaid, YAML, a CLI), run the real tool, not a reading of its grammar: for mermaid, put the probes as mermaid fences in a file, run node test/tools/mermaid-oracle.mts --file on it, cite its output (exit 2 is no answer). If you cannot, put each probe in one grill question for a human. Job 184 misread ~~~ and edge text: 4 human rounds.",
     "agents": [
       "design",
       "spec",

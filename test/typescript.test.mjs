@@ -309,6 +309,7 @@ const CONVERTED = [
   'test/timeline-fixtures.mts',
   'test/values.test.mts',
   'test/watchdog.test.mts',
+  'test/tools/mermaid-oracle.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {

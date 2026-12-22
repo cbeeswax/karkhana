@@ -141,7 +141,7 @@ test('an existing config is left byte for byte as it was', () => {
 test('the mermaid oracle, a tool of this repository only, is not installed into a project', () => {
   withRepo((dir) => {
     install(dir);
-    assert.equal(existsSync(join(dir, 'test', 'tools', 'mermaid-oracle.mjs')), false);
+    assert.equal(existsSync(join(dir, 'test', 'tools', 'mermaid-oracle.mts')), false);
     assert.equal(existsSync(join(dir, 'test')), false);
   });
 });
