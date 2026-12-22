@@ -478,7 +478,7 @@ export {
   renderModelEvidence,
   scoreEvalAttempt,
   summarizeEvalRun,
-} from './core/evals.mts';
+} from './core/evals/index.mts';
 export {
   AZURE_CLOSED_CATEGORIES,
   azureConfigProblems,

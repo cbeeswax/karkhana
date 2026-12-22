@@ -38,7 +38,7 @@ import {
 import { byCodeUnit, dig, isOneOf, isPlain } from '../factory/lib/core/values.mts';
 import type { Stats } from 'node:fs';
 import type { Config } from '../factory/lib/core/config-types.mts';
-import type { EvalCase } from '../factory/lib/core/evals.mts';
+import type { EvalCase } from '../factory/lib/core/evals/index.mts';
 import type { Classification } from '../factory/lib/core/plan.mts';
 
 /** The command line: positional arguments, `--name value` flags, and whether `--keep` was given. */

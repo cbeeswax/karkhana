@@ -38,7 +38,7 @@ import {
   without,
 } from './core-shared.mts';
 import type { ModelsConfig } from '../factory/lib/core/config-types.mts';
-import type { ModelEvidenceReport, ModelSlotReport, TrialResult, TrialSide } from '../factory/lib/core/evals.mts';
+import type { ModelEvidenceReport, ModelSlotReport, TrialResult, TrialSide } from '../factory/lib/core/evals/index.mts';
 import { dig } from '../factory/lib/core/values.mts';
 
 
