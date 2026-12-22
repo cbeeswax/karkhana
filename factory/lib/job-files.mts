@@ -1,10 +1,17 @@
 // The files of a job folder and the few plain file calls the job program needs, so that no command file imports
 // node:fs itself (#588). Each function is the one call the command used to make. Imports env.mts, never the reverse.
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobDir } from './env.mts';
 import { dig } from './core/values.mts';
 import type { Dirent } from 'node:fs';
+
+/** Creates the file `path` holding `text`, only when nothing is there yet (flag 'wx'): false when something is (EEXIST). Any other error is thrown. */
+export function createFile(path: string, text: string): boolean {
+  try { writeFileSync(path, text, { flag: 'wx' }); } catch (e) { if (dig(e, 'code') === 'EEXIST') return false; throw e; }
+  return true;
+}
 
 /** Whether `path` exists, as a file or anything else (existsSync: a broken link is not there). */
 /**
@@ -16,6 +23,16 @@ export function createJobFile(id: string, name: string, text: string): boolean {
   try { fd = openSync(join(jobDir(id), name), 'wx'); } catch (e) { if (dig(e, 'code') === 'EEXIST') return false; throw e; }
   try { writeFileSync(fd, text); } finally { closeSync(fd); }
   return true;
+}
+
+/** What stat (following links) says of `path`: whether it is a regular file and its size, or the code it failed with (possibly undefined). Never throws. */
+export function fileStat(path: string): { ok: true; file: boolean; size: number } | { ok: false; code: unknown } {
+  try { const st = statSync(path); return { ok: true, file: st.isFile(), size: st.size }; } catch (e) { return { ok: false, code: dig(e, 'code') }; }
+}
+
+/** The entries of the folder `dir`, each with whether it is a folder (readdirSync with file types); a folder that cannot be read throws. */
+export function folderEntries(dir: string): { name: string; directory: boolean }[] {
+  return readdirSync(dir, { withFileTypes: true }).map((d) => ({ name: d.name, directory: d.isDirectory() }));
 }
 
 /** Whether `name` exists in the job's folder, as a file or anything else (existsSync: a broken link is not there). */
@@ -41,6 +58,11 @@ export function jobFileSize(id: string, name: string): number | null {
 /** Makes the folder `dir` and any parent it lacks; one that exists is left as it is. */
 export function makeDir(dir: string): void {
   mkdirSync(dir, { recursive: true });
+}
+
+/** Makes the folder `dir` alone: its parent must exist, and a folder already there throws. */
+export function makeFolder(dir: string): void {
+  mkdirSync(dir);
 }
 
 /** Whether anything is at `path` (existsSync: a broken link is not there). */
@@ -98,7 +120,22 @@ export function removeJobFileIfPresent(id: string, name: string): void {
   rmSync(join(jobDir(id), name), { force: true });
 }
 
+/** Removes whatever is at `path`, a folder with all it holds when `recursive` (rmSync with force): nothing there is no error. */
+export function removePath(path: string, recursive = false): void {
+  rmSync(path, { recursive, force: true });
+}
+
+/** Renames `from` to `to` (renameSync); a failure throws. */
+export function renamePath(from: string, to: string): void {
+  renameSync(from, to);
+}
+
 /** Writes `content` as the job file `name` byte for byte, adding no newline as writeJobFile does; the job folder must exist. */
 export function writeJobFileAsIs(id: string, name: string, content: string): void {
   writeFileSync(join(jobDir(id), name), content);
+}
+
+/** Writes `text` as the file `path`, replacing what is there (writeFileSync). */
+export function writeTextFile(path: string, text: string): void {
+  writeFileSync(path, text);
 }

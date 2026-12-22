@@ -1,35 +1,50 @@
 // Part of the job program (factory/cli/job.mts): the backlog planner and the plan command (#385) (#582).
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import {
   LINE_BREAKERS,
-  decidePick,
-  decidePlanner,
-  pickState,
-  planCandidates,
+  decideOpenRun,
+  decidePlanApplyClose,
+  decidePlanApplyPick,
+  decidePlanApplyStart,
+  decidePlanCommand,
+  decidePlanLocked,
+  decidePlanRun,
+  decidePlanRuns,
+  decidePlanStart,
+  decidePlannerQueueOffer,
+  decidePlannerQueueRuns,
+  decidePlannerQueueStart,
+  decideRankingStat,
+  decideRankingText,
+  planLockFailure,
+  planRunIds,
   plannerChoice,
-  readPlanRun,
-  readRanking,
-  renderBacklog,
-  renderPickComment,
-  renderPlan,
-  renderPlannerHandoff,
-  ticketRef,
 } from '../../lib/core.mts';
 import {
   ROOT,
   errorCode,
 } from '../../lib/env.mts';
+import {
+  createFile,
+  fileStat,
+  folderEntries,
+  makeDir,
+  makeFolder,
+  pathExists,
+  readTextFile,
+  removePath,
+  renamePath,
+  writeTextFile,
+} from '../../lib/job-files.mts';
 import { HostError } from '../../lib/hosts.mts';
-import { dig, lookup } from '../../lib/core/values.mts';
-import { SELF, cfg, fail, say, tracker } from './session.mts';
+import { dig } from '../../lib/core/values.mts';
+import { cfg, fail, say, tracker } from './session.mts';
 import { listJobs } from './jobs.mts';
 import { comment, hostText, localRoots } from './host-text.mts';
 import { NEXT_CTX } from './next.mts';
 import { startJob } from './create.mts';
-import type { Dirent, Stats } from 'node:fs';
-import type { OpenTicket } from '../../lib/hosts.mts';
-import type { PickDecision, PickState, PlanCandidates, PlanRun, PlannerConfig } from '../../lib/core/planner.mts';
+import type { PlanRuns, PlannerChoice, RankingFile, TicketsRead } from '../../lib/core/commands/index.mts';
+import type { PlanRun } from '../../lib/core/planner.mts';
 import type { Args } from './args.mts';
 import type { ListedJob } from './jobs.mts';
 
@@ -38,23 +53,11 @@ import type { ListedJob } from './jobs.mts';
 // Planning runs live in .factory/plans/P<n>/ (uncommitted): plan.json (written only here), backlog.md, the agent's
 // ranking.json and plan.md. plan.lock keeps two plan commands apart, and a run's apply.lock two plan apply commands.
 const PLANS_DIR = join(ROOT, '.factory', 'plans');
-const RUN_NAME = /^P[1-9][0-9]{0,5}$/;
-const PLAN_USAGE = 'Usage: plan  |  plan apply <run, such as P1> [--no-setup]';
-const RANKING_MAX_BYTES = 262144;
 const runDir = (id: string): string => join(PLANS_DIR, id);
 const shownPath = (path: string): string => relative(ROOT, path).replaceAll('\\', '/');
-const readTextOrNull = (file: string): string | null => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
-const unreadableRun = (id: string): string => `Planning run ${id} has no readable plan.json; it is skipped.`;
-const plannerHandoff = (id: string): string => renderPlannerHandoff({ run: id, dir: `.factory/plans/${id}`, model: cfg.models.planner }, NEXT_CTX);
-
-/** The planning runs as planRuns reads them. */
-interface PlanRuns {
-  open: (PlanRun & { id: string }) | null;
-  last: (PlanRun & { id: string }) | null;
-  unreadable: string[];
-  applying: string[];
-  next: string;
-}
+const readTextOrNull = (file: string): string | null => { const r = readTextFile(file); return r.ok ? r.text : null; };
+/** How a planner message names a run's hand-off: the job script and the config. */
+const HANDOFF = { ctx: NEXT_CTX, cfg };
 
 /** A tracker error the planner prints or stores: one line, local folders blanked, at most 300 code units. */
 function trackerError(e: unknown): string {
@@ -62,60 +65,45 @@ function trackerError(e: unknown): string {
   return hostText(null, String(text).replace(LINE_BREAKERS, ' ')).slice(0, 300);
 }
 
+/** The open issues, or the one-line error reading them failed with: any error, not only a host's. */
+function readOpenTickets(): TicketsRead {
+  try { return { ok: true, value: tracker.openTickets() }; } catch (e) { return { ok: false, err: trackerError(e) }; }
+}
+
 /**
- * The planning runs: `{ open, last, unreadable, applying, next }`: the open run, the highest-numbered closed run, the ids
- * whose plan.json cannot be read, the ids whose folder holds apply.lock, and the next id. A missing .factory/plans, or one
+ * The planning runs (decidePlanRuns of each run folder's apply.lock and plan.json). A missing .factory/plans, or one
  * that is not a folder, holds no runs; any other read error is thrown.
  */
 function planRuns(): PlanRuns {
-  let entries: Dirent[] = [];
+  let entries: { name: string; directory: boolean }[] = [];
   try {
-    entries = readdirSync(PLANS_DIR, { withFileTypes: true });
+    entries = folderEntries(PLANS_DIR);
   } catch (e) {
     const code = dig(e, 'code');
     if (code !== 'ENOENT' && code !== 'ENOTDIR') throw e;
   }
-  const ids = entries.filter((d) => d.isDirectory() && RUN_NAME.test(d.name)).map((d) => d.name).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
-  const runs: PlanRuns = { open: null, last: null, unreadable: [], applying: [], next: `P${ids.length ? Number(String(ids.at(-1)).slice(1)) + 1 : 1}` };
-  for (const id of ids) {
-    if (existsSync(join(runDir(id), 'apply.lock'))) runs.applying.push(id);
-    const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
-    if (!run) runs.unreadable.push(id);
-    else if (run.state === 'open') runs.open ??= { ...run, id };
-    else runs.last = { ...run, id };
-  }
-  return runs;
+  return decidePlanRuns(planRunIds(entries).map((id) => ({ id, applyLock: pathExists(join(runDir(id), 'apply.lock')), planText: readTextOrNull(join(runDir(id), 'plan.json')) })));
 }
 
-/** The open run `id`'s record; throws when it cannot be read or is already closed. */
-function openRun(id: string): PlanRun {
-  const run = readPlanRun(readTextOrNull(join(runDir(id), 'plan.json')));
-  if (!run) throw new Error(`Planning run ${id} has no readable plan.json.`);
-  if (run.state !== 'open') throw new Error(`Planning run ${id} is already closed (${run.state}).`);
-  return run;
+/** The planning runs, or the code reading them failed with. */
+function tryPlanRuns(): { ok: true; value: PlanRuns } | { ok: false; code: string } {
+  try { return { ok: true, value: planRuns() }; } catch (e) { return { ok: false, code: errorCode(e) }; }
 }
 
 function writePlanRun(dir: string, record: PlanRun): void {
   const tmp = join(dir, `plan.json.${process.pid}.tmp`);
-  writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(tmp, join(dir, 'plan.json'));
+  writeTextFile(tmp, `${JSON.stringify(record, null, 2)}\n`);
+  renamePath(tmp, join(dir, 'plan.json'));
 }
 
-/** The agent's ranking.json in `dir`: `{ text }` to give readRanking (null when missing), or `{ problem }`. */
-function readRankingFile(dir: string): { text: string | null } | { problem: string } {
+/** The agent's ranking.json in `dir`, read only when decideRankingStat says to. */
+function readRankingFile(dir: string): RankingFile {
   const file = join(dir, 'ranking.json');
-  let st: Stats;
-  try {
-    st = statSync(file);
-  } catch (e) {
-    return dig(e, 'code') === 'ENOENT' ? { text: null } : { problem: 'ranking.json cannot be read.' };
-  }
-  if (!st.isFile() || st.size > RANKING_MAX_BYTES) return { problem: `ranking.json is larger than ${RANKING_MAX_BYTES} bytes or not a regular file.` };
-  try {
-    return { text: readFileSync(file, 'utf8') };
-  } catch {
-    return { problem: 'ranking.json cannot be read.' };
-  }
+  const st = fileStat(file);
+  const d = decideRankingStat(st.ok ? { kind: 'found', file: st.file, size: st.size } : st.code === 'ENOENT' ? { kind: 'missing' } : { kind: 'unreadable' });
+  if (d.kind !== 'read') return d;
+  const read = readTextFile(file);
+  return decideRankingText(read.ok ? read : { ok: false });
 }
 
 /**
@@ -124,116 +112,70 @@ function readRankingFile(dir: string): { text: string | null } | { problem: stri
  * inside the command exits before its finally runs; a command killed by a signal leaves it for a person to delete.
  */
 function holdLock(path: string): (() => void) | null {
-  const cannot = (e: unknown): never => fail(`Could not create ${shownPath(path)} (${errorCode(e)}).`);
-  try { mkdirSync(dirname(path), { recursive: true }); } catch (e) { cannot(e); }
+  const cannot = (e: unknown): never => fail(planLockFailure(shownPath(path), errorCode(e)));
+  try { makeDir(dirname(path)); } catch (e) { cannot(e); }
   try {
-    writeFileSync(path, `${process.pid}\n`, { flag: 'wx' });
+    if (!createFile(path, `${process.pid}\n`)) return null;
   } catch (e) {
-    if (dig(e, 'code') === 'EEXIST') return null;
     cannot(e);
   }
-  const drop = () => rmSync(path, { force: true });
+  const drop = () => removePath(path);
   process.once('exit', drop);
   return () => { process.removeListener('exit', drop); drop(); };
 }
 
-/** The planner's facts for an idle check: the candidates and the current pick, from one openTickets read. */
-function plannerFacts(planner: PlannerConfig, jobs: readonly ListedJob[], tickets: readonly OpenTicket[]): { pick: PickState | null; candidates: PlanCandidates } {
-  return { pick: pickState({ jobs, tickets, label: cfg.label }), candidates: planCandidates({ tickets, jobs, planner, label: cfg.label }) };
-}
-
 /** queue's `planner` key and `plannerProblems`. The open issues are read only when the queue is idle and no run is open; queue never fails on a planner read. */
-export function plannerQueue(choice: { planner: PlannerConfig; problems: string[] }, jobs: readonly ListedJob[], idle: boolean): { key: unknown; problems: string[] } {
-  if (!choice.planner.enabled) return { key: null, problems: choice.problems };
-  let runs: PlanRuns;
-  try {
-    runs = planRuns();
-  } catch (e) {
-    return { key: null, problems: [`.factory/plans cannot be read (${errorCode(e)}).`, ...choice.problems] };
-  }
-  const problems = [...runs.unreadable.map(unreadableRun), ...choice.problems];
-  const facts = { planner: choice.planner, trackerOn: tracker.enabled, idle, forced: false, run: runs.open?.id ?? null, last: runs.last };
-  let d = decidePlanner(facts);
-  let pick: PickState | null = null;
-  if (d.action === 'offer') {
-    let tickets: OpenTicket[];
-    try {
-      tickets = tracker.openTickets();
-    } catch (e) {
-      return { key: { warning: `Could not read open issues: ${trackerError(e)}` }, problems };
-    }
-    const read = plannerFacts(choice.planner, jobs, tickets);
-    pick = read.pick;
-    d = decidePlanner({ ...facts, pick, key: read.candidates.key });
-  }
-  // decidePlanner says run-open only with an open run, pick-open only with a pick, and unchanged only with a last run.
-  const { open, last } = runs;
-  const shown = pick;
-  const keys: Record<string, () => unknown> = {
-    'run-open': () => (open ? { run: open.id, next: plannerHandoff(open.id) } : null),
-    'pick-open': () => (shown ? { pick: { job: shown.job, issue: shown.issue, summary: shown.summary } } : null),
-    unchanged: () => (last ? { unchanged: last.id } : null),
-    'none-eligible': () => ({ eligible: 0 }),
-    offer: () => ({ offer: `${SELF} plan` }),
-  };
-  const make = lookup(keys, d.action);
-  return { key: make ? make() : null, problems };
+export function plannerQueue(choice: PlannerChoice, jobs: readonly ListedJob[], idle: boolean): { key: unknown; problems: readonly string[] } {
+  const start = decidePlannerQueueStart(choice);
+  if (start.kind === 'done') return start.result;
+  const facts = { trackerOn: tracker.enabled, idle, ...HANDOFF };
+  const runs = tryPlanRuns();
+  const d = decidePlannerQueueRuns(choice, { ...facts, runs });
+  if (d.kind === 'done') return d.result;
+  return decidePlannerQueueOffer(choice, d.runs, { ...facts, problems: d.problems, tickets: readOpenTickets(), jobs });
 }
 
 export const planCommand: (args: Args) => void = ({ _, flags }) => {
-  if (_[0] === 'apply') {
-    const run = _[1];
-    if (_.length !== 2 || run === undefined || !RUN_NAME.test(run)) fail(PLAN_USAGE);
-    return applyPlan(run, flags);
-  }
-  if (_.length) fail(PLAN_USAGE);
+  const d = decidePlanCommand(_);
+  if (d.kind === 'refuse') fail(d.message);
+  if (d.kind === 'apply') return applyPlan(d.run, flags);
   return startPlan();
 };
 
 /** plan: opens a planning run (backlog.md and plan.json in a new run folder), or shows the open one, or says why not. */
 function startPlan(): void {
   const choice = plannerChoice(cfg);
-  let runs: PlanRuns | null = null;
-  if (choice.planner.enabled) {
-    try { runs = planRuns(); } catch (e) { fail(`Could not read .factory/plans (${errorCode(e)}).`); }
-  }
-  for (const line of [...(runs?.unreadable ?? []).map(unreadableRun), ...choice.problems]) say(`Planner problem: ${line}`);
-  const off = decidePlanner({ planner: choice.planner, trackerOn: tracker.enabled, forced: true });
-  if (off.action === 'off') return say(`Nothing to plan: ${off.why}.`);
   const lock = join(PLANS_DIR, 'plan.lock');
+  // The runs are read only with the planner on (decidePlanStart says so); off, nothing is read.
+  const start = decidePlanStart(choice, { runs: choice.planner.enabled ? tryPlanRuns() : null, trackerOn: tracker.enabled, lockShown: shownPath(lock) });
+  if (start.kind === 'refuse') fail(start.message);
+  for (const line of start.lines) say(line);
+  if (start.kind === 'stop') return;
   const release = holdLock(lock);
-  if (!release) fail(`Planning run ${runs?.next} is being created by another command (${shownPath(lock)}). If none is running, delete that file and run plan again.`);
+  if (!release) fail(start.busy);
   try {
-    runs = planRuns();
-    const applying = runs.applying[0];
-    if (applying) throw new Error(`Planning run ${applying} is being applied by another command (.factory/plans/${applying}/apply.lock). If none is running, delete that file and run plan again.`);
-    if (runs.open) return say(`Planning run ${runs.open.id} is open.\n${plannerHandoff(runs.open.id)}`);
-    let tickets: OpenTicket[];
-    try { tickets = tracker.openTickets(); } catch (e) { throw new Error(`Could not read open issues: ${trackerError(e)}`); }
-    const jobs = listJobs();
-    const { pick, candidates } = plannerFacts(choice.planner, jobs, tickets);
-    const d = decidePlanner({ planner: choice.planner, trackerOn: true, idle: true, forced: true, run: null, pick, last: runs.last, key: candidates.key });
-    if (d.action !== 'offer') return say(`Nothing to plan: ${d.why}.`);
-    const id = runs.next;
-    const roadmapIssue = choice.planner.roadmap;
-    const road = roadmapIssue === null ? undefined : tickets.find((t) => t.id === roadmapIssue);
-    const roadmap = roadmapIssue === null ? null : road ? { issue: roadmapIssue, title: road.title, body: road.body } : { issue: roadmapIssue, missing: true };
+    const runs = planRuns();
+    const locked = decidePlanLocked(runs, HANDOFF);
+    if (locked.kind === 'throw') throw new Error(locked.message);
+    if (locked.kind === 'say') return say(locked.message);
+    const tickets = readOpenTickets();
+    // The jobs are read only when the open issues were: a failed read stops before them.
+    const run = decidePlanRun(choice, runs, { ...HANDOFF, tickets, jobs: tickets.ok ? listJobs() : [], createdAt: new Date().toISOString() });
+    if (run.kind === 'throw') throw new Error(run.message);
+    if (run.kind === 'say') return say(run.message);
     // The run folder appears whole: built under a temporary name, then renamed.
-    const tmp = join(PLANS_DIR, `${id}.tmp`);
-    rmSync(tmp, { recursive: true, force: true });
-    mkdirSync(tmp);
-    writePlanRun(tmp, {
-      version: 1, id, createdAt: new Date().toISOString(), state: 'open', key: candidates.key,
-      candidates: candidates.eligible.map(({ issue, tier }) => ({ issue, tier })), appliedAt: null, pick: null, job: null, why: null,
-    });
-    writeFileSync(join(tmp, 'backlog.md'), renderBacklog({ run: id, eligible: candidates.eligible, ineligible: candidates.ineligible, roadmap, priorityLabels: choice.planner.priorityLabels, maxBytes: choice.planner.maxBytes }));
+    const tmp = join(PLANS_DIR, `${run.id}.tmp`);
+    removePath(tmp, true);
+    makeFolder(tmp);
+    writePlanRun(tmp, run.record);
+    writeTextFile(join(tmp, 'backlog.md'), run.backlog);
     try {
-      renameSync(tmp, runDir(id));
+      renamePath(tmp, runDir(run.id));
     } catch {
-      rmSync(tmp, { recursive: true, force: true });
-      throw new Error(`Planning run ${id} already exists. Run plan again.`);
+      removePath(tmp, true);
+      throw new Error(run.exists);
     }
-    return say(`Planning run ${id} started with ${candidates.eligible.length} candidates.\n${plannerHandoff(id)}`);
+    return say(run.message);
   } finally {
     release();
   }
@@ -243,55 +185,36 @@ function startPlan(): void {
  * plan apply <run>: code picks from the agent's ranking among the run's candidates that are still eligible, closes the
  * run, creates the pick's job (waiting for a person unless planner.autoPick), comments on the issue and labels it.
  */
-function applyPlan(id: string, flags: Args['flags']): PlanRun | undefined {
-  openRun(id);
-  const choice = plannerChoice(cfg);
-  const { autoPick } = choice.planner;
-  if (!choice.planner.enabled) fail(`The planner is off (planner.enabled is false); planning run ${id} stays open.`);
-  if (!tracker.enabled) fail(`The tracker is off; planning run ${id} stays open.`);
+function applyPlan(id: string, flags: Args['flags']): void {
   const dir = runDir(id);
   const lock = join(dir, 'apply.lock');
+  const choice = plannerChoice(cfg);
+  const start = decidePlanApplyStart(id, { planText: readTextOrNull(join(dir, 'plan.json')), choice, trackerOn: tracker.enabled, lockShown: shownPath(lock) });
+  if (start.kind === 'throw') throw new Error(start.message);
+  if (start.kind === 'refuse') fail(start.message);
   const release = holdLock(lock);
-  if (!release) fail(`Planning run ${id} is being applied by another command (${shownPath(lock)}). If none is running, delete that file and run plan apply again.`);
+  if (!release) fail(start.busy);
   try {
-    const run = openRun(id);
-    const close = (decision: PickDecision, problems: readonly string[], over: Partial<PlanRun> = {}): PlanRun => {
-      writeFileSync(join(dir, 'plan.md'), renderPlan({ run: id, decision, problems }));
-      rmSync(join(dir, 'backlog.md'), { force: true });
-      const closed: PlanRun = { ...run, state: decision.pick ? 'picked' : 'none', appliedAt: new Date().toISOString(), pick: decision.pick?.issue ?? null, job: null, why: decision.why, ...over };
-      writePlanRun(dir, closed);
-      if (!decision.pick) say(`Planning run ${id} closed with no pick: ${decision.why}.`);
-      return closed;
-    };
-    let tickets: OpenTicket[];
-    try {
-      tickets = tracker.openTickets();
-    } catch (e) {
-      // The candidates cannot be read again, so this run never counts as the same candidates for the brake.
-      return close({ pick: null, order: [], why: `could not read open issues: ${trackerError(e)}` }, [], { key: null });
-    }
-    const file = readRankingFile(dir);
-    const { ranking, problems } = 'problem' in file ? { ranking: [], problems: [file.problem] } : readRanking(file.text, localRoots());
-    const inRun = new Set(run.candidates.map((c) => c.issue));
-    const eligible = planCandidates({ tickets, jobs: listJobs(), planner: choice.planner, label: cfg.label }).eligible.filter((e) => inRun.has(e.issue));
-    const decision = decidePick({ eligible, ranking });
-    const closed = close(decision, problems);
-    if (!decision.pick) return undefined;
-    const { issue } = decision.pick;
-    say(`Planning run ${id} picked ${ticketRef(issue)}.${decision.why ? ` Code's rule: ${decision.why}.` : ''}`);
-    const t = tickets.find((x) => x.id === issue);
-    // decidePick picks only among the eligible tickets, read from these open issues.
-    if (t === undefined) throw new TypeError(`The pick ${ticketRef(issue)} is not among the open issues.`);
-    const url = t.url ?? null;
-    const job = startJob({
-      issue, url, title: typeof t.title === 'string' ? t.title : undefined, issueText: `# ${t.title}\n\n${url ? `${url}\n\n` : ''}${t.body || '(no description)'}`,
-      setup: !flags['no-setup'], planned: null, extra: { pick: { plan: id, at: new Date().toISOString(), autoPick } },
-      wait: autoPick ? null : { waitingFor: 'pick', reason: `Picked by planning run ${id}. Approve to start it, or reject to drop it.` },
-    });
-    writePlanRun(dir, { ...closed, job: job.id });
-    comment(job, renderPickComment({ run: id, pick: decision.pick, total: decision.order.length, autoPick, why: decision.why, prefix: cfg.tracker.commandPrefix }));
-    tracker.addLabel(issue, cfg.label);
-    return undefined;
+    const open = decideOpenRun(id, readTextOrNull(join(dir, 'plan.json')));
+    if (open.kind === 'throw') throw new Error(open.message);
+    const tickets = readOpenTickets();
+    // The ranking, the local roots and the jobs are read only when the open issues were, in this order.
+    const ranking: RankingFile = tickets.ok ? readRankingFile(dir) : { kind: 'text', text: null };
+    const roots = tickets.ok ? localRoots() : [];
+    const jobs = tickets.ok ? listJobs() : [];
+    const closed = decidePlanApplyClose(open.run, { id, tickets, ranking, roots, jobs, choice, label: cfg.label, appliedAt: new Date().toISOString() });
+    writeTextFile(join(dir, 'plan.md'), closed.plan);
+    removePath(join(dir, 'backlog.md'));
+    writePlanRun(dir, closed.record);
+    if (closed.message !== null) say(closed.message);
+    if (closed.pick === null) return;
+    const picked = decidePlanApplyPick(id, closed.pick.order, { decision: closed.decision, tickets: closed.pick.tickets, autoPick: choice.planner.autoPick, noSetup: flags['no-setup'], at: new Date().toISOString(), cfg });
+    say(picked.message);
+    if (picked.then.kind === 'missing') throw new TypeError(picked.then.message);
+    const job = startJob(picked.then.start);
+    writePlanRun(dir, { ...closed.record, job: job.id });
+    comment(job, picked.then.comment);
+    tracker.addLabel(picked.then.label.issue, picked.then.label.label);
   } finally {
     release();
   }
