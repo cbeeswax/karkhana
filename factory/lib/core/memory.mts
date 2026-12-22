@@ -611,7 +611,7 @@ export function readLessonSet(text: unknown, recorded: unknown): LessonSetRead {
 
 const CHECK_TEMPLATES: Readonly<Record<CheckKind, string>> = {
   'slop-rule': 'Add a `slop.rules` entry to `factory/factory.config.json` (`name`, `pattern`, optional `paths`, `message`, `severity`) whose pattern, within the subset `docs/configuration.md` lists under "Project slop rules", matches the added lines this lesson warns about. Use `flag` when it can also match correct code.',
-  'spec-done': 'Add a reader in `factory/lib/core.mts`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in `test/core.test.mjs` and a case in `bench/cases/`.',
+  'spec-done': 'Add a reader in `factory/lib/core.mts`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in `test/core-spec-checks.test.mjs` and a case in `bench/cases/`.',
   'gate-check': 'Add a check the gate runs that fails a build repeating this mistake: a `checks` entry in `factory/factory.config.json`, or a `scanDiff` rule in `factory/lib/core.mts` with a test.',
 };
 const TITLE_CODE_POINTS = 60;
