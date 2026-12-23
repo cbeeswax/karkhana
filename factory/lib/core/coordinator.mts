@@ -177,12 +177,12 @@ export function permissionsFromEnv(env: unknown): WorkerPermissions | null {
 
 /**
  * A coordinator state read from disk, or a fresh one: `{ tickets: { <id>: entry }, nextLease }`. A stored entry that is
- * not an object, or is not filed under its id as text, is dropped (#534).
+ * not an object, has no id, or is not filed under its id as text, is dropped (#534).
  */
 export function coordinatorState(value: unknown): CoordinatorState {
   const stored = isObject(value) ? value : {};
   const given = stored.tickets;
-  const tickets = isPlain(given) ? Object.fromEntries(Object.entries(given).filter((e): e is [string, Record<string, unknown>] => isPlain(e[1]) && String(e[1].id) === e[0])) : {};
+  const tickets = isPlain(given) ? Object.fromEntries(Object.entries(given).filter((e): e is [string, Record<string, unknown>] => isPlain(e[1]) && e[1].id !== undefined && e[1].id !== null && String(e[1].id) === e[0])) : {};
   const nextLease = stored.nextLease;
   return { tickets, nextLease: isWhole(nextLease) && nextLease > 0 ? nextLease : 1 };
 }

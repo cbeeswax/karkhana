@@ -55,4 +55,9 @@ test('coordinator: a stored entry that is not filed under its id as text is drop
   assert.equal(got.lease?.ticket, 8);
   assert.equal(dig(heartbeat(s, 'L1', 'w1', 10, 60), 'until'), 10 + 60_000);
   assert.equal(dig(releaseLease(s, 'L1', 'w1', 10, { stage: 'needs-human', jobId: 'j' }), 'to'), 'waiting');
+  // An entry with no id is not a ticket, even when it is filed under the text of that missing id (from #535).
+  for (const [key, entry] of [['undefined', { state: 'queued' }], ['null', { id: null, state: 'queued' }], ['undefined', { id: undefined, state: 'queued' }]] satisfies [string, object][]) {
+    const odd = coordinatorState({ tickets: { [key]: entry }, nextLease: 1 });
+    assert.deepEqual([Object.keys(odd.tickets), leaseNext(odd, 'w1', 0, 60).lease], [[], null], key);
+  }
 });
