@@ -115,9 +115,6 @@ test('docs: README.md is a front page: size, at most one flowchart, the scorecar
   assert.deepEqual(frontPageProblems(read('README.md'), scorecardHeadline()), []);
 });
 
-/** The first non-blank line after the closing fence of the mermaid block that opens at `open` in `lines`. */
-const lineAfterFence = (lines: readonly string[], open: number): string | undefined => lines.slice(lines.indexOf('```', open + 1) + 1).find((l) => l.trim());
-
 const FACTORY_LINE = /^!\[([^\]]+)\]\(docs\/images\/factory-line\.svg\)$/;
 
 test('docs: flowchartLabels reads each node and edge label form, skips styling and subgraph lines, and counts bare ids', () => {
@@ -150,7 +147,7 @@ test('docs: flowchartLabels reads each node and edge label form, skips styling a
 
 test('docs: README.md shows the factory line picture, then a line that points to docs/how-it-works.md', () => {
   const text = read('README.md');
-  assert.deepEqual(mermaidBodies(text), [], 'the detailed mermaid chart lives only in docs/how-it-works.md');
+  assert.deepEqual(mermaidBodies(text), [], 'the README shows a picture, not a chart');
   const fileLines = text.split(/\r?\n/);
   const at = fileLines.findIndex((l) => FACTORY_LINE.test(l));
   assert.ok(at > fileLines.indexOf('## How it works'), 'the picture sits under ## How it works');
@@ -167,29 +164,53 @@ test('docs: README.md shows the factory line picture, then a line that points to
   assert.match(after, /\bspec check\b/i);
 });
 
-test('docs: docs/how-it-works.md opens with the detailed flowchart, short labels, then the colour legend', () => {
-  const text = read('docs/how-it-works.md');
-  const bodies = mermaidBodies(text);
-  assert.ok(bodies.length >= 1, 'later sections may draw a part in detail; the first block is the whole line');
-  const fileLines = text.split(/\r?\n/);
-  const title = fileLines.indexOf('# How it works');
-  const open = fileLines.indexOf('```mermaid');
-  const firstSection = fileLines.findIndex((l) => l.startsWith('## '));
-  assert.ok(title >= 0 && title < open && open < firstSection, 'the flowchart sits under the title and before the first ## heading');
-  const { nodes } = flowchartLabels(bodies[0] ?? []);
-  assert.equal(nodes.size, 27);
-  for (const [id, label] of nodes) {
-    assert.notEqual(label, null, id);
-    assert.ok((label ?? '').length <= 16, `${id}: "${label}" is over 16 characters`);
+/** The drawn pictures a docs page shows, in order (#621). */
+const PICTURES: readonly (readonly [string, readonly string[]])[] = [
+  ['docs/how-it-works.md', ['the-line.svg', 'back-and-stop.svg', 'reads-and-keeps.svg', 'gate-steps.svg']],
+  ['docs/learning.md', ['learning-loop.svg']],
+];
+/** The most boxes one picture or flowchart may hold: past this it stops being read at a glance. */
+const MAX_BOXES = 14;
+
+test('docs: each page shows its drawn pictures in order, each with alt text that is the picture\'s own description (#621)', () => {
+  for (const [page, files] of PICTURES) {
+    const shown = [...read(page).matchAll(/^!\[([^\]]+)\]\(images\/([a-z-]+\.svg)\)$/gm)];
+    assert.deepEqual(shown.map((m) => m[2]), files, page);
+    for (const m of shown) {
+      const svg = read(`docs/images/${m[2]}`);
+      const desc = /<desc id="desc">([^<]+)<\/desc>/.exec(svg)?.[1] ?? '';
+      assert.ok(desc.length >= 120, `${m[2]} describes itself for a screen reader`);
+      assert.equal(m[1], desc.replaceAll('&amp;', '&'), `${page} gives ${m[2]} its own description as alt text`);
+    }
   }
-  const renamed = {
-    sources: 'Sentry and inbox', triage: 'triage ticket', issue: 'factory issue', chat: 'task in chat', design: 'design',
-    grill: 'spec check', answers: 'answer questions', plan: 'approve plan', merge: 'approve merge',
-  };
-  for (const [id, label] of Object.entries(renamed)) assert.equal(nodes.get(id), label, id);
-  const legend = lineAfterFence(fileLines, open) ?? '';
-  assert.match(legend, /^Purple: where work comes from\. /);
-  assert.ok(legend.includes("Design and the spec check run only when the job's plan needs them."), legend);
+  const how = read('docs/how-it-works.md').split(/\r?\n/);
+  const firstSection = how.findIndex((l) => l.startsWith('## '));
+  const opening = how.slice(how.indexOf('# How it works'), firstSection).filter((l) => l.startsWith('!['));
+  assert.equal(opening.length, 3, 'three pictures sit under the title, before the first ## heading');
+  assert.ok(how.slice(0, firstSection).some((l) => l.includes("Design and the spec check run only when the job's plan needs them.")));
+});
+
+test('docs: a drawn picture is labelled for a screen reader, keeps its text readable and holds few boxes (#621)', () => {
+  for (const file of PICTURES.flatMap(([, files]) => files)) {
+    const svg = read(`docs/images/${file}`);
+    assert.match(svg, /^<svg [^>]*role="img" aria-labelledby="title desc">/, file);
+    assert.match(svg, /<title id="title">[^<]+<\/title>/, file);
+    const sizes = [...svg.matchAll(/font-size="([\d.]+)"/g)].map((m) => Number(m[1]));
+    assert.ok(sizes.length > 0 && Math.min(...sizes) >= 11.5, `${file}: text of ${Math.min(...sizes)}px is too small`);
+    // A box is a rounded rectangle at least 30 high; the frame and the legend's swatches are not boxes.
+    const boxes = [...svg.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="([\d.]+)" rx/g)].filter((m) => Number(m[2]) >= 30 && Number(m[1]) < 900);
+    assert.ok(boxes.length >= 3 && boxes.length <= MAX_BOXES, `${file} holds ${boxes.length} boxes`);
+  }
+});
+
+test('docs: no flowchart in the docs holds more boxes than a drawn picture may (#621)', () => {
+  for (const rel of docFiles(root)) {
+    for (const body of mermaidBodies(read(rel))) {
+      if (!/^\s*(flowchart|graph)\b/.test(body[0] ?? '')) continue;
+      const { nodes } = flowchartLabels(body);
+      assert.ok(nodes.size <= MAX_BOXES, `${rel}: a flowchart of ${nodes.size} boxes; split it or draw it`);
+    }
+  }
 });
 
 test('docs: README.md links every docs page and factory/DESIGN.md', () => {

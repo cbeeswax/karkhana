@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 418" width="960" height="418" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">The gate, step by step</title>
+  <desc id="desc">The gate is code, with no agent. First, before the checks: the worktree is clean and merges with the base, the diff is scanned for slop and secrets, pr.md has its sections, the build note cites committed evidence, changed public functions have contracts, and strict compiler settings are on. A problem here skips the checks. Second, the checks: the project checks run, per-test results are read, a bug job needs a regression test that fails on the base and passes on the branch, each quoted criterion test must have run and passed, acceptance tests and the mutation check run when they are on. Third, the record: commit trailers are checked and gate-N.md and evidence-N.json are written. With no problems the job goes to the reviewers; with any problem it goes back to the builder.</desc>
+  <defs>
+    <marker id="a7b8594" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7b8594"/></marker>
+    <marker id="ac9412f" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c9412f"/></marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="959" height="417" rx="12" fill="#ffffff" stroke="#dfe3e8"/>
+  <text x="28" y="38" font-size="19" fill="#1b2330" font-weight="700">The gate, step by step</text>
+  <text x="28" y="60" font-size="13.5" fill="#5a6472">No agent is involved. A script decides, and an agent cannot argue with it.</text>
+  <rect x="28" y="84" width="300" height="262" rx="10" fill="#eef0f3" stroke="#5b6472" stroke-width="1.5"/>
+  <circle cx="54" cy="112" r="13" fill="#5b6472"/>
+  <text x="54" y="117" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+  <text x="76" y="110" font-size="15" fill="#1f2733" font-weight="700">Before the checks</text>
+  <text x="76" y="127" font-size="12" fill="#1f2733">cheap tests of the work itself</text>
+  <circle cx="54" cy="154" r="3" fill="#5b6472"/>
+  <text x="68" y="158" font-size="13" fill="#1b2330" font-weight="600">Worktree clean, merges with the base</text>
+  <circle cx="54" cy="185" r="3" fill="#5b6472"/>
+  <text x="68" y="189" font-size="13" fill="#1b2330" font-weight="600">Slop and secrets scan of the diff</text>
+  <circle cx="54" cy="216" r="3" fill="#5b6472"/>
+  <text x="68" y="220" font-size="13" fill="#1b2330" font-weight="600">pr.md has its sections</text>
+  <circle cx="54" cy="247" r="3" fill="#5b6472"/>
+  <text x="68" y="251" font-size="13" fill="#1b2330" font-weight="600">Build note cites committed evidence</text>
+  <circle cx="54" cy="278" r="3" fill="#5b6472"/>
+  <text x="68" y="282" font-size="13" fill="#1b2330" font-weight="600">Contracts on changed public functions</text>
+  <circle cx="54" cy="309" r="3" fill="#5b6472"/>
+  <text x="68" y="313" font-size="13" fill="#1b2330" font-weight="600">Strict compiler settings are on</text>
+  <rect x="364" y="84" width="300" height="262" rx="10" fill="#e0f5e5" stroke="#2e8b47" stroke-width="1.5"/>
+  <circle cx="390" cy="112" r="13" fill="#2e8b47"/>
+  <text x="390" y="117" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+  <text x="412" y="110" font-size="15" fill="#124a23" font-weight="700">The checks</text>
+  <text x="412" y="127" font-size="12" fill="#124a23">which tests ran, and what they prove</text>
+  <circle cx="390" cy="154" r="3" fill="#2e8b47"/>
+  <text x="404" y="158" font-size="13" fill="#1b2330" font-weight="600">Run the project's checks</text>
+  <circle cx="390" cy="185" r="3" fill="#2e8b47"/>
+  <text x="404" y="189" font-size="13" fill="#1b2330" font-weight="600">Read each check’s per-test results</text>
+  <circle cx="390" cy="216" r="3" fill="#2e8b47"/>
+  <text x="404" y="220" font-size="13" fill="#1b2330" font-weight="600">Regression test</text>
+  <circle cx="390" cy="247" r="3" fill="#2e8b47"/>
+  <text x="404" y="251" font-size="13" fill="#1b2330" font-weight="600">Each criterion’s quoted test ran and passed</text>
+  <circle cx="390" cy="278" r="3" fill="#2e8b47"/>
+  <text x="404" y="282" font-size="13" fill="#1b2330" font-weight="600">Acceptance tests, when on</text>
+  <circle cx="390" cy="309" r="3" fill="#2e8b47"/>
+  <text x="404" y="313" font-size="13" fill="#1b2330" font-weight="600">Mutation check, when on</text>
+  <text x="512" y="220" font-size="12" fill="#5a6472">(bug jobs)</text>
+  <rect x="700" y="84" width="232" height="172" rx="10" fill="#eef0f3" stroke="#5b6472" stroke-width="1.5"/>
+  <circle cx="726" cy="112" r="13" fill="#5b6472"/>
+  <text x="726" y="117" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+  <text x="748" y="110" font-size="15" fill="#1f2733" font-weight="700">The record</text>
+  <text x="748" y="127" font-size="12" fill="#1f2733">written every round</text>
+  <circle cx="726" cy="154" r="3" fill="#5b6472"/>
+  <text x="740" y="158" font-size="13" fill="#1b2330" font-weight="600">Commit trailers name the job</text>
+  <circle cx="726" cy="185" r="3" fill="#5b6472"/>
+  <text x="740" y="189" font-size="13" fill="#1b2330" font-weight="600">Write gate-N.md</text>
+  <circle cx="726" cy="216" r="3" fill="#5b6472"/>
+  <text x="740" y="220" font-size="13" fill="#1b2330" font-weight="600">Write evidence-N.json</text>
+  <path d="M330,215 L361,215" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <text x="346" y="206" font-size="12" fill="#5a6472" text-anchor="middle">clean</text>
+  <path d="M666,150 L697,150" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M178,348 L178,368 Q178,376 186,376 L674,376 Q682,376 682,368 L682,229.5 Q682,222 689.5,222 L697,222" fill="none" stroke="#c9412f" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ac9412f)" stroke-linejoin="round"/>
+  <text x="192" y="396" font-size="12.5" fill="#c9412f">a problem before the checks skips them, so the builder hears at once</text>
+  <path d="M716,258 L716,292 Q716,300 724,300 L733,300" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M716,301 L716,348 Q716,356 724,356 L733,356" fill="none" stroke="#c9412f" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ac9412f)" stroke-linejoin="round"/>
+  <rect x="736" y="280" width="196" height="42" rx="8" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.5"/>
+  <text x="834" y="297.9" font-size="14" fill="#14315f" font-weight="600" text-anchor="middle">reviews</text>
+  <text x="834" y="313.9" font-size="11.5" fill="#14315f" text-anchor="middle">no problems</text>
+  <rect x="736" y="336" width="196" height="42" rx="8" fill="#fde8e6" stroke="#c9412f" stroke-width="1.5"/>
+  <text x="834" y="353.9" font-size="14" fill="#6b1a10" font-weight="600" text-anchor="middle">back to the builder</text>
+  <text x="834" y="369.9" font-size="11.5" fill="#6b1a10" text-anchor="middle">any problem</text>
+</svg>

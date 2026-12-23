@@ -1,67 +1,18 @@
 # How it works
 
-```mermaid
-flowchart TD
-  subgraph starts["What starts work"]
-    sources["Sentry and inbox"] -->|collect files a ticket| triage["triage ticket"]
-    triage -->|a person adds the factory label| issue["factory issue"]
-    chat["task in chat"]
-  end
-  subgraph reads["What agents read first"]
-    brief["brief per role"]
-    pack["context pack"]
-    atlas["atlas, profile"]
-    notes["research notes"]
-  end
-  subgraph line["The line"]
-    intake("intake") --> design("design") --> spec("spec") --> grill("spec check") -->|passes| build("build") --> gate["gate"] --> reviews("reviews") --> approve("approve") --> base["base check"] --> merged(["merged"])
-  end
-  subgraph stops["What stops bad work"]
-    answers{{"answer questions"}}
-    plan{{"approve plan"}}
-    merge{{"approve merge"}}
-    rejected(["rejected"])
-  end
-  subgraph keeps["What it keeps"]
-    proof["evidence record"]
-    records["job records"]
-    learn("learn") --> lessons["lessons"]
-  end
-  issue --> intake
-  chat --> intake
-  intake -->|too big: split into tickets| issue
-  intake -->|not worth building| rejected
-  grill -->|gaps| spec
-  grill -.->|high risk, when on| acc("acceptance tests") -.->|tests from the spec| gate
-  grill -->|a question only a person can answer| answers -->|answers| spec
-  grill -->|hard to reverse or a design trigger| plan -->|approved| build
-  gate -->|fails| build
-  gate -->|which tests ran and prove each criterion| proof
-  reviews -->|findings| build
-  approve -->|a person must look| merge -->|approved| base
-  base -->|conflict or failed check| build
-  answers & plan & merge -->|reject| rejected
-  merged --> learn
-  rejected --> learn
-  merged & rejected -.-> records
-  lessons -.->|per role and kind of job| brief
-  classDef source fill:#ede9fe,stroke:#6d28d9,color:#2e1065
-  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
-  classDef code fill:#e5e7eb,stroke:#374151,color:#111827
-  classDef human fill:#fef3c7,stroke:#b45309,color:#451a03
-  classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
-  classDef dropped fill:#fee2e2,stroke:#b91c1c,color:#450a0a
-  classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
-  class intake,design,spec,grill,acc,build,reviews,approve,learn agent
-  class gate,base code
-  class answers,plan,merge human
-  class sources,triage,issue,chat source
-  class merged done
-  class rejected dropped
-  class brief,pack,atlas,notes,proof,records,lessons file
-```
+Three pictures: the road every job takes, what happens when something is wrong, and what each agent is given.
 
-Purple: where work comes from. Blue: an agent does the work. Grey: code decides, no agent. Amber hexagons: the job stops until a person replies. Green and red: the job ends merged or rejected. Dashed boxes: files the factory writes, never an agent: each agent reads its brief (the plan, its skills and the lessons for it), the context pack of what the spec names, the repo atlas and the research notes before it opens the code; the gate writes the evidence record each round; every decision publishes a job record. Design and the spec check run only when the job's plan needs them. The dashed acceptance tests step runs only when `acceptance` is on for the job's risk. A dotted arrow carries files or lessons, not a job.
+![Work comes from a GitHub issue, a Sentry error, an inbox note or a task in chat. A job then passes intake, design, spec, spec check, build, gate, reviews, approve and base check, and ends merged. Agents do intake, design, spec, the spec check, the build, the reviews and the approval; code alone runs the gate and the base check. Design and the spec check run only when the job needs them.](images/the-line.svg)
+
+Work comes in as a GitHub issue with the `factory` label or as a task in chat. Sentry errors and inbox notes are filed as triage tickets first, and become work when a person adds the label. Design and the spec check run only when the job's plan needs them. A request that is too big is split into tickets at intake, and each ticket takes the line by itself.
+
+![The spec check sends gaps back to the spec writer. A failed gate, review findings, and a conflict or failed check at the base check all send the job back to the builder. A person is asked in three places: to answer a question only a person can answer, to approve a plan that is hard to reverse, and to approve a merge when risk, protected paths or a spot-check call for it. Intake or a person can reject a job.](images/back-and-stop.svg)
+
+A person can reject the job at any of the three stops. When `acceptance` is on for the job's risk, a separate agent also writes tests from the spec before the build, and the gate runs them.
+
+![Before an agent starts, the factory writes four files for it: a brief with the plan, its skills and the lessons for its role; a context pack of the code the spec names; the repo atlas of modules, names and callers; and research notes of checked facts. The agent does one stage and only recommends. Code then records the result: an evidence record from every gate round, a job record of every decision, and lessons from mistakes. Lessons return in the briefs of later jobs.](images/reads-and-keeps.svg)
+
+The brief, the context pack, the repo atlas and the research notes are written by code before the agent opens the code. The gate writes the evidence record each round, and every decision publishes a job record.
 
 ## What it does
 
@@ -100,38 +51,10 @@ Purple: where work comes from. Blue: an agent does the work. Grey: code decides,
    For a job with acceptance tests, the gate lays them over the worktree, runs them through `regression.cmd` (one run per file when it takes `{files}`), and takes them away again. A failing one is listed under `## Acceptance tests`: for the reviewers under `flag`, a gate failure under `block`. A test the build note disputes under `## Acceptance disputes` is left to the reviewers, and a file whose bytes no longer match the hash recorded when it was written is named as changed.
 
    When everything so far passed and `mutation.mode` is on for the job's risk, the gate checks that the tests would fail on wrong code (#487). It makes up to five mutants of the lines the build added: a comparison flipped (`===` to `!==`, `>=` to `>`), `&&` swapped with `||`, `true` with `false`. Comments, strings and test files are left alone. It runs the branch's test files on each mutant through `regression.cmd` and puts the file back byte for byte. A mutant no test catches is listed under `## Mutants`: for the reviewers under `flag`, a gate failure under `block`. The check costs test runs, not tokens, and is off by default.
-The gate, step by step. Grey steps decide pass or fail; green steps read which tests ran. When a step before the checks finds a problem, the checks are skipped so the builder hears about it at once.
 
-```mermaid
-flowchart TD
-  start(["gate round N"]) --> tree["worktree clean, commits on the branch, merges with the base"]
-  tree --> scan["slop and secrets scan of the diff"]
-  scan --> prmd["pr.md has the required sections"]
-  prmd --> note["build note: each criterion cites committed evidence"]
-  note --> contracts["function contracts on changed public functions"]
-  contracts --> strict["strict compiler settings for changed languages"]
-  strict --> early{"any problem so far?"}
-  early -->|no| checks["run the checks: main's, then the job's own"]
-  checks --> pertest["read per-test results of each check"]
-  pertest --> regression["bug job: regression test fails on the base, passes on the branch, judged by test"]
-  regression --> criteria["criterion tests: each quoted test ran and passed"]
-  criteria --> acceptance["acceptance tests, when the job has them: each test written from the spec must pass"]
-  acceptance --> mutants["mutation check, when on and all passed: each mutant must fail a test"]
-  early -->|yes: checks are skipped| attribution
-  mutants --> attribution["commit attribution trailers"]
-  attribution --> write["write gate-N.md and evidence-N.json"]
-  write --> verdict{"problems?"}
-  verdict -->|none| reviews(["reviews"])
-  verdict -->|some| builder(["back to the builder"])
-  classDef code fill:#e5e7eb,stroke:#374151,color:#111827
-  classDef evidence fill:#dcfce7,stroke:#15803d,color:#052e16
-  classDef stop fill:#fee2e2,stroke:#b91c1c,color:#450a0a
-  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
-  class tree,scan,prmd,note,contracts,strict,checks,attribution,write code
-  class pertest,regression,criteria,acceptance,mutants evidence
-  class builder stop
-  class reviews agent
-```
+![The gate is code, with no agent. First, before the checks: the worktree is clean and merges with the base, the diff is scanned for slop and secrets, pr.md has its sections, the build note cites committed evidence, changed public functions have contracts, and strict compiler settings are on. A problem here skips the checks. Second, the checks: the project checks run, per-test results are read, a bug job needs a regression test that fails on the base and passes on the branch, each quoted criterion test must have run and passed, acceptance tests and the mutation check run when they are on. Third, the record: commit trailers are checked and gate-N.md and evidence-N.json are written. With no problems the job goes to the reviewers; with any problem it goes back to the builder.](images/gate-steps.svg)
+
+The gate, step by step. When a step before the checks finds a problem, the checks are skipped so the builder hears about it at once.
 
 8. **Reviews.** Reviewers are chosen per job and run in parallel:
 

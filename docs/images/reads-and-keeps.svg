@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">What an agent reads, and what the factory keeps</title>
+  <desc id="desc">Before an agent starts, the factory writes four files for it: a brief with the plan, its skills and the lessons for its role; a context pack of the code the spec names; the repo atlas of modules, names and callers; and research notes of checked facts. The agent does one stage and only recommends. Code then records the result: an evidence record from every gate round, a job record of every decision, and lessons from mistakes. Lessons return in the briefs of later jobs.</desc>
+  <defs>
+    <marker id="a7b8594" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7b8594"/></marker>
+    <marker id="a6b4fd3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#6b4fd3"/></marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="959" height="429" rx="12" fill="#ffffff" stroke="#dfe3e8"/>
+  <text x="28" y="38" font-size="19" fill="#1b2330" font-weight="700">What an agent reads, and what the factory keeps</text>
+  <text x="28" y="60" font-size="13.5" fill="#5a6472">Agents never write these files. Code writes them before a stage and records the result after it.</text>
+  <text x="28" y="98" font-size="12" fill="#5a6472" font-weight="700">BEFORE A STAGE</text>
+  <text x="396" y="98" font-size="12" fill="#5a6472" font-weight="700">THE STAGE</text>
+  <text x="652" y="98" font-size="12" fill="#5a6472" font-weight="700">AFTER IT</text>
+  <rect x="28" y="112" width="290" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="173" y="145.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="42" y="136" font-size="14" fill="#1b2330" font-weight="600">Brief</text>
+  <text x="42" y="155" font-size="12" fill="#5a6472">the plan, the skills and lessons for this role</text>
+  <rect x="28" y="180" width="290" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="173" y="213.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="42" y="204" font-size="14" fill="#1b2330" font-weight="600">Context pack</text>
+  <text x="42" y="223" font-size="12" fill="#5a6472">the code the spec names</text>
+  <rect x="28" y="248" width="290" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="173" y="281.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="42" y="272" font-size="14" fill="#1b2330" font-weight="600">Repo atlas</text>
+  <text x="42" y="291" font-size="12" fill="#5a6472">modules, their names and callers</text>
+  <rect x="28" y="316" width="290" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="173" y="349.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="42" y="340" font-size="14" fill="#1b2330" font-weight="600">Research notes</text>
+  <text x="42" y="359" font-size="12" fill="#5a6472">facts from outside, with source and date</text>
+  <rect x="396" y="180" width="180" height="126" rx="8" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.5"/>
+  <text x="486" y="247.9" font-size="14" fill="#14315f" font-weight="600" text-anchor="middle"></text>
+  <text x="486" y="220" font-size="15" fill="#14315f" font-weight="700" text-anchor="middle">An agent</text>
+  <text x="486" y="240" font-size="13" fill="#14315f" text-anchor="middle">does one stage</text>
+  <line x1="416" y1="256" x2="556" y2="256" stroke="#b9cdf3"/>
+  <text x="486" y="277" font-size="12.5" fill="#14315f" text-anchor="middle">it recommends,</text>
+  <text x="486" y="293" font-size="12.5" fill="#14315f" text-anchor="middle">code decides</text>
+  <path d="M320,141 L348,141 Q356,141 356,149 L356,235 Q356,243 364,243 L393,243" fill="none" stroke="#7b8594" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M320,209 L348,209 Q356,209 356,217 L356,235 Q356,243 364,243 L393,243" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M320,277 L348,277 Q356,277 356,269 L356,251 Q356,243 364,243 L393,243" fill="none" stroke="#7b8594" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M320,345 L348,345 Q356,345 356,337 L356,251 Q356,243 364,243 L393,243" fill="none" stroke="#7b8594" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="330" y="199" font-size="13" fill="#5a6472"></text>
+  <rect x="652" y="146" width="280" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="792" y="179.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="666" y="170" font-size="14" fill="#1b2330" font-weight="600">Evidence record</text>
+  <text x="666" y="189" font-size="12" fill="#5a6472">which tests ran, from every gate round</text>
+  <rect x="652" y="214" width="280" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="792" y="247.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="666" y="238" font-size="14" fill="#1b2330" font-weight="600">Job record</text>
+  <text x="666" y="257" font-size="12" fill="#5a6472">every decision and why</text>
+  <rect x="652" y="282" width="280" height="58" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="792" y="315.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <text x="666" y="306" font-size="14" fill="#1b2330" font-weight="600">Lessons</text>
+  <text x="666" y="325" font-size="12" fill="#5a6472">what went wrong, kept for later jobs</text>
+  <path d="M578,243 L606,243 Q614,243 614,235 L614,183 Q614,175 622,175 L649,175" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M578,243 L614,243 Q614,243 NaN,NaN LNaN,NaN Q614,243 614,243 L649,243" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M578,243 L606,243 Q614,243 614,251 L614,303 Q614,311 622,311 L649,311" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M792,342 L792,382 Q792,392 782,392 L22,392 Q12,392 12,382 L12,147.5 Q12,141 18.5,141 L25,141" fill="none" stroke="#6b4fd3" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#a6b4fd3)" stroke-linejoin="round"/>
+  <text x="480" y="380" font-size="12.5" fill="#6b4fd3" text-anchor="middle">lessons come back in the briefs of later jobs</text>
+  <rect x="28" y="405" width="18" height="14" rx="3" fill="#ffffff" stroke="#7b8594" stroke-width="1.3" stroke-dasharray="3 2.5"/>
+  <text x="53" y="416" font-size="12.5" fill="#5a6472">a file code writes</text>
+  <rect x="190.2" y="405" width="18" height="14" rx="3" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.3"/>
+  <text x="215.2" y="416" font-size="12.5" fill="#5a6472">an agent</text>
+</svg>

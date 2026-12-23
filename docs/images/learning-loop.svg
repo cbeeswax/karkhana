@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">How the factory learns</title>
+  <desc id="desc">A loop. A job goes wrong: a failed gate, a failed review, a spec gap, a correction from a person, or sloppy work a check caught. Code records each one as it happens. When enough finished jobs are waiting, a retro agent reads the batch and finds the causes. A cause seen in two jobs, or one that is new and clear, becomes a lesson in lessons.json. Lessons are filtered per role into the briefs of later jobs, which closes the loop. A lesson seen three times waits for a person to turn it into a check. A lesson no job has needed for a while is archived.</desc>
+  <defs>
+    <marker id="a7b8594" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7b8594"/></marker>
+    <marker id="a6b4fd3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#6b4fd3"/></marker>
+    <marker id="ac27a0a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c27a0a"/></marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="959" height="439" rx="12" fill="#ffffff" stroke="#dfe3e8"/>
+  <text x="28" y="38" font-size="19" fill="#1b2330" font-weight="700">How the factory learns</text>
+  <text x="28" y="60" font-size="13.5" fill="#5a6472">Mistakes are recorded by code as they happen, so no agent has to remember to report one.</text>
+  <rect x="40" y="96" width="200" height="74" rx="8" fill="#fde8e6" stroke="#c9412f" stroke-width="1.5"/>
+  <text x="140" y="137.9" font-size="14" fill="#6b1a10" font-weight="600" text-anchor="middle"></text>
+  <circle cx="62" cy="120" r="11" fill="#c9412f"/>
+  <text x="62" y="124.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+  <text x="82" y="125" font-size="14" fill="#6b1a10" font-weight="700">A job goes wrong</text>
+  <text x="56" y="145" font-size="12" fill="#6b1a10">failed gate or review, spec gap,</text>
+  <text x="56" y="160" font-size="12" fill="#6b1a10">a correction, sloppy work</text>
+  <rect x="290" y="96" width="200" height="74" rx="8" fill="#eef0f3" stroke="#5b6472" stroke-width="1.5"/>
+  <text x="390" y="137.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <circle cx="312" cy="120" r="11" fill="#5b6472"/>
+  <text x="312" y="124.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
+  <text x="332" y="125" font-size="14" fill="#1f2733" font-weight="700">Code records it</text>
+  <text x="306" y="145" font-size="12" fill="#1f2733">in the job record,</text>
+  <text x="306" y="160" font-size="12" fill="#1f2733">as it happens</text>
+  <rect x="540" y="96" width="200" height="74" rx="8" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.5"/>
+  <text x="640" y="137.9" font-size="14" fill="#14315f" font-weight="600" text-anchor="middle"></text>
+  <circle cx="562" cy="120" r="11" fill="#3b6fd4"/>
+  <text x="562" y="124.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+  <text x="582" y="125" font-size="14" fill="#14315f" font-weight="700">Retro agent</text>
+  <text x="556" y="145" font-size="12" fill="#14315f">reads a batch of finished jobs</text>
+  <text x="556" y="160" font-size="12" fill="#14315f">and finds the causes</text>
+  <rect x="540" y="262" width="200" height="74" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="640" y="303.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <circle cx="562" cy="286" r="11" fill="#7b8594"/>
+  <text x="562" y="290.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">4</text>
+  <text x="582" y="291" font-size="14" fill="#1f2733" font-weight="700">Lesson</text>
+  <text x="556" y="311" font-size="12" fill="#1f2733">in lessons.json, tagged by role,</text>
+  <text x="556" y="326" font-size="12" fill="#1f2733">kind of job and area of code</text>
+  <rect x="290" y="262" width="200" height="74" rx="8" fill="#ffffff" stroke="#7b8594" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="390" y="303.9" font-size="14" fill="#1f2733" font-weight="600" text-anchor="middle"></text>
+  <circle cx="312" cy="286" r="11" fill="#7b8594"/>
+  <text x="312" y="290.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">5</text>
+  <text x="332" y="291" font-size="14" fill="#1f2733" font-weight="700">Briefs of later jobs</text>
+  <text x="306" y="311" font-size="12" fill="#1f2733">each role gets the lessons</text>
+  <text x="306" y="326" font-size="12" fill="#1f2733">that apply to it</text>
+  <rect x="40" y="262" width="200" height="74" rx="8" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.5"/>
+  <text x="140" y="303.9" font-size="14" fill="#14315f" font-weight="600" text-anchor="middle"></text>
+  <circle cx="62" cy="286" r="11" fill="#3b6fd4"/>
+  <text x="62" y="290.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">6</text>
+  <text x="82" y="291" font-size="14" fill="#14315f" font-weight="700">The next job</text>
+  <text x="56" y="311" font-size="12" fill="#14315f">starts knowing what</text>
+  <text x="56" y="326" font-size="12" fill="#14315f">went wrong before</text>
+  <path d="M242,133 L287,133" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M492,133 L537,133" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M640,172 L640,259" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <text x="650" y="214" font-size="12" fill="#5a6472">seen in two jobs,</text>
+  <text x="650" y="229" font-size="12" fill="#5a6472">or new and clear</text>
+  <path d="M538,299 L493,299" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M288,299 L243,299" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <path d="M140,260 L140,173" fill="none" stroke="#6b4fd3" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#a6b4fd3)" stroke-linejoin="round"/>
+  <text x="150" y="214" font-size="12" fill="#6b4fd3">fewer of the</text>
+  <text x="150" y="229" font-size="12" fill="#6b4fd3">same mistakes</text>
+  <rect x="790" y="200" width="150" height="50" rx="8" fill="#fff1cc" stroke="#c27a0a" stroke-width="1.5"/>
+  <text x="865" y="221.55" font-size="13" fill="#5a3a00" font-weight="600" text-anchor="middle">becomes a check</text>
+  <text x="865" y="236.55" font-size="11.5" fill="#5a3a00" text-anchor="middle">a person lands it</text>
+  <rect x="790" y="348" width="150" height="50" rx="8" fill="#f6f7f9" stroke="#c9ced6" stroke-width="1.5"/>
+  <text x="865" y="369.55" font-size="13" fill="#6a7380" font-weight="600" text-anchor="middle">archived</text>
+  <text x="865" y="384.55" font-size="11.5" fill="#6a7380" text-anchor="middle">out of the briefs</text>
+  <path d="M742,284 L756,284 Q764,284 764,276 L764,233 Q764,225 772,225 L787,225" fill="none" stroke="#c27a0a" stroke-width="1.6" marker-end="url(#ac27a0a)" stroke-linejoin="round"/>
+  <text x="790" y="192" font-size="12" fill="#c27a0a">seen 3 times</text>
+  <path d="M742,314 L756,314 Q764,314 764,322 L764,365 Q764,373 772,373 L787,373" fill="none" stroke="#7b8594" stroke-width="1.6" marker-end="url(#a7b8594)" stroke-linejoin="round"/>
+  <text x="790" y="340" font-size="12" fill="#5a6472">not needed for a while</text>
+  <line x1="28" y1="394" x2="932" y2="394" stroke="#eceff3"/>
+  <rect x="28" y="409" width="18" height="14" rx="3" fill="#eef0f3" stroke="#5b6472" stroke-width="1.3"/>
+  <text x="53" y="420" font-size="12.5" fill="#5a6472">code, no agent</text>
+  <rect x="164.60000000000002" y="409" width="18" height="14" rx="3" fill="#e8f0fe" stroke="#3b6fd4" stroke-width="1.3"/>
+  <text x="189.60000000000002" y="420" font-size="12.5" fill="#5a6472">an agent</text>
+  <rect x="262.8" y="409" width="18" height="14" rx="3" fill="#ffffff" stroke="#7b8594" stroke-width="1.3" stroke-dasharray="3 2.5"/>
+  <text x="287.8" y="420" font-size="12.5" fill="#5a6472">kept in factory/memory</text>
+  <rect x="450.6" y="409" width="18" height="14" rx="3" fill="#fff1cc" stroke="#c27a0a" stroke-width="1.3"/>
+  <text x="475.6" y="420" font-size="12.5" fill="#5a6472">waits for a person</text>
+</svg>

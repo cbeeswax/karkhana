@@ -1,37 +1,8 @@
 # How it learns
 
-```mermaid
-flowchart TD
-  subgraph record["Recorded as it happens, by job.mjs"]
-    gatefail["failed gate"]
-    reviewfail["failed review"]
-    gap["spec gap"]
-    human["human feedback or answer"]
-    sloppy["sloppy work caught by a check"]
-  end
-  record --> waits["finished job waits to be learned from"]
-  corrected["a person changes the job's lines after it merged"] -->|job.mjs corrections or learn| waits
-  waits -->|retroBatch jobs waiting, or /factory learn| retro("retro agent reads the batch")
-  retro -->|one-off| drop(["no lesson"])
-  retro -->|new, or seen in two jobs| lessons["lessons.json, tagged by agents, kinds of job, areas of code"]
-  retro -->|known and repeated| seen["lesson seen again"]
-  seen --> lessons
-  lessons -->|filtered per role| briefs["brief-role.md of jobs planned later"]
-  lessons -->|seen 3 times| waiting{{"waits for a check: ticket with a drafted check"}}
-  waiting -->|lesson landed| check["slop rule, spec-done reader or gate check"]
-  lessons -->|not sighted in retireAfterJobs jobs| archived["archived, out of briefs"]
-  archived -->|seen again or unarchived| lessons
-  classDef code fill:#e5e7eb,stroke:#374151,color:#111827
-  classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
-  classDef human fill:#fef3c7,stroke:#b45309,color:#451a03
-  classDef file fill:#f8fafc,stroke:#64748b,color:#0f172a,stroke-dasharray:3 3
-  class gatefail,reviewfail,gap,human,sloppy,waits,seen,corrected code
-  class retro agent
-  class waiting human
-  class lessons,briefs,archived,check file
-```
+![A loop. A job goes wrong: a failed gate, a failed review, a spec gap, a correction from a person, or sloppy work a check caught. Code records each one as it happens. When enough finished jobs are waiting, a retro agent reads the batch and finds the causes. A cause seen in two jobs, or one that is new and clear, becomes a lesson in lessons.json. Lessons are filtered per role into the briefs of later jobs, which closes the loop. A lesson seen three times waits for a person to turn it into a check. A lesson no job has needed for a while is archived.](images/learning-loop.svg)
 
-Grey: `job.mjs` records it, no agent. Blue: the retro agent. Amber: waits for a person to land a check. Dashed boxes: what the factory keeps in `factory/memory/lessons.json` and hands to later jobs.
+`job.mjs` records the mistakes, no agent; lessons are kept in `factory/memory/lessons.json` and handed to later jobs; a lesson seen three times waits for a person to land a check.
 
 The factory keeps a record of its own mistakes and feeds them back into later jobs.
 
