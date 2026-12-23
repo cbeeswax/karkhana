@@ -243,13 +243,15 @@ test('the runner runs test files on half the logical CPUs, at least one, and a c
 });
 
 test('the runner turns on the compile cache for the test files, in the temp folder, unless the caller set one (#613)', () => {
-  const printing = "import test from 'node:test';\ntest('cache', () => { console.log('cache=[' + process.env.NODE_COMPILE_CACHE + ']'); });\n";
+  const printing = "import test from 'node:test';\ntest('cache', () => { console.log('cache=[' + String(process.env.NODE_COMPILE_CACHE).split(String.fromCharCode(92)).join('/') + ']'); });\n";
+  // Forward slashes: the TAP reporter of Node 22 doubles a backslash in what a test prints.
+  const slashed = (path: string): string => path.split(String.fromCharCode(92)).join('/');
   const unset = runIn({ 'a.test.mjs': printing }, { env: { NODE_COMPILE_CACHE: undefined } });
   assert.equal(unset.code, 0, unset.stderr);
   const said = /cache=\[([^\]]*)\]/.exec(unset.stdout);
   assert.ok(said, unset.stdout);
-  assert.equal(said[1], join(tmpdir(), 'karkhana-test-compile-cache'));
+  assert.equal(said[1], slashed(join(tmpdir(), 'karkhana-test-compile-cache')));
   const own = runIn({ 'a.test.mjs': printing }, { env: { NODE_COMPILE_CACHE: join(tmpdir(), 'my own cache') } });
-  assert.ok(own.stdout.includes(`cache=[${join(tmpdir(), 'my own cache')}]`), own.stdout);
+  assert.ok(own.stdout.includes(`cache=[${slashed(join(tmpdir(), 'my own cache'))}]`), own.stdout);
   rmSync(join(tmpdir(), 'my own cache'), { recursive: true, force: true });
 });
