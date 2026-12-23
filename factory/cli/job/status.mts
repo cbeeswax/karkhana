@@ -21,7 +21,6 @@ import {
   git,
   jobDir,
   jobFiles,
-  loadLessons,
 } from '../../lib/env.mts';
 import {
   jobFileExists,
@@ -33,7 +32,7 @@ import { jobText, listJobs, loadJob, loadListed } from './jobs.mts';
 import { hostText } from './host-text.mts';
 import { NEXT_CTX, stepOf } from './next.mts';
 import { prBody } from './records.mts';
-import { LESSON_SET_FILE, briefLessons, lessonsForJob } from './lesson-sets.mts';
+import { LESSON_SET_FILE, briefLessons, lessonsForJob, readMemory } from './lesson-sets.mts';
 import { guidelineRoles, hasAtlasFile, hasNotesFile, hasProfileFile } from './context-files.mts';
 import { earlierFor, scopeFor } from './spec-rounds.mts';
 import { baseCharter } from './briefs.mts';
@@ -75,7 +74,7 @@ export const statsCommand: (args: Args) => void = ({ flags }) => {
   // Decided before anything is read, so a bad date fails fast whatever state the jobs are in.
   const start = decideStatsStart({ split: flags.split });
   if (start.kind === 'refuse') fail(start.message);
-  const lessons = briefLessons(loadLessons());
+  const lessons = briefLessons(readMemory());
   const jobs = listJobs();
   const report = spendReport(jobs);
   const lessonSets = jobs.map((j) => ({ job: j.id, set: jobText(j, LESSON_SET_FILE) }));

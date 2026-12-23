@@ -369,3 +369,18 @@ test('spec check: grill holds a job whose brief carries a lesson waiting for a c
     assert.deepEqual(present(r.state(id).sloppyWork).map((e) => e.detail), ['lesson rows', 'probes beyond, lesson rows, format'], 'the accepted calls add nothing');
   } finally { r.cleanup(); }
 });
+
+test('memory: a lessons.json that is not JSON is named, with how to repair it, and nothing is written (#596)', () => {
+  const r = makeRepo();
+  try {
+    assert.equal(r.job('lesson', 'add', '--agents', 'builder', '--surfaces', 'logic', '--text', 'Dates are formatted with formatDate; do not add another formatter.').code, 0);
+    const file = join(r.root, 'factory', 'memory', 'lessons.json');
+    writeFileSync(file, '{');
+    const said = 'ERROR: factory/memory/lessons.json cannot be read: not valid JSON. Nothing was changed. Fix the file by hand, or restore it with git checkout factory/memory/lessons.json.\n';
+    for (const args of [['lesson', 'list'], ['lesson', 'add', '--agents', 'builder', '--surfaces', 'logic', '--text', 'Another perfectly long lesson about something.'], ['lesson', 'edit', 'L1', '--text', 'A reworded and perfectly long lesson about something.'], ['lesson', 'unarchive', 'L1'], ['stats']]) {
+      const out = r.job(...args);
+      assert.deepEqual({ code: out.code, out: out.out.replaceAll('\r\n', '\n') }, { code: 1, out: said }, args.join(' '));
+    }
+    assert.equal(readFileSync(file, 'utf8'), '{');
+  } finally { r.cleanup(); }
+});

@@ -289,7 +289,7 @@ test('lesson set: a job without one reads the live memory as before, and grill r
       r.jobFile(id, 'grill-1.md', HUMAN_GRILL);
       const memory = readFileSync(memoryPath(r), 'utf8');
       const before = jobJson(r, id);
-      for (const [broken, expected] of [['{}', 'ERROR: factory/memory/lessons.json is not a list of lessons, so the lessons waiting for a check cannot be read.'], ['null', 'ERROR: factory/memory/lessons.json is not a list of lessons, so the lessons waiting for a check cannot be read.'], ['{', 'ERROR: ']] satisfies [string, string][]) {
+      for (const [broken, expected] of [['{}', 'ERROR: factory/memory/lessons.json is not a list of lessons, so the lessons waiting for a check cannot be read.'], ['null', 'ERROR: factory/memory/lessons.json is not a list of lessons, so the lessons waiting for a check cannot be read.'], ['{', 'ERROR: factory/memory/lessons.json cannot be read: not valid JSON. Nothing was changed. Fix the file by hand, or restore it with git checkout factory/memory/lessons.json.']] satisfies [string, string][]) {
         writeFileSync(memoryPath(r), broken);
         const g = r.job('grill', id, '--result', 'clear');
         assert.equal(g.code, 1, g.out);

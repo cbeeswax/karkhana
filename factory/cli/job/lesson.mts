@@ -8,11 +8,10 @@ import {
   decideLessonStart,
   decideLessonUnarchive,
 } from '../../lib/core.mts';
-import { loadLessons } from '../../lib/env.mts';
 import { cfg, fail, say, tracker } from './session.mts';
 import { loadJob } from './jobs.mts';
 import { hasOrigin } from './git.mts';
-import { briefLessons } from './lesson-sets.mts';
+import { briefLessons, readMemory } from './lesson-sets.mts';
 import { fileLessonTickets, saveMemory, updateLessonTicket } from './lesson-tickets.mts';
 import type { LessonApply, LessonDecision, TicketStep } from '../../lib/core/commands/index.mts';
 import type { Args } from './args.mts';
@@ -39,9 +38,9 @@ export const lessonCommand: (args: Args) => void = ({ _, flags }) => {
   const [action, id] = _;
   const start = decideLessonStart(_, flags);
   if (start.kind === 'refuse') fail(start.message);
-  if (start.kind === 'edit') return applyLesson(decideLessonEdit(briefLessons(loadLessons()), start.id, start.changes, new Date().toISOString()));
-  if (start.kind === 'unarchive') return applyLesson(decideLessonUnarchive(loadLessons(), start.id, { cfg, now: new Date().toISOString() }));
-  const lessons = briefLessons(loadLessons());
+  if (start.kind === 'edit') return applyLesson(decideLessonEdit(briefLessons(readMemory()), start.id, start.changes, new Date().toISOString()));
+  if (start.kind === 'unarchive') return applyLesson(decideLessonUnarchive(readMemory(), start.id, { cfg, now: new Date().toISOString() }));
+  const lessons = briefLessons(readMemory());
   const job = start.job === null ? undefined : loadJob(start.job);
   applyLesson(decideLesson(action, id, flags, { lessons, job, trackerEnabled: tracker.enabled, cfg, now: new Date().toISOString() }));
 };

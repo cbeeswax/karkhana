@@ -21,12 +21,23 @@ export { LESSON_SET_FILE };
 export const hasLessonSet = (job: JobRecord) => job.lessonSet !== undefined && job.lessonSet !== null;
 
 /**
+ * The factory's memory as read, for a command that cannot go on without it: one that is not JSON fails with the file's
+ * name and how to repair it, where the JSON parser's own words named neither (#596). Any other read error throws.
+ */
+export function readMemory(): unknown {
+  try { return loadLessons(); } catch (e) {
+    if (e instanceof SyntaxError) fail('factory/memory/lessons.json cannot be read: not valid JSON. Nothing was changed. Fix the file by hand, or restore it with git checkout factory/memory/lessons.json.');
+    throw e;
+  }
+}
+
+/**
  * The lessons a job reads: `{ ok: true, lessons }` from its lesson set, or from the live memory for a job without one
- * (whose read error throws, as loadLessons does); `{ ok: false, problem }` when the set cannot be read. Never the live
+ * (a memory that is not JSON fails, as readMemory says it); `{ ok: false, problem }` when the set cannot be read. Never the live
  * memory in place of a set: a spec check would pass against a list its brief never showed.
  */
 export function lessonsForJob(job: JobRecord): { ok: true; lessons: unknown } | { ok: false; problem: string } {
-  if (!hasLessonSet(job)) return { ok: true, lessons: loadLessons() };
+  if (!hasLessonSet(job)) return { ok: true, lessons: readMemory() };
   // A link or a directory reads as missing: job.mjs writes a plain file, and following a link could hang on a pipe.
   return decideLessonSetRead(job, regularFileText(jobFilePath(job.id, LESSON_SET_FILE)), SELF);
 }
