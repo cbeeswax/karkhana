@@ -63,6 +63,11 @@ export function jobFileSize(id: string, name: string): number | null {
   }
 }
 
+/** What lstat (not following links) says of `path`: whether it is a regular file, or the code it failed with (possibly undefined). Never throws. */
+export function linkStat(path: string): { ok: true; file: boolean } | { ok: false; code: unknown } {
+  try { return { ok: true, file: lstatSync(path).isFile() }; } catch (e) { return { ok: false, code: dig(e, 'code') }; }
+}
+
 /** Makes the folder `dir` and any parent it lacks; one that exists is left as it is. */
 export function makeDir(dir: string): void {
   mkdirSync(dir, { recursive: true });
@@ -123,6 +128,11 @@ export function regularFileText(file: string): string | null {
   }
 }
 
+/** Removes the file `path` (unlinkSync); a file that cannot be removed throws. */
+export function removeFile(path: string): void {
+  unlinkSync(path);
+}
+
 /** Removes the job's folder, which must be empty; one that cannot be removed throws. */
 export function removeJobDir(id: string): void {
   rmdirSync(jobDir(id));
@@ -143,9 +153,19 @@ export function removePath(path: string, recursive = false): void {
   rmSync(path, { recursive, force: true });
 }
 
+/** Removes the folder `path` with all it holds (rmSync recursive and forced, retried five times); nothing there is no error, any other failure throws. */
+export function removeTree(path: string): void {
+  rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+}
+
 /** Renames `from` to `to` (renameSync); a failure throws. */
 export function renamePath(from: string, to: string): void {
   renameSync(from, to);
+}
+
+/** Writes `bytes` as the file `path`, replacing what is there (writeFileSync). */
+export function writeFileBytes(path: string, bytes: Uint8Array): void {
+  writeFileSync(path, bytes);
 }
 
 /** Writes `content` as the job file `name` byte for byte, adding no newline as writeJobFile does; the job folder must exist. */

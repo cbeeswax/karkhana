@@ -1,23 +1,25 @@
 // Part of the job program (factory/cli/job.mts): the gate's base merge and its conflicts, and a gate failure (#582).
-import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+// What each step decides is a pure function in factory/lib/core/commands/gate-base.mts (#588); the functions here read
+// git and the worktree, run the bench, and apply each decision in the order it gives.
 import { join } from 'node:path';
 import {
   BENCH_COMMAND,
   BENCH_OUTPUTS,
   benchFailure,
   completeRegeneration,
-  decideGateFailure,
-  detectedSloppy,
-  failureSignature,
-  renderStall,
+  decideBaseContained,
+  decideGateBaseConflict,
+  decideGateFailed,
+  gateConflictRecord,
 } from '../../lib/core.mts';
 import {
   git,
   gitRaw,
   gitTry,
+  runNodeScript,
   writeJobFile,
 } from '../../lib/env.mts';
+import { regularFileBytes, writeTextFile } from '../../lib/job-files.mts';
 import { tail } from '../../lib/checks.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg } from './session.mts';
@@ -25,49 +27,50 @@ import { worktreeOf } from './jobs.mts';
 import { hasOrigin } from './git.mts';
 import { blockJob, recordSloppy, transition } from './transition.mts';
 import { report } from './briefs.mts';
-import type { ConflictClassification, FileRecord, RefusedFile } from '../../lib/core/gate/index.mts';
+import type { ConflictClassification, FileRecord } from '../../lib/core/gate/index.mts';
+import type { ConflictFact } from '../../lib/core/commands/index.mts';
 import type { JobRecord } from './jobs.mts';
 
 /** What the gate needs to know about the base before its checks. An odd git error throws, and the job stays in gate. */
 export function gateBaseFacts(job: JobRecord) {
   const wt = worktreeOf(job);
+  // Only a checkout with an origin can fetch the base.
   if (hasOrigin()) gitTry(['fetch', 'origin', job.base]);
   const target = git(['rev-parse', '--verify', `${job.baseRef}^{commit}`], wt);
-  const contained = gitTry(['merge-base', '--is-ancestor', target, 'HEAD'], wt);
-  if (contained.code !== 0 && contained.code !== 1) throw new Error(`git merge-base failed: ${contained.err}`);
+  const contained = decideBaseContained(gitTry(['merge-base', '--is-ancestor', target, 'HEAD'], wt));
+  if (contained.kind === 'throw') throw new Error(contained.message);
   const dirty = Boolean(git(['status', '--porcelain'], wt));
   const ahead = Number(gitTry(['rev-list', '--count', `${job.baseRef}..HEAD`], wt).out || 0);
-  return { target, facts: { baseInHead: contained.code === 0, dirty, ahead, merge: null } };
+  return { target, facts: { baseInHead: contained.baseInHead, dirty, ahead, merge: null } };
 }
 
 /** One more gate failure: back to the builder, or to a human when it repeats the last one or the brake is reached. */
 export function gateFailed(job: JobRecord, file: string, note = '', facts: unknown = {}) {
-  job.gateFailures += 1;
-  const { signature, parts } = failureSignature(facts);
-  const previous = Array.isArray(job.gateSignatures) ? job.gateSignatures : [];
-  const d = decideGateFailure({ failures: job.gateFailures, previous, signature }, cfg);
-  job.gateSignatures = [...previous, signature];
-  if (d.rule === 'stall') {
-    recordSloppy(job, detectedSloppy('gate', d));
-    blockJob(job, renderStall(parts, file));
-    return report(job, 'Gate FAILED the same way twice: not converging.');
+  const d = decideGateFailed(job, { file, note, facts, cfg });
+  Object.assign(job, d.changes);
+  if (d.kind === 'stall') {
+    recordSloppy(job, d.sloppy);
+    blockJob(job, d.reason);
+    return report(job, d.message);
   }
-  if (d.rule === 'cap') {
-    blockJob(job, `The gate has failed ${job.gateFailures} times. See ${file}.`);
-    return report(job, 'Gate FAILED too many times.');
+  if (d.kind === 'cap') {
+    blockJob(job, d.reason);
+    return report(job, d.message);
   }
-  transition(job, 'build', `gate failed (${job.gateFailures})${note}`);
-  report(job, `Gate FAILED. The builder must read ${file} and fix it.`);
+  transition(job, 'build', d.note);
+  report(job, d.message);
 }
 
 const READABLE_MODES = ['100644', '100755'];
 
 /** A worktree file's text: null unless it is a regular file (a symlink is never followed) of valid UTF-8. Never throws. */
 function readWorktreeText(wt: string, path: string): string | null {
+  const bytes = regularFileBytes(join(wt, path));
+  if (bytes === null) return null;
   try {
-    return lstatSync(join(wt, path)).isFile() ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(wt, path))) : null;
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    return null; // unreadable or not UTF-8: the caller refuses the file
+    return null; // not UTF-8: the caller refuses the file
   }
 }
 
@@ -75,7 +78,7 @@ function readWorktreeText(wt: string, path: string): string | null {
  * The conflict facts classifyBaseConflict reads, one per conflicted path in git's order: its stages' modes, and its
  * text only when both sides are regular files on disk (a symlink's target is never opened). Never throws.
  */
-export function gateConflictFacts(wt: string): { path: string; stages: Record<string, string>; text: string | null }[] {
+export function gateConflictFacts(wt: string): ConflictFact[] {
   const listed = gitRaw(['ls-files', '-u', '-z'], wt);
   if (!listed.ok) return [];
   const stages = new Map<string, Record<string, string>>();
@@ -107,14 +110,14 @@ export function regenerateBench(job: JobRecord, resolution: ConflictClassificati
   const wt = worktreeOf(job);
   const fails = (why: string): { ok: false; why: string } => ({ ok: false, why });
   try {
-    for (const f of resolution.files) if (f.how === 'text') writeFileSync(join(wt, f.path), f.text);
+    for (const f of resolution.files) if (f.how === 'text') writeTextFile(join(wt, f.path), f.text);
   } catch {
     return fails('writing the resolved files failed');
   }
   const scorecards = resolution.files.filter((f) => f.kind === 'bench-scorecard').map((f) => f.path);
   if (scorecards.length && !gitTry(['--literal-pathspecs', 'checkout', '--theirs', '--', ...scorecards], wt).ok) return fails('taking the base side of the bench files failed');
   try {
-    execFileSync(process.execPath, [BENCH_COMMAND.script], { cwd: wt, timeout: BENCH_COMMAND.timeoutMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+    runNodeScript(BENCH_COMMAND.script, wt, BENCH_COMMAND.timeoutMs);
   } catch (e) {
     return fails(benchFailure(e));
   }
@@ -148,7 +151,7 @@ export function resolveGateConflict(job: JobRecord, target: string, { writes, st
   const fails = (why: string): { ok: false; why: string } => ({ ok: false, why });
   try {
     try {
-      for (const w of writes) writeFileSync(join(wt, w.path), w.text);
+      for (const w of writes) writeTextFile(join(wt, w.path), w.text);
     } catch {
       return fails('writing the resolved files failed');
     }
@@ -164,30 +167,23 @@ export function resolveGateConflict(job: JobRecord, target: string, { writes, st
   }
 }
 
-/** The files the classifier refused, for the gate file: the first ten with their reasons. */
-export function refusedText(refused: readonly RefusedFile[]): string {
-  if (!refused.length) return 'git listed no conflicted file';
-  const shown = refused.slice(0, 10).map((r) => `\`${r.path}\` (${r.reason})`).join('; ');
-  return refused.length > 10 ? `${shown}; and ${refused.length - 10} more` : shown;
-}
-
 /**
  * The base conflicts with the branch: undo the merge and send it back. Nobody erred, so no mistake is recorded.
  * `paths` are the conflicted paths read before any resolving; `tried` says why the gate did not resolve them itself.
  */
 export function gateBaseConflict(job: JobRecord, file: string, target: string, m: { out: string; err: string }, { paths, tried }: { paths?: readonly string[] | null; tried?: string | null } = {}): void {
   const wt = worktreeOf(job);
+  // git is asked for the conflicted paths only when none were read before the resolving.
   const conflicted = Array.isArray(paths) && paths.length ? paths : gitTry(['diff', '--name-only', '--diff-filter=U', '-z'], wt).out.split('\0').filter(Boolean);
   gitTry(['merge', '--abort'], wt); // fails harmlessly when git refused to start the merge
   const left = git(['status', '--porcelain'], wt);
-  if (left) {
+  const d = decideGateBaseConflict(job, { file, target, conflicted, left, tried: tried ?? null, outputTail: tail(`${m.out}\n${m.err}`.trim()) });
+  if (d.kind === 'block') {
     // Never reset someone's worktree: a person decides what to keep.
-    blockJob(job, `Merging ${job.baseRef} at the gate failed, and aborting it left the worktree dirty:\n${left}`);
-    return report(job, 'Gate merge could not be undone.');
+    blockJob(job, d.reason);
+    return report(job, d.message);
   }
-  const short = target.slice(0, 7);
-  const files = conflicted.length ? `: ${conflicted.map((p) => `\`${p}\``).join(', ')}` : ' (git named no conflicted file; see its output below)';
-  writeJobFile(job, file, `# Gate, round ${job.round}: FAIL\n\nThe base moved: ${job.baseRef} is at ${short}, which the branch did not contain, and merging it into the branch conflicts. No other check ran.\n\nChecked against ${job.baseRef} at ${short}.\n\n## Must fix\n\n- Merge ${job.baseRef} into the branch and resolve the conflicts${files}. Then commit, so the gate checks the merged result.${tried ? `\n\nThe gate did not resolve it itself: ${tried}.` : ''}\n\n### Output of \`git merge\`\n\n\`\`\`\n${tail(`${m.out}\n${m.err}`.trim())}\n\`\`\``);
-  job.lastGate = { round: job.round, base: target, head: git(['rev-parse', 'HEAD'], wt), stats: { files: 0, added: 0, removed: 0 }, none: false, checks: [], skipped: [], conflict: true };
-  return gateFailed(job, file, ': the base conflicts', { conflict: { base: target, files: conflicted } });
+  writeJobFile(job, d.file.name, d.file.content);
+  job.lastGate = gateConflictRecord(job, target, git(['rev-parse', 'HEAD'], wt));
+  return gateFailed(job, file, d.note, d.facts);
 }

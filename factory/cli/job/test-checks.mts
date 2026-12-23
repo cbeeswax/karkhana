@@ -1,50 +1,53 @@
-// Part of the job program (factory/cli/job.mts): the gate's regression, mutation and acceptance checks (#582).
-import { execFileSync } from 'node:child_process';
+// Part of the job program (factory/cli/job.mts): the gate's regression, mutation and acceptance checks (#582). What
+// each decides is a pure function in factory/lib/core/ (regression.mts, mutation.mts, acceptance.mts and
+// commands/gate-checks.mts, #588); the functions here run the commands, lay files over the worktree and put them back,
+// and write the logs the decisions name.
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import {
   acceptanceDisputes,
+  acceptanceFileState,
+  acceptanceLayOver,
+  acceptanceLogName,
   acceptancePlan,
   decideAcceptance,
   decideMutants,
-  decideRegressionTest,
-  mutatedLine,
+  decideRegressionCheck,
+  decideRegressionRuns,
+  gateLogUnwritten,
+  mutantEdit,
+  mutantOutcome,
+  mutantTimeLimit,
   mutationPlan,
   readTestResults,
+  regressionLayFailed,
   regressionPlan,
+  regressionSections,
   renderCheckOutput,
 } from '../../lib/core.mts';
 import {
   ROOT,
   git,
+  gitBytes,
   gitTry,
   jobDir,
   sh,
   shWithin,
   writeJobFile,
 } from '../../lib/env.mts';
+import { jobFilePath, linkStat, makeDir, readFileBytes, regularFileBytes, removeFile, removeTree, writeFileBytes, writeTextFile } from '../../lib/job-files.mts';
 import { detectSetup, readReports } from '../../lib/checks.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg } from './session.mts';
 import { worktreeOf } from './jobs.mts';
 import type { RegressionPlan } from '../../lib/core/regression.mts';
-import type { TestResults } from '../../lib/core/results.mts';
-import type { ShResult } from '../../lib/env.mts';
+import type { RegressionRunFacts, RegressionSetupFailed } from '../../lib/core/commands/index.mts';
 import type { JobRecord } from './jobs.mts';
-
-/** One run of the regression command, with its per-test results. */
-type RegressionRunResult = ShResult & { perTest: TestResults };
-
-/** The regression check's base run when the project's setup failed. */
-interface SetupFailed {
-  setupFailed: { cmd: string; code: number };
-}
 
 /** Removes the regression check's base worktree at `path`, and prunes. Never throws: a folder left behind is removed by the next run. */
 function removeRegressionBase(path: string): void {
   try { gitTry(['worktree', 'remove', '--force', path]); } catch { /* the next step removes the folder */ }
-  try { rmSync(path, { recursive: true, force: true, maxRetries: 5 }); } catch { /* left for the next run's removal */ }
+  try { removeTree(path); } catch { /* left for the next run's removal */ }
   try { gitTry(['worktree', 'prune']); } catch { /* the next run prunes again */ }
 }
 
@@ -54,18 +57,18 @@ function removeRegressionBase(path: string): void {
  * (`{ code, out, ms }`) or `{ setupFailed: { cmd, code } }`. The worktree is removed on every path; a git error throws
  * as git throws it, and a file that cannot be written throws a message that names no local path.
  */
-function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: RegressionPlan): RegressionRunResult | SetupFailed {
+function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: RegressionPlan): RegressionRunFacts | RegressionSetupFailed {
   const path = resolve(ROOT, cfg.worktreeDir, `${job.id}.base`);
   removeRegressionBase(path);
   git(['worktree', 'add', '--detach', path, mergeBase]);
   try {
     for (const file of plan.files) {
-      const bytes = execFileSync('git', ['cat-file', 'blob', `${gated}:${file}`], { cwd: worktreeOf(job), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+      const bytes = gitBytes(['cat-file', 'blob', `${gated}:${file}`], worktreeOf(job));
       try {
-        mkdirSync(dirname(join(path, file)), { recursive: true });
-        writeFileSync(join(path, file), bytes);
+        makeDir(dirname(join(path, file)));
+        writeFileBytes(join(path, file), bytes);
       } catch (e) {
-        throw new Error(`Could not lay the branch's test files over ${job.baseRef} at ${mergeBase.slice(0, 7)} for the regression check (${dig(e, 'code') || 'error'}).`);
+        throw new Error(regressionLayFailed(job, mergeBase, dig(e, 'code')));
       }
     }
     for (const cmd of cfg.setup === null ? detectSetup(path) : cfg.setup) {
@@ -79,10 +82,16 @@ function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: 
 }
 
 /** One run of the regression command in `dir`, with the per-test results read from its output or its `regression.results` reports. */
-function regressionRun(cmd: string, dir: string | undefined): RegressionRunResult {
+function regressionRun(cmd: string, dir: string | undefined): RegressionRunFacts {
   const started = Date.now();
   const run = sh(cmd, dir);
   return { ...run, perTest: readTestResults({ out: run.out, ...readReports(String(dir), dig(cfg, 'regression', 'results'), started) }) };
+}
+
+/** Writes the gate's log `name` in the job folder; one that cannot be written throws a message that names no local path. */
+function writeLog(job: JobRecord, name: string, content: string): void {
+  try { writeJobFile(job, name, content); }
+  catch (e) { throw new Error(gateLogUnwritten(name, dig(e, 'code'))); }
 }
 
 /**
@@ -94,34 +103,18 @@ function regressionRun(cmd: string, dir: string | undefined): RegressionRunResul
 export function regressionCheck(job: JobRecord, { gated, baseSha, nameStatus, stem }: { gated: string; baseSha: string; nameStatus: unknown; stem: string }) {
   const plan = regressionPlan({ type: job.type, nameStatus }, cfg);
   let mergeBase: string | null = null;
-  let branchRun: RegressionRunResult | null = null;
-  let baseRun: RegressionRunResult | SetupFailed | null = null;
-  if (plan.rule === 'run') {
-    branchRun = regressionRun(plan.cmd ?? '', worktreeOf(job));
-    if (branchRun.code === 0) {
-      mergeBase = git(['merge-base', gated, baseSha], worktreeOf(job));
-      baseRun = regressionBase(job, mergeBase, gated, plan);
-    }
+  let branchRun: RegressionRunFacts | null = null;
+  let baseRun: RegressionRunFacts | RegressionSetupFailed | null = null;
+  if (decideRegressionRuns(plan, null) === 'branch') branchRun = regressionRun(plan.cmd ?? '', worktreeOf(job));
+  if (decideRegressionRuns(plan, branchRun) === 'base') {
+    mergeBase = git(['merge-base', gated, baseSha], worktreeOf(job));
+    baseRun = regressionBase(job, mergeBase, gated, plan);
   }
   const roots = [job.worktree, resolve(ROOT, cfg.worktreeDir, `${job.id}.base`)];
-  const decision = decideRegressionTest({ plan, branch: branchRun, base: baseRun, baseRef: job.baseRef, baseSha: mergeBase ?? baseSha, roots });
-  const sections = decision.section ? [decision.section] : [];
-  const failed: [string, RegressionRunResult | SetupFailed | null] | null = decision.rule === 'fails-on-branch' ? ['branch', branchRun] : decision.rule === 'passes-on-base' ? ['base', baseRun] : null;
-  if (failed) {
-    const [side, run] = failed;
-    const name = `${stem}-regression-${side}.log`;
-    const out = String(dig(run, 'out') ?? '');
-    try { writeJobFile(job, name, out); }
-    catch (e) { throw new Error(`Could not write ${name} in the job folder (${dig(e, 'code') || 'error'}).`); }
-    sections.push(renderCheckOutput({ cmd: plan.cmd, out }, join(jobDir(job.id), name)));
-  }
-  const ran = (run: RegressionRunResult | null): { code: number; ms: number } | null => (run ? { code: run.code, ms: run.ms } : null);
-  const record = decision.rule === 'not-bug' ? null : {
-    rule: decision.rule, files: plan.files, base: mergeBase, branch: ran(branchRun),
-    baseRun: baseRun && 'setupFailed' in baseRun ? { setupFailed: baseRun.setupFailed } : ran(baseRun),
-    ...(decision.byTest?.judged && { byTest: { reproduced: decision.byTest.reproduced.length, missing: decision.byTest.missing.length } }),
-  };
-  return { decision, sections, record, files: plan.files };
+  const outcome = decideRegressionCheck(job, { plan, branchRun, mergeBase, baseRun, baseSha, roots, stem });
+  if (outcome.log) writeLog(job, outcome.log.name, outcome.log.content);
+  const sections = regressionSections(outcome, outcome.log && jobFilePath(job.id, outcome.log.name));
+  return { decision: outcome.decision, sections, record: outcome.record, files: outcome.files };
 }
 
 /**
@@ -136,28 +129,28 @@ export function mutationCheck(job: JobRecord, { diff, nameStatus }: { diff: unkn
   const wt = resolve(worktreeOf(job));
   const first = sh(plan.cmd ?? '', wt);
   if (first.code !== 0) return decideMutants({ plan, baseline: first.code });
-  const limit = Math.max(30000, first.ms * 10);
+  const limit = mutantTimeLimit(first.ms);
   const results = plan.mutants.map((m) => {
     const path = resolve(wt, m.file);
-    if (!path.startsWith(wt + sep)) return { outcome: 'stale' };
-    let original: Buffer;
+    // A file outside the worktree is never read.
+    const original = path.startsWith(wt + sep) ? regularFileBytes(path) : null;
+    const edit = mutantEdit(original && original.toString('utf8'), m);
+    if (edit.kind === 'stale' || original === null) return { outcome: 'stale' };
     try {
-      if (!lstatSync(path).isFile()) return { outcome: 'stale' };
-      original = readFileSync(path);
-    } catch { return { outcome: 'stale' }; }
-    const text = original.toString('utf8');
-    const eol = text.includes('\r\n') ? '\r\n' : '\n';
-    const lines = text.split(eol);
-    if (lines[m.line - 1] !== m.text) return { outcome: 'stale' };
-    lines[m.line - 1] = mutatedLine(m);
-    try {
-      writeFileSync(path, lines.join(eol));
-      return { outcome: shWithin(plan.cmd ?? '', wt, limit).code === 0 ? 'survived' : 'killed' };
+      writeTextFile(path, edit.text);
+      return { outcome: mutantOutcome(shWithin(plan.cmd ?? '', wt, limit).code) };
     } finally {
-      writeFileSync(path, original);
+      writeFileBytes(path, original);
     }
   });
   return decideMutants({ plan, baseline: 0, results });
+}
+
+/** What lstat says is at an acceptance file's place: a regular file, something else, nothing, or an error. */
+function layOverStat(path: string): 'file' | 'other' | 'missing' | 'error' {
+  const st = linkStat(path);
+  if (!st.ok) return st.code === 'ENOENT' ? 'missing' : 'error';
+  return st.file ? 'file' : 'other';
 }
 
 /**
@@ -178,11 +171,9 @@ export function acceptanceCheck(job: JobRecord, { noteText, stem }: { noteText: 
   const states: Record<string, string> = {};
   const bytes: Record<string, Buffer> = {};
   for (const f of acceptedFiles) {
-    try {
-      const b = readFileSync(join(jobDir(job.id), ACCEPTANCE_DIR, f));
-      bytes[f] = b;
-      states[f] = sha256(b) === dig(job.acceptance, 'hashes', f) ? 'ok' : 'changed';
-    } catch { states[f] = 'missing'; }
+    let b: Buffer | null = null;
+    try { b = readFileBytes(join(jobDir(job.id), ACCEPTANCE_DIR, f)); bytes[f] = b; } catch { /* missing */ }
+    states[f] = acceptanceFileState(b && sha256(b), dig(job.acceptance, 'hashes', f));
   }
   const logs: string[] = [];
   const results = plan.runs.map((run, i) => {
@@ -191,27 +182,29 @@ export function acceptanceCheck(job: JobRecord, { noteText, stem }: { noteText: 
       for (const f of run.files) {
         const path = resolve(wt, f);
         const laidBytes = bytes[f];
-        if (!path.startsWith(wt + sep) || !laidBytes) return { error: 'not laid over' };
+        const inside = path.startsWith(wt + sep);
+        // Nothing is asked of a path outside the worktree, nor of one without bytes to lay.
+        const stat = inside && laidBytes ? layOverStat(path) : 'error';
+        const how = acceptanceLayOver({ inside, bytes: Boolean(laidBytes), stat });
+        if (how === 'refuse' || !laidBytes) return { error: 'not laid over' };
         let original: Buffer | null = null;
-        try {
-          const st = lstatSync(path);
-          if (!st.isFile()) return { error: 'not laid over' };
-          original = readFileSync(path);
-        } catch (e) { if (dig(e, 'code') !== 'ENOENT') return { error: 'not laid over' }; }
-        mkdirSync(dirname(path), { recursive: true });
+        if (how === 'replace') {
+          try { original = readFileBytes(path); } catch (e) { if (dig(e, 'code') !== 'ENOENT') return { error: 'not laid over' }; }
+        }
+        makeDir(dirname(path));
         laid.push({ path, original });
-        writeFileSync(path, laidBytes);
+        writeFileBytes(path, laidBytes);
       }
       const r = sh(run.cmd ?? '', wt);
       if (r.code !== 0) {
-        const name = `${stem}-acceptance-${i + 1}.log`;
-        try { writeJobFile(job, name, String(r.out ?? '')); logs.push(renderCheckOutput({ cmd: run.cmd, out: String(r.out ?? '') }, join(jobDir(job.id), name))); }
+        const name = acceptanceLogName(stem, i + 1);
+        try { writeJobFile(job, name, String(r.out ?? '')); logs.push(renderCheckOutput({ cmd: run.cmd, out: String(r.out ?? '') }, jobFilePath(job.id, name))); }
         catch { /* the verdict still stands without its log */ }
       }
       return { code: r.code };
     } finally {
       for (const { path, original } of laid.reverse()) {
-        try { if (original === null) unlinkSync(path); else writeFileSync(path, original); } catch { /* the uncommitted check of the next gate shows it */ }
+        try { if (original === null) removeFile(path); else writeFileBytes(path, original); } catch { /* the uncommitted check of the next gate shows it */ }
       }
     }
   });

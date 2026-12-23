@@ -27,6 +27,7 @@ const STILL_DIRECT = [
   'gate-reroute.mts',
   'gate-run.mts',
   'gate.mts',
+  'context-files.mts',
   'git.mts',
   'jobs.mts',
   'lesson-sets.mts',
@@ -34,7 +35,6 @@ const STILL_DIRECT = [
   'records.mts',
   'session.mts',
   'shared-jobs.mts',
-  'test-checks.mts',
 ];
 
 test('the scan finds a value import of node:fs or node:child_process, and not a type import (#588)', () => {

@@ -34,3 +34,15 @@ export { decideOpenRun, decidePlanApplyClose, decidePlanApplyPick, decidePlanApp
 export type { HandoffInput, PickedStart, PlanApplyClose, PlanApplyCloseInput, PlanApplyPick, PlanApplyStart, PlanCommand, PlanLocked, PlanRunDecision, PlanRuns, PlanStart, PlannerChoice, PlannerQueueFacts, PlannerQueueInput, PlannerQueueKey, PlannerQueueRuns, PlannerTicket, RankingFile, RankingStat, Thrown, TicketsRead } from './planner.mts';
 export { decideQueueAnswers, decideQueueBriefs, decideQueueHolds, decideQueueLocal, decideQueuePlan, decideQueueRechecks, decideQueueReport, decideQueueTickets, decideQueueVeto, decideTrackerComment, queueBriefNames, trackerActionRow } from './queue.mts';
 export type { Attempted, PendingTicket, QueueComment, QueueIssue, QueueLocal, QueuePlan, QueuePlanInput, QueueReportInput, QueueTicket, QueueTicketStatus, QueueTickets, QueueTicketsRead, TrackerActionRow, TrackerCommentDecision } from './queue.mts';
+export { decideGateOutcome, decideGatePassed, decideGateRunOptions, decideGateStart } from './gate.mts';
+export type { GateMerged, GateMistake, GateNext, GateOutcome, GatePassed, GateRunFacts, GateRunOptions } from './gate.mts';
+export { attributionExemptHead, attributionListFailed, decideGateBaseConflict, decideGateBaseStart, decideGateConflict, decideGateFailed, gateConflictRecord, recordsAttribution, refusedText, renderedFiles } from './gate-base.mts';
+export type { ConflictFact, GateBaseConflict, GateBaseConflictInput, GateBaseInput, GateConflict, GateFailed, GateFailureChanges } from './gate-base.mts';
+export { acceptanceFileState, acceptanceLayOver, acceptanceLogName, decideGateCheckNext, decideGateCheckSections, decideGateChecks, decideGateRegression, decideRegressionCheck, decideRegressionRuns, gateCheckNoResult, gateLogUnwritten, mutantEdit, mutantOutcome, mutantTimeLimit, regressionLayFailed, regressionSections } from './gate-checks.mts';
+export type { GateCheckInput, GateCheckRun, GateCheckStep, GateChecksRan, GateSkipped, LayOverFacts, RegressionInput, RegressionOutcome, RegressionRunFacts, RegressionSetupFailed } from './gate-checks.mts';
+export { decideGateFile, decideGateRunResult } from './gate-file.mts';
+export type { GateFailureFacts, GateFile, GateFileInput, GateRegression, GateRunRecord, GateRunResult, GateRunResultInput } from './gate-file.mts';
+export { REROUTE_LESSONS, appendSection, decideGateReroute, decidePanelRecord, decidePanelStart, decideReworkStart, decideSendBack, gateRerouteComment, mergeTreeConflicts, panelResolutionHead, rerouteWithLessons, reworkSloppy } from './gate-route.mts';
+export type { GateReroute, PanelRecord, PanelStart, RangeProbe, RerouteEntry, ReworkStart, SendBack } from './gate-route.mts';
+export { decideGateAcceptance, decideGateMutation, decideGateReads, decideGateRules, decideGateScans, gateCheckSets, unattributedCommits } from './gate-run.mts';
+export type { GateCheckSpec, GateCommandJob, GateDraft, GateNote, GateReads, GateRules, GateScanInput, GateScans, GateTestVerdict, GateView } from './gate-run.mts';

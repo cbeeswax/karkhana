@@ -231,6 +231,11 @@ export function gitTry(args: readonly string[], cwd: string = ROOT): GitResult {
   return { ok: r.status === 0, code: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
+/** git's stdout as bytes, for a blob that may not be text; a failure throws as git does. */
+export function gitBytes(args: readonly string[], cwd: string = ROOT): Buffer {
+  return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+}
+
 /** Like gitTry, but stdout is left untouched: for output whose leading blank lines carry line numbers. */
 export function gitRaw(args: readonly string[], cwd: string = ROOT): GitResult {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -256,6 +261,11 @@ export function sh(cmd: string, cwd?: string): ShResult {
   const started = Date.now();
   const r = spawnSync(cmd, { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: '1' } });
   return { code: r.status === null ? 1 : r.status, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - started };
+}
+
+/** Runs the Node script `script` in `cwd` with this Node, killed after `timeoutMs`; its output is read and dropped, and a failure throws as execFileSync does. */
+export function runNodeScript(script: string, cwd: string, timeoutMs: number): void {
+  execFileSync(process.execPath, [script], { cwd, timeout: timeoutMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, windowsHide: true });
 }
 
 // The child that runs shWithin's command: it starts the command through the shell (its own process group outside
