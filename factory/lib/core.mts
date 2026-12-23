@@ -11,9 +11,11 @@ export {
   BRIEF_ROLES,
   CODE_HOST_TYPES,
   DEFAULT_CONFIG,
+  FEEDBACK_RESUME,
   LESSON_AGENTS,
   RISKS,
   STAGES,
+  STAGE_MOVES,
   SURFACES,
   TERMINAL,
   TRACKER_TYPES,
@@ -25,6 +27,7 @@ export {
   modelFamily,
   reviewerFamilyProblems,
   runnerChoice,
+  stageMoveRefusal,
   stageRun,
 } from './core/config/index.mts';
 export {

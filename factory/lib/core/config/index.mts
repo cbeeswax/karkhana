@@ -2,6 +2,7 @@
 // merge, the tracker and code host choice, the contracts mode, and the headless orchestrator's settings. Its public
 // interface: exactly the names the single config.mts exported. Callers import from core.mts, not from here.
 export * from './vocabulary.mts';
+export * from './stage-moves.mts';
 export * from './defaults.mts';
 export * from './hosts.mts';
 export * from './contracts-mode.mts';

@@ -455,6 +455,7 @@ const CONVERTED = [
   'test/core-budget.test.mts',
   'test/core-citations.test.mts',
   'test/core-config.test.mts',
+  'test/core-config-stage-moves.test.mts',
   'test/core-context-atlas-render.test.mts',
   'test/core-context-atlas.test.mts',
   'test/core-context-fixtures.mts',

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CODE_DECISION_TITLE,
@@ -221,5 +221,24 @@ test('charter: approve reads the changed files from the pinned head, whatever st
       passAllReviews(r, id);
       assertCharterHeld(r, id, what);
     }
+  } finally { r.cleanup(); }
+});
+
+test('stage moves: approve-human refuses to resume a job into a stage the table does not allow, and changes nothing (#620)', () => {
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Stop for budget');
+    assert.equal(r.job('block', id, '--reason', 'over the cap').code, 0);
+    // A job.json edited by hand: it waits for a budget and names merged as the stage it left.
+    const path = join(r.root, 'factory', 'jobs', id, 'job.json');
+    writeFileSync(path, JSON.stringify({ ...r.state(id), waitingFor: 'budget', prevStage: 'merged' }));
+    const out = refuses(r, id, 'approve-human', id);
+    assert.match(out, /cannot move from "needs-human" to "merged"\. Stopped in "merged", it can move to: needs-human, rejected, intake, design, spec, acceptance, build\. Nothing was changed by this move\./);
+    assert.equal(r.state(id).stage, 'needs-human');
+    assert.ok(existsSync(worktreeOf(r.state(id))), 'the worktree is kept');
+    // The same wait with the stage the job did leave resumes as before.
+    writeFileSync(path, JSON.stringify({ ...r.state(id), prevStage: 'build' }));
+    assert.equal(r.job('approve-human', id).code, 0);
+    assert.equal(r.state(id).stage, 'build');
   } finally { r.cleanup(); }
 });

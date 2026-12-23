@@ -2,6 +2,7 @@
 import {
   learnOnFinish,
   sloppyEntry,
+  stageMoveRefusal,
 } from '../../lib/core.mts';
 import { saveJob } from '../../lib/env.mts';
 import { dig } from '../../lib/core/values.mts';
@@ -24,8 +25,12 @@ export function label(job: Job, add: readonly string[], remove: readonly string[
   for (const l of add) tracker.addLabel(job.issue, l);
 }
 
+/** Moves `job` to `stage` in memory (the caller saves), with the labels, claim and learning that follow from it. Fails on a move STAGE_MOVES does not allow. */
 export function transition(job: JobRecord, stage: string, note?: string | null): void {
   const was = job.stage;
+  // A move the stage table does not list is refused before anything changes (#620).
+  const refused = stageMoveRefusal(was, stage, job.prevStage);
+  if (refused) fail(`Job ${job.id}: ${refused} Nothing was changed by this move. If job.json was edited by hand, put its stage and prevStage back; otherwise this is a defect in the factory.`);
   if (stage === 'needs-human' && was !== 'needs-human') label(job, [LABEL_HUMAN]);
   if (was === 'needs-human' && stage !== 'needs-human') label(job, [], [LABEL_HUMAN]);
   if (isTerminal(stage)) label(job, [], [LABEL_RUNNING, LABEL_HUMAN]);

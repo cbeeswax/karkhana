@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area: the commands area (#588), what the feedback, block and reject commands
 // of the job program decide. Each function takes the job and the facts its command gathered, and returns what the
 // command must do, in order; the command (factory/cli/job/feedback.mts) only applies it. Callers import from core.mts.
-import { TERMINAL } from '../config/index.mts';
+import { FEEDBACK_RESUME, TERMINAL } from '../config/index.mts';
 import { budgetGrant } from '../budget.mts';
 import { isOneOf } from '../values.mts';
 import type { Config } from '../config-types.mts';
@@ -35,7 +35,7 @@ export interface MistakeRecord {
 
 /** The stages feedback can resume a job into. */
 export type ResumeStage = 'intake' | 'design' | 'spec' | 'acceptance' | 'build';
-const RESUME_STAGES: readonly ResumeStage[] = ['intake', 'design', 'spec', 'acceptance', 'build'];
+const RESUME_STAGES: readonly ResumeStage[] = FEEDBACK_RESUME;
 
 /**
  * The fields a resume assigns first, in this key order (a key the job lacks is added in this order to job.json). A
