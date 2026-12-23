@@ -10,9 +10,11 @@ import {
   decideAdoptStart,
   decidePlacement,
   decidePlacementStep,
+  decidePlacementUndo,
   decideRecord,
   decideRecordStart,
   decideRestore,
+  decideRestoreReport,
   decideRestoreStart,
   decideTeam,
   decideTeamStart,
@@ -79,8 +81,9 @@ export const adoptCommand: (args: Args) => void = ({ _, flags }) => {
     if (step.release) releaseClaim(step.issue, step.release);
     claim = takeClaim(step.issue);
   }
-  const live = placeShared(record, job);
-  const finish = decideAdoptFinish({ id: start.id, shared: record.shared, live, branch: job.branch, claim, at: new Date().toISOString() });
+  const placed = placeShared(record, job);
+  if (!placed.ok) fail(placed.message);
+  const finish = decideAdoptFinish({ id: start.id, shared: record.shared, live: placed.live, branch: job.branch, claim, at: new Date().toISOString() });
   job.adoptedFrom = finish.adoptedFrom;
   if (finish.claim.kind === 'set') job.claim = finish.claim.claim;
   else delete job.claim;
@@ -90,25 +93,30 @@ export const adoptCommand: (args: Args) => void = ({ _, flags }) => {
 
 /**
  * Writes a shared record's files into factory/jobs/<id> and, for a job still running, fetches its work into its branch
- * and cuts its worktree at this checkout's path; sets record.job.worktree to match. Returns whether the job is running.
- * The caller saves the job.
+ * and cuts its worktree at this checkout's path; sets record.job.worktree to match. Returns whether the job is running,
+ * or, when git could not fetch or cut the worktree, the reason, with what the failed step left undone again
+ * (decidePlacementUndo) and no job folder made (#597). The caller saves the job.
  */
-function placeShared(record: SharedRecord, job: JobRecord): boolean {
+function placeShared(record: SharedRecord, job: JobRecord): { ok: true; live: boolean } | { ok: false; message: string } {
   const { id } = record;
   const placement = decidePlacement(id, job);
   if (placement.kind === 'live') {
+    const branchWasHere = gitTry(['rev-parse', '--verify', '--quiet', `refs/heads/${job.branch}`]).ok;
     const fetched = decidePlacementStep(id, 'fetch', gitTry(placement.fetch));
-    if (fetched.kind === 'refuse') fail(fetched.message);
+    if (fetched.kind === 'refuse') return { ok: false, message: fetched.message };
     job.worktree = resolve(ROOT, cfg.worktreeDir, id);
     makeDir(resolve(ROOT, cfg.worktreeDir));
     const added = decidePlacementStep(id, 'worktree', gitTry(['worktree', 'add', job.worktree, job.branch]));
-    if (added.kind === 'refuse') fail(added.message);
+    if (added.kind === 'refuse') {
+      for (const undo of decidePlacementUndo('worktree', { branch: job.branch, branchWasHere })) gitTry(undo);
+      return { ok: false, message: added.message };
+    }
   } else job.worktree = null;
   makeDir(jobDir(id));
   for (const name of sharedJobFiles(gitTry(['ls-tree', '--name-only', record.ref]).out)) {
     writeJobFileAsIs(id, name, gitRaw(['show', `${record.ref}:${name}`]).out);
   }
-  return placement.kind === 'live';
+  return { ok: true, live: placement.kind === 'live' };
 }
 
 /**
@@ -124,11 +132,18 @@ export const restoreCommand: (args: Args) => void = () => {
   const me = instanceName();
   const here = listJobIds();
   const decision = decideRestore({ records: sharedRecords(), me, here });
+  const restored: string[] = [];
+  const failed: string[] = [];
+  // Every job is tried: one that cannot be placed does not keep back the ones after it (#597).
   for (const { record, job } of decision.jobs) {
-    placeShared(record, job);
+    const placed = placeShared(record, job);
+    if (!placed.ok) { failed.push(placed.message); continue; }
     saveJob(job);
+    restored.push(record.id);
   }
-  say(decision.message);
+  const told = decideRestoreReport(me, restored, failed);
+  if (told.say !== null) say(told.say);
+  if (told.fail !== null) fail(told.fail);
 };
 
 /** record <job> republishes one job's record now; record --pending retries every record a failed push left pending. */

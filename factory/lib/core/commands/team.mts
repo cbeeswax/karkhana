@@ -179,6 +179,14 @@ export function decidePlacementStep(id: string, step: 'fetch' | 'worktree', resu
 }
 
 /**
+ * Decides the git commands that undo a placement whose step failed, so nothing half-placed stays: the branch is deleted
+ * when the worktree could not be cut and the fetch made the branch (one that was here before is left as fetched).
+ */
+export function decidePlacementUndo(step: 'fetch' | 'worktree', facts: { readonly branch: string; readonly branchWasHere: boolean }): readonly (readonly string[])[] {
+  return step === 'worktree' && !facts.branchWasHere ? [['branch', '-D', facts.branch]] : [];
+}
+
+/**
  * Decides which files of a shared record are written into the job folder, from git's list of its names (one per
  * line), in that order: not job.json (the command saves the job), not shared.json, and none shareDecision refuses
  * by its name.
@@ -195,11 +203,10 @@ export function decideRestoreStart(input: { readonly shareOn: boolean; readonly 
   return input.originExists ? { kind: 'read-shared' } : noOrigin('restore');
 }
 
-/** What restore does: place and save each record's job, in order, then say `message`. */
+/** What restore does: place and save each record's job, in order; decideRestoreReport says how it went. */
 export interface RestoreDecision<R extends SharedJob> {
   readonly kind: 'restore';
   readonly jobs: readonly { readonly record: R; readonly job: NonNullable<R['job']> }[];
-  readonly message: string;
 }
 
 /**
@@ -212,11 +219,18 @@ export function decideRestore<R extends SharedJob>(input: { readonly records: re
     const job = record.job;
     return job && record.shared?.instance === input.me && !here.has(record.id) ? [{ record, job }] : [];
   });
-  const { me } = input;
+  return { kind: 'restore', jobs };
+}
+
+/**
+ * Decides what restore says once every job was tried: the ids it restored, and, when a job could not be placed, a
+ * failure (exit 1) that lists each one's reason (`failed`, decidePlacementStep's messages) and says to run it again.
+ */
+export function decideRestoreReport(me: string, restored: readonly string[], failed: readonly string[]): { readonly say: string | null; readonly fail: string | null } {
+  if (!restored.length && !failed.length) return { say: `Nothing to restore: every job ${me} shared is here.`, fail: null };
   return {
-    kind: 'restore',
-    jobs,
-    message: jobs.length ? `Restored ${jobs.length} job(s) of ${me}: ${jobs.map((j) => j.record.id).join(', ')}.` : `Nothing to restore: every job ${me} shared is here.`,
+    say: restored.length ? `Restored ${restored.length} job(s) of ${me}: ${restored.join(', ')}.` : null,
+    fail: failed.length ? [`Could not restore ${failed.length} job(s) of ${me}:`, ...failed.map((f) => `  ${f}`), 'Fix the cause and run restore again: it brings back only the jobs that are missing.'].join('\n') : null,
   };
 }
 

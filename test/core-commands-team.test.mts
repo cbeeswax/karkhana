@@ -10,9 +10,11 @@ import {
   decideAdoptStart,
   decidePlacement,
   decidePlacementStep,
+  decidePlacementUndo,
   decideRecord,
   decideRecordStart,
   decideRestore,
+  decideRestoreReport,
   decideRestoreStart,
   decideTeam,
   decideTeamStart,
@@ -168,9 +170,19 @@ test('decideRestoreStart and decideRestore: team.share then origin; this instanc
   const d = unchanged(records, (r) => decideRestore({ records: r, me: 'ci', here: ['d-4'] }));
   assert.deepEqual(d.jobs.map((j) => [j.record.id, j.job.stage]), [['a-1', 'build'], ['b-2', 'merged']]);
   assert.equal(d.jobs[0]?.record, records[0]);
-  assert.equal(d.message, 'Restored 2 job(s) of ci: a-1, b-2.');
-  assert.deepEqual(decideRestore({ records, me: 'nobody', here: [] }), { kind: 'restore', jobs: [], message: 'Nothing to restore: every job nobody shared is here.' });
-  assert.deepEqual(decideRestore({ records: [], me: 'ci', here: [] }).message, 'Nothing to restore: every job ci shared is here.');
+  assert.deepEqual(decideRestore({ records, me: 'nobody', here: [] }), { kind: 'restore', jobs: [] });
+});
+
+test('decideRestoreReport and decidePlacementUndo: every job is tried, each failure is listed, and only a branch the fetch made is deleted (#597)', () => {
+  assert.deepEqual(decideRestoreReport('ci', [], []), { say: 'Nothing to restore: every job ci shared is here.', fail: null });
+  assert.deepEqual(decideRestoreReport('ci', ['a-1', 'b-2'], []), { say: 'Restored 2 job(s) of ci: a-1, b-2.', fail: null });
+  const again = 'Fix the cause and run restore again: it brings back only the jobs that are missing.';
+  assert.deepEqual(decideRestoreReport('ci', ['a-1'], ['Could not create the worktree for b-2: fatal: exists']),
+    { say: 'Restored 1 job(s) of ci: a-1.', fail: `Could not restore 1 job(s) of ci:\n  Could not create the worktree for b-2: fatal: exists\n${again}` });
+  assert.deepEqual(decideRestoreReport('ci', [], ['one', 'two']), { say: null, fail: `Could not restore 2 job(s) of ci:\n  one\n  two\n${again}` });
+  assert.deepEqual(decidePlacementUndo('worktree', { branch: 'factory/j-1', branchWasHere: false }), [['branch', '-D', 'factory/j-1']]);
+  assert.deepEqual(decidePlacementUndo('worktree', { branch: 'factory/j-1', branchWasHere: true }), [], 'a branch that was here before the fetch is left');
+  assert.deepEqual(decidePlacementUndo('fetch', { branch: 'factory/j-1', branchWasHere: false }), [], 'a failed fetch made nothing');
 });
 
 test('decideRecordStart, decideRecord and recordLine: off, pending or one job; the usage and nothing-pending reports (#588)', () => {

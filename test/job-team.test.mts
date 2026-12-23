@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash, createHmac } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -136,6 +136,46 @@ test('team: a fresh clone with the same instance restores the jobs it shared, wi
     assert.equal(s.adoptedFrom, undefined, 'a restored job is still its own');
     assert.equal(b.job('restore').out.trim(), 'Nothing to restore: every job ci-github shared is here.');
   } finally { a.cleanup(); b.cleanup(); other.cleanup(); }
+});
+
+test('team: restore carries on past a job it cannot place, undoes that job, lists it and exits 1; adopt undoes the same (#597)', () => {
+  const team = { team: { share: true } };
+  const a = makeRepo(team);
+  const b = makeRepo(team);
+  const c = makeRepo(team);
+  try {
+    const origin = bareOrigin(a);
+    for (const r of [b, c]) r.g('remote', 'add', 'origin', origin);
+    for (const r of [a, b]) r.env.FACTORY_INSTANCE = 'ci-github';
+    c.env.FACTORY_INSTANCE = 'someone-else';
+    const ids = ['First job', 'Second job', 'Third job'].map((title) => createJob(a, '--title', title, '--no-setup').id);
+    for (const id of ids) assert.equal(a.job('block', id, '--reason', 'run ended').code, 0);
+    const [first = '', second = '', third = ''] = ids;
+    // The second job's worktree path is taken, so git cannot cut its worktree.
+    const taken = (r: Repo) => join(r.root, '.factory', 'worktrees', second);
+    const hasBranch = (r: Repo) => r.g('branch', '--list', `factory/${second}`).trim() !== '';
+    mkdirSync(taken(b), { recursive: true });
+    writeFileSync(join(taken(b), 'in-the-way.txt'), 'x\n');
+    const out = b.job('restore');
+    assert.equal(out.code, 1, out.out);
+    assert.ok(out.out.includes(`Restored 2 job(s) of ci-github: ${first}, ${third}.`), out.out);
+    assert.match(out.out, new RegExp(`ERROR: Could not restore 1 job\\(s\\) of ci-github:\\r?\\n  Could not create the worktree for ${second}: fatal: .*already exists\\r?\\nFix the cause and run restore again: it brings back only the jobs that are missing\\.`), out.out);
+    assert.doesNotMatch(out.out, /Preparing worktree/);
+    assert.equal(existsSync(join(b.root, 'factory', 'jobs', second)), false, 'the job that failed has no folder');
+    assert.equal(hasBranch(b), false, 'the branch the fetch made is gone');
+    assert.deepEqual([b.state(first).stage, b.state(third).stage], ['needs-human', 'needs-human']);
+    rmSync(taken(b), { recursive: true, force: true });
+    assert.equal(b.job('restore').out.trim(), `Restored 1 job(s) of ci-github: ${second}.`);
+    assert.equal(hasBranch(b), true);
+
+    mkdirSync(taken(c), { recursive: true });
+    writeFileSync(join(taken(c), 'in-the-way.txt'), 'x\n');
+    const adopted = c.job('adopt', second);
+    assert.equal(adopted.code, 1, adopted.out);
+    assert.match(adopted.out, new RegExp(`^ERROR: Could not create the worktree for ${second}: fatal: .*already exists\\r?\\n$`), adopted.out);
+    assert.equal(hasBranch(c), false, 'adopt leaves no fetched branch behind');
+    assert.equal(existsSync(join(c.root, 'factory', 'jobs', second)), false);
+  } finally { a.cleanup(); b.cleanup(); c.cleanup(); }
 });
 
 /** A process the coordinator tests started, with everything it printed so far. */
