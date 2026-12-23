@@ -1,5 +1,5 @@
 // Decisions apart from effects (#588): a command's decision is a pure function in factory/lib/core/commands/, and the
-// command gathers the facts and applies it. These tests hold the line while the job program moves there step by step.
+// command gathers the facts and applies it. These tests hold that line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -18,9 +18,10 @@ const imports = (text: string): string[] => [...new Set([...text.matchAll(IMPORT
 /** Whether `text` imports node:fs or node:child_process at run time. */
 const touchesDirectly = (text: string): boolean => imports(text).some((s) => s === 'node:fs' || s === 'node:child_process');
 
-// The files of the job program that still reach the file system or start processes themselves rather than through
-// factory/lib/env.mts (#588). Each step of #588 takes names off this list; a name is never added to it.
-const STILL_DIRECT = [
+// The job program's part of the effects layer (#588): the shared helpers that reach the file system or start processes
+// themselves, beside factory/lib/env.mts and factory/lib/job-files.mts. No command lives in them, and every other file
+// of the folder goes through the effects layer.
+const EFFECT_HELPERS = [
   'claims.mts',
   'git.mts',
   'jobs.mts',
@@ -37,13 +38,13 @@ test('the scan finds a value import of node:fs or node:child_process, and not a 
   assert.equal(touchesDirectly("import { gitTry } from '../../lib/env.mts';\n"), false);
 });
 
-test('exactly the files on STILL_DIRECT of factory/cli/job/ import node:fs or node:child_process (#588)', () => {
+test('only the effect helpers of factory/cli/job/ import node:fs or node:child_process, and none holds a command (#588)', () => {
   const files = mtsIn(jobDir);
   assert.ok(files.length >= 30, 'the folder is read');
-  assert.deepEqual(STILL_DIRECT, [...STILL_DIRECT].sort(), 'STILL_DIRECT is sorted');
+  assert.deepEqual(EFFECT_HELPERS, [...EFFECT_HELPERS].sort(), 'EFFECT_HELPERS is sorted');
   const direct = files.filter((name) => touchesDirectly(readFileSync(jobDir + name, 'utf8')));
-  assert.deepEqual(direct, STILL_DIRECT, 'a file that stopped touching the file system comes off STILL_DIRECT; no file starts to');
-  assert.ok(!STILL_DIRECT.includes('feedback.mts'));
+  assert.deepEqual(direct, EFFECT_HELPERS, 'a command file reaches the file system and processes through the effects layer');
+  for (const name of EFFECT_HELPERS) assert.doesNotMatch(readFileSync(jobDir + name, 'utf8'), /^export const \w+Command\b/m, name + ' holds a command');
 });
 
 test('the commands area of the core is pure by construction: nothing from node:, nothing outside factory/lib/core (#588)', () => {
