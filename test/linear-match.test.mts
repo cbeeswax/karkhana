@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as linear from '../factory/lib/linear-match.mts';
 import type { PatternLimits } from '../factory/lib/linear-match.mts';
 import { CAP_SHAPES, CATASTROPHIC, CLASS_SHAPE, HOSTILE_TAILS, assertLinear, hostileTails } from './hostile-inputs.mts';
+import { randomIndex, seededRandom } from './seeded-random.mts';
 
 const { MAX_STEPS, MAX_PATTERN_LENGTH, PatternError, compilePattern } = linear;
 
@@ -30,15 +31,17 @@ const PATTERNS = ['(a+)+$', '(a|a)*$', '(\\s*)*x', '.*x', '(a|aa|aaa|b)*c', '#[0
 test('the matcher agrees with new RegExp on 3,000 random strings per pattern', () => {
   assert.equal(PATTERNS.length, 38);
   const alphabet = 'ab #x(.)fF0_\r\n é\t';
-  let seed = 1;
-  const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const random = seededRandom(1);
+  const strings = new Set<string>();
   for (const p of PATTERNS) {
     const [mine, native] = [compilePattern(p), new RegExp(p)];
     for (let k = 0; k < 3000; k++) {
-      const s = Array.from({ length: Math.floor(random() * 13) }, () => alphabet[Math.floor(random() * alphabet.length)]).join('');
+      const s = Array.from({ length: randomIndex(random, 13) }, () => alphabet[randomIndex(random, alphabet.length)]).join('');
+      strings.add(s);
       assert.equal(mine.test(s), native.test(s), `${p} on ${JSON.stringify(s)}`);
     }
   }
+  assert.ok(strings.size > 60_000, `only ${strings.size} distinct strings were drawn`);
 });
 
 test('every one-character atom classifies all 65,536 code units as V8 does', () => {

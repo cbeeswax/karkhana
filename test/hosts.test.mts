@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { fakeTracker } from '../factory/lib/fake-tracker.mts';
 import { HostError, attempt, baseBranchOf, openCodeHost, openTracker } from '../factory/lib/hosts.mts';
 import { dig, isPlain } from '../factory/lib/core/values.mts';
+import { randomIndex, seededRandom } from './seeded-random.mts';
 import { azureCodeHost, azureTracker } from '../factory/lib/azure.mts';
 import { gitlabCodeHost, gitlabTracker } from '../factory/lib/gitlab.mts';
 import { jiraTracker } from '../factory/lib/jira.mts';
@@ -869,9 +870,8 @@ test('gitlabPullFeedback never throws: junk gives empty lists, a system diff not
     assert.equal(pathOf({ new_path: bad, old_path: 'c.js' }), 'c.js', `the old side stands in for ${JSON.stringify(bad)}`);
   }
   // 1000 seeded random notes built from the fields GitLab sends and odd values in their place.
-  let seed = 506;
-  const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
-  const pick = <T,>(values: readonly T[]) => values[next() % values.length];
+  const random = seededRandom(506);
+  const pick = <T,>(values: readonly T[]) => values[randomIndex(random, values.length)];
   const odd = [null, undefined, '', 'x', 0, -1, NaN, 1.5, true, [], {}, [null]];
   for (let i = 0; i < 1000; i += 1) {
     const n = { id: pick([i, ...odd]), type: pick(['DiffNote', 'DiscussionNote', ...odd]), system: pick([true, false, ...odd]), body: pick(['text', ...odd]), created_at: pick(['t', ...odd]), author: pick([{ username: 'ann' }, { username: pick(odd) }, ...odd]), position: pick([{ new_path: pick(['a', ...odd]), old_path: pick(['b', ...odd]), new_line: pick([1, ...odd]), old_line: pick([2, ...odd]) }, ...odd]) };
