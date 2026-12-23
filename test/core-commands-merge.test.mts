@@ -251,7 +251,8 @@ test('decideMoveHead re-gates a gate outcome, blocks any other with the prefix, 
   assert.deepEqual(decideMoveHead(gate, { inMerge: true, prefix: 'P ' }), { step: { kind: 'regate', decision: gate }, prevStage: 'approve', message });
   assert.deepEqual(decideMoveHead({ next: 'human', rule: 'head-diverged', reason: 'reset.' }, { inMerge: false, prefix: 'Push refused: x ' }), { step: { kind: 'block', reason: 'Push refused: x reset.', waitingFor: 'approval' }, prevStage: null, message });
   assert.deepEqual(decideReGateFailed('Could not.'), { reason: 'Re-gate failed: Could not. Send it back with feedback, or reject it.', waitingFor: 'approval' });
-  assert.equal(decideReGateFailed(undefined).reason, 'Re-gate failed: undefined Send it back with feedback, or reject it.');
+  // An error with no message is said as that, not as "undefined" (#596).
+  for (const none of [undefined, null, '']) assert.equal(decideReGateFailed(none).reason, 'Re-gate failed: the gate gave no reason. Send it back with feedback, or reject it.');
 });
 
 test('decideReGateStart, decideReGateForward and decideReGate: a dirty or failed fast-forward throws, else the round is re-gated (#588)', () => {

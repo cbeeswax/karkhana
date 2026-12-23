@@ -166,10 +166,16 @@ export function decidePlacement(id: string, job: { readonly stage: string; reado
   return terminal(job.stage) ? { kind: 'finished' } : { kind: 'live', fetch: ['fetch', '-q', 'origin', `+${WORK_REF}${id}:refs/heads/${job.branch}`] };
 }
 
-/** Decides whether placing a running shared job goes on after its fetch or its worktree add: refused, with git's error, when the step failed. */
+/** The line of git's stderr that says what went wrong: the first that starts `fatal:` or `error:`, else the last line; git prints progress before it. */
+function gitErrorLine(err: string): string {
+  const lines = err.split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => l.startsWith('fatal:') || l.startsWith('error:')) ?? lines.at(-1) ?? 'git gave no reason';
+}
+
+/** Decides whether placing a running shared job goes on after its fetch or its worktree add: refused, with git's error line, when the step failed. */
 export function decidePlacementStep(id: string, step: 'fetch' | 'worktree', result: StepResult): Refusal | { readonly kind: 'go' } {
   if (result.ok) return { kind: 'go' };
-  return { kind: 'refuse', message: step === 'fetch' ? `Could not fetch the work of ${id}: ${result.err.split('\n')[0]}` : `Could not create the worktree for ${id}: ${result.err}` };
+  return { kind: 'refuse', message: `${step === 'fetch' ? 'Could not fetch the work of' : 'Could not create the worktree for'} ${id}: ${gitErrorLine(result.err)}` };
 }
 
 /**

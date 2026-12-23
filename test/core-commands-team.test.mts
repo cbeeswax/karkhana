@@ -144,7 +144,11 @@ test('decidePlacement, decidePlacementStep and sharedJobFiles: the work of a run
   assert.deepEqual(decidePlacementStep('j-1', 'fetch', { ok: true, err: 'ignored' }), { kind: 'go' });
   assert.deepEqual(decidePlacementStep('j-1', 'worktree', { ok: true, err: '' }), { kind: 'go' });
   assert.deepEqual(decidePlacementStep('j-1', 'fetch', { ok: false, err: 'fatal: no ref\nmore' }), { kind: 'refuse', message: 'Could not fetch the work of j-1: fatal: no ref' });
-  assert.deepEqual(decidePlacementStep('j-1', 'worktree', { ok: false, err: 'fatal: exists\nmore' }), { kind: 'refuse', message: 'Could not create the worktree for j-1: fatal: exists\nmore' });
+  // git's error line is said, not the progress line before it nor the lines after (#597).
+  assert.deepEqual(decidePlacementStep('j-1', 'worktree', { ok: false, err: "Preparing worktree (checking out 'factory/j-1')\nfatal: 'x' already exists\nmore" }), { kind: 'refuse', message: "Could not create the worktree for j-1: fatal: 'x' already exists" });
+  assert.deepEqual(decidePlacementStep('j-1', 'fetch', { ok: false, err: 'From origin\nerror: no such ref' }), { kind: 'refuse', message: 'Could not fetch the work of j-1: error: no such ref' });
+  assert.deepEqual(decidePlacementStep('j-1', 'worktree', { ok: false, err: 'odd\n\nlast words\n' }), { kind: 'refuse', message: 'Could not create the worktree for j-1: last words' }, 'no error line: the last line');
+  assert.deepEqual(decidePlacementStep('j-1', 'worktree', { ok: false, err: '' }), { kind: 'refuse', message: 'Could not create the worktree for j-1: git gave no reason' });
   assert.deepEqual(sharedJobFiles(''), []);
   assert.deepEqual(sharedJobFiles('spec.md\njob.json\nshared.json\ngate-1.log\nx.tmp\n.hidden\nbuild-1.md\n\nissue.md'), ['spec.md', 'build-1.md', 'issue.md'], 'in git\'s order');
 });

@@ -393,7 +393,7 @@ export function decideMoveHead(d: BaseMove, input: { readonly inMerge: boolean; 
 
 /** Decides how a failed re-gate (its error's message) blocks the job for a person. */
 export function decideReGateFailed(message: unknown): { readonly reason: string; readonly waitingFor: 'approval' } {
-  return { reason: `Re-gate failed: ${String(message)} Send it back with feedback, or reject it.`, waitingFor: 'approval' };
+  return { reason: `Re-gate failed: ${message ? String(message) : 'the gate gave no reason.'} Send it back with feedback, or reject it.`, waitingFor: 'approval' };
 }
 
 /** Decides whether the worktree can be fast-forwarded to a moved head: not with uncommitted changes (`dirty`, git status's output). */
