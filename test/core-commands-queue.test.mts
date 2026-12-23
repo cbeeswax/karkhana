@@ -187,6 +187,8 @@ test('decideQueueTickets: pending, blocked by an open dependency, claimed elsewh
     'Could not read the tickets assigned to you, so none is offered: denied');
   assert.deepEqual(decideQueueTickets(jobs, { read: { kind: 'unread', err: 'down' }, cfg, runningLabel: RUNNING_LABEL }),
     { pending: [], issueCandidates: [], blocked: [], claimedElsewhere: [], warning: 'Could not read GitHub issues: down' });
+  // Another tracker is named as what it is (#596).
+  assert.equal(decideQueueTickets(jobs, { read: { kind: 'unread', err: 'down' }, cfg: { ...cfg, tracker: { ...cfg.tracker, type: 'jira' } }, runningLabel: RUNNING_LABEL }).warning, 'Could not read the jira tracker\'s tickets: down');
   assert.deepEqual(decideQueueTickets(jobs, { read: null, cfg, runningLabel: RUNNING_LABEL }), { pending: [], issueCandidates: [], blocked: [], claimedElsewhere: [], warning: null });
 });
 

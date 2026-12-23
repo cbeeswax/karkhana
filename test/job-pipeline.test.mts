@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -207,6 +207,10 @@ test('the kind of job decides the pipeline: a risky feature is designed first, a
     r.job('intake', feature, '--decision', 'accept', '--type', 'feature', '--risk', 'medium', '--surfaces', 'api', '--reason', 'ok');
     assert.equal(r.state(feature).stage, 'design');
     assert.equal(r.job('design-done', feature).code, 1, 'design.md must exist');
+    // A folder of that name is not the design (#596).
+    mkdirSync(join(r.root, 'factory', 'jobs', feature, 'design.md'));
+    assert.match(r.job('design-done', feature).out, /^ERROR: design\.md is missing from /m);
+    rmSync(join(r.root, 'factory', 'jobs', feature, 'design.md'), { recursive: true });
     r.jobFile(feature, 'design.md', '# Design\n');
     assert.equal(r.job('design-done', feature).code, 0);
     assert.equal(r.state(feature).stage, 'spec');

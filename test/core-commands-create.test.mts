@@ -64,7 +64,8 @@ test('decideCreate: a word must be a ticket id, read next; else --title makes a 
   assert.deepEqual(startOf(decideCreate(createInput({ title: 'Add a', body: 'the body' }))), { issue: null, url: null, title: 'Add a', issueText: '# Add a\n\nthe body', setup: true, planned: null });
   assert.equal(startOf(decideCreate(createInput({ title: 'Add a' }))).issueText, '# Add a\n\n(no description)');
   // A bare --body reads as its text, as a template prints it.
-  assert.equal(startOf(decideCreate(createInput({ title: 'Add a', body: true }))).issueText, '# Add a\n\ntrue');
+  // --body with no value is refused, not written as the text "true" (#596).
+  assert.deepEqual(decideCreate(createInput({ title: 'Add a', body: true })), { kind: 'refuse', message: USAGE });
   assert.equal(startOf(decideCreate(createInput({ title: 'Add a', noSetup: true }))).setup, false);
   // An empty first word is no word.
   assert.equal(startOf(decideCreate(createInput({ words: [''], title: 'Add a' }))).issue, null);

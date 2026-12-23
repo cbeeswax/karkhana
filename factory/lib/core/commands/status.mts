@@ -39,11 +39,12 @@ export interface NextInput {
 }
 
 /**
- * Decides what next prints: with a bare --json, the job's id, stage, round and next step as one line of JSON;
+ * Decides what next prints: with --json (bare or with a value, as status and list read it), the job's id, stage,
+ * round and next step as one line of JSON;
  * otherwise the job's stage and round, then the step as NEXT: prose.
  */
 export function decideNext(job: StatusJob, input: NextInput): SayLines {
-  if (input.json === true) return { kind: 'say', lines: [JSON.stringify({ id: job.id, stage: job.stage, round: job.round, step: input.step })] };
+  if (input.json) return { kind: 'say', lines: [JSON.stringify({ id: job.id, stage: job.stage, round: job.round, step: input.step })] };
   return { kind: 'say', lines: [`[${job.id}] stage=${job.stage} round=${job.round}\n${renderNextStep(input.step, input.ctx)}`] };
 }
 

@@ -82,6 +82,8 @@ export function decideCreate(input: CreateInput): CreateStart {
     const id = ticketId(word);
     return id === null ? { kind: 'refuse', message: CREATE_USAGE } : { kind: 'issue', issue: id };
   }
+  // --body with no value names no description (#596).
+  if (input.body === true) return { kind: 'refuse', message: CREATE_USAGE };
   return startFrom(null, { title: input.title, body: input.body || '', url: null }, !input.noSetup, null);
 }
 

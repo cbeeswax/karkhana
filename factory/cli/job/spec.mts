@@ -29,6 +29,7 @@ import {
 import {
   jobFileExists,
   jobFilePath,
+  jobFileSize,
   pathExists,
   readDirEntries,
   readFileBytes,
@@ -48,7 +49,7 @@ import type { JobRecord } from './jobs.mts';
 
 export const designDoneCommand: (args: Args) => void = ({ _ }) => {
   const job = loadJob(_[0]);
-  const decision = decideDesignDone({ stageRefusal: stageRefusal(job, 'design'), exists: jobFileExists(job.id, 'design.md'), dir: jobDir(job.id) });
+  const decision = decideDesignDone({ stageRefusal: stageRefusal(job, 'design'), exists: jobFileSize(job.id, 'design.md') !== null, dir: jobDir(job.id) });
   if (decision.kind === 'refuse') fail(decision.message);
   transition(job, decision.to);
   report(job, decision.message);

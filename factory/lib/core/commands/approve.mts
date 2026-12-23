@@ -211,6 +211,8 @@ export function decideApproveHuman(job: CommandJob, input: ApproveHumanInput): A
   if (input.stageRefusal !== null) return { kind: 'refuse', message: input.stageRefusal };
   const waiting = job.waitingFor;
   if (waiting === 'budget') {
+    // blockJob records the stage it left; a job without one has nowhere to resume (#596).
+    if (!job.prevStage) return { kind: 'refuse', message: `Job ${job.id} records no stage to resume into. Use: ${input.self} feedback ${job.id} "<guidance>" --to <stage>` };
     return {
       kind: 'resume',
       // A fresh cap from what the job has spent so far, for the stage that was about to run.

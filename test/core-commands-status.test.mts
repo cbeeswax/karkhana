@@ -61,13 +61,14 @@ const stepOf = (j: StatusJob) => nextStep(j, { config: cfg, jobDir: `/repo/facto
 
 // ---------------------------------------------------------------- next
 
-test('decideNext: a bare --json gives one line of JSON with the step; anything else the stage line and the NEXT: prose (#588)', () => {
+test('decideNext: --json, bare or with a value, gives one line of JSON with the step; without it the stage line and the NEXT: prose (#588, #596)', () => {
   const j = job('build');
   const step = stepOf(j);
   const json = unchanged(j, (x) => decideNext(x, { json: true, step, ctx: CTX }));
   assert.deepEqual(json, { kind: 'say', lines: [JSON.stringify({ id: 'j-1', stage: 'build', round: 2, step })] });
   const text = `[j-1] stage=build round=2\n${renderNextStep(step, CTX)}`;
-  for (const flag of [undefined, 'yes']) assert.deepEqual(decideNext(j, { json: flag, step, ctx: CTX }), { kind: 'say', lines: [text] }, String(flag));
+  assert.deepEqual(decideNext(j, { json: 'yes', step, ctx: CTX }), json, 'a value after --json is JSON too, as status and list read it');
+  assert.deepEqual(decideNext(j, { json: undefined, step, ctx: CTX }), { kind: 'say', lines: [text] });
 });
 
 // ---------------------------------------------------------------- status and list

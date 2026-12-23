@@ -252,7 +252,7 @@ export function decideQueueTickets(jobs: readonly StatusJob[], input: { readonly
   const claimedElsewhere: QueueIssue[] = [];
   const { read } = input;
   if (read === null) return { pending, issueCandidates, blocked, claimedElsewhere, warning: null };
-  if (read.kind === 'unread') return { pending, issueCandidates, blocked, claimedElsewhere, warning: `Could not read GitHub issues: ${read.err}` };
+  if (read.kind === 'unread') return { pending, issueCandidates, blocked, claimedElsewhere, warning: `Could not read ${input.cfg.tracker.type === 'github' ? 'GitHub issues' : `the ${input.cfg.tracker.type} tracker's tickets`}: ${read.err}` };
   const open = new Set(read.open.ok ? read.open.value : []);
   const finished = finishedIssues(jobs);
   const statuses = [...read.statuses];

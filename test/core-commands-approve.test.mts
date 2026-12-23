@@ -149,9 +149,14 @@ test('decideApproveHuman: a budget resumes the stage it left with a fresh cap, i
     to: 'build', note: 'budget raised by a human', comment: 'spending cap raised by a human. Continuing.', message: 'Budget raised: the job continues with a fresh cap.',
   });
   if (d.kind === 'resume') assert.deepEqual(Object.keys(d.changes), ['budgetGrants', 'blockedReason', 'waitingFor']);
-  // No list of grants yet: the first; no prevStage: 'undefined', as String() reads it.
-  const bare = human(job({ stage: 'needs-human', waitingFor: 'budget', budgetGrants: 'x' }));
-  assert.ok(bare.kind === 'resume' && Array.isArray(bare.changes.budgetGrants) && bare.changes.budgetGrants.length === 1 && bare.to === 'undefined');
+  // No list of grants yet: the first.
+  const first = human(job({ stage: 'needs-human', waitingFor: 'budget', budgetGrants: 'x', prevStage: 'build' }));
+  assert.ok(first.kind === 'resume' && Array.isArray(first.changes.budgetGrants) && first.changes.budgetGrants.length === 1 && first.to === 'build');
+  // No stage to resume into: refused, not moved to a stage called "undefined" (#596).
+  for (const prevStage of [undefined, null, '']) {
+    const bare = human(job({ stage: 'needs-human', waitingFor: 'budget', prevStage }));
+    assert.ok(bare.kind === 'refuse' && bare.message.startsWith('Job j-1 records no stage to resume into. Use: ') && bare.message.includes(' feedback j-1 "<guidance>" --to <stage>'), JSON.stringify(bare));
+  }
 });
 
 test('decideApproveHuman: a plan, answers, a merge and a pick, and anything else refused (#588)', () => {
