@@ -353,6 +353,32 @@ test('host: a refused merge whose checks are still running waits, and reject end
   } finally { r.cleanup(); }
 });
 
+test('host: reject marks the job rejected first, says what the host refused, and deletes a pushed branch with no pull request (#592)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  try {
+    const id = toApprove(r, 7, 'a.txt', 'a\n');
+    assert.ok(h.tip(id), 'the branch is on origin');
+    h.host({ close: { code: 1, stderr: 'HTTP 503: service unavailable' } });
+    const out = r.job('reject', id, '--reason', 'not wanted');
+    assert.equal(out.code, 0, out.out);
+    assert.match(out.out, /^Rejected\.$/m);
+    assert.match(out.out, /^Could not close pull request #7: HTTP 503: service unavailable\. Close it on the host\.$/m);
+    assert.equal(r.state(id).stage, 'rejected');
+    assert.equal(h.tip(id), '', 'the branch is gone from origin');
+    // A branch that was pushed but never got a pull request is deleted too.
+    const other = toBuild(r, 'Pushed only');
+    const branch = String(r.state(other).branch);
+    r.commit(other, 'b.txt', 'b\n');
+    execFileSync('git', ['push', '-q', 'origin', branch], { cwd: String(r.state(other).worktree) });
+    assert.match(r.g('ls-remote', h.origin, branch), /\S/);
+    const rejected = r.job('reject', other, '--reason', 'no');
+    assert.equal(rejected.code, 0, rejected.out);
+    assert.equal(r.state(other).pr ?? null, null);
+    assert.equal(r.g('ls-remote', h.origin, branch).trim(), '', 'the pushed branch is gone from origin');
+  } finally { r.cleanup(); }
+});
+
 test('host: a partly present waiting state is an ordinary approve job (#211)', () => {
   const r = makeRepo();
   const h = makeHost(r);

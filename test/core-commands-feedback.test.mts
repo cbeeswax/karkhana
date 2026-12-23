@@ -9,6 +9,7 @@ import {
   decideFeedback,
   decideReject,
   nextFeedbackNumber,
+  rejectReport,
 } from '../factory/lib/core.mts';
 import type { CommandJob, FeedbackDecision, FeedbackFollowUp, FeedbackInput, RejectInput } from '../factory/lib/core/commands/index.mts';
 
@@ -187,34 +188,47 @@ test('decideBlock: a finished or blocked job is refused; the reason defaults (#5
 });
 
 test('decideReject: a finished job is refused; the reason defaults (#588)', () => {
-  const facts: RejectInput = { reason: undefined, codeHostEnabled: false, originExists: false, trackerEnabled: false, cfg };
+  const facts: RejectInput = { reason: undefined, codeHostEnabled: false, originExists: false, branchPushed: false, trackerEnabled: false, cfg };
   for (const stage of ['merged', 'rejected', 'split']) assert.deepEqual(decideReject(job(stage), facts), { kind: 'refuse', message: `Job j-1 is already ${stage}.` });
   for (const [reason, want] of [[undefined, 'Rejected'], [true, 'Rejected'], ['', 'Rejected'], ['Out of scope', 'Out of scope']] as const) {
     assert.deepEqual(decideReject(job('needs-human'), { ...facts, reason }), { kind: 'reject', steps: [
-      { kind: 'transition', note: want }, { kind: 'cleanup-worktree' }, { kind: 'comment', body: `rejected. ${want}` }, { kind: 'report', message: 'Rejected.' },
+      { kind: 'transition', note: want }, { kind: 'save' }, { kind: 'cleanup-worktree' }, { kind: 'comment', body: `rejected. ${want}` }, { kind: 'report' },
     ] });
   }
 });
 
-test('decideReject: the side steps by every combination of the facts, always in the same order (#588)', () => {
+test('decideReject: the job is rejected and saved before any host step, by every combination of the facts (#588, #592)', () => {
   const pr = { number: 7, url: null };
-  for (let bits = 0; bits < 32; bits++) {
-    const [hasPr, codeHostEnabled, originExists, hasIssue, trackerEnabled] = [0, 1, 2, 3, 4].map((b) => Boolean(bits & (1 << b)));
+  for (let bits = 0; bits < 64; bits++) {
+    const [hasPr, codeHostEnabled, originExists, hasIssue, trackerEnabled, branchPushed] = [0, 1, 2, 3, 4, 5].map((b) => Boolean(bits & (1 << b)));
     const j = job('review', { pr: hasPr ? pr : null, issue: hasIssue ? 12 : null });
     const before = structuredClone(j);
-    const d = decideReject(j, { reason: 'No', codeHostEnabled: Boolean(codeHostEnabled), originExists: Boolean(originExists), trackerEnabled: Boolean(trackerEnabled), cfg });
+    const d = decideReject(j, { reason: 'No', codeHostEnabled: Boolean(codeHostEnabled), originExists: Boolean(originExists), branchPushed: Boolean(branchPushed), trackerEnabled: Boolean(trackerEnabled), cfg });
     assert.deepEqual(j, before);
     const want = [
-      ...(hasPr && codeHostEnabled ? [{ kind: 'close-pull', number: 7 }] : []),
       { kind: 'transition', note: 'No' },
+      { kind: 'save' },
       { kind: 'cleanup-worktree' },
-      ...(hasPr && originExists ? [{ kind: 'delete-remote-branch', branch: 'factory/j-1' }] : []),
+      ...(hasPr && codeHostEnabled ? [{ kind: 'close-pull', number: 7 }] : []),
+      // A branch that was pushed is deleted whether or not it has a pull request.
+      ...((hasPr && originExists) || branchPushed ? [{ kind: 'delete-remote-branch', branch: 'factory/j-1' }] : []),
       { kind: 'comment', body: 'rejected. No' },
       ...(hasIssue && trackerEnabled ? [{ kind: 'remove-label', issue: 12, label: cfg.label }] : []),
-      { kind: 'report', message: 'Rejected.' },
+      { kind: 'report' },
     ];
     assert.deepEqual(d, { kind: 'reject', steps: want }, `facts ${bits.toString(2)}`);
   }
+});
+
+test('rejectReport: what could not be cleaned up on the host is said after the rejection (#592)', () => {
+  assert.equal(rejectReport({ closePull: null, deleteBranch: null }), 'Rejected.');
+  assert.equal(rejectReport({ closePull: { number: 7, err: 'HTTP 503' }, deleteBranch: null }), 'Rejected.\nCould not close pull request #7: HTTP 503. Close it on the host.');
+  const gone = "error: unable to delete 'factory/j-1': remote ref does not exist\nerror: failed to push some refs to 'https://example.invalid/o/r'";
+  assert.equal(rejectReport({ closePull: null, deleteBranch: { branch: 'factory/j-1', err: gone } }), 'Rejected.', 'a branch the host already removed is no problem');
+  const denied = "To https://example.invalid/o/r\n ! [remote rejected] factory/j-1 (protected)\nerror: failed to push some refs to 'https://example.invalid/o/r'";
+  assert.equal(rejectReport({ closePull: { number: 7, err: '' }, deleteBranch: { branch: 'factory/j-1', err: denied } }),
+    "Rejected.\nCould not close pull request #7: the host gave no reason. Close it on the host.\nCould not delete the branch factory/j-1 on origin: error: failed to push some refs to 'https://example.invalid/o/r'. Delete it with: git push origin --delete factory/j-1");
+  assert.equal(rejectReport({ closePull: null, deleteBranch: { branch: 'b', err: '' } }), 'Rejected.\nCould not delete the branch b on origin: git gave no reason. Delete it with: git push origin --delete b');
 });
 
 test('the decisions do not change the job they decide on (#588)', () => {

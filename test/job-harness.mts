@@ -387,6 +387,7 @@ function hostStub() {
     if (st.checks?.view !== undefined) fs.writeFileSync(file, JSON.stringify({ ...st, view: st.checks.view, checks: undefined }));
     if (st.checks?.hangMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, st.checks.hangMs);
   }
+  if (call === 'pr close' && st.close?.code) { process.stderr.write(st.close.stderr || 'refused'); process.exit(st.close.code); }
   if (call !== 'pr merge') return;
   if (st.merge?.code) { process.stderr.write(st.merge.stderr || 'refused'); process.exit(st.merge.code); }
   if (!st.merge?.queue) fs.writeFileSync(file, JSON.stringify({ ...st, view: { ...st.view, state: 'MERGED', headRefOid: tip } }));

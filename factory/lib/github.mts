@@ -113,7 +113,10 @@ export function githubCodeHost(): CodeHost {
     watchChecks: (number, { intervalSeconds, timeoutMs }) => {
       ghTry(['pr', 'checks', String(number), '--required', '--watch', '--fail-fast', '--interval', String(intervalSeconds)], { timeout: timeoutMs });
     },
-    closePull: (number) => { ghTry(['pr', 'close', String(number)]); },
+    closePull: (number) => {
+      const closed = ghTry(['pr', 'close', String(number)]);
+      return closed.ok ? { ok: true, value: null } : { ok: false, err: closed.err };
+    },
     // What people said on the pull request (#502): its comments and reviews, and its line comments from the REST API
     // (the first 100; an empty list when that call fails). Throws a HostError when gh cannot read the pull request.
     pullFeedback: (number) => {

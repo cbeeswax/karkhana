@@ -12,7 +12,7 @@ import {
 import { ROOT } from './env.mts';
 import { dig, isWhole } from './core/values.mts';
 import type { PullView } from './core/types.mts';
-import { HostError, field } from './hosts.mts';
+import { HostError, attempt, field } from './hosts.mts';
 import type { CodeHost, Tracker } from './hosts.mts';
 
 const enabled = (): boolean => !process.env.FACTORY_NO_GLAB;
@@ -160,7 +160,7 @@ export function gitlabCodeHost(): CodeHost {
         pause(Math.min(intervalSeconds * 1000, Math.max(0, end - Date.now())));
       }
     },
-    closePull: (number) => { tryApi('PUT', pullPath(number), { body: { state_event: 'close' } }); },
+    closePull: (number) => attempt(() => { api('PUT', pullPath(number), { body: { state_event: 'close' } }); return null; }),
     // What people said on the merge request (#502, #506): its notes, oldest first, every page, shaped as GitHub's comments
     // and line comments (gitlabPullFeedback). Throws a HostError when glab cannot read them.
     pullFeedback: (number) => gitlabPullFeedback(listOf(api('GET', `${pullPath(number)}/notes`, { query: { sort: 'asc', order_by: 'created_at', per_page: PER_PAGE }, all: true }))),

@@ -926,6 +926,7 @@ export {
   recordLine,
   recordsAttribution,
   refusedText,
+  rejectReport,
   regressionLayFailed,
   regressionSections,
   renderedFiles,

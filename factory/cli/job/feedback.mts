@@ -6,10 +6,12 @@ import {
   decideFeedback,
   decideReject,
   nextFeedbackNumber,
+  rejectReport,
 } from '../../lib/core.mts';
 import {
   gitTry,
   jobFiles,
+  saveJob,
   writeJobFile,
 } from '../../lib/env.mts';
 import { jobFileExists } from '../../lib/job-files.mts';
@@ -21,6 +23,7 @@ import { blockJob, recordMistake, transition } from './transition.mts';
 import { settleSpecRound } from './spec-rounds.mts';
 import { report } from './briefs.mts';
 import type { Args } from './args.mts';
+import type { RejectOutcome } from '../../lib/core/commands/index.mts';
 
 export const feedbackCommand: (args: Args) => void = ({ _, flags }) => {
   const job = loadJob(_[0]);
@@ -57,16 +60,25 @@ export const blockCommand: (args: Args) => void = ({ _, flags }) => {
 
 export const rejectCommand: (args: Args) => void = ({ _, flags }) => {
   const job = loadJob(_[0]);
-  // Asked only for a job with a pull request, the one case its answer is used in, so no other job runs git for it.
-  const decision = decideReject(job, { reason: flags.reason, codeHostEnabled: codeHost.enabled, originExists: job.pr ? hasOrigin() : false, trackerEnabled: tracker.enabled, cfg });
+  // The origin is asked for only for a job with a pull request, the one case its answer is used in. Whether the
+  // branch was pushed is read from this checkout's remote-tracking ref: no call to the remote.
+  const branchPushed = gitTry(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${job.branch}`]).ok;
+  const decision = decideReject(job, { reason: flags.reason, codeHostEnabled: codeHost.enabled, originExists: job.pr ? hasOrigin() : false, branchPushed, trackerEnabled: tracker.enabled, cfg });
   if (decision.kind === 'refuse') fail(decision.message);
+  let closePull: RejectOutcome['closePull'] = null;
+  let deleteBranch: RejectOutcome['deleteBranch'] = null;
   for (const step of decision.steps) {
-    if (step.kind === 'close-pull') codeHost.closePull(step.number);
-    else if (step.kind === 'transition') transition(job, 'rejected', step.note);
+    if (step.kind === 'transition') transition(job, 'rejected', step.note);
+    else if (step.kind === 'save') saveJob(job);
     else if (step.kind === 'cleanup-worktree') cleanupWorktree(job);
-    else if (step.kind === 'delete-remote-branch') gitTry(['push', 'origin', '--delete', step.branch]);
-    else if (step.kind === 'comment') comment(job, step.body);
+    else if (step.kind === 'close-pull') {
+      const closed = codeHost.closePull(step.number);
+      if (!closed.ok) closePull = { number: step.number, err: closed.err };
+    } else if (step.kind === 'delete-remote-branch') {
+      const deleted = gitTry(['push', 'origin', '--delete', step.branch]);
+      if (!deleted.ok) deleteBranch = { branch: step.branch, err: deleted.err };
+    } else if (step.kind === 'comment') comment(job, step.body);
     else if (step.kind === 'remove-label') tracker.removeLabel(step.issue, step.label);
-    else report(job, step.message);
+    else report(job, rejectReport({ closePull, deleteBranch }));
   }
 };

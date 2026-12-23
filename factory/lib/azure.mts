@@ -13,7 +13,7 @@ import {
 } from './core.mts';
 import { dig, isObject, isOneOf, isWhole, lookup } from './core/values.mts';
 import type { PullView } from './core/types.mts';
-import { HostError, answerList, field } from './hosts.mts';
+import { HostError, answerList, attempt, field } from './hosts.mts';
 import type { CodeHost, Tracker } from './hosts.mts';
 import { restClient } from './rest.mts';
 import type { Env, Fail, RestClient } from './rest.mts';
@@ -237,7 +237,7 @@ export function azureCodeHost(cfg: unknown, env: Env = process.env): CodeHost {
         pause(Math.min(intervalSeconds * 1000, Math.max(0, end - Date.now())));
       }
     },
-    closePull: (number) => { quiet(() => call('PATCH', pullPath(number), { status: 'abandoned' })); },
+    closePull: (number) => attempt(() => { call('PATCH', pullPath(number), { status: 'abandoned' }); return null; }),
     // People's comments on a pull request (#502) are not read on Azure DevOps yet: null, which the scan reads as nothing.
     pullFeedback: () => null,
     // Azure Repos has no releases: the annotated tag, which carries the notes, is the release.

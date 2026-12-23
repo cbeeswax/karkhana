@@ -162,13 +162,14 @@ export function decideBlock(job: CommandJob, input: { readonly reason: FlagInput
 
 /** One step of a rejection, done in the order the decision lists them. */
 export type RejectStep =
-  | { readonly kind: 'close-pull'; readonly number: number | null | undefined }
   | { readonly kind: 'transition'; readonly note: string }
+  | { readonly kind: 'save' }
   | { readonly kind: 'cleanup-worktree' }
+  | { readonly kind: 'close-pull'; readonly number: number | null | undefined }
   | { readonly kind: 'delete-remote-branch'; readonly branch: string }
   | { readonly kind: 'comment'; readonly body: string }
   | { readonly kind: 'remove-label'; readonly issue: TicketId; readonly label: string }
-  | { readonly kind: 'report'; readonly message: string };
+  | { readonly kind: 'report' };
 
 /** The reject command's decision: a refusal, or the steps of the rejection in order. */
 export type RejectDecision = Refusal | { readonly kind: 'reject'; readonly steps: readonly RejectStep[] };
@@ -179,27 +180,53 @@ export interface RejectInput {
   readonly codeHostEnabled: boolean;
   /** Whether the checkout has a remote named origin; read only for a job with a pull request. */
   readonly originExists: boolean;
+  /** Whether the job's branch was pushed: this checkout has its remote-tracking ref for origin. */
+  readonly branchPushed: boolean;
   readonly trackerEnabled: boolean;
   readonly cfg: Config;
 }
 
 /**
- * Decides how a job is rejected: refused on a finished job; otherwise its pull request is closed on an enabled code
- * host, the job moves to rejected, its worktree is cleaned up, its remote branch deleted when it has a pull request
- * and the checkout an origin, its ticket told, and its label taken off on an enabled tracker.
+ * Decides how a job is rejected: refused on a finished job; otherwise the job moves to rejected and is saved before
+ * anything on a host is tried (#592), its worktree is cleaned up, its pull request closed on an enabled code host, its
+ * remote branch deleted when it was pushed or has a pull request and the checkout an origin, its ticket told, and its
+ * label taken off on an enabled tracker. The report says what the host steps could not do (rejectReport).
  */
 export function decideReject(job: CommandJob, input: RejectInput): RejectDecision {
   if (terminal(job.stage)) return { kind: 'refuse', message: `Job ${job.id} is already ${job.stage}.` };
   const reason = typeof input.reason === 'string' && input.reason ? input.reason : 'Rejected';
   const { pr, issue } = job;
   const steps: RejectStep[] = [
-    ...(pr && input.codeHostEnabled ? [{ kind: 'close-pull', number: pr.number } as const] : []),
     { kind: 'transition', note: reason },
+    { kind: 'save' },
     { kind: 'cleanup-worktree' },
-    ...(pr && input.originExists ? [{ kind: 'delete-remote-branch', branch: job.branch } as const] : []),
+    ...(pr && input.codeHostEnabled ? [{ kind: 'close-pull', number: pr.number } as const] : []),
+    ...((pr && input.originExists) || input.branchPushed ? [{ kind: 'delete-remote-branch', branch: job.branch } as const] : []),
     { kind: 'comment', body: `rejected. ${reason}` },
     ...(issue && input.trackerEnabled ? [{ kind: 'remove-label', issue, label: input.cfg.label } as const] : []),
-    { kind: 'report', message: 'Rejected.' },
+    { kind: 'report' },
   ];
   return { kind: 'reject', steps };
+}
+
+/** What the host steps of a rejection could not do: the pull request left open, the branch left on origin; null for a step that worked or was not tried. */
+export interface RejectOutcome {
+  readonly closePull: { readonly number: unknown; readonly err: string } | null;
+  readonly deleteBranch: { readonly branch: string; readonly err: string } | null;
+}
+
+/**
+ * What reject reports: the rejection, then a line for each host step that failed, with what to do by hand. A branch
+ * the host had already removed (it deletes one when its pull request closes) is no failure. Of git's output only its
+ * last line is said.
+ */
+export function rejectReport(outcome: RejectOutcome): string {
+  const lines = ['Rejected.'];
+  const { closePull, deleteBranch } = outcome;
+  if (closePull) lines.push(`Could not close pull request #${String(closePull.number)}: ${closePull.err || 'the host gave no reason'}. Close it on the host.`);
+  if (deleteBranch && !deleteBranch.err.includes('remote ref does not exist')) {
+    const why = deleteBranch.err.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? 'git gave no reason';
+    lines.push(`Could not delete the branch ${deleteBranch.branch} on origin: ${why}. Delete it with: git push origin --delete ${deleteBranch.branch}`);
+  }
+  return lines.join('\n');
 }

@@ -163,7 +163,8 @@ export interface CodeHost {
   pull(number: unknown): unknown;
   merge(number: unknown, order: MergeOrder): void;
   watchChecks(number: unknown, watch: CheckWatch): void;
-  closePull(number: unknown): void;
+  /** Closes the pull request without merging it; a host that refuses is answered with why, never thrown. */
+  closePull(number: unknown): Attempt<null>;
   pullFeedback(number: unknown): HostFeedback;
   publishRelease(release: Release): { url: unknown };
   defaultBranch(): unknown;

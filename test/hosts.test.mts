@@ -203,12 +203,12 @@ test('the GitHub tracker creates a missing label in its colour and adds it again
 test('with FACTORY_NO_GH set, the GitHub adapters run no gh and answer as gh and ghTry did (#129 AC9)', () => {
   const r = inChild([
     'const throws = [() => tracker.readyTickets(), () => tracker.ticket(7), () => host.openPull({ head: \'h\', base: \'b\', title: \'t\', body: \'x\' })].map((f) => { try { f(); return null; } catch (e) { return [e.name, e.message, e.err]; } });',
-    "const ignored = [tracker.comment(7, 'x'), tracker.addLabel(7, 'l'), tracker.removeLabel(7, 'l'), tracker.ensureLabel('l'), host.watchChecks(1, { intervalSeconds: 1, timeoutMs: 5 }), host.closePull(1)];",
-    "return { enabled: [tracker.enabled, host.enabled, openTracker({ tracker: { type: 'fake' } }).enabled], throws, attempted: attempt(() => tracker.openTicketIds()), ignored: ignored.map((v) => v === undefined), pull: host.pull(1) };",
+    "const ignored = [tracker.comment(7, 'x'), tracker.addLabel(7, 'l'), tracker.removeLabel(7, 'l'), tracker.ensureLabel('l'), host.watchChecks(1, { intervalSeconds: 1, timeoutMs: 5 })];",
+    "return { enabled: [tracker.enabled, host.enabled, openTracker({ tracker: { type: 'fake' } }).enabled], throws, attempted: attempt(() => tracker.openTicketIds()), ignored: ignored.map((v) => v === undefined), closed: host.closePull(1), pull: host.pull(1) };",
   ].join(' '), { noGh: true });
   assert.deepEqual(r.log, []);
   const disabled = ['HostError', 'GitHub is disabled (FACTORY_NO_GH is set)', 'GitHub disabled'];
-  assert.deepEqual(r.value, { enabled: [false, false, true], throws: [disabled, disabled, disabled], attempted: { ok: false, err: 'GitHub disabled' }, ignored: [true, true, true, true, true, true], pull: null });
+  assert.deepEqual(r.value, { enabled: [false, false, true], throws: [disabled, disabled, disabled], attempted: { ok: false, err: 'GitHub disabled' }, ignored: [true, true, true, true, true], closed: { ok: false, err: 'GitHub disabled' }, pull: null });
 });
 
 test('the GitHub tracker reads a created ticket id only from an all-digit last segment (#129 AC10)', () => {
