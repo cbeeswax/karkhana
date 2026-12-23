@@ -392,6 +392,7 @@ export function listJobIds(): string[] {
 /** Accepts a full job id, or an issue number. Looks in `jobs` when the caller has already read the list. */
 export function loadJob(ref: unknown, jobs: readonly unknown[] = listJobs()): unknown {
   const key = String(ref || '').replace(/^#/, '');
+  if (!key) throw new Error('No job was named: give its id or issue number. Run: node factory/bin/job.mjs list');
   const job = jobs.find((j) => dig(j, 'id') === key) || jobs.find((j) => String(dig(j, 'issue')) === key) || jobs.find((j) => jobText(j, 'id').startsWith(`${key}-`));
   if (!job) throw new Error(`No job matches "${ref}". Run: node factory/bin/job.mjs list`);
   return job;

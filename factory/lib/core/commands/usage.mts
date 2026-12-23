@@ -12,6 +12,9 @@ import type { Job } from '../types.mts';
 import type { FlagInput, Refusal } from './feedback.mts';
 
 const USAGE_HELP = 'Usage: usage <job> --stage <name> (--transcript <file> | --tokens <n> [--model <model>]) [--ms <n>] [--agent <name>] [--cli <name>] [--cli-version <v>]';
+// --tokens is a count in decimal digits; --ms a number of milliseconds, with or without a fraction.
+const COUNT = /^[0-9]{1,15}$/;
+const MS = /^[0-9]{1,15}(?:\.[0-9]{1,6})?$/;
 // A subagent's meta file holds two short fields; anything larger or odd is treated as absent.
 const META_MAX_BYTES = 65536;
 
@@ -164,18 +167,21 @@ function transcriptKey(name: string, folders: readonly string[]): TranscriptKey 
 
 /**
  * Decides what the usage command does first: refused without a --stage, without exactly one of --transcript and
- * --tokens, with --tokens that is no finite number, or with a transcript whose name is not one it reads; otherwise
+ * --tokens, with --tokens that is no count in decimal digits, with --ms that is no number, with a bare --model or
+ * --ms, or with a transcript whose name is not one it reads; otherwise
  * a legacy record of --tokens, or the transcript to read. --ms is the run's time, null when absent or 0.
  */
 export function decideUsageStart(input: UsageStartInput): UsageStart {
   const { flags } = input;
   const hasTranscript = flags.transcript !== undefined;
   if (!flags.stage || flags.stage === true || hasTranscript === (flags.tokens !== undefined)) return { kind: 'refuse', message: USAGE_HELP };
+  // A flag given no value, or a value that is no number, is refused before anything is recorded (#596).
+  if (flags.model === true || (flags.ms !== undefined && (flags.ms === true || !MS.test(flags.ms)))) return { kind: 'refuse', message: USAGE_HELP };
   const ms = Number(flags.ms) || null;
   const identityFlags = { agent: flags.agent, cli: flags.cli, cliVersion: flags.cliVersion };
   if (!hasTranscript) {
-    const tokens = flags.tokens === true ? NaN : Number(flags.tokens);
-    if (!Number.isFinite(tokens)) return { kind: 'refuse', message: USAGE_HELP };
+    if (flags.tokens === true || flags.tokens === undefined || !COUNT.test(flags.tokens)) return { kind: 'refuse', message: USAGE_HELP };
+    const tokens = Number(flags.tokens);
     return { kind: 'legacy', stage: flags.stage, tokens, model: flags.model || 'unknown', ms, identityFlags, brief: briefFileFor(flags.stage) };
   }
   // A bare --transcript names no file.

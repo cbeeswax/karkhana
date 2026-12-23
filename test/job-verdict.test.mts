@@ -27,6 +27,14 @@ test('a failed review sends the job back for another round', () => {
     r.job('gate', id);
     r.jobFile(id, 'review-1-code.md', review('fail', 'unclear naming'));
     r.jobFile(id, 'review-1-qa.md', review('pass', 'ok'));
+    // A command given no job, or no reviewer, says what it needs and never prints "undefined" (#596).
+    for (const args of [['verdict'], ['verdict', id], ['next'], ['gate']]) {
+      const bare = r.job(...args);
+      assert.equal(bare.code, 1, args.join(' '));
+      assert.ok(!bare.out.includes('undefined'), bare.out);
+    }
+    assert.match(r.job('verdict').out, /^ERROR: No job was named: give its id or issue number\. Run: node factory\/bin\/job\.mjs list$/m);
+    assert.match(r.job('verdict', id).out, /^ERROR: Usage: verdict <job> <reviewer> <pass\|fail>$/m);
     assert.match(r.job('verdict', id, 'code', 'fail').out, /Waiting on: qa/);
     assert.match(r.job('verdict', id, 'qa', 'pass').out, /Review failed \(code\)/);
     assert.equal(r.state(id).stage, 'build');

@@ -333,6 +333,11 @@ test('records: a decision publishes the job\'s stage files, redacted and scanned
     assert.equal(r.job('record', id).code, 0);
     assert.equal(r.g('rev-parse', 'factory-records').trim(), tip, 'an unchanged record writes no commit');
     assert.match(r.job('record', '--pending').out, /No record is pending\./);
+    // No job named: the usage line, before any job is looked up (#596).
+    const bare = r.job('record');
+    assert.equal(bare.code, 1);
+    assert.match(bare.out, /^ERROR: Usage: \S.* record <job> \| record --pending$/m);
+    assert.ok(!bare.out.includes('undefined'), bare.out);
     assert.equal(r.g('branch', '--show-current').trim(), 'main', 'the checkout never moved');
   } finally { r.cleanup(); }
 });

@@ -53,9 +53,9 @@ const start = (j: ReviewCommandJob, name: string | undefined, verdict: string | 
 
 test('decideVerdictStart refuses a job out of review, a stranger, one off the panel and a bad verdict, in that order (#588)', () => {
   assert.deepEqual(start(job(), 'nobody', 'maybe', 'Job j-1 is in "build"'), { kind: 'refuse', message: 'Job j-1 is in "build"' });
-  for (const name of [undefined, 'nobody']) {
-    assert.deepEqual(start(job(), name, 'maybe'), { kind: 'refuse', message: `"${name}" is not a reviewer on this job. Reviewers: code, qa` });
-  }
+  assert.deepEqual(start(job(), 'nobody', 'maybe'), { kind: 'refuse', message: '"nobody" is not a reviewer on this job. Reviewers: code, qa' });
+  // No reviewer named: the usage line, not a reviewer called "undefined" (#596).
+  for (const verdict of [undefined, 'pass']) assert.deepEqual(start(job(), undefined, verdict), { kind: 'refuse', message: 'Usage: verdict <job> <reviewer> <pass|fail>' });
   const paneled = job({ round: 2, panels: { 2: { reviewers: ['qa'] } } });
   assert.deepEqual(start(paneled, 'code', 'pass'), { kind: 'refuse', message: '"code" is not on the round 2 review panel. Reviewers this round: qa' });
   for (const verdict of [undefined, 'maybe', 'PASS']) assert.deepEqual(start(job(), 'code', verdict), { kind: 'refuse', message: 'Verdict must be pass or fail' });

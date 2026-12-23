@@ -45,7 +45,8 @@ export type VerdictStart = Refusal | { readonly kind: 'read'; readonly name: str
 export function decideVerdictStart(job: ReviewCommandJob, input: VerdictStartInput): VerdictStart {
   if (input.stageRefusal !== null) return { kind: 'refuse', message: input.stageRefusal };
   const { name, verdict } = input;
-  if (name === undefined || !job.reviewers.some((r) => r.name === name)) return { kind: 'refuse', message: `"${name}" is not a reviewer on this job. Reviewers: ${job.reviewers.map((r) => r.name).join(', ')}` };
+  if (name === undefined) return { kind: 'refuse', message: 'Usage: verdict <job> <reviewer> <pass|fail>' };
+  if (!job.reviewers.some((r) => r.name === name)) return { kind: 'refuse', message: `"${name}" is not a reviewer on this job. Reviewers: ${job.reviewers.map((r) => r.name).join(', ')}` };
   const panel = roundReviewers({ ...job, reviewers: [...job.reviewers] });
   if (!panel.some((r) => r.name === name)) return { kind: 'refuse', message: `"${name}" is not on the round ${job.round} review panel. Reviewers this round: ${panel.map((r) => r.name).join(', ')}` };
   if (!isOneOf(['pass', 'fail'], verdict)) return { kind: 'refuse', message: 'Verdict must be pass or fail' };

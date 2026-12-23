@@ -136,7 +136,7 @@ export const recordCommand: (args: Args) => void = ({ _, flags }) => {
   const start = decideRecordStart({ enabled: RECORDS.enabled, pending: flags.pending });
   if (start.kind === 'report') return say(start.message);
   const ref = _[0];
-  const decision = decideRecord({ pending: flags.pending, ref, jobs: start.kind === 'list-pending' ? listJobs() : [loadJob(ref)], self: SELF });
+  const decision = decideRecord({ pending: flags.pending, ref, jobs: start.kind === 'list-pending' ? listJobs() : ref === undefined ? [] : [loadJob(ref)], self: SELF });
   if (decision.kind === 'refuse') fail(decision.message);
   if (decision.kind === 'report') return say(decision.message);
   for (const job of decision.jobs) say(recordLine(job.id, publishRecord(asJob(job))));

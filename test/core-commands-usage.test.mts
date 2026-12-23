@@ -76,6 +76,11 @@ test('decideUsageStart refuses a missing stage and anything but exactly one of -
     { tokens: undefined }, { tokens: '5', transcript: '/x/s.jsonl' }, { tokens: true, transcript: true },
     // --tokens that is no finite number.
     { tokens: true }, { tokens: 'abc' }, { tokens: 'Infinity' }, { tokens: 'NaN' },
+    // --tokens that is no count: empty, hex, negative, a fraction, an exponent (#596).
+    { tokens: '' }, { tokens: '0x10' }, { tokens: '-3' }, { tokens: '1.5' }, { tokens: '1e3' }, { tokens: ' 5' },
+    // A flag with no value, or --ms that is no number of milliseconds (#596).
+    { tokens: '5', model: true }, { tokens: '5', ms: true }, { tokens: '5', ms: 'soon' }, { tokens: '5', ms: '-1' }, { tokens: '5', ms: '' },
+    { transcript: '/x/s.jsonl', ms: true }, { transcript: '/x/s.jsonl', ms: 'soon' },
   ];
   for (const f of cases) assert.deepEqual(start(f, 's.jsonl'), { kind: 'refuse', message: USAGE_HELP }, JSON.stringify(f));
 });
@@ -87,11 +92,8 @@ test('decideUsageStart: a legacy record, its model, time and brief by default (#
   });
   const rows: [Partial<UsageFlags>, keyof LegacyUsageStart, unknown][] = [
     [{}, 'model', 'unknown'], [{ model: '' }, 'model', 'unknown'],
-    // Kept as it always was: a bare --model is stored as true, and a bare --ms reads as 1.
-    [{ model: true }, 'model', true], [{ ms: true }, 'ms', 1],
-    [{ ms: '0' }, 'ms', null], [{ ms: 'soon' }, 'ms', null], [{}, 'ms', null],
-    // Kept: an empty --tokens= is 0, and a hex or negative number is taken as it is.
-    [{ tokens: '' }, 'tokens', 0], [{ tokens: '0x10' }, 'tokens', 16], [{ tokens: '-3' }, 'tokens', -3],
+    [{ ms: '0' }, 'ms', null], [{}, 'ms', null], [{ ms: '2.5' }, 'ms', 2.5],
+    [{ tokens: '0' }, 'tokens', 0], [{ tokens: '007' }, 'tokens', 7],
     [{ stage: 'spec' }, 'brief', 'brief-spec.md'], [{ stage: 'approve' }, 'brief', 'brief.md'], [{ stage: 'custom' }, 'brief', null],
   ];
   for (const [f, key, want] of rows) assert.deepEqual(legacyStart(f)[key], want, JSON.stringify(f));
