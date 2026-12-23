@@ -110,8 +110,9 @@ export function decideLessonEdit(lessons: readonly unknown[], id: string, change
   } catch (e) { return thrown(e); }
 }
 
-/** Decides `lesson unarchive` on the memory as read (any value): the lesson back in the briefs of jobs planned from now on, or what unarchiveLesson refused (thrown). */
+/** Decides `lesson unarchive` on the memory as read: thrown when it is no list, as the other actions say it; else the lesson back in the briefs of jobs planned from now on, or what unarchiveLesson refused (thrown). */
 export function decideLessonUnarchive(memory: unknown, id: string, input: { readonly cfg: Config; readonly now: string }): Thrown | LessonApply {
+  if (!Array.isArray(memory)) return { kind: 'throw', message: 'factory/memory/lessons.json is not a list of lessons.' };
   try {
     return apply(unarchiveLesson(memory, id, input.now, input.cfg).lessons, [`Lesson ${id} is back in briefs of jobs planned from now on.`]);
   } catch (e) { return thrown(e); }

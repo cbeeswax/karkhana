@@ -119,7 +119,7 @@ test('decideLessonEdit saves the edited memory and keeps the seen count; what ed
   assert.deepEqual(decideLessonEdit(memory, 'L1', { text: `${OTHER} (L2)` }, NOW), { kind: 'throw', message: 'That text is already lesson L2.' });
 });
 
-test('decideLessonUnarchive brings a lesson back, reads any memory value, and throws what unarchiveLesson refuses (#588)', () => {
+test('decideLessonUnarchive brings a lesson back, and throws a memory that is no list and what unarchiveLesson refuses (#588, #596)', () => {
   const memory = [lesson('L1', 1, { archivedAt: OLD })];
   const d = decideLessonUnarchive(memory, 'L1', { cfg, now: NOW });
   assert.equal(d.kind, 'apply');
@@ -127,7 +127,7 @@ test('decideLessonUnarchive brings a lesson back, reads any memory value, and th
   assert.deepEqual(d.lines, ['Lesson L1 is back in briefs of jobs planned from now on.']);
   assert.equal(find(d.save ?? [], 'L1').archivedAt, undefined);
   assert.equal(memory[0]?.archivedAt, OLD, 'the memory given is not changed');
-  assert.deepEqual(decideLessonUnarchive({}, 'L1', { cfg, now: NOW }), { kind: 'throw', message: 'No lesson L1' });
+  for (const memory of [{}, null, 'x']) assert.deepEqual(decideLessonUnarchive(memory, 'L1', { cfg, now: NOW }), { kind: 'throw', message: 'factory/memory/lessons.json is not a list of lessons.' });
   assert.equal(decideLessonUnarchive([lesson('L1')], 'L1', { cfg, now: NOW }).kind, 'throw', 'a lesson not archived');
 });
 

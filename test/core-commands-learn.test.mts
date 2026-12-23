@@ -194,6 +194,9 @@ test('decideLearnedMemory: an unreadable memory says so; else the archive, the t
   assert.equal(d.file, d.archive?.lessons, 'tickets are filed from the archived memory');
   assert.deepEqual(d.refresh, []);
   // A memory that is not a list archives nothing and refreshes nothing; filing it is the command's to refuse.
-  assert.deepEqual(decideLearnedMemory({ ok: true, memory: {} }, { jobs, ids: ['m2'], cfg, now: NOW }), { kind: 'memory', archive: null, refresh: [], file: {} });
+  // A memory that is no list is said like one that cannot be read: learned never fails once the jobs are saved (#596).
+  for (const memory of [{}, null, 'x']) {
+    assert.deepEqual(decideLearnedMemory({ ok: true, memory }, { jobs, ids: ['m2'], cfg, now: NOW }), { kind: 'say', lines: ['Could not read factory/memory/lessons.json, so no lesson tickets were filed: it is not a list of lessons.'] });
+  }
   assert.equal(archiveSaveFailure('L1, L2', 'EACCES'), 'Could not save factory/memory/lessons.json and factory/LESSONS.md after archiving L1, L2: EACCES. Run node factory/bin/job.mjs lesson list to see what was saved; the next learned archives any that were not.');
 });

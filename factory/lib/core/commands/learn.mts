@@ -232,11 +232,12 @@ export type LearnedMemory =
 
 /**
  * Decides what learned does with the memory as read (or why it could not be: the error's first line): an unreadable
- * memory only says no tickets were filed; otherwise the lessons no counted job sighted are archived, the waiting
+ * memory, or one that is no list, only says no tickets were filed; otherwise the lessons no counted job sighted are archived, the waiting
  * lessons with a ticket sighted in the learned jobs are re-written, and any lesson that needs a ticket is filed.
  */
 export function decideLearnedMemory(read: { readonly ok: true; readonly memory: unknown } | { readonly ok: false; readonly why: string }, input: { readonly jobs: readonly unknown[]; readonly ids: readonly string[]; readonly cfg: Config; readonly now: string }): LearnedMemory {
-  if (!read.ok) return { kind: 'say', lines: [`Could not read factory/memory/lessons.json, so no lesson tickets were filed: ${read.why}.`] };
+  const why = read.ok ? (Array.isArray(read.memory) ? null : 'it is not a list of lessons') : read.why;
+  if (!read.ok || why !== null) return { kind: 'say', lines: [`Could not read factory/memory/lessons.json, so no lesson tickets were filed: ${String(why)}.`] };
   const retired = archiveLessons(read.memory, input.jobs, input.cfg, input.now);
   const lessons = retired.archived.length ? retired.lessons : read.memory;
   const names = retired.archived.map((a) => a.id).join(', ');
