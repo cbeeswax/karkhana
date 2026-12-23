@@ -26,16 +26,17 @@ interface RunResult {
   stderr: string;
 }
 
-/** The runner's arguments, and a setup that may add to the root, or return false to skip the run. */
+/** The runner's arguments, env names to set or (undefined) remove for the run, and a setup that may add to the root, or return false to skip the run. */
 interface RunOptions {
   args?: string[];
+  env?: Record<string, string | undefined>;
   setup?: (root: string) => boolean | void;
 }
 
 // Builds a root whose path holds a space, runs the runner from another folder, and removes the root afterwards.
 // `files` maps a path under test/ to its content; `setup(root)` adds anything a map cannot (folders, links).
 // Returns null, with nothing run, when `setup` returns false.
-function runInUnlessSkipped(files: Record<string, string> | null, { args = [], setup }: RunOptions = {}): RunResult | null {
+function runInUnlessSkipped(files: Record<string, string> | null, { args = [], env: own = {}, setup }: RunOptions = {}): RunResult | null {
   const root = mkdtempSync(join(tmpdir(), 'factory runner-'));
   try {
     mkdirSync(join(root, 'scripts'));
@@ -45,8 +46,9 @@ function runInUnlessSkipped(files: Record<string, string> | null, { args = [], s
       for (const [name, content] of Object.entries(files)) writeFileSync(join(root, 'test', name), content);
     }
     if (setup && setup(root) === false) return null;
-    const env = { ...process.env };
+    const env = { ...process.env, ...own };
     delete env.NODE_TEST_CONTEXT;
+    for (const [name, value] of Object.entries(own)) if (value === undefined) delete env[name];
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'test.mts'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } finally {
@@ -238,4 +240,16 @@ test('the runner runs test files on half the logical CPUs, at least one, and a c
   const own = runIn({ 'a.test.mjs': passing('a'), 'b.test.mjs': passing('b') }, { args: ['--test-concurrency=1'] });
   assert.equal(own.code, 0, own.stderr);
   assert.equal(summaryOf(own.stdout).pass, 2);
+});
+
+test('the runner turns on the compile cache for the test files, in the temp folder, unless the caller set one (#613)', () => {
+  const printing = "import test from 'node:test';\ntest('cache', () => { console.log('cache=[' + process.env.NODE_COMPILE_CACHE + ']'); });\n";
+  const unset = runIn({ 'a.test.mjs': printing }, { env: { NODE_COMPILE_CACHE: undefined } });
+  assert.equal(unset.code, 0, unset.stderr);
+  const said = /cache=\[([^\]]*)\]/.exec(unset.stdout);
+  assert.ok(said, unset.stdout);
+  assert.equal(said[1], join(tmpdir(), 'karkhana-test-compile-cache'));
+  const own = runIn({ 'a.test.mjs': printing }, { env: { NODE_COMPILE_CACHE: join(tmpdir(), 'my own cache') } });
+  assert.ok(own.stdout.includes(`cache=[${join(tmpdir(), 'my own cache')}]`), own.stdout);
+  rmSync(join(tmpdir(), 'my own cache'), { recursive: true, force: true });
 });
