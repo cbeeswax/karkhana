@@ -28,6 +28,7 @@ test('a failed review sends the job back for another round', () => {
     r.jobFile(id, 'review-1-code.md', review('fail', 'unclear naming'));
     r.jobFile(id, 'review-1-qa.md', review('pass', 'ok'));
     // A command given no job, or no reviewer, says what it needs and never prints "undefined" (#596).
+    assert.match(r.job('status', '').out, /^ERROR: No job was named: give its id or issue number\./m);
     for (const args of [['verdict'], ['verdict', id], ['next'], ['gate']]) {
       const bare = r.job(...args);
       assert.equal(bare.code, 1, args.join(' '));

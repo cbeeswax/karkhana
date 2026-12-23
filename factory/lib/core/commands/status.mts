@@ -56,9 +56,9 @@ export type StatusStart =
   | { readonly kind: 'json'; readonly id: string }
   | { readonly kind: 'lines'; readonly id: string };
 
-/** Decides what status shows: the job list without a job, and with one, the job as JSON under --json or as lines. */
+/** Decides what status shows: the job list without a job, and with one (an empty id too, which the lookup refuses), the job as JSON under --json or as lines. */
 export function decideStatusStart(input: { readonly id: string | undefined; readonly json: FlagInput }): StatusStart {
-  if (!input.id) return { kind: 'list' };
+  if (input.id === undefined) return { kind: 'list' };
   return input.json ? { kind: 'json', id: input.id } : { kind: 'lines', id: input.id };
 }
 

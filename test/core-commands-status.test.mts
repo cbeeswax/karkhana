@@ -75,7 +75,8 @@ test('decideNext: --json, bare or with a value, gives one line of JSON with the 
 
 test('decideStatusStart: no job lists every job; a job shows as JSON under any --json, else as lines (#588)', () => {
   assert.deepEqual(decideStatusStart({ id: undefined, json: undefined }), { kind: 'list' });
-  assert.deepEqual(decideStatusStart({ id: '', json: true }), { kind: 'list' }, 'an empty id lists, as before');
+  // An empty id names a job, badly: the job lookup refuses it (#596).
+  assert.deepEqual(decideStatusStart({ id: '', json: undefined }), { kind: 'lines', id: '' });
   assert.deepEqual(decideStatusStart({ id: 'j-1', json: true }), { kind: 'json', id: 'j-1' });
   assert.deepEqual(decideStatusStart({ id: 'j-1', json: 'x' }), { kind: 'json', id: 'j-1' });
   assert.deepEqual(decideStatusStart({ id: '7', json: undefined }), { kind: 'lines', id: '7' });

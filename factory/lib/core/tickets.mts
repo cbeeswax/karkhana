@@ -195,7 +195,7 @@ export function validateTickets(tickets: unknown): { problems: string[]; order: 
   for (const [i, t] of list.entries()) {
     const where = `Ticket ${i + 1}`;
     if (!isObject(t)) { problems.push(`${where} is not an object.`); continue; }
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(String(t.key || ''))) problems.push(`${where}: "key" must be a short lowercase name such as "api" or "settings-page".`);
+    if (typeof t.key !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(t.key)) problems.push(`${where}: "key" must be a short lowercase name such as "api" or "settings-page".`);
     else if (keys.has(t.key)) problems.push(`${where}: key "${t.key}" is used twice.`);
     else keys.add(t.key);
     if (String(t.title || '').trim().length < 5) problems.push(`${where}: needs a title.`);

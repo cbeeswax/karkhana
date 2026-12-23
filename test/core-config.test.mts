@@ -306,6 +306,14 @@ function prescoped(classification: Classification, stage: 'design' | 'spec', cfg
   return { skip: true, stage, fields: { ...fields, plan: { ...fields.plan, stages: fields.plan.stages.slice(1) }, classifiedBy: 'decompose' } };
 }
 
+test('validateTickets: a key that is not text is refused, so a filed ticket is always found again (#596)', () => {
+  for (const key of [5, true, ['api'], { a: 1 }]) {
+    const { problems } = validateTickets([{ ...TKT, key }, { ...TKT, key: 'ui', title: 'Billing page' }]);
+    assert.deepEqual(problems, ['Ticket 1: "key" must be a short lowercase name such as "api" or "settings-page".'], JSON.stringify(key));
+  }
+  assert.deepEqual(validateTickets([{ ...TKT, key: '5' }, { ...TKT, key: 'ui', title: 'Billing page' }]).problems, [], 'digits as text are a key');
+});
+
 test('a ticket may carry a classification, and validateTickets accepts one or none (AC1)', () => {
   assert.equal(SURFACES.join(', '), ALLOWED_SURFACES);
   assert.deepEqual(validateTickets([TKT, { ...TKT, key: 'ui', title: 'Billing page', classification: undefined }]), { problems: [], order: ['api', 'ui'] });
