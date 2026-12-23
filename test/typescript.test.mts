@@ -553,6 +553,7 @@ const CONVERTED = [
   'test/context-pack-fixtures.mts',
   'test/context.test.mts',
   'test/contracts.test.mts',
+  'test/coordinator-model.test.mts',
   'test/coordinator-server.test.mts',
   'test/coordinator.test.mts',
   'test/corrections.test.mts',
