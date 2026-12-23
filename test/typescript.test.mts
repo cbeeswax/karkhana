@@ -55,6 +55,7 @@ const CONVERTED = [
   'factory/lib/core/config/index.mts',
   'factory/lib/core/config/merge.mts',
   'factory/lib/core/config/runner-settings.mts',
+  'factory/lib/core/config/stage-moves.mts',
   'factory/lib/core/config/vocabulary.mts',
   // #525: the markdown-reading helpers every area shares.
   'factory/lib/core/markdown.mts',
