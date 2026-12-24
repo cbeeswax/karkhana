@@ -26,7 +26,9 @@ import {
   decideGateScans,
   gateCheckNoResult,
   gateLogUnwritten,
+  rateCheck,
   recordsAttribution,
+  withCheckRating,
 } from '../../lib/core.mts';
 import {
   ROOT,
@@ -40,10 +42,11 @@ import {
 import { fileStat, jobFileExists, readJobFile, readTextFile } from '../../lib/job-files.mts';
 import { readCheckRun, resolveChecks, runChecks, tail } from '../../lib/checks.mts';
 import { dig } from '../../lib/core/values.mts';
-import { cfg } from './session.mts';
+import { cfg, tracker } from './session.mts';
 import { worktreeOf } from './jobs.mts';
 import { hasOrigin } from './git.mts';
 import { acceptanceCheck, mutationCheck, regressionCheck } from './test-checks.mts';
+import { fileFlakyTickets } from './flaky-tickets.mts';
 import type { CommitRecord } from '../../lib/core/gate/index.mts';
 import type { GateCheckRun, GateChecksRan, GateRunResult } from '../../lib/core/commands/index.mts';
 import type { JobRecord } from './jobs.mts';
@@ -160,7 +163,8 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * It also checks the commits the job added for this job's trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.
  * For a bug job that reaches its checks it also runs the regression check (regressionPlan, decideRegressionTest) and returns record.regression.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
- * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky; that never changes the result.
+ * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
+ * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
  */
 export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [] }: { intro?: string; base?: string; sections?: readonly string[] } = {}): GateRunResult {
   const wt = worktreeOf(job);
@@ -208,6 +212,8 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     // Every failed check's full output goes to a log in the job folder before the gate file names it.
     for (const log of ran.logs) writeGateFile(job, log.name, log.content);
     draft = decideGateCheckSections(ran, ran.logs.map((log) => join(dir, log.name)));
+    // Information only, beside the check timing: a slow check or an unreadable failure (#658).
+    draft = withCheckRating(draft, [...ran.listed, ...ran.ownListed]);
     // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
     regression = regressionCheck(job, { gated, baseSha, nameStatus: view.nameStatus, stem: file.replace(/\.md$/, '') });
     draft = decideGateRegression(draft, regression);
@@ -222,9 +228,12 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   const attribution = readAttribution(job, gated);
   // The job's earlier gate record, read before this run replaces it: a check that failed there and passes here on the same commit is flaky (#649).
   const earlier = { gates: job.lastGate ? [job.lastGate] : [], builderRun };
-  const facts = { title, intro, baseSha, gated, scans, ran, regression, rules, acceptance, mutation, attribution, note, view, earlier };
+  // The rating and the tracker are given to the gate file as facts, so neither enters the kernel (#658).
+  const facts = { title, intro, baseSha, gated, scans, ran, regression, rules, acceptance, mutation, attribution, note, view, earlier, rate: rateCheck, trackerOff: !tracker.enabled };
   const gate = decideGateFile(job, draft, facts);
   writeJobFile(job, file, gate.file);
+  // A flaky check this gate found, and no earlier record on this commit named, is filed once; that never changes the result.
+  fileFlakyTickets(job, gate.record, earlier.gates);
   writeGateFile(job, gate.evidence.name, gate.evidence.content);
   const blobs = gate.citationPaths && citedBlobs(gated, gate.citationPaths, wt);
   return decideGateRunResult({ ...facts, gate, roots: [wt, ROOT, tmpdir()], dirtyLines: dirty ? dirty.split(/\r?\n/) : [], ahead, mergeTreeCode: mt.code, pr, blobs });

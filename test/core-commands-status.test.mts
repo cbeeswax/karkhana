@@ -148,6 +148,28 @@ test('decideStatus: the flaky line, after time, naming each check the last gate 
   assert.equal(lines.findIndex((l) => l.startsWith('flaky:')), lines.findIndex((l) => l.startsWith('time:')) + 1);
 });
 
+test('decideStatus: the checks line, after flaky, naming each check whose rating is a problem; a record without ratings shows none (#658)', () => {
+  const linesOf = (lastGate: unknown): string[] => {
+    const j = job('review', { lastGate });
+    return (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n');
+  };
+  const checksOf = (lastGate: unknown): string | undefined => linesOf(lastGate).find((l) => l.startsWith('checks:'));
+  assert.equal(checksOf(undefined), undefined);
+  assert.equal(checksOf({ checks: [{ cmd: 'npm test', pass: false, ms: 10 }] }), undefined, 'a record from before #658');
+  assert.equal(checksOf({ checks: [{ cmd: 'npm test', pass: true, ms: 10, rating: { speed: 'fast', failure: null } }] }), undefined);
+  const gate = { head: 'c'.repeat(40), checks: [{ cmd: 'npm test', pass: false, ms: 10, rating: { speed: 'fast', failure: 'unreadable' } }], flaky: [{ cmd: 'npm test', failing: null }] };
+  assert.equal(checksOf(gate), 'checks: `npm test` failed without naming a failing test, an expected and an actual value, or a file and line: its failure is unreadable');
+  const lines = linesOf(gate);
+  assert.equal(lines.findIndex((l) => l.startsWith('checks:')), lines.findIndex((l) => l.startsWith('flaky:')) + 1);
+});
+
+test('decideStats: checks gives per check command its runs, median time, failures, unreadable failures and flaky count (#658)', () => {
+  const jobs = [job('merged', { lastGate: { checks: [{ cmd: 'npm test', pass: false, ms: 40, rating: { speed: 'fast', failure: 'unreadable' } }], flaky: [{ cmd: 'npm test', set: 'main', failing: null }] } }), job('build', { id: 'j-2' })];
+  const input: StatsInput = { lessons: [], jobs, report: explainSpend(jobs, cfg.pricing, { briefBytes: {} }), lessonSets: [], split: null, cfg };
+  const out: unknown = JSON.parse(decideStats(input).lines[0] ?? '');
+  assert.deepEqual(Reflect.get(Object(out), 'checks'), [{ cmd: 'npm test', runs: 1, medianMs: 40, failures: 1, unreadable: 1, flaky: 1, unrated: 0 }]);
+});
+
 test('decideList: JSON under --json, a note for no job, else a line per job, with why it waits and whether it stalled (#588)', () => {
   assert.deepEqual(decideList([], { json: undefined, now: NOW }), { kind: 'say', lines: ['No jobs yet.'] });
   assert.deepEqual(decideList([], { json: true, now: NOW }), { kind: 'say', lines: ['[]'] }, '--json comes first');
@@ -187,7 +209,7 @@ test('decideStats: one JSON object, its keys in order, the overspend report with
   const out: unknown = JSON.parse(d.lines[0] ?? '');
   assert.ok(out !== null && typeof out === 'object');
   const keys = Object.keys(out);
-  assert.deepEqual(keys.slice(-10), ['lessons', 'lessonsToPromote', 'lessonsLanded', 'overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments']);
+  assert.deepEqual(keys.slice(-11), ['lessons', 'lessonsToPromote', 'lessonsLanded', 'overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks']);
   assert.equal(Reflect.get(out, 'lessons'), 2);
   assert.equal(Reflect.get(out, 'lessonsLanded'), 0);
   assert.equal(Object.hasOwn(Reflect.get(out, 'overspend'), 'byJob'), false);

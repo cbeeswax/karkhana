@@ -102,3 +102,10 @@ test('renderFlaky: the gate file section, with failing tests or a note that they
     "- `npm run e2e` (this job's config): the failing tests of its failed run could not be read.",
   ].join('\n'));
 });
+
+test('renderFlaky: with the tracker off, one line says no ticket is filed (#658)', () => {
+  const list = [{ cmd: 'npm test', set: 'main', failing: null }];
+  assert.ok(renderFlaky(list, true).endsWith('could not be read.\n\nNo tracker is configured, so no ticket is filed for a flaky check.'));
+  assert.equal(renderFlaky(list, false), renderFlaky(list));
+  assert.equal(renderFlaky([], true), '');
+});

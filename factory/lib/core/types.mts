@@ -27,6 +27,17 @@ export interface GateCheck {
   ms?: number;
   /** A failed run's failing test names, when they could be read (#649). */
   failing?: string[];
+  /** How the run rates for an agent (rateCheck, #658); a record from before #658 has none. */
+  rating?: CheckRating;
+}
+
+/**
+ * One check run's rating (rateCheck, #658): its speed band (null when its time cannot be read), and for a failed run
+ * what its failure shows (null for a run that passed).
+ */
+export interface CheckRating {
+  speed: 'fast' | 'slow' | 'too-slow' | null;
+  failure: 'tests' | 'values' | 'location' | 'unreadable' | null;
 }
 
 /** The gate's last run on a job. */

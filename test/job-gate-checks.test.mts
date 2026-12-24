@@ -11,6 +11,7 @@ import {
 } from './job-fixtures.mts';
 import {
   commandEnv,
+  fakeState,
   jobText,
   makeHost,
   makeRepo,
@@ -133,6 +134,48 @@ test('flaky check: a check that fails and then passes on the same commit is name
     assert.deepEqual(gate.flaky, [{ cmd: 'node check.js', set: 'main', failing: null }]);
     assert.match(jobText(r, id, 'gate-1.md'), /\n## Flaky checks\n\n[^\n]+\n\n- `node check\.js`: the failing tests of its failed run could not be read\.\n/);
     assert.match(r.job('status', id).out, /\nflaky: `node check\.js`: failed and passed on commit [0-9a-f]{7}\n/);
+  } finally { r.cleanup(); }
+});
+
+test('flaky check ticket: a new flaky check files one ticket, a later gate on the same commit files nothing more, and the rating shows an unreadable failure (#658)', () => {
+  const r = makeRepo({ tracker: { type: 'fake' }, checks: [{ name: 'check', cmd: 'node check.js' }, { name: 'broken', cmd: 'node broken.js' }] });
+  try {
+    fakeState(r, { tickets: [], calls: [] });
+    const id = toBuild(r, 'Flaky ticket');
+    specDone(r, id);
+    r.commit(id, 'a.txt', 'a\n');
+    const wt = worktreeOf(r.state(id));
+    // check.js fails its first run and passes after; broken.js always fails without saying why, so every gate fails.
+    const runs = join(r.root, `runs-${id}.txt`);
+    writeFileSync(join(wt, 'check.js'), `const fs = require('fs'); const p = ${JSON.stringify(runs)}; const n = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').length : 0; fs.appendFileSync(p, 'x'); process.exit(n === 0 ? 1 : 0);\n`);
+    writeFileSync(join(wt, 'broken.js'), 'process.exit(1);\n');
+    execFileSync('git', ['add', '-A'], { cwd: wt });
+    execFileSync('git', ['commit', '-qm', 'flaky check', '--trailer', `Factory-Job: ${id}`, '--trailer', 'Factory-Stage: build'], { cwd: wt });
+    const tickets = () => fakeState(r).tickets.filter((t) => /^Factory-Source: flaky:[0-9a-f]{16}$/m.test(t.body));
+    const first = r.job('gate', id);
+    assert.match(first.out, /Gate FAILED/);
+    assert.ok(!first.out.includes('flaky check'), first.out);
+    assert.equal(tickets().length, 0, 'one failed run is not flaky');
+    assert.deepEqual(present(present(r.state(id).lastGate).checks[1]).rating, { speed: 'fast', failure: 'unreadable' });
+    assert.match(jobText(r, id, 'gate-1.md'), /\n## Check rating\n\n[^\n]+\n\n- `node check\.js` failed without naming a failing test[^\n]+\n- `node broken\.js` failed without naming/);
+    // The same commit gated again: check.js passes, so it is flaky, and one ticket is filed; the gate still fails on broken.js.
+    const second = r.job('gate', id);
+    assert.match(second.out, /Gate FAILED/);
+    assert.match(second.out, /Filed ticket #\d+ for the flaky check `node check\.js`\./);
+    const [ticket, ...more] = tickets();
+    assert.ok(ticket);
+    assert.equal(more.length, 0);
+    assert.equal(ticket.title, 'Flaky check `node check.js`');
+    assert.ok(ticket.body.includes(`**Commit:** ${present(r.state(id).lastGate).head}`), ticket.body);
+    assert.ok(ticket.body.includes(`**Job:** \`${id}\``), ticket.body);
+    assert.deepEqual(ticket.labels, ['factory:triage']);
+    assert.ok(!jobText(r, id, 'gate-1.md').includes('No tracker is configured'));
+    // A third gate on the same commit carries the flaky check forward and files nothing more.
+    const third = r.job('gate', id);
+    assert.match(third.out, /Gate FAILED/);
+    assert.ok(!third.out.includes('flaky check'), third.out);
+    assert.equal(tickets().length, 1);
+    assert.deepEqual(present(r.state(id).lastGate).flaky, [{ cmd: 'node check.js', set: 'main', failing: null }]);
   } finally { r.cleanup(); }
 });
 

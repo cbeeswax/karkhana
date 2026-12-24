@@ -159,7 +159,7 @@ test('gate: a failed check shows its head and tail with a count, and its full ou
     assert.ok(gate.includes(`Full output, 300 lines: \`${log}\``));
     assert.deepEqual(readFileSync(log, 'utf8').trimEnd().split(/\r?\n/), Array.from({ length: 300 }, (_, i) => `line ${i + 1}`));
     assert.ok(!readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8').includes('gate-1-main-check.log'));
-    for (const c of present(r.state(id).lastGate).checks) assert.deepEqual(Object.keys(c), ['name', 'cmd', 'set', 'pass', 'code', 'ms', 'tests']);
+    for (const c of present(r.state(id).lastGate).checks) assert.deepEqual(Object.keys(c), ['name', 'cmd', 'set', 'pass', 'code', 'ms', 'tests', 'rating']);
 
     const ok = toBuild(r, 'Short output');
     specDone(r, ok);

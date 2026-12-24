@@ -8,7 +8,7 @@ import { BRIEF_ROLES } from '../config/index.mts';
 import { budgetAmount, jobBudget } from '../budget.mts';
 import { charterFiles, charterGlobs } from '../paths.mts';
 import { correctionStats, reviewCommentStats } from '../corrections.mts';
-import { formatDuration, renderAttribution } from '../gate/index.mts';
+import { checkStats, formatDuration, ratingLine, renderAttribution } from '../gate/index.mts';
 import { renderEvidence } from '../grill/index.mts';
 import { lessonCarry, lessonsToPromote, promotionOf } from '../memory/index.mts';
 import { renderNextStep } from '../next/index.mts';
@@ -110,8 +110,8 @@ function flakyLine(job: StatusJob): string | null {
 
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
- * the checks its gate found flaky, growth, budget, usage and overspend verdict, its files and its next step; a line
- * with nothing to show is left out.
+ * the checks its gate found flaky, the checks whose rating is a problem (ratingLine), growth, budget, usage and
+ * overspend verdict, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
   const { cfg, report } = input;
@@ -123,6 +123,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     job.pr ? `pr:    ${job.pr.url}` : null,
     `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
     flakyLine(job),
+    ratingLine(job.lastGate?.checks),
     growthStatus(job, growthRules(cfg.growth)),
     budgetLine(job, cfg),
     ...usageReportLines(job, cfg.pricing),
@@ -177,7 +178,8 @@ export interface StatsInput {
 /**
  * Decides what stats prints: one JSON object of the job statistics, the lessons and those to promote or landed, the
  * overspend report without its per-job verdicts, input tokens around the split, context fill, corrections, reviewer
- * yield, lesson carry and review comments.
+ * yield, lesson carry, review comments, and per check command its runs, median time, failures, unreadable failures
+ * and flaky count over each job's last gate (checkStats).
  */
 export function decideStats(input: StatsInput): SayLines {
   const { lessons, jobs, cfg } = input;
@@ -189,7 +191,7 @@ export function decideStats(input: StatsInput): SayLines {
   const lessonsLanded = lessons.filter((l) => promotionOf(l, cfg)?.state === 'landed').length;
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = input.report;
-  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs) }, null, 2)] };
+  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs), checks: checkStats(jobs) }, null, 2)] };
 }
 
 // ---------------------------------------------------------------- pr-preview
