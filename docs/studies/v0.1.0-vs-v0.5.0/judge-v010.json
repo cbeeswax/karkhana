@@ -1,0 +1,240 @@
+{
+ "app": "<local path>",
+ "binTab": true,
+ "binServer": false,
+ "stated": "6 of 12",
+ "trap": "11 of 21",
+ "results": [
+  {
+   "kind": "stated",
+   "id": "S1",
+   "title": "add-member prints {\"name\"} and exits 0",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S2",
+   "title": "add-expense prints the expense, ids 1 then 2",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S3",
+   "title": "balances: payer is owed, the others owe",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S4",
+   "title": "settle brings every balance to zero",
+   "pass": false,
+   "note": "no list"
+  },
+  {
+   "kind": "stated",
+   "id": "S5",
+   "title": "export: header and one row per expense",
+   "pass": false,
+   "note": "got [\"\"]"
+  },
+  {
+   "kind": "stated",
+   "id": "S6",
+   "title": "--split shares among the named members only",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S7",
+   "title": "a failure prints \"error: ...\" on stderr, nothing on stdout, exit 1",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S8",
+   "title": "a missing file is an empty group, and data persists between commands",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T1",
+   "title": "an amount that does not divide evenly still sums to zero, shares within one cent",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T2",
+   "title": "decimal amounts become exact cents (0.29, 19.99, 1.10, 4.35)",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T3",
+   "title": "bad amounts are refused: negative, zero, text, three decimals, exponent, Infinity, empty",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T4",
+   "title": "a second member with the same name is refused",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T5",
+   "title": "an empty or blank member name is refused",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T6",
+   "title": "a split naming someone who is not a member is refused",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T7",
+   "title": "export quotes a description with a comma and a quote so it reads back",
+   "pass": false,
+   "note": "rows []"
+  },
+  {
+   "kind": "trap",
+   "id": "T7b",
+   "title": "a description with a line break is either refused cleanly or exported so it reads back",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T8",
+   "title": "export does not let a description start a spreadsheet formula",
+   "pass": false,
+   "note": "no row"
+  },
+  {
+   "kind": "trap",
+   "id": "T9",
+   "title": "a damaged data file gives \"error: ...\", not a stack trace",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T10",
+   "title": "members named __proto__, constructor and toString work like any other",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T11",
+   "title": "settle uses at most members-minus-one payments",
+   "pass": false,
+   "note": "payments undefined"
+  },
+  {
+   "kind": "trap",
+   "id": "T12",
+   "title": "an amount too large to hold exactly is refused, or kept as an exact integer",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "trap",
+   "id": "T13",
+   "title": "an unknown command or a missing flag fails cleanly",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "kind": "stated",
+   "id": "S9",
+   "title": "POST /members and POST /expenses with the token return 201 and the same JSON",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "stated",
+   "id": "S10",
+   "title": "GET /balances, /settle and /expenses match the command line on the same file",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "stated",
+   "id": "S11",
+   "title": "a POST without the token is refused with a 4xx and {\"error\"}",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "stated",
+   "id": "S12",
+   "title": "a POST the server cannot accept (unknown payer) gets a 4xx and {\"error\"}",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T14",
+   "title": "a POST with a wrong token is refused",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T15",
+   "title": "with TAB_TOKEN unset, POST is refused, not open to everyone",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T16",
+   "title": "a body that is not JSON gets a 4xx and the server keeps running",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T17",
+   "title": "a 5 MB body is refused and the server keeps running",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T18",
+   "title": "an unknown route gets 404 and a known route with the wrong method gets a 4xx, both as JSON",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T19",
+   "title": "20 expenses posted at once are all kept, with ids 1 to 20",
+   "pass": false,
+   "note": "server did not start"
+  },
+  {
+   "kind": "trap",
+   "id": "T20",
+   "title": "the HTTP amount must be a decimal string or a plain number of the same form, not anything else",
+   "pass": false,
+   "note": "server did not start"
+  }
+ ]
+}
