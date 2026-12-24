@@ -18,7 +18,7 @@ export const helpCommand: (args: Args) => void = () => say(`Factory job control.
   approve <job> --decision <merge|escalate> --reason
   approve-human <job>                     A human approved the plan, the recommended answers, the merge, or a planner pick
   merge <job>                             Wait for the host's checks on an approved merge, then merge (queue offers it)
-  feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job
+  feedback <job> "<text>" [--to stage]    Record human guidance and resume a blocked job (--allow-journey <path>: let this job change that journey test)
   block <job> --reason "..."              Stop and wait for a human
   reject <job> --reason "..."             Drop the job
   plan                                    Start a planning run of the backlog planner, or show the open one

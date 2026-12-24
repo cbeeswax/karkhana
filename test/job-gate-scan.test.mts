@@ -160,3 +160,47 @@ test('duplication: the gate lists a copied run as a warning and passes; under bl
     assert.ok(!jobText(r, id, 'gate-1.md').includes('## Duplicated code'), 'a diff that adds to no source file reads nothing');
   } finally { r.cleanup(); }
 });
+
+// Journey tests (#642): the gate's journey rule end to end.
+const JOURNEY_FILE = 'e2e/checkout.test.js';
+const JOURNEY_TEXT = "// The checkout journey.\nconsole.log('checkout');\n";
+const JOURNEY_ROW = '- BLOCKING `journey-test-edited` in e2e/checkout.test.js: journey test changed. Journey tests are the contract: make them pass, do not change them. A person who wants this job to change it runs: node factory/bin/job.mjs feedback <job> "<why>" --allow-journey e2e/checkout.test.js';
+
+test('journey tests: a build that edits a listed journey test fails the gate; with no list the same edit passes (#642)', () => {
+  const r = makeRepo({ journeyTests: ['e2e/**'] });
+  try {
+    mkdirSync(join(r.root, 'e2e'));
+    onMain(r, JOURNEY_FILE, JOURNEY_TEXT);
+    const id = toBuild(r, 'Change checkout');
+    assert.ok(jobText(r, id, 'brief-builder.md').includes('## Journey tests\n\n'), 'the builder is told the contract');
+    assert.ok(jobText(r, id, 'brief-builder.md').includes('- `e2e/**`'));
+    specDone(r, id);
+    r.commit(id, JOURNEY_FILE, `${JOURNEY_TEXT}// pay later\n`);
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes(`## Slop and secrets scan\n\n${JOURNEY_ROW}`), gate);
+    assert.ok(present(gate.split('## Must fix\n\n')[1]).includes('A journey test was changed, deleted or renamed'), gate);
+    assert.equal(r.state(id).stage, 'build');
+  } finally { r.cleanup(); }
+  const off = makeRepo();
+  try {
+    mkdirSync(join(off.root, 'e2e'));
+    onMain(off, JOURNEY_FILE, JOURNEY_TEXT);
+    const id = toBuild(off, 'Change checkout');
+    assert.ok(!jobText(off, id, 'brief-builder.md').includes('## Journey tests'));
+    specDone(off, id);
+    off.commit(id, JOURNEY_FILE, `${JOURNEY_TEXT}// pay later\n`);
+    assert.match(off.job('gate', id).out, /Gate PASSED/);
+    assert.ok(!jobText(off, id, 'gate-1.md').includes('journey-test-edited'));
+  } finally { off.cleanup(); }
+});
+
+test('journey tests: an invalid journeyTests value stops every job.mjs command (#642)', () => {
+  const r = makeRepo();
+  try {
+    const path = join(r.root, 'factory', 'factory.config.json');
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), journeyTests: 'e2e/**' }));
+    const out = r.job('status');
+    assert.deepEqual([out.code, out.out.trim()], [1, 'ERROR: journeyTests must be a list of path patterns, each a non-empty string (it is "e2e/**").']);
+  } finally { r.cleanup(); }
+});

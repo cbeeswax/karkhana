@@ -3,7 +3,8 @@
 // command must do, in order; the command (factory/cli/job/feedback.mts) only applies it. Callers import from core.mts.
 import { FEEDBACK_RESUME, TERMINAL } from '../config/index.mts';
 import { budgetGrant } from '../budget.mts';
-import { isOneOf } from '../values.mts';
+import { journeyGlobs, matchesAny } from '../paths.mts';
+import { isOneOf, isPlain } from '../values.mts';
 import type { Config } from '../config-types.mts';
 import type { TicketId } from '../tickets.mts';
 import type { Job } from '../types.mts';
@@ -69,15 +70,28 @@ export type FeedbackFollowUp =
     readonly message: string;
   };
 
-/** The feedback command's decision: a refusal before anything is written, or the file, the mistake and what follows. */
+/** A person's allowance for this job to change one journey test (#642), as job.journeyAllowed records it: the path, who, when and the round. */
+export interface JourneyAllowance {
+  readonly path: string;
+  readonly by: 'human';
+  readonly at: string;
+  readonly round: number;
+}
+
+/**
+ * The feedback command's decision: a refusal before anything is written, or the file, the mistake and what follows,
+ * and, with --allow-journey, the allowance to append to job.journeyAllowed (absent when the job already holds one for the path).
+ */
 export type FeedbackDecision =
   | Refusal
-  | { readonly kind: 'record'; readonly file: JobFileWrite; readonly mistake: MistakeRecord | null; readonly then: FeedbackFollowUp };
+  | { readonly kind: 'record'; readonly file: JobFileWrite; readonly mistake: MistakeRecord | null; readonly then: FeedbackFollowUp; readonly allowance?: JourneyAllowance };
 
 /** The facts the feedback command gathers: the words after the job, `--to`, the job folder and the config. */
 export interface FeedbackInput {
   readonly text: string;
   readonly to: FlagInput;
+  /** `--allow-journey`: the journey test path a person allows this job to change (#642); absent without the flag. */
+  readonly allowJourney?: FlagInput;
   /** The number this feedback is filed under: nextFeedbackNumber of the job folder's files. */
   readonly feedbackNumber: number;
   /** Whether grill-<specRound>.md exists in the job folder. */
@@ -88,6 +102,28 @@ export interface FeedbackInput {
 }
 
 const terminal = (stage: string): boolean => isOneOf(TERMINAL, stage);
+
+const FEEDBACK_USAGE = 'Usage: feedback <job> "<what the human said>" [--to <stage>] [--allow-journey <path>]';
+
+/** Whether job.journeyAllowed already names `path`. */
+function alreadyAllowed(job: CommandJob, path: string): boolean {
+  const list: readonly unknown[] = Array.isArray(job.journeyAllowed) ? job.journeyAllowed : [];
+  return list.some((a) => isPlain(a) && a.path === path);
+}
+
+/**
+ * The --allow-journey check (#642): null without the flag; a refusal when its value is not a path or matches no
+ * journeyTests pattern (matchesAny); else the path.
+ */
+function journeyPath(flag: FlagInput, cfg: Config): Refusal | { readonly kind: 'path'; readonly path: string } | null {
+  if (flag === undefined) return null;
+  if (typeof flag !== 'string' || !flag.trim()) return { kind: 'refuse', message: `--allow-journey needs the path of a journey test. ${FEEDBACK_USAGE}` };
+  const path = flag.trim();
+  const globs = journeyGlobs(cfg);
+  if (!globs.length) return { kind: 'refuse', message: `This project lists no journey tests (journeyTests in factory.config.json), so there is nothing to allow. ${FEEDBACK_USAGE}` };
+  if (!matchesAny(path, globs)) return { kind: 'refuse', message: `"${path}" matches no journeyTests pattern (${globs.join(', ')}). ${FEEDBACK_USAGE}` };
+  return { kind: 'path', path };
+}
 
 /** The number the next feedback file takes: one past the highest `feedback-<n>.md` among `names`, so a gap overwrites nothing. */
 export function nextFeedbackNumber(names: readonly string[]): number {
@@ -104,12 +140,16 @@ function defaultResume(prev: string | null | undefined): string | null | undefin
  * Decides what the human's feedback does to a job: refused without text or on a finished job; otherwise it is kept
  * as feedback-<n>.md and, unless the job waits for a pick, charged as a mistake; a job not in needs-human then only
  * reports it, and a blocked one resumes into --to (or the stage before the one it was blocked in). A blocked job with
- * no stage it can resume into is refused before anything is written.
+ * no stage it can resume into is refused before anything is written. `--allow-journey <path>` (#642) also records, once
+ * per path, that a person allows this job to change that journey test; a value that matches no journeyTests pattern
+ * is refused with the usage line before anything is written.
  */
 export function decideFeedback(job: CommandJob, input: FeedbackInput): FeedbackDecision {
   const text = input.text.trim();
-  if (!text) return { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' };
+  if (!text) return { kind: 'refuse', message: FEEDBACK_USAGE };
   if (terminal(job.stage)) return { kind: 'refuse', message: `Job ${job.id} is already ${job.stage}.` };
+  const journey = journeyPath(input.allowJourney, input.cfg);
+  if (journey?.kind === 'refuse') return journey;
   const n = input.feedbackNumber;
   const name = `feedback-${n}.md`;
   // Where a blocked job resumes is settled before anything is written, so a refused feedback leaves no file (#591).
@@ -128,8 +168,12 @@ export function decideFeedback(job: CommandJob, input: FeedbackInput): FeedbackD
     kind: job.waitingFor === 'answers' ? 'human-answer' : 'human-correction',
     detail: text,
   };
-  const record = (then: FeedbackFollowUp): FeedbackDecision => ({ kind: 'record', file, mistake, then });
-  if (job.stage !== 'needs-human' || to === null) return record({ kind: 'report', message: `Feedback recorded as ${name}.` });
+  // A person's allowance for one journey test (#642): recorded once per path, said in the report.
+  const allowed = journey === null ? null : journey.path;
+  const allowance: JourneyAllowance | null = allowed !== null && !alreadyAllowed(job, allowed) ? { path: allowed, by: 'human', at: new Date(input.now).toISOString(), round: job.round } : null;
+  const allowedLine = allowed === null ? '' : ` This job may change the journey test ${allowed}${allowance ? '' : ' (already allowed)'}; it goes to a human at approval.`;
+  const record = (then: FeedbackFollowUp): FeedbackDecision => ({ kind: 'record', file, mistake, then, ...(allowance && { allowance }) });
+  if (job.stage !== 'needs-human' || to === null) return record({ kind: 'report', message: `Feedback recorded as ${name}.${allowedLine}` });
   const changes: ResumeChanges = {
     // Feedback on a job stopped at its cap resumes it with a fresh cap, so it does not stop again at once.
     ...(job.waitingFor === 'budget' ? { budgetGrants: [...(Array.isArray(job.budgetGrants) ? job.budgetGrants : []), budgetGrant(job, input.cfg, input.now)] } : {}),
@@ -147,7 +191,7 @@ export function decideFeedback(job: CommandJob, input: FeedbackInput): FeedbackD
     : { kind: 'keep' };
   return record({
     kind: 'resume', changes, specRound, cleared: { blockedReason: null, waitingFor: null }, to,
-    note: `human feedback ${n}`, message: `Feedback recorded as ${name}. Job resumed.`,
+    note: `human feedback ${n}`, message: `Feedback recorded as ${name}.${allowedLine} Job resumed.`,
   });
 }
 

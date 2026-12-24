@@ -5,6 +5,7 @@ import type { Config, ContractsMode } from '../config-types.mts';
 import type { Job } from '../types.mts';
 import { BRIEF_ROLES, DEFAULT_CONFIG, LESSON_AGENTS, contractsMode } from '../config/index.mts';
 import { designTriggerText } from '../plan.mts';
+import { journeyGlobs } from '../paths.mts';
 import { AGENT_LABEL, ATLAS_POINTER, NOTES_POINTER, NOTE_ROLES, PROFILE_POINTER, charterLines, earlierLines, isArchived, lessonLines, scopeLines, selectLessons, waitingLessonsFor, waitingLines } from '../memory/index.mts';
 import { LENS_QUESTIONS, specLenses } from '../spec/index.mts';
 import { isPlain } from '../values.mts';
@@ -55,6 +56,18 @@ function contractLines(mode: ContractsMode): string[] {
     `This project's \`contracts\` setting is \`${mode}\`. Load the \`function-contracts\` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class without a doc comment holding a \`Requires:\` or \`Ensures:\` line, a function with parameters and no \`Requires:\` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
 }
 
+// The briefs whose readers build against the journey tests (#642); null is the full brief.
+const JOURNEY_ROLES: readonly (string | null)[] = [null, 'builder'];
+
+/** The brief's "## Journey tests" section (#642): the journeyTests patterns and the contract; nothing when the list is empty. */
+function journeyLines(cfg: Config): string[] {
+  const globs = journeyGlobs(cfg);
+  if (!globs.length) return [];
+  return ['## Journey tests', '',
+    "These end-to-end tests are this project's contract (`journeyTests` in factory.config.json). Do not change, delete or rename them: make them pass. The gate fails a diff that changes one, whatever made the edit; adding a new file that matches is fine. Only a person can allow this job to change one, with `feedback --allow-journey <path>`. If one cannot pass as written, say why in your build note instead of editing it.",
+    '', ...globs.map((g) => `- \`${g}\``), ''];
+}
+
 /**
  * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
  * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
@@ -66,6 +79,7 @@ function contractLines(mode: ContractsMode): string[] {
  * notes: true when the job folder holds notes.md, which adds the fixed "## Research notes" section to the full brief and to the briefs of NOTE_ROLES; any other value adds nothing.
  * lessons: the job's lesson set, or the live memory for a job planned before sets; a lesson isArchived reads as archived is left out.
  * A planned job's full, spec, builder and reviewers briefs carry the "## Function contracts" section after the charter while contractsMode(cfg) is not 'off'.
+ * The full and builder briefs carry the "## Journey tests" section after the contracts section while cfg.journeyTests lists a pattern (#642).
  * guidelines: the BRIEF_ROLES whose factory/custom/guidelines/<role>.md exists; each adds the "## Team guidelines" section, after the charter, to its own brief and to the full brief (#483). Anything but an array adds nothing.
  * A planned job whose reviewers include security, privacy or architecture (specLenses) has the "## Questions this spec answers" section in its full, design, spec and grill briefs, after the contracts section.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
@@ -95,6 +109,7 @@ export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config =
   lines.push(...charterLines(charter, cfg));
   lines.push(...guidelineLines(guidelines, role));
   if (plan && CONTRACT_ROLES.includes(role)) lines.push(...contractLines(contractsMode(cfg)));
+  if (JOURNEY_ROLES.includes(role)) lines.push(...journeyLines(cfg));
   if (plan && LENS_ROLES.includes(role)) lines.push(...lensLines(job.reviewers));
   if (profile === true) lines.push(...PROFILE_POINTER);
   if (atlas === true) lines.push(...ATLAS_POINTER);

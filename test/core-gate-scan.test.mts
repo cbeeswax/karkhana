@@ -3,6 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SCAN_PATTERNS,
+  isBlocking,
+  journeyFindings,
+  journeyTestsConfigProblems,
+  renderFindings,
   scanDiff,
 } from '../factory/lib/core.mts';
 import { assertLinear } from './hostile-inputs.mts';
@@ -398,4 +402,83 @@ test('gate-bypass rows run in linear time on CI and script paths, and long paths
   for (const [label, pathOf] of [['long path', (size) => 'a'.repeat(size)], ['deep path', (size) => `${'a/'.repeat(size / 2)}x.sh`]] satisfies [string, (size: number) => string][]) {
     assertLinear(label, (size) => { const diff = diffOf(pathOf(size), ['x']); return () => scanDiff(diff, '', cfg); });
   }
+});
+
+// ---------------------------------------------------------------- journey tests (#642)
+
+const journeyCfg = merged(cfg, { journeyTests: ['e2e/**', 'tests/journeys/*.spec.ts'] });
+/** The [path, detail] of each journey finding, after checking every one is a blocking slop finding. */
+const journeys = (nameStatus: unknown, allowed: unknown = undefined, c: unknown = journeyCfg): [string | undefined, string][] =>
+  journeyFindings(c, nameStatus, allowed).map((f) => {
+    assert.equal(f.rule, 'journey-test-edited');
+    assert.equal(f.kind, 'slop');
+    assert.equal(f.severity, 'block');
+    assert.ok(isBlocking(f));
+    return [f.file, (f.detail ?? '').split('.')[0] ?? ''];
+  });
+
+test('journey tests: a changed, deleted, type-changed or renamed journey test is one blocking finding per path (#642)', () => {
+  assert.deepEqual(journeys('M\te2e/checkout.spec.ts'), [['e2e/checkout.spec.ts', 'journey test changed']]);
+  assert.deepEqual(journeys('D\te2e/checkout.spec.ts'), [['e2e/checkout.spec.ts', 'journey test deleted']]);
+  assert.deepEqual(journeys('T\ttests/journeys/a.spec.ts'), [['tests/journeys/a.spec.ts', 'journey test changed']]);
+  // Both sides of a rename count, each its own finding; a side outside the list gives none.
+  assert.deepEqual(journeys('R100\te2e/a.spec.ts\te2e/b.spec.ts'), [['e2e/a.spec.ts', 'journey test renamed to e2e/b'], ['e2e/b.spec.ts', 'journey test renamed from e2e/a']]);
+  assert.deepEqual(journeys('R087\te2e/a.spec.ts\tsrc/a.spec.ts'), [['e2e/a.spec.ts', 'journey test renamed to src/a']]);
+  assert.deepEqual(journeys('R100\tsrc/a.spec.ts\te2e/a.spec.ts'), [['e2e/a.spec.ts', 'journey test renamed from src/a']]);
+  // CRLF rows, a git-quoted path, and an unknown status (read as an edit, failing closed).
+  assert.deepEqual(journeys('M\te2e/a.ts\r\nM\t"e2e/\\303\\251.ts"\r\nX\te2e/x.ts'), [['e2e/a.ts', 'journey test changed'], ['e2e/\u00e9.ts', 'journey test changed'], ['e2e/x.ts', 'journey test changed']]);
+  // One finding per path even when two rows name it.
+  assert.deepEqual(journeys('M\te2e/a.ts\nR100\te2e/a.ts\te2e/b.ts').map(([p]) => p), ['e2e/a.ts', 'e2e/b.ts']);
+  const [first] = journeyFindings(journeyCfg, 'M\te2e/a.ts', []);
+  assert.match(first?.detail ?? '', /make them pass, do not change them\. A person who wants this job to change it runs: node factory\/bin\/job\.mjs feedback <job> "<why>" --allow-journey e2e\/a\.ts$/);
+});
+
+test('journey tests: an added or copied file, a path off the list and an empty list give no finding (#642)', () => {
+  assert.deepEqual(journeys('A\te2e/new.spec.ts\nC100\te2e/a.spec.ts\te2e/copy.spec.ts\nM\tsrc/a.ts\nM\ttest/a.test.ts\nD\ttests/journeys/deep/a.spec.ts'), []);
+  assert.deepEqual(journeyFindings(cfg, 'M\te2e/a.ts\nD\te2e/b.ts', []), []);
+  // Patterns mean what escalatePaths' mean: matchesAny, case kept.
+  assert.deepEqual(journeys('M\tE2E/a.ts'), []);
+});
+
+test('journey tests: a recorded allowance clears only its own path (#642)', () => {
+  const rows = 'M\te2e/a.ts\nD\te2e/b.ts\nR100\te2e/c.ts\te2e/d.ts';
+  assert.deepEqual(journeys(rows, [{ path: 'e2e/a.ts', by: 'human', at: '2026-12-23T10:00:00.000Z', round: 1 }]).map(([p]) => p), ['e2e/b.ts', 'e2e/c.ts', 'e2e/d.ts']);
+  assert.deepEqual(journeys(rows, ['e2e/b.ts', { path: 'e2e/c.ts' }]).map(([p]) => p), ['e2e/a.ts', 'e2e/d.ts']);
+  // An allowance names an exact path, never a pattern.
+  assert.deepEqual(journeys(rows, ['e2e/**']).map(([p]) => p), ['e2e/a.ts', 'e2e/b.ts', 'e2e/c.ts', 'e2e/d.ts']);
+});
+
+test('journey tests: hostile input gives no finding, and unreadable allowances allow nothing (#642)', () => {
+  for (const ns of [null, undefined, 42, ['M\te2e/a.ts'], {}, '', '\n\n', 'M', 'M\t']) assert.deepEqual(journeyFindings(journeyCfg, ns, []), [], JSON.stringify(ns));
+  // A row with no status still names a journey test: read as an edit, failing closed.
+  assert.equal(journeyFindings(journeyCfg, '\te2e/a.ts', []).length, 1);
+  for (const c of [null, undefined, 'x', [], {}, { journeyTests: 'e2e/**' }, { journeyTests: [null, 3, ''] }]) assert.deepEqual(journeyFindings(c, 'M\te2e/a.ts', []), [], JSON.stringify(c));
+  // A list with one bad entry still guards with its good ones.
+  assert.equal(journeyFindings({ journeyTests: [null, 'e2e/**'] }, 'M\te2e/a.ts', []).length, 1);
+  for (const allowed of [null, 'e2e/a.ts', 7, { path: 'e2e/a.ts' }, [null, 3, { path: 5 }, { file: 'e2e/a.ts' }]]) assert.equal(journeyFindings(journeyCfg, 'M\te2e/a.ts', allowed).length, 1, JSON.stringify(allowed));
+  assertLinear('journeyFindings on a long path', (size) => { const ns = `M\te2e/${'a/'.repeat(size / 2)}x.ts`; return () => journeyFindings(journeyCfg, ns, []); });
+});
+
+test('journey tests: scanDiff blocks on them in every slop mode, under the scan heading, with journeyAllowed as the allowances (#642)', () => {
+  const diff = diffOf('e2e/checkout.spec.ts', ["  await page.click('#pay');"]);
+  const r = scanDiff(diff, 'M\te2e/checkout.spec.ts', journeyCfg);
+  assert.ok(r.blocking);
+  assert.deepEqual(r.findings.map((f) => f.rule), ['journey-test-edited']);
+  assert.match(renderFindings({ main: r.findings }).join('\n'), /^## Slop and secrets scan\n\n- BLOCKING `journey-test-edited` in e2e\/checkout\.spec\.ts: journey test changed\./);
+  const warn = merged(journeyCfg, { slop: { mode: 'warn' } });
+  assert.ok(scanDiff(diff, 'M\te2e/checkout.spec.ts', warn).blocking, 'blocks in warn mode too');
+  const allowed = scanDiff(diff, 'M\te2e/checkout.spec.ts', journeyCfg, { journeyAllowed: [{ path: 'e2e/checkout.spec.ts', by: 'human', at: 'x', round: 1 }] });
+  assert.deepEqual(allowed.findings, []);
+  assert.equal(scanDiff(diff, 'M\te2e/checkout.spec.ts', cfg).blocking, false, 'no list, no finding');
+});
+
+test('journeyTestsConfigProblems: absent or a list of non-empty strings is fine; anything else is one problem on one line (#642)', () => {
+  for (const c of [null, 7, {}, { journeyTests: undefined }, { journeyTests: [] }, { journeyTests: ['e2e/**', 'a.ts'] }, cfg]) assert.deepEqual(journeyTestsConfigProblems(c), [], JSON.stringify(c));
+  const shown = (v: unknown, as: string): void => assert.deepEqual(journeyTestsConfigProblems({ journeyTests: v }), [`journeyTests must be a list of path patterns, each a non-empty string (it is ${as}).`]);
+  shown('e2e/**', '"e2e/**"');
+  shown(null, 'null');
+  shown(['ok', ''], '["ok",""]');
+  shown([3], '[3]');
+  shown({ a: 1 }, '{"a":1}');
+  shown('a\u2028b', '"a b"');
 });

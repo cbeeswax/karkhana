@@ -1276,3 +1276,31 @@ test('renderBrief: team guidelines point each role brief at its own file and the
   }
   assert.equal(renderBrief(job, [], DEFAULT_CONFIG, [], 'spec'), renderBrief(job, [], DEFAULT_CONFIG, [], 'spec', null, null, false, false, false, []));
 });
+
+// ---------------------------------------------------------------- journey tests (#642)
+
+const JOURNEY_SECTION = [
+  '## Journey tests', '',
+  "These end-to-end tests are this project's contract (`journeyTests` in factory.config.json). Do not change, delete or rename them: make them pass. The gate fails a diff that changes one, whatever made the edit; adding a new file that matches is fine. Only a person can allow this job to change one, with `feedback --allow-journey <path>`. If one cannot pass as written, say why in your build note instead of editing it.", '',
+  '- `e2e/**`', '- `tests/journeys/*.spec.ts`', '',
+].join('\n');
+
+test('journey tests: the full and builder briefs list the patterns and the contract after the contracts section; no other brief does (#642)', () => {
+  const on = configOf(cfg, { journeyTests: ['e2e/**', 'tests/journeys/*.spec.ts'] });
+  const full = renderBrief(briefJob, [briefLesson], on);
+  assert.ok(full.includes(`(AC3)\` after the label.\n\n${JOURNEY_SECTION}\n## Lessons from earlier jobs`), full);
+  const files = renderBriefs(briefJob, [briefLesson], on);
+  for (const [name, text] of Object.entries(files)) assert.equal(text.includes('## Journey tests'), name === 'brief.md' || name === 'brief-builder.md', name);
+  assert.ok((files['brief-builder.md'] ?? '').includes(JOURNEY_SECTION));
+  // A job not yet planned gets it too: the list is the project's, not the plan's.
+  assert.ok(renderBrief(bareJob, [], on, [], 'builder').includes(JOURNEY_SECTION));
+});
+
+test('journey tests: no section when the list is empty or unreadable, and the brief is byte for byte as before (#642)', () => {
+  const today = renderBrief(briefJob, [briefLesson], cfg);
+  for (const journeyTests of [[], null, 'e2e/**', [3, '']]) {
+    const c = configOf(cfg, { journeyTests });
+    assert.equal(renderBrief(briefJob, [briefLesson], c), today, JSON.stringify(journeyTests));
+    assert.equal(renderBrief(briefJob, [briefLesson], c, [], 'builder'), renderBrief(briefJob, [briefLesson], cfg, [], 'builder'));
+  }
+});

@@ -19,7 +19,7 @@ export { attempt, BUILTIN_RULES, checkSlopScopes, compileSlopRules, MAX_SLOP_RUL
 export type { CompiledSlopRule, Severity, SlopRuleProblem, SlopRules } from './slop-rules.mts';
 export { isBlocking, isFlag, renderFindings, slopFinding, unansweredGateFlags } from './findings.mts';
 export type { Finding, SlopFindingInput } from './findings.mts';
-export { diffCeiling, SCAN_PATTERNS, scanDiff } from './scan.mts';
+export { diffCeiling, journeyFindings, journeyTestsConfigProblems, SCAN_PATTERNS, scanDiff } from './scan.mts';
 export type { ScanResult } from './scan.mts';
 export { CHECK_OUTPUT_LINES, checkLogNames, checkPace, formatDuration, headAndTail, renderCheck, renderCheckOutput, renderCheckPace, reusableCheckRun, SLOW_FACTOR } from './checks.mts';
 export type { CheckPace, CheckView, ReusedCheckRun } from './checks.mts';

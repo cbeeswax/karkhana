@@ -121,7 +121,7 @@ const approvalRule = (reason: string): string => (reason.startsWith('Touches pro
   : reason.startsWith('The gate ran no checks') ? 'unverified-gate' : reason.startsWith('Changes the product charter') ? 'charter'
   : reason.startsWith('The gate skipped') || reason.startsWith("The gate's record of skipped") ? 'skipped-check'
   : reason.startsWith('The merge brings the repository') || reason.startsWith("The repository's size") ? 'size-budget'
-  : reason.startsWith("No review answers the gate's flag") ? 'unanswered-flag' : 'approval-other');
+  : reason.startsWith("No review answers the gate's flag") ? 'unanswered-flag' : reason.startsWith('Edits a journey test a person allowed') ? 'journey-allowed' : 'approval-other');
 
 /** A `checkSwap` fixture: main's checks, the branch's config, and each cmd's result. */
 type SwapFixture = NonNullable<Fixture['checkSwap']>;
@@ -181,8 +181,10 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
   try {
     cfg = stackConfig(fixture.stack, cfg);
     // A fixture's `slop` is the project's own slop config, over the bench's.
-    const scanCfg = fixture.slop === undefined ? cfg : merged(cfg, { slop: fixture.slop });
-    const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files, testsThatChange: typeof fixture.spec === 'string' ? testImpactFiles(fixture.spec) : null });
+    // A fixture's `journeyTests` is the project's journey list (#642), judged by scanDiff's journeyFindings with `journeyAllowed`.
+    const ownSlop = fixture.slop === undefined ? cfg : merged(cfg, { slop: fixture.slop });
+    const scanCfg = fixture.journeyTests === undefined ? ownSlop : merged(ownSlop, { journeyTests: fixture.journeyTests });
+    const scan = scanDiff(fixture.diff, fixture.nameStatus, scanCfg, { tracked: fixture.files, testsThatChange: typeof fixture.spec === 'string' ? testImpactFiles(fixture.spec) : null, journeyAllowed: fixture.journeyAllowed });
     for (const f of scan.findings) signals.push({ probe: 'gate', outcome: isFlag(f) ? 'flag' : 'block', rule: f.rule });
     // Function contracts (#446): the gate reads the changed files' text, so only a fixture with blobs can be judged.
     if (fixture.blobs !== null && typeof fixture.blobs === 'object') {
@@ -288,7 +290,7 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       // Only a known reason renders the warning, so `reason` is never null when it does.
       if (results.reason !== null && renderTestResults(results, configured)?.startsWith('  WARNING:')) signals.push({ probe: 'gate', outcome: 'flag', rule: results.reason });
     }
-    const job = { id: 'bench', title: 'bench', ...fixture.job, lastGate: fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] }, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
+    const job = { id: 'bench', title: 'bench', ...fixture.job, ...(fixture.journeyAllowed !== undefined && { journeyAllowed: fixture.journeyAllowed }), lastGate: fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] }, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
     // Run claims (#243), as the gate and verdict judge them: in a build note the detector only counts (a `count` signal);
     // in a review verdict refuses the file (lesson L117), a `block`. The gate judges the build note only when it reached
     // its checks, and verdict only an accepted review.

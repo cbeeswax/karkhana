@@ -330,6 +330,7 @@ const CONVERTED = [
   'bench/cases/gate-off.mts',
   'bench/cases/host-pending.mts',
   'bench/cases/human-correction.mts',
+  'bench/cases/journey-test.mts',
   'bench/cases/large-change.mts',
   'bench/cases/lax-compiler.mts',
   'bench/cases/low-yield-reviewer.mts',

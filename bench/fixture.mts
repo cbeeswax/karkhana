@@ -107,6 +107,9 @@ export interface FixtureExtra {
   repo?: Readonly<Record<string, string>>;
   duplication?: Overlay<Config['duplication']>;
   slop?: Overlay<SlopConfig>;
+  /** The project's journeyTests patterns (#642), and job.journeyAllowed: the allowances a person recorded with feedback --allow-journey. */
+  journeyTests?: string[];
+  journeyAllowed?: unknown;
   approval?: Overlay<Config['approval']>;
   growth?: Overlay<Config['growth']>;
   routing?: Overlay<Config['routing']>;

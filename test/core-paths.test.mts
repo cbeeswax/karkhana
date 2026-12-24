@@ -10,6 +10,7 @@ import {
   frontPageFiles,
   frontPageGlobs,
   globToRegExp,
+  journeyGlobs,
   matchesAny,
   mergeConfig,
   slugify,
@@ -141,4 +142,11 @@ test('decideReroute: boundary probes beyond the spec table', () => {
   pass(reroute(['package.json'], {}, sp({ deps: ['**/package.json', '**/package.json'] })), ['security']);
   pass(reroute(['bench/run.js'], {}, merged(cfg, { surfacePaths: { perf: ['**/bench/**'] } })), ['performance']);
   pass(reroute(['manifest.txt'], {}, merged(cfg, { surfacePaths: { deps: ['**/manifest.txt'] } })), ['security']);
+});
+
+test('journeyGlobs: the non-empty string entries of journeyTests, [] for anything else (#642)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.journeyTests, []);
+  assert.deepEqual(journeyGlobs(DEFAULT_CONFIG), []);
+  assert.deepEqual(journeyGlobs({ journeyTests: ['e2e/**', '', 3, null, 'a.ts'] }), ['e2e/**', 'a.ts']);
+  for (const c of [null, undefined, 7, 'x', [], {}, { journeyTests: 'e2e/**' }, { journeyTests: { a: 'b' } }]) assert.deepEqual(journeyGlobs(c), [], JSON.stringify(c));
 });

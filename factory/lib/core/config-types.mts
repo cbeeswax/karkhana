@@ -205,6 +205,8 @@ export interface Config {
   strictCompiler: CheckMode;
   evidence: CheckMode;
   slop: SlopConfig;
+  /** Journey tests (#642): path patterns of end-to-end tests the builder must make pass and may not change. */
+  journeyTests: string[];
   probes: ProbesConfig;
   /** `sources` entries are read by the collector, which checks each as it was written. */
   collect: { label: string; autoQueue: boolean; maxPerRun: number; sources: unknown[] };
