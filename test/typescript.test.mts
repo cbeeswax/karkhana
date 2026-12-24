@@ -115,6 +115,7 @@ const CONVERTED = [
   'factory/lib/core/spend/usage.mts',
   // #551: the helper groups that held the last import cycle in the core.
   'factory/lib/core/citations.mts',
+  'factory/lib/core/claims.mts',
   'factory/lib/core/grill-file.mts',
   'factory/lib/core/manifests.mts',
   'factory/lib/core/plan-review.mts',
@@ -305,6 +306,7 @@ const CONVERTED = [
   'bench/adapter/scan.mts',
   'bench/costs.mts',
   'bench/kernel.mts',
+  'bench/adapter/claims.mts',
   'bench/bench.mts',
   'bench/run.mts',
   'bench/cases/approver-skip.mts',
@@ -456,6 +458,7 @@ const CONVERTED = [
   'test/core-base.test.mts',
   'test/core-budget.test.mts',
   'test/core-citations.test.mts',
+  'test/core-claims.test.mts',
   'test/core-config.test.mts',
   'test/core-config-stage-moves.test.mts',
   'test/core-context-atlas-render.test.mts',

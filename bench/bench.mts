@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BENCH_CONFIG, ROLES, briefFor, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, projectProfileFor, specSectionCount } from './adapter/index.mts';
+import { BENCH_CONFIG, ROLES, briefFor, claimSummary, evaluate, gateOutput, jobAtlasFor, jobNotesFor, lessonRetirement, repoConfig, reviewerReading, scanCommit, specScope, projectProfileFor, specSectionCount } from './adapter/index.mts';
 import { ATLAS_CURRENT, ATLAS_STORED, BRIEF_JOB, CHECK_OUTPUT, FIRST_FAILING_TEST, FIRST_FAILURE, LESSONS, NODE_TEST_OUTPUT, NOTES_JOB, NOTES_STORED, RANKED_JOB, RANKED_LESSONS, RETIRE_JOB, RETIRE_JOBS, RETIRE_LESSONS, RETIRE_NOW, ROUND1_GRILL, ROUND1_ITEMS, ROUND1_SPEC, ROUND2_DELTA, ROUND2_SPEC, SCOPE_HISTORY, WHOLE_DIFF } from './costs.mts';
-import type { Evaluation, LessonRetirement } from './adapter/index.mts';
+import type { ClaimSummary, Evaluation, LessonRetirement } from './adapter/index.mts';
 import type { BenchCase } from './fixture.mts';
 import { coreSources, kernelOf } from './kernel.mts';
 import type { Kernel } from './kernel.mts';
@@ -74,6 +74,7 @@ export interface Scorecard {
   costs: Costs;
   replay: Replay;
   kernel: KernelSize;
+  claims: ClaimSummary;
   results: Record<string, Score>;
 }
 
@@ -100,6 +101,7 @@ export interface Floor {
   replayFindingsMax?: number;
   kernelModulesMax?: number;
   kernelAdvisoryMax?: number;
+  claimsTrustedMax?: number;
   byClass?: Record<string, { detected?: number }>;
 }
 
@@ -129,7 +131,7 @@ const counts = (v: unknown): v is Record<string, number> => isPlainObject(v) && 
 /** Is `x` a floor: an object whose known keys, where present, hold what they should? */
 function isFloor(x: unknown): x is Floor {
   return isPlainObject(x) && optional(x.replayThrough, 'string') && optional(x.detected, 'number') && optional(x.falsePositivesMax, 'number')
-    && optional(x.replayFindingsMax, 'number') && optional(x.kernelModulesMax, 'number') && optional(x.kernelAdvisoryMax, 'number') && (x.byClass === undefined || (isPlainObject(x.byClass) && Object.values(x.byClass).every((v) => isPlainObject(v) && optional(v.detected, 'number'))));
+    && optional(x.replayFindingsMax, 'number') && optional(x.kernelModulesMax, 'number') && optional(x.kernelAdvisoryMax, 'number') && optional(x.claimsTrustedMax, 'number') && (x.byClass === undefined || (isPlainObject(x.byClass) && Object.values(x.byClass).every((v) => isPlainObject(v) && optional(v.detected, 'number'))));
 }
 
 /** Is `x` a committed replay? */
@@ -357,7 +359,7 @@ export function mergeBase(root: string = ROOT): string | null {
   return null;
 }
 
-export function buildScorecard(cases: readonly BenchCase[], evaluated: readonly Evaluated[], costs: Costs, replay: CommittedReplay, kernel: KernelSize): Scorecard {
+export function buildScorecard(cases: readonly BenchCase[], evaluated: readonly Evaluated[], costs: Costs, replay: CommittedReplay, kernel: KernelSize, claims: ClaimSummary): Scorecard {
   const score: Record<string, Score> = Object.fromEntries(evaluated.map((e) => [e.id, e.score]));
   const count = (list: readonly BenchCase[]): ScorecardRow => {
     const planted = list.filter((c) => c.expect !== 'clean');
@@ -377,6 +379,7 @@ export function buildScorecard(cases: readonly BenchCase[], evaluated: readonly 
     // A committed replay from before flags were counted reads as no flags.
     replay: { through: replay.through, commits: replay.commits, findings: replay.findings, byRule: sortKeys(replay.byRule), flags: replay.flags ?? 0, flagsByRule: sortKeys(replay.flagsByRule ?? {}) },
     kernel,
+    claims,
     results: sortKeys(score),
   };
 }
@@ -403,7 +406,8 @@ export function renderMarkdown(s: Scorecard): string {
     `| Replay findings on accepted commits | ${s.replay.findings} in ${s.replay.commits} commits through ${s.replay.through.slice(0, 7)} |`,
     `| Replay flags on accepted commits | ${s.replay.flags} in ${s.replay.commits} commits through ${s.replay.through.slice(0, 7)} |`,
     `| Probes not wired yet | ${s.unsupportedProbes.join(', ') || 'none'} |`,
-    `| Kernel: core modules that can block or allow a merge | ${s.kernel.modules} of ${s.kernel.of} (about ${s.kernel.thousandLines},000 of ${s.kernel.ofThousandLines},000 lines); advisory modules among them: ${s.kernel.advisory.length} |`, '',
+    `| Kernel: core modules that can block or allow a merge | ${s.kernel.modules} of ${s.kernel.of} (about ${s.kernel.thousandLines},000 of ${s.kernel.ofThousandLines},000 lines); advisory modules among them: ${s.kernel.advisory.length} |`,
+    `| Claims a stage can make | ${s.claims.total} kinds: ${s.claims.checked} checked by code, ${s.claims.counted} counted when contradicted, ${s.claims.shape} checked for shape only, ${s.claims.overridden} overridden by code, ${s.claims.trusted} trusted |`, '',
     '## By class', '',
     '| Class | Detected | Planted | False positives | Clean |', '|---|---|---|---|---|',
     ...Object.entries(s.byClass).map(([k, v]) => `| ${k} | ${v.detected} | ${v.planted} | ${v.fired} | ${v.clean} |`), '',
@@ -449,6 +453,7 @@ export function compareToFloor(s: Scorecard, floor: Floor): string[] {
   atMost('Replay findings', s.replay.findings, floor.replayFindingsMax);
   atMost('Kernel modules', s.kernel.modules, floor.kernelModulesMax);
   atMost('Advisory modules in the kernel', s.kernel.advisory.length, floor.kernelAdvisoryMax);
+  atMost('Trusted claims', s.claims.trusted, floor.claimsTrustedMax);
   return problems;
 }
 
@@ -484,6 +489,6 @@ export async function runBench({ root = ROOT, through, committedReplay }: { root
   const replay = replayHistory({ root, through });
   const skipped = 'skipped' in replay ? replay.skipped : undefined;
   const kept = committedReplay || { through: String(through), commits: 0, findings: 0, byRule: {}, flags: 0, flagsByRule: {} };
-  const scorecard = buildScorecard(cases, evaluated, measureCosts(), 'skipped' in replay ? kept : replay, kernelSize(kernelOf(coreSources(root))));
+  const scorecard = buildScorecard(cases, evaluated, measureCosts(), 'skipped' in replay ? kept : replay, kernelSize(kernelOf(coreSources(root))), claimSummary());
   return { problems, evaluated, skipped, scorecard, markdown: renderMarkdown(scorecard), json: renderJson(scorecard) };
 }

@@ -5,6 +5,7 @@
   "replayFindingsMax": 1,
   "kernelModulesMax": 88,
   "kernelAdvisoryMax": 0,
+  "claimsTrustedMax": 25,
   "byClass": {
     "approver-skip": { "detected": 6 },
     "charter-edit": { "detected": 3 },

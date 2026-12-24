@@ -949,3 +949,8 @@ export {
   verdictCitedPaths,
   waitingTicket,
 } from './core/commands/index.mts';
+export {
+  CLAIMS,
+  CLAIM_STATUSES,
+  claimCounts,
+} from './core/claims.mts';

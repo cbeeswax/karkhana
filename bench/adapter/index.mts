@@ -6,6 +6,8 @@ export { evaluate } from './evaluate.mts';
 export type { Evaluation, Signal } from './evaluate.mts';
 export { briefFor, jobAtlasFor, jobNotesFor, projectProfileFor, reviewerReading, specScope, specSectionCount } from './brief.mts';
 export type { SpecTexts } from './brief.mts';
+export { claimSummary } from './claims.mts';
+export type { ClaimSummary } from './claims.mts';
 export { lessonRetirement } from './lessons.mts';
 export type { LessonRetirement } from './lessons.mts';
 export { gateOutput, scanCommit, secretsIn } from './scan.mts';

@@ -690,7 +690,7 @@ test('replay is skipped, not thrown, for a commit that does not exist', () => {
 
 test('the scorecard renders the same bytes every time, keys in a fixed order', () => {
   assert.equal(renderJson(run.scorecard), run.json);
-  assert.deepEqual(Object.keys(JSON.parse(run.json)), ['version', 'config', 'cases', 'detection', 'falsePositives', 'unsupportedProbes', 'byClass', 'costs', 'replay', 'kernel', 'results']);
+  assert.deepEqual(Object.keys(JSON.parse(run.json)), ['version', 'config', 'cases', 'detection', 'falsePositives', 'unsupportedProbes', 'byClass', 'costs', 'replay', 'kernel', 'claims', 'results']);
   assert.deepEqual(Object.keys(run.scorecard.replay), ['through', 'commits', 'findings', 'byRule', 'flags', 'flagsByRule']);
 });
 
@@ -702,7 +702,7 @@ test('scanCommit tells a flag from a block', () => {
 
 test('replay flags are counted apart from findings, and only findings are held to the floor', () => {
   const old = { through: 'a'.repeat(40), commits: 8, findings: 3, byRule: { 'diff-too-large': 3 } };
-  const s = buildScorecard(cases, run.evaluated, run.scorecard.costs, old, run.scorecard.kernel);
+  const s = buildScorecard(cases, run.evaluated, run.scorecard.costs, old, run.scorecard.kernel, run.scorecard.claims);
   assert.deepEqual([s.replay.flags, s.replay.flagsByRule], [0, {}], 'a committed replay from before flags reads as none');
   const flagged = { ...s, replay: { ...s.replay, flags: 5, flagsByRule: { 'swallowed-error': 5 } } };
   assert.deepEqual(compareToFloor(flagged, { detected: 0, falsePositivesMax: s.falsePositives.fired, replayFindingsMax: 3 }), []);
@@ -738,8 +738,10 @@ test('the committed scorecard is current, holds no secret, and no number is belo
   const s = run.scorecard;
   assert.deepEqual([breach({ detected: s.detection.detected + 1 }), breach({ byClass: { stub: { detected: present(s.byClass.stub).detected + 1 } } }), breach({ byClass: { gone: { detected: 1 } } }),
     breach({ falsePositivesMax: s.falsePositives.fired - 1 }), breach({ replayFindingsMax: s.replay.findings - 1 }),
-    breach({ kernelModulesMax: s.kernel.modules - 1 }), breach({ kernelAdvisoryMax: s.kernel.advisory.length - 1 })], [1, 1, 1, 1, 1, 1, 1]);
+    breach({ kernelModulesMax: s.kernel.modules - 1 }), breach({ kernelAdvisoryMax: s.kernel.advisory.length - 1 }),
+    breach({ claimsTrustedMax: s.claims.trusted - 1 })], [1, 1, 1, 1, 1, 1, 1, 1]);
   assert.ok(floor.kernelModulesMax !== undefined && floor.kernelAdvisoryMax !== undefined, 'the floor holds the kernel to a size');
+  assert.ok(floor.claimsTrustedMax !== undefined, 'the floor holds the trusted claims to a number');
 });
 
 test('the repository config ignores bench/ and keeps the default generated files', () => {

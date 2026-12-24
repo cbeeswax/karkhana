@@ -11,7 +11,8 @@ Planted problems detected: 338 of 340; false positives: 0 of 273; replay finding
 | Replay findings on accepted commits | 1 in 8 commits through cc6580f |
 | Replay flags on accepted commits | 4 in 8 commits through cc6580f |
 | Probes not wired yet | none |
-| Kernel: core modules that can block or allow a merge | 88 of 229 (about 14,000 of 34,000 lines); advisory modules among them: 0 |
+| Kernel: core modules that can block or allow a merge | 88 of 230 (about 14,000 of 34,000 lines); advisory modules among them: 0 |
+| Claims a stage can make | 67 kinds: 7 checked by code, 5 counted when contradicted, 26 checked for shape only, 4 overridden by code, 25 trusted |
 
 ## By class
 
