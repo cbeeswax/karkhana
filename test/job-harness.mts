@@ -213,6 +213,15 @@ export function commandEnv(root: string, env: NodeJS.ProcessEnv): NodeJS.Process
 const PROCESS_ENV_KEYS = new Set(['HOME', 'USERPROFILE', 'NODE_OPTIONS']);
 
 /**
+ * How often and how far apart the harness retries removing a test repository. On Windows a folder stays locked for a
+ * moment after a process that ran in it is killed, and the default five tries about 1.5 seconds in all were too few
+ * under the full suite (#670). Node waits one step longer on each try, so these wait up to about 11 seconds, and only
+ * when a removal fails.
+ */
+const CLEANUP_RETRIES = 10;
+const CLEANUP_RETRY_MS = 200;
+
+/**
  * Whether a job.mjs command runs as its own node process rather than in a worker thread: when `value` (the
  * FACTORY_TEST_OUT_OF_PROCESS switch) is exactly '1', or when the repository's own `env` sets a name a worker cannot
  * honour, in any letter case.
@@ -259,7 +268,7 @@ export function makeRepo(config: RepoConfig = {}): Repo {
     execFileSync('git', ['add', '-A'], { cwd: wt });
     execFileSync('git', ['commit', '-q', '-m', msg, '--trailer', 'Factory-Job: ' + id, '--trailer', 'Factory-Stage: build'], { cwd: wt });
   };
-  return { root, env, g, job, jobProcess, state, record, jobFile, commit, cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }) };
+  return { root, env, g, job, jobProcess, state, record, jobFile, commit, cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: CLEANUP_RETRIES, retryDelay: CLEANUP_RETRY_MS }) };
 }
 
 /** Runs `create` and returns the new job's id with the output. create prints the id, so no `job list` launch is needed. */
