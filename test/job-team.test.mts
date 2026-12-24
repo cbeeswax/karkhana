@@ -182,8 +182,11 @@ test('team: restore carries on past a job it cannot place, undoes that job, list
 interface Proc extends ChildProcessWithoutNullStreams { out: string }
 
 test('coordinator: a worker that dies loses its lease, and the next worker resumes its job from the shared refs (#139)', async () => {
-  // The worker beats every max(5 s, a third of the lease): an 8 s lease leaves 3 s of slack on a loaded machine, where 5 s left none.
-  const cfg = { tracker: { type: 'fake' }, team: { share: true }, coordinator: { leaseSeconds: 8, refreshSeconds: 10 } };
+  // The worker sets its job up (a job.mjs command) before its first heartbeat, and beats every max(5 s, a third of the lease).
+  // With the other job tests running beside it the setup alone took more than 8 s, so the lease lapsed before the first
+  // heartbeat could name the job (#664). 30 s holds the setup; the default is 300 s.
+  const LEASE_SECONDS = 30;
+  const cfg = { tracker: { type: 'fake' }, team: { share: true }, coordinator: { leaseSeconds: LEASE_SECONDS, refreshSeconds: 10 } };
   const hub = makeRepo(cfg);
   const a = makeRepo(cfg);
   const b = makeRepo(cfg);
@@ -221,15 +224,15 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
     for (let i = 0; i < 300 && !existsSync(join(a.root, 'hang.pid')); i++) await new Promise((d) => setTimeout(d, 100));
     // The worker starts the run before its first heartbeat, so the run can write its pid before the coordinator hears the job.
     let leased = (await status())[0];
-    for (let i = 0; i < 300 && !leased.jobId; i++) { await new Promise((d) => setTimeout(d, 100)); leased = (await status())[0]; }
+    for (let i = 0; i < 600 && !leased.jobId; i++) { await new Promise((d) => setTimeout(d, 100)); leased = (await status())[0]; }
     assert.deepEqual([leased.state, leased.worker], ['leased', 'worker-a']);
     assert.ok(leased.jobId, 'the first heartbeat names the job');
     // worker-a dies with its run: no release, no more heartbeats.
     wa.kill('SIGKILL');
     process.kill(Number(readFileSync(join(a.root, 'hang.pid'), 'utf8')), 'SIGKILL');
     await exited(wa);
-    // Past the 8 s lease, so the coordinator has let worker-a's lease lapse.
-    await new Promise((d) => setTimeout(d, 9000));
+    // Past the lease, so the coordinator lets worker-a's lease lapse when worker-b asks for work.
+    await new Promise((d) => setTimeout(d, (LEASE_SECONDS + 1) * 1000));
 
     const wb = start(b, bin('worker.mjs'), ['--once'], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-b', FACTORY_WORKER_RUN: join(b.root, 'finish.mjs') });
     await exited(wb);
