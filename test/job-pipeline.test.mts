@@ -49,8 +49,9 @@ test('happy path: a low-risk local job is built, gated, reviewed and auto-merged
     assert.deepEqual(gatedLines(jobText(r, id, 'gate-1.md')), [`Gated commit: ${lastGate.head}.`]);
     assert.match(jobText(r, id, 'gate-1.md'), new RegExp(`main at ${lastGate.base.slice(0, 7)}\\.\\n\\nGated commit: ${lastGate.head}\\.\\n\\nDiff: `));
     assert.match(jobText(r, id, 'gate-1.md'), /\n## Checks\n\n- PASS `node check\.js` \(\d+s\)\. Exit code 0\. Test counts unavailable: the output has no node --test summary\.\n/);
-    assert.deepEqual(lastGate.checks, [{ name: 'check', cmd: 'node check.js', set: 'main', pass: true, code: 0, ms: present(lastGate.checks[0]).ms, tests: null }]);
-    assert.deepEqual(Object.keys(present(lastGate.checks[0])), ['name', 'cmd', 'set', 'pass', 'code', 'ms', 'tests'], 'no baselineMs, so the record is as before (#390)');
+    assert.deepEqual(lastGate.checks, [{ name: 'check', cmd: 'node check.js', set: 'main', pass: true, code: 0, ms: present(lastGate.checks[0]).ms, tests: null, rating: { speed: 'fast', failure: null } }]);
+    assert.deepEqual(Object.keys(present(lastGate.checks[0])), ['name', 'cmd', 'set', 'pass', 'code', 'ms', 'tests', 'rating'], 'no baselineMs, so no pace keys (#390); the rating last (#658)');
+    assert.ok(!jobText(r, id, 'gate-1.md').includes('## Check rating'), 'a fast passing check is no problem (#658)');
     assert.ok(!jobText(r, id, 'gate-1.md').includes('## Check timing'), 'no baselineMs, so no timing section (#390)');
     const first = { from: null, to: lastGate.head, rule: 'first-review' };
     assert.deepEqual(r.state(id).panels, { 1: { reviewers: ['code', 'qa'], rule: 'full', reason: 'a normal round', beyond: [], ranges: { code: first, qa: first } } });

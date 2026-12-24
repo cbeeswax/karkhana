@@ -13,6 +13,7 @@ import {
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
+  rateCheck,
   readTestResults,
   unbackedRunClaims,
 } from '../factory/lib/core.mts';
@@ -128,6 +129,15 @@ test('decideGateFile names a check that failed in the earlier gate and passes no
     assert.equal(Object.hasOwn(clean.record, 'flaky'), false);
     assert.ok(!clean.file.includes('## Flaky checks'));
   }
+});
+
+test('decideGateFile keeps each check\'s rating in the record only when the caller rates (#658)', () => {
+  const rated = gateFile({ problems: [], sections: [] }, fileInput(run(1, { out: 'boom' }), { rate: rateCheck }));
+  assert.equal(rated.pass, true, 'a rating never changes the result');
+  assert.deepEqual(dig(rated.record.checks[0], 'rating'), { speed: 'fast', failure: 'unreadable' });
+  assert.equal(Object.keys(rated.record.checks[0] ?? {}).at(-1), 'rating');
+  const unrated = gateFile({ problems: [], sections: [] }, fileInput(run(1, { out: 'boom' })));
+  assert.equal(unrated.record.checks[0] && Object.hasOwn(unrated.record.checks[0], 'rating'), false);
 });
 
 test('decideGateFile keeps a failed check\'s failing test names in the record, for the next gate on the same commit (#649)', () => {
