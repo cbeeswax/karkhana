@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import type { Config } from './config-types.mts';
 import type { ConflictClassification, RefusedFile } from './gate/index.mts';
-import { LINE_BREAKERS, SHA } from './base.mts';
+import { LINE_BREAKERS, NOTES_LOCK_MAX_MS, SHA } from './base.mts';
 import { DEFAULT_CONFIG } from './config/index.mts';
 import {
   newSkipReason,
@@ -11,9 +11,6 @@ import {
   MECHANICAL_KINDS,
   classifyBaseConflict,
 } from './gate/index.mts';
-import {
-  NOTES_LOCK_MAX_MS,
-} from './context/index.mts';
 import { dig, isOneOf, isPlain, isWhole, readTime, readable, under } from './values.mts';
 
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */

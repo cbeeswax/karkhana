@@ -32,6 +32,8 @@ export { missingBudgetBasis, missingClosedSpans } from './budget-and-spans.mts';
 export { missingFixtures, missingFreshTestNames, testImpactFiles, specTestPaths } from './fixtures-and-test-names.mts';
 export { missingRiskCriteria } from './risks.mts';
 export { missingHostileValues } from './hostile-values.mts';
+export { missingProbesBeyond } from './probes-beyond.mts';
+export type { ProbesBeyondInput } from './probes-beyond.mts';
 export { missingSpecPins, exportedNames } from './spec-pins.mts';
 export { specSizeLimits, specSizeConfigProblems, specSize } from './spec-size.mts';
 export type { SpecSizeLimits, SpecSizeSection, SpecSize } from './spec-size.mts';

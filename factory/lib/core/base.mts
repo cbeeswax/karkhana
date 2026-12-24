@@ -2,6 +2,9 @@
 import { createHash } from 'node:crypto';
 import type { BinaryLike } from 'node:crypto';
 
+/** How long a `note` or `prose` command may hold the lock on a memory file before the lock counts as abandoned. Here, not with the notes, because the merge decisions read it (host.mts) and must not import the notes. */
+export const NOTES_LOCK_MAX_MS = 60_000;
+
 // Line breaks any reader might split on, and other control characters: never inside a rendered line.
 export const LINE_BREAKERS = /[\x00-\x1f\x7f\x85\u2028\u2029]/g;
 

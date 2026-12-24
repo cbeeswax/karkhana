@@ -1,5 +1,5 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
-import { LINE_BREAKERS } from '../base.mts';
+import { LINE_BREAKERS, NOTES_LOCK_MAX_MS } from '../base.mts';
 import { scanSecrets } from '../secrets.mts';
 import { isPlain, readTime } from '../values.mts';
 
@@ -8,7 +8,6 @@ import { isPlain, readTime } from '../values.mts';
 // factory/memory/notes.json: facts found outside the repository, each with its source and when it was last verified.
 // job.mjs note is the only writer; everything it decides is here.
 export const NOTES_VERSION = 1;
-export const NOTES_LOCK_MAX_MS = 60_000;
 const NOTE_DAYS = 90;
 const DAY_MS = 86_400_000;
 const LARGEST_TIME = 8.64e15;

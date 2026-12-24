@@ -2,6 +2,7 @@
 // This file is the only way in: callers import from here, and it re-exports each public name by name.
 export {
   LINE_BREAKERS,
+  NOTES_LOCK_MAX_MS,
   SHA,
   sampled,
   ticketRef,
@@ -371,6 +372,7 @@ export {
   missingKnownGaps,
   missingLensAnswers,
   missingNullSafety,
+  missingProbesBeyond,
   missingRiskCriteria,
   missingRootCause,
   missingSelfCheck,
@@ -394,7 +396,6 @@ export {
   unbackedRunClaims,
 } from './core/spec/index.mts';
 export {
-  NOTES_LOCK_MAX_MS,
   NOTES_VERSION,
   addNote,
   atlasHash,
@@ -413,7 +414,6 @@ export {
   jobAtlasNote,
   jobNotes,
   jobNotesNote,
-  missingProbesBeyond,
   noteFreshness,
   notesFreshDays,
   notesLimit,

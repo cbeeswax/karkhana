@@ -1,4 +1,4 @@
-// Tests of missingProbesBeyond, in factory/lib/core/context/probes-beyond.mts (split from core-context.test.mts, #580).
+// Tests of missingProbesBeyond, in factory/lib/core/spec/probes-beyond.mts (split from core-context.test.mts, #580; moved with it out of the context area, #530).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

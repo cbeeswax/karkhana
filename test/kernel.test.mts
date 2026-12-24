@@ -27,10 +27,11 @@ test('the kernel holds the merge decisions and what they check, and leaves out w
   for (const a of ADVISORY) assert.ok([...core.keys()].some((m) => m === a || (a.endsWith('/') && m.startsWith(a))), `the advisory entry ${a} names a module`);
 });
 
-test('the advisory modules inside the kernel are the two known ones, and the list may only shrink', () => {
-  const known = ['context/notes.mts (imported by host.mts)', 'context/probes-beyond.mts (imported by grill/build-note.mts)'];
-  assert.deepEqual(kernel.advisory.filter((a) => !known.includes(a)), [], 'a kernel module imports an advisory one: import it from a kernel module, or move the code it needs');
-  assert.deepEqual(known.filter((a) => !kernel.advisory.includes(a)), [], 'this one is out of the kernel: take it off the list and lower kernelAdvisoryMax in bench/floor.json');
+test('no kernel module imports an advisory one', () => {
+  // Two did until #630: host.mts took one constant from the notes, and a gate check lived in the context area.
+  assert.deepEqual(kernel.advisory, [], 'a kernel module imports an advisory one: import it from a kernel module, or move the code it needs');
+  for (const moved of ['spec/probes-beyond.mts', 'base.mts']) assert.ok(kernel.modules.includes(moved), `${moved} is in the kernel`);
+  assert.ok(!kernel.modules.includes('context/notes.mts'));
 });
 
 test('kernelOf on small module sets: an index passes names on, and each import form is followed', () => {

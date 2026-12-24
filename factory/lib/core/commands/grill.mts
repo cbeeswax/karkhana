@@ -6,9 +6,8 @@
 import { dig, isOneOf, isWhole } from '../values.mts';
 import { grillFormatProblems, parseGrill } from '../grill-file.mts';
 import { earlierGapAnswers, missingLessonRows, missingSectionsChecked, renderBuilderGaps, restatedSettledItems } from '../grill/index.mts';
-import { missingProbesBeyond } from '../context/index.mts';
 import { waitingLessonsFor } from '../memory/index.mts';
-import { missingBoundaryProbes, unansweredToolProbes } from '../spec/index.mts';
+import { missingBoundaryProbes, missingProbesBeyond, unansweredToolProbes } from '../spec/index.mts';
 import { detectedSloppy, specCheckRecord } from '../spend/index.mts';
 import { afterGrill, waivedNote } from '../routing/index.mts';
 import { AUTO_ANSWER_NOTE } from '../history.mts';

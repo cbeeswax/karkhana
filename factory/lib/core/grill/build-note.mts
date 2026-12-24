@@ -3,8 +3,7 @@
 // Callers import from core.mts, not from here.
 import { LINE_BREAKERS } from '../base.mts';
 import { DEFAULT_CONFIG } from '../config/index.mts';
-import { parseBoundaryProbes, ruleAnchors } from '../spec/index.mts';
-import { missingProbesBeyond } from '../context/index.mts';
+import { missingProbesBeyond, parseBoundaryProbes, ruleAnchors } from '../spec/index.mts';
 import { fenced, itemEvidence, noteItems, sectionLines, specCriteria } from '../markdown.mts';
 import type { Probe, RuleAnchors } from '../spec/index.mts';
 

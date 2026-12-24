@@ -3,8 +3,8 @@
   "detected": 172,
   "falsePositivesMax": 0,
   "replayFindingsMax": 1,
-  "kernelModulesMax": 89,
-  "kernelAdvisoryMax": 2,
+  "kernelModulesMax": 88,
+  "kernelAdvisoryMax": 0,
   "byClass": {
     "approver-skip": { "detected": 6 },
     "charter-edit": { "detected": 3 },
