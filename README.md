@@ -90,8 +90,7 @@ The full table of commands, how to keep the factory running unattended, and how 
 - [Configuration](docs/configuration.md): every setting with its default, checks, project slop rules, the product charter and sources of work.
 - [Before you trust it with production](docs/production.md): what to leave off at first, costs, known gaps, where it stops for a human, and the benchmark.
 - [Where the design comes from](docs/design-sources.md): the talks and skills behind each idea, and where each lives here.
-- [Automatic deployment: research](docs/deployment-research.md): how the main platforms deploy from a merge, what the factory should own and what it should leave to them, with sources. The basis for the deployment epic.
-- [v0.1.0 against v0.5.0 on one spec](docs/studies/v0.1.0-vs-v0.5.0/README.md): the same app built by both versions, with tokens, time, stops for a person and a hidden judge's scores.
+- [Deployment research](docs/deployment-research.md)
 - [factory/DESIGN.md](factory/DESIGN.md): the design in the vocabulary of the `software-factory` skill; read it before changing how the factory works.
 
 ## Benchmark
