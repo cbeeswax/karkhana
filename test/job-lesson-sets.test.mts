@@ -10,6 +10,7 @@ import {
 } from '../factory/lib/core.mts';
 import { dig } from '../factory/lib/core/values.mts';
 import {
+  CLEAR_GRILL,
   FORMAT_LESSON,
   HUMAN_GRILL,
   PARSE_LESSON,
@@ -192,11 +193,11 @@ test('lesson set: grill demands the rows its brief lists, from the set, not the 
     const job = r.state(id);
     assert.deepEqual(waitingLessonsFor(job, JSON.parse(readFileSync(memoryPath(r), 'utf8'))).map((l) => l.id), ['L1']);
     assert.deepEqual(waitingLessonsFor(job, JSON.parse(readFileSync(setPath(r, id), 'utf8')).lessons).map((l) => l.id), ['L2']);
-    r.jobFile(id, 'grill-1.md', HUMAN_GRILL);
+    r.jobFile(id, 'grill-1.md', CLEAR_GRILL);
     const held = r.job('grill', id, '--result', 'clear');
     assert.equal(held.code, 1, held.out);
     assert.ok(held.out.includes('grill-1.md has no row for lesson L2 in its "## Lessons waiting for a check" table') && !held.out.includes('lesson L1'), held.out);
-    r.jobFile(id, 'grill-1.md', withL2Row(HUMAN_GRILL));
+    r.jobFile(id, 'grill-1.md', withL2Row(CLEAR_GRILL));
     const passed = r.job('grill', id, '--result', 'clear');
     assert.equal(passed.code, 0, passed.out);
   } finally { r.cleanup(); }

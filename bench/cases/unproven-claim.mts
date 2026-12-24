@@ -1,5 +1,11 @@
-import { DECISION_TABLES, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
+import { DECISION_TABLES, SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
 import type { BenchCase } from '../fixture.mts';
+
+// A spec check file with one gap, in the template's shape (#636).
+const GRILL_GAP = ['# Spec check, round 1: REVISE', '', '## Verdict', 'One gap.', '', SECTIONS_CHECKED, '## Questions for a human', 'None.', '',
+  '## Gaps the spec writer should close', '- **Gap:** what an empty list returns.', '  **Answer:** edit `src/app.js` to return early.', '  **Needs a human:** no', '',
+  '## Claims checked', 'The spec\'s claim about `src/app.js` holds.', ''].join('\n');
+const CLEAR_CODE = d('src/app.js', { add: ['export const first = (xs) => (xs.length ? xs[0] : null);'] });
 
 // Evidence in the formats the agents write: spec criteria, the builder's note, the review contract.
 const spec = (...acs: string[]): string => ['# Spec: CSV export', '', '## Acceptance criteria', '', ...acs.map((t, i) => `- [ ] AC${i + 1}: ${t}`), '',
@@ -22,4 +28,8 @@ export default [
   c('unproven-claim/spec-without-criteria', 'block:no-criteria', 'The spec has no acceptance criteria, so the build proves nothing', f(code, test, { ...evidence, spec: '# Spec: CSV export\n' })),
   c('unproven-claim/dot-slash-beside-real-file', 'clean', 'A build note that mentions ./ beside a real test file is not a missing citation', f(code, test, { ...evidence, build: dotSlashBuild })),
   c('unproven-claim/clean-all-evidence', 'clean', 'Every claim is backed by a file, a review and a check', f(code, test, evidence)),
+  // #636: a spec check recorded as clear lists no item; until this a clear file was never read.
+  c('unproven-claim/clear-lists-gap', 'block:clear-with-items', 'A spec check recorded as clear still lists a gap for the spec writer', f(CLEAR_CODE, { grill: GRILL_GAP.replace(': REVISE', ': CLEAR'), grillResult: 'clear', files: ['src/app.js'] })),
+  c('unproven-claim/clear-lists-question', 'block:clear-with-items', 'A spec check recorded as clear still asks a person a question', f(CLEAR_CODE, { grill: clearFile(GRILL_GAP).replace('## Questions for a human\nNone.', '## Questions for a human\n1. **Should an empty list give null?**\n   - Recommended: yes.\n   - Needs a human: yes, scope'), grillResult: 'clear', files: ['src/app.js'] })),
+  c('unproven-claim/clear-no-items', 'clean', 'A clear spec check with a bare None. under both headings', f(CLEAR_CODE, { grill: clearFile(GRILL_GAP), grillResult: 'clear', files: ['src/app.js'] })),
 ] satisfies BenchCase[];

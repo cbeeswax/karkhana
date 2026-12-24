@@ -284,3 +284,14 @@ test('decideAcceptRecommendations: a human clears the stall brake; the factory l
   assert.match(waived.feedback.content, /\n\nThese recommendations name protected paths\. .*:\n- x\n\nName each change to these paths in the spec's "Decisions that are hard to reverse" table\.$/);
   assert.equal(decideAcceptRecommendations(j, { by: 'someone', waived: null, feedbackNumber: 1 }).note, AUTO_ANSWER_NOTE, 'anyone but a human is the factory');
 });
+
+test('decideGrillCheck refuses a clear result over a file that lists an item, as sloppy work named result (#636)', () => {
+  const d = decideGrillCheck(job(), checkInput(job(), { result: 'clear', text: TEXT }));
+  assert.equal(d.kind, 'refuse-sloppy');
+  if (d.kind !== 'refuse-sloppy') return;
+  assert.match(d.message, /^grill-1\.md is recorded as clear, but it lists 1 item under /);
+  assert.deepEqual(d.found, [{ kind: 'grill-refused', detail: 'result' }]);
+  // The same file recorded as revise is accepted, and a clear file with no item is too.
+  assert.equal(checked(job(), { result: 'revise', text: TEXT }).kind, 'record');
+  assert.equal(checked(job(), { result: 'clear' }).kind, 'record');
+});

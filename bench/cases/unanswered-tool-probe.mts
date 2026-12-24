@@ -1,4 +1,4 @@
-import { SECTIONS_CHECKED, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
+import { SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
 import type { BenchCase, Fixture, FixtureExtra } from '../fixture.mts';
 
 // Issue #508: a "## Tool probes" row whose Output says no answer is a claim about a tool nobody could run. `grill`
@@ -24,7 +24,7 @@ const fx = (text: string, extra: FixtureExtra = {}): Fixture => f(code, test, { 
 
 export default [
   c('unanswered-tool-probe/nothing', 'block:tool-probe-unanswered', 'Job 506\'s shape without its note: the no-answer row is passed with nobody asked and nothing cited', fx(grill())),
-  c('unanswered-tool-probe/clear', 'block:tool-probe-unanswered', 'A CLEAR spec check passes the same row unasked', fx(grill({ result: 'CLEAR' }), { grillResult: 'clear' })),
+  c('unanswered-tool-probe/clear', 'block:tool-probe-unanswered', 'A CLEAR spec check passes the same row unasked', fx(clearFile(grill()), { grillResult: 'clear' })),
   c('unanswered-tool-probe/uncited', 'block:tool-probe-unanswered', 'Claims checked names mermaid but cites no note or source', fx(grill({ claims: '- mermaid accepts the semicolon, as the spec says.' }))),
   c('unanswered-tool-probe/unknown-note', 'block:tool-probe-unanswered', 'Claims checked cites a research note the store does not hold', fx(grill({ claims: '- mermaid accepts the semicolon: note N40.' }), { noteIds: ['N1', 'N25'] })),
   c('unanswered-tool-probe/asked', 'human', 'The row becomes one question for a person, so the job waits for one', fx(grill({ question: QUESTION }))),

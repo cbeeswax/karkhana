@@ -64,7 +64,7 @@ export const CLAIMS: readonly Claim[] = Object.freeze([
   row('spec-hard-to-reverse', 'spec', null, 'spec.md, Decisions that are hard to reverse', 'these are the expensive decisions', 'trusted', [], 'Shown to a person at plan review, which intake risk and pain trigger, not this section.'),
   row('spec-size', 'spec', null, 'spec.md, size estimate', 'how many lines the change will add and remove', 'trusted', ['growthOf'], 'Reported in status and stats; it gates nothing.'),
 
-  row('grill-result', 'grill', 'result', 'RESULT, grill-N.md', 'the spec is clear, needs revising, or needs a person', 'shape', ['decideGrillCheck', 'afterGrill'], 'A revise or ask file must be well formed; a clear one is not checked to hold no open item.'),
+  row('grill-result', 'grill', 'result', 'RESULT, grill-N.md', 'the spec is clear, needs revising, or needs a person', 'shape', ['decideGrillCheck', 'afterGrill'], 'A revise or ask file must be well formed, and a clear one may list no item (specCheckResultProblems); whether the items listed are all the gaps there are is not checked.'),
   row('grill-needs-human', 'grill', null, 'grill-N.md, Needs a human', 'this question does or does not need a person', 'trusted', ['afterGrill'], 'No, with a recommendation, lets the factory accept the answer itself, up to maxAutoAnswers.'),
   row('grill-recommendation', 'grill', null, 'grill-N.md, recommended answer', 'the recommended answer is right', 'trusted', ['afterGrill'], 'Accepted without a person when the item does not need one.'),
   row('grill-builder-can-close', 'grill', null, 'grill-N.md, Builder can close', 'the builder can close this gap while building', 'trusted', ['builderClosable'], 'Skips a spec round; nothing checks the builder closed it.'),

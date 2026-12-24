@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG } from '../factory/lib/core.mts';
 import {
   BARE_CRITERIA,
   BUILD_NOTE,
+  CLEAR_GRILL,
   CRITERIA,
   PROBES_BEYOND,
   READABLE_GRILL,
@@ -465,8 +466,9 @@ test('Tool probes: grill refuses a spec check that lets a no-answer probe row pa
     r.jobFile(id, 'spec.md', `${spec}\n## Tool probes\n| Tool | Command | Output |\n|---|---|---|\n| mermaid | \`node test/tools/mermaid-oracle.mjs --file p.md\` | no answer: the oracle could not download mermaid |\n\n## Assumptions\n- The diagram keeps its semicolons, since mermaid accepts a semicolon after a node.\n`);
     assert.equal(r.job('spec-done', id).code, 0, 'spec-done accepts a no-answer row');
     const dir = join(r.root, 'factory', 'jobs', id);
-    r.jobFile(id, 'grill-1.md', READABLE_GRILL);
     for (const result of ['clear', 'revise']) {
+      // A clear file may list no item (#636), so the clear call gets one without the gap.
+      r.jobFile(id, 'grill-1.md', result === 'clear' ? CLEAR_GRILL : READABLE_GRILL);
       const out = r.job('grill', id, '--result', result);
       assert.deepEqual([out.code, r.state(id).stage], [1, 'grill'], result);
       assert.ok(out.out.includes('the "## Tool probes" row of spec.md for mermaid says no answer, and grill-1.md neither asks a person about it nor names what answers it.'), out.out);

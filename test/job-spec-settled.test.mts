@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CLEAR_GRILL,
   PROBED_SPEC,
   READABLE_GRILL,
   SECTIONS_CHECKED,
@@ -70,6 +71,8 @@ test('a new job has an empty settledSpecRounds between specSignatures and review
 
 // READABLE_GRILL as it was before E9.12: no "## Sections checked" table.
 const NO_TABLE = READABLE_GRILL.replace(SECTIONS_CHECKED, '');
+// CLEAR_GRILL without the table: a clear file may list no item (#636).
+const CLEAR_NO_TABLE = CLEAR_GRILL.replace(SECTIONS_CHECKED, '');
 const checkRounds = (r: Repo, id: string) => present(r.state(id).specCheckRounds).map((c) => [c.round, c.result, c.questions, c.gaps, c.reopened]);
 
 test('grill refuses a spec check file without a Sections checked table, for every result (E9.12 AC6, job A)', () => {
@@ -79,8 +82,8 @@ test('grill refuses a spec check file without a Sections checked table, for ever
     assert.equal(r.job('spec-done', id).code, 0);
     const dir = join(r.root, 'factory', 'jobs', id);
     const before = unrecorded(dir);
-    r.jobFile(id, 'grill-1.md', NO_TABLE);
     for (const result of ['clear', 'revise', 'ask']) {
+      r.jobFile(id, 'grill-1.md', result === 'clear' ? CLEAR_NO_TABLE : NO_TABLE);
       const out = r.job('grill', id, '--result', result);
       assert.deepEqual([out.code, r.state(id).stage], [1, 'grill'], result);
       assert.ok(out.out.includes('grill-1.md has no "## Sections checked" table outside a code block or HTML comment.'), out.out);
@@ -167,7 +170,10 @@ test('a question a human answered and the spec check raises again is counted as 
     assert.deepEqual([sloppyWork.byKind, sloppyWork.byStage.grill], [{ 'grill-reasked': 1 }, { occurrences: 1, visits: 2, rate: 0.5 }]);
     const clear = rsAsked(r, 'Answered question, clear');
     assert.equal(r.job('feedback', clear, 'Return null.').code, 0);
-    assert.equal(rsRound2(r, clear, RS_GRILL_2, 'clear').code, 0);
+    // A clear file lists no item (#636): the question and the gap give way to None.
+    const clearRound2 = RS_GRILL_2.replace('round 2: ASK', 'round 2: CLEAR').replace(RS_Q_ITEM_2, 'None.').replace(RS_GAP.join('\n'), 'None.')
+      .replace('RESULT: result=ask summary="one question, one gap"', 'RESULT: result=clear summary="nothing left"');
+    assert.equal(rsRound2(r, clear, clearRound2, 'clear').code, 0);
     assert.deepEqual(sloppyOf(r, clear), [], 'a clear spec check runs no detector');
   } finally { r.cleanup(); }
 });

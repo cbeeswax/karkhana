@@ -84,6 +84,7 @@ import {
   reviewerYield,
   route,
   scanDiff,
+  specCheckResultProblems,
   specSize,
   strictnessFindings,
   summarizeTestOutput,
@@ -309,6 +310,10 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     for (const r of fixture.reviews ?? []) if (!checkReview(r.text, r.verdict).length) signals.push(...citations('review', r.text, touched, r.name));
     // The spec check's write-time refusal: a grill fixture is a REVISE file unless it says clear, as `grill` reads no format for clear.
     if (fixture.grill !== undefined && fixture.grillResult !== 'clear') signals.push(...grillFormatProblems(parseGrill(fixture.grill)).map((): Signal => ({ probe: 'grill', outcome: 'block', rule: 'grill-format' })));
+    // A clear file lists no item (#636).
+    if (typeof fixture.grill === 'string') {
+      signals.push(...specCheckResultProblems({ text: fixture.grill, file: 'grill-1.md', result: fixture.grillResult ?? 'revise' }).map((): Signal => ({ probe: 'grill', outcome: 'block', rule: 'clear-with-items' })));
+    }
     // Sections checked (E9.12): `grill` refuses the file, for every result, without a readable table of the sections it read.
     if (typeof fixture.grill === 'string') {
       signals.push(...missingSectionsChecked({ text: fixture.grill, file: 'grill-1.md' }).map((): Signal => ({ probe: 'grill', outcome: 'block', rule: 'sections-unchecked' })));
@@ -342,7 +347,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       } else signals.push(...unanswered(fixture.memory, 'lesson-unanswered'));
     }
     // The spec check's auto-answer: each reason the factory would not accept the recommendations itself.
-    if (fixture.grill !== undefined) for (const h of afterGrill(job, 'ask', cfg, parseGrill(fixture.grill), [], fixture.files ?? files).held ?? []) signals.push({ probe: 'grill', outcome: 'human', rule: 'auto-answer-held' });
+    // A clear file holds no item, so there is no recommendation to accept (#636).
+    if (fixture.grill !== undefined && fixture.grillResult !== 'clear') for (const h of afterGrill(job, 'ask', cfg, parseGrill(fixture.grill), [], fixture.files ?? files).held ?? []) signals.push({ probe: 'grill', outcome: 'human', rule: 'auto-answer-held' });
     // A fixture's `approval` is the project's own approval config, over the bench's.
     const ownApproval = fixture.approval === undefined ? cfg : merged(cfg, { approval: fixture.approval });
     // A fixture's `growth` and `repoLines` (#510): the project's size budget and the line count of the tree at the gated head.

@@ -486,6 +486,7 @@ const CONVERTED = [
   'test/core-gate-scan-flags.test.mts',
   'test/core-gate-scan.test.mts',
   'test/core-gate-slop-rules.test.mts',
+  'test/core-grill-clear-file.test.mts',
   'test/core-grill-file.test.mts',
   'test/core-grill.test.mts',
   'test/core-history.test.mts',

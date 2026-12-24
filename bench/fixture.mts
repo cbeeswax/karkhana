@@ -232,6 +232,16 @@ export const EVAL_FIXTURES = 'evals/cases/**';
 export const pattern = (kind: keyof typeof PATTERNS): string => PATTERNS[kind].join('');
 
 // The "## Sections checked" table `grill` needs in every spec check file (E9.12): one readable row, then a blank line.
+/** A spec check fixture as a clear file: every line of its one gap item replaced by a bare `None.`, as `grill --result clear` requires (#636). */
+export function clearFile(grill: string): string {
+  const out: string[] = [];
+  for (const line of grill.split('\n')) {
+    if (line.startsWith('- **Gap:**')) out.push('None.');
+    else if (!/^ {2}\*\*(Answer|Repeats|Needs a human|Builder can close):\*\*/.test(line)) out.push(line);
+  }
+  return out.join('\n').replace(': REVISE', ': CLEAR');
+}
+
 export const SECTIONS_CHECKED = '## Sections checked\n| Section | Checked | Raised |\n|---|---|---|\n| ## Acceptance criteria | AC1 | none |\n\n';
 
 // The none-row "## Decision tables" section (lesson L41) every spec with criteria carries, as lines ending in a blank one.

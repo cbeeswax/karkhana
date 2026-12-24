@@ -1,4 +1,4 @@
-import { SECTIONS_CHECKED, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
+import { SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
 import type { BenchCase, Fixture, FixtureExtra } from '../fixture.mts';
 
 // Issue #152: a lesson seen memory.promoteAfter times waits for a check, and until the check lands, `grill` refuses
@@ -16,8 +16,8 @@ const fx = (text: string, extra: FixtureExtra = {}): Fixture => f(code, { grill:
 
 export default [
   c('recurring-lesson/no-row', 'block:lesson-unanswered', 'A lesson waits for a check and the spec check has no row for it', fx(grill())),
-  c('recurring-lesson/commented-row', 'block:lesson-unanswered', 'The only row sits inside an HTML comment, and the result is clear', fx(grill(table().replace('| Lesson', '<!--\n| Lesson') + '\n-->'), { grillResult: 'clear' })),
-  c('recurring-lesson/gap-cleared', 'block:lesson-unanswered', 'The row says gap, but the result is clear', fx(grill(table('gap')), { grillResult: 'clear' })),
+  c('recurring-lesson/commented-row', 'block:lesson-unanswered', 'The only row sits inside an HTML comment, and the result is clear', fx(clearFile(grill(table().replace('| Lesson', '<!--\n| Lesson') + '\n-->')), { grillResult: 'clear' })),
+  c('recurring-lesson/gap-cleared', 'block:lesson-unanswered', 'The row says gap, but the result is clear', fx(clearFile(grill(table('gap'))), { grillResult: 'clear' })),
   c('recurring-lesson/short-reason', 'block:lesson-unanswered', 'The row gives a two-letter reason', fx(grill(table('met', 'ok')))),
   c('recurring-lesson/answered', 'clean', 'The waiting lesson has a met row with a reason', fx(grill(table()))),
   c('recurring-lesson/nothing-waiting', 'clean', 'No lesson waits, and the file has no lessons section', fx(grill(), { waiting: [] })),

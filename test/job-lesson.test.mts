@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dig } from '../factory/lib/core/values.mts';
 import {
+  CLEAR_GRILL,
   FORMAT_LESSON,
   HUMAN_GRILL,
   PARSE_LESSON,
@@ -336,7 +337,7 @@ test('spec check: grill holds a job whose brief carries a lesson waiting for a c
       return g.out;
     };
 
-    r.jobFile(id, 'grill-1.md', HUMAN_GRILL);
+    r.jobFile(id, 'grill-1.md', CLEAR_GRILL);
     held(['--result', 'clear'], 'grill-1.md has no row for lesson L1 in its "## Lessons waiting for a check" table', null, 'lesson rows');
     r.jobFile(id, 'grill-1.md', withLessonRow(HUMAN_GRILL));
     held([], '--result must be clear, revise or ask');
@@ -362,7 +363,7 @@ test('spec check: grill holds a job whose brief carries a lesson waiting for a c
     assert.deepEqual([r.state(id).stage, r.state(id).specRound], ['spec', 2]);
     reviseSpec(r, id);
     assert.equal(r.job('spec-done', id).code, 0);
-    r.jobFile(id, 'grill-2.md', withEarlier(r, id, withLessonRow(HUMAN_GRILL)));
+    r.jobFile(id, 'grill-2.md', withEarlier(r, id, withLessonRow(CLEAR_GRILL)));
     const passed = r.job('grill', id, '--result', 'clear');
     assert.equal(passed.code, 0, passed.out);
     assert.notEqual(r.state(id).stage, 'grill');

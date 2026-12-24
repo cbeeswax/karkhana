@@ -66,7 +66,7 @@
     "undocumented-change": { "detected": 5 },
     "unlocked-dependency": { "detected": 3 },
     "unprobed-rule": { "detected": 8 },
-    "unproven-claim": { "detected": 7 },
+    "unproven-claim": { "detected": 9 },
     "unrecorded-gap": { "detected": 4 },
     "unrun-tool-claim": { "detected": 4 },
     "untested-change": { "detected": 5 },

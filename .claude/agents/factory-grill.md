@@ -76,7 +76,7 @@ Spec check items carry no `Repeats:` line. Whether an earlier item is still open
 
 ## Result
 
-- `clear`: no gaps that would change what gets built, and every earlier item closed. Say so and stop. A clean spec is a valid finding.
+- `clear`: no gaps that would change what gets built, and every earlier item closed. Say so and stop. A clean spec is a valid finding. A clear file has a bare `None.` under both `## Questions for a human` and `## Gaps the spec writer should close`: `grill` refuses a clear result over a file that lists an item.
 - `revise`: every gap is of the first two kinds. The spec writer can close them without a human.
 - `ask`: at least one item is marked `Needs a human: yes`.
 
