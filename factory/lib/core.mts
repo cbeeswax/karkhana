@@ -365,6 +365,7 @@ export {
 export {
   PR_SECTIONS,
   archivedDay,
+  buildRound,
   customGuidelinePath,
   finishPrDescription,
   lintMermaid,

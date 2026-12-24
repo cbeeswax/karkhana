@@ -9,6 +9,7 @@ import { journeyGlobs } from '../paths.mts';
 import { AGENT_LABEL, ATLAS_POINTER, NOTES_POINTER, NOTE_ROLES, PROFILE_POINTER, charterLines, earlierLines, isArchived, lessonLines, scopeLines, selectLessons, waitingLessonsFor, waitingLines } from '../memory/index.mts';
 import { LENS_QUESTIONS, specLenses } from '../spec/index.mts';
 import { isPlain } from '../values.mts';
+import { buildRoundLines } from './build-round.mts';
 import { recurrenceLines } from './recurrence.mts';
 
 /** Where a project's own rules for one brief role live, relative to the repository root (#483). The installer never writes factory/custom/. */
@@ -83,6 +84,7 @@ function journeyLines(cfg: Config): string[] {
  * guidelines: the BRIEF_ROLES whose factory/custom/guidelines/<role>.md exists; each adds the "## Team guidelines" section, after the charter, to its own brief and to the full brief (#483). Anything but an array adds nothing.
  * A planned job whose reviewers include security, privacy or architecture (specLenses) has the "## Questions this spec answers" section in its full, design, spec and grill briefs, after the contracts section.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
+ * The builder brief of a job in build ends with the "## This build round" section (buildRoundLines, #652): why the round exists and what to read first.
  */
 export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], role: string | null = null, earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = []): string {
   if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
@@ -124,6 +126,7 @@ export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config =
   if (waiting.length) lines.push(...waitingLines(waiting, plan?.specCheck === true, cfg));
   // Per-round sections last: without them a brief is a byte prefix of the same brief with them, which helps prompt caching.
   if (!role || role === 'grill') lines.push(...earlierLines(earlier), ...scopeLines(scope));
+  if (role === 'builder') lines.push(...buildRoundLines(job));
   return lines.join('\n').trimEnd() + '\n';
 }
 

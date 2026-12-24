@@ -4,6 +4,7 @@
 // Callers import from core.mts, not from here.
 export { recurrenceComment, planReviewReason } from './recurrence.mts';
 export { customGuidelinePath, renderBrief, renderBriefs } from './brief.mts';
+export { buildRound } from './build-round.mts';
 export * from './lessons.mts';
 export { PR_SECTIONS, validatePrDescription, finishPrDescription } from './pr-description.mts';
 export { lintMermaid } from './mermaid.mts';

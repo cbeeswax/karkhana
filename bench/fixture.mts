@@ -91,6 +91,8 @@ export interface FixtureExtra {
   build?: string;
   /** builder-gaps.md's text: the gaps a spec check handed to the builder (#638). */
   builderGaps?: string;
+  /** True to judge brief-builder.md as job.mjs writes it for `job` (its stage, round, history and baseRef) (#652). */
+  builderBrief?: boolean;
   pr?: string;
   intake?: string;
   issue?: string;
