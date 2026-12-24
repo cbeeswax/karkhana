@@ -411,7 +411,7 @@ test('stats reports input tokens and cache-read share, split by finish time with
     const plain = stats();
     assert.equal(plain.status, 0, plain.stderr);
     const s = JSON.parse(plain.stdout);
-    assert.deepEqual(Object.keys(s).slice(-6), ['inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments'], 'the context report (#472), human corrections (#469), reviewer yield (#485), lesson carry (#489), then pull request comments (#502), come last');
+    assert.deepEqual(Object.keys(s).slice(-7), ['inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks'], 'the context report (#472), human corrections (#469), reviewer yield (#485), lesson carry (#489), pull request comments (#502), then the check ratings (#658), come last');
     assert.deepEqual([s.inputTokens.byJob['t-before'].cacheReadShare, s.inputTokens.all.jobs, s.inputTokens.split], [0.75, 2, null]);
     for (const key of ['usage', 'passCost', 'sloppyWork']) assert.ok(Object.hasOwn(s, key), key);
     const split = stats('--split', '2026-12-01');
@@ -550,7 +550,7 @@ test('stats lists the finished overspent jobs and the causes ranked across them 
     assert.equal(res.code, 0, res.out);
     const s = JSON.parse(res.out);
     const keys = Object.keys(s);
-    assert.deepEqual(keys.slice(-7), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments']);
+    assert.deepEqual(keys.slice(-8), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks']);
     assert.deepEqual(Object.keys(s.overspend), ['rules', 'judged', 'notJudged', 'noNorm', 'overspent', 'ranked']);
     assert.deepEqual(list(s.overspend.overspent).map((o) => dig(o, 'id')), ['t1', 'd6']);
     assert.equal(s.overspend.judged, 15);
