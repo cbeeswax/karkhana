@@ -2,7 +2,16 @@
 // the job and stage each is charged to. Every transcript line here is synthetic; no id comes from a real transcript.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionsToSweep, transcriptNeedsReading, unrecordedLine, unrecordedRecords, unrecordedRuns, unrecordedTotals, usageRecords, parseTranscriptUsage } from '../factory/lib/core.mts';
+import {
+  parseTranscriptUsage,
+  sessionsToSweep,
+  transcriptNeedsReading,
+  unrecordedLine,
+  unrecordedRecords,
+  unrecordedRuns,
+  unrecordedTotals,
+  usageRecords,
+} from '../factory/lib/core.mts';
 import { usageLine } from './core-spend-fixtures.mts';
 import type { Job } from '../factory/lib/core/types.mts';
 import type { SessionTranscript, UnrecordedRun } from '../factory/lib/core/spend/index.mts';

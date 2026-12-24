@@ -2,7 +2,16 @@
 // failure can be acted on, the gate file's Check rating section, status's checks: line and stats' per-check figures.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkStats, FAST_CHECK_MS, rateCheck, ratingLine, readRating, renderCheckRating, TOO_SLOW_CHECK_MS, withCheckRating } from '../factory/lib/core.mts';
+import {
+  FAST_CHECK_MS,
+  TOO_SLOW_CHECK_MS,
+  checkStats,
+  rateCheck,
+  ratingLine,
+  readRating,
+  renderCheckRating,
+  withCheckRating,
+} from '../factory/lib/core.mts';
 import { RUN1, RUN3 } from './core-shared.mts';
 import { assertLinear, hostileTails } from './hostile-inputs.mts';
 

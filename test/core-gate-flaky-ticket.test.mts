@@ -2,7 +2,15 @@
 // the ticket's stable key, title and body, and when nothing is filed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CONFIG, decideFlakyTickets, flakyTicket, flakyTicketFailed, flakyTicketFiled, flakyTicketFound, flakyTicketKey } from '../factory/lib/core.mts';
+import {
+  DEFAULT_CONFIG,
+  decideFlakyTickets,
+  flakyTicket,
+  flakyTicketFailed,
+  flakyTicketFiled,
+  flakyTicketFound,
+  flakyTicketKey,
+} from '../factory/lib/core.mts';
 
 const HEAD = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);

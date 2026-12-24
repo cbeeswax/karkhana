@@ -2,7 +2,11 @@
 // same commit, through this run, the job's earlier gate record and the builder's checks.mjs record.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { failingNames, flakyChecks, renderFlaky } from '../factory/lib/core.mts';
+import {
+  failingNames,
+  flakyChecks,
+  renderFlaky,
+} from '../factory/lib/core.mts';
 import { RUN1, RUN3 } from './core-shared.mts';
 
 const HEAD = 'a'.repeat(40);
