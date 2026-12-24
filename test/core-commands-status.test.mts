@@ -131,6 +131,23 @@ test('decideStatus: the budget line, with its spend cap, run cap and grants, onl
   assert.match(budgetOf(budgeted({ runs: { job: 3, day: null } }), { budgetGrants: [...grants, ...grants] }) ?? '', /, 2 grants\)$/);
 });
 
+test('decideStatus: the flaky line, after time, naming each check the last gate found flaky and its failing tests (#649)', () => {
+  const flakyOf = (lastGate: unknown): string | undefined => {
+    const j = job('review', { lastGate });
+    return (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n').find((l) => l.startsWith('flaky:'));
+  };
+  const head = 'c'.repeat(40);
+  assert.equal(flakyOf(undefined), undefined, 'no gate: no line');
+  assert.equal(flakyOf({ head, checks: [] }), undefined, 'no flaky check: no line');
+  assert.equal(flakyOf({ head, flaky: [] }), undefined);
+  assert.equal(flakyOf({ head, flaky: [{ cmd: 'npm test', set: 'main', failing: ['adds', 'subtracts'] }, { cmd: 'npm run e2e', set: 'main', failing: null }] }),
+    'flaky: `npm test` (failing: adds, subtracts); `npm run e2e`: failed and passed on commit ccccccc');
+  assert.equal(flakyOf({ head, flaky: 'x' }), 'flaky: the gate record of flaky checks cannot be read');
+  const j = job('review', { lastGate: { head, flaky: [{ cmd: 'npm test', failing: [] }] } });
+  const lines = (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n');
+  assert.equal(lines.findIndex((l) => l.startsWith('flaky:')), lines.findIndex((l) => l.startsWith('time:')) + 1);
+});
+
 test('decideList: JSON under --json, a note for no job, else a line per job, with why it waits and whether it stalled (#588)', () => {
   assert.deepEqual(decideList([], { json: undefined, now: NOW }), { kind: 'say', lines: ['No jobs yet.'] });
   assert.deepEqual(decideList([], { json: true, now: NOW }), { kind: 'say', lines: ['[]'] }, '--json comes first');

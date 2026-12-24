@@ -15,6 +15,8 @@ import { renderNextStep } from '../next/index.mts';
 import { reviewerYield } from '../routing/index.mts';
 import { computeStats, contextReport, growthRules, growthStatus, inputTokenStats, splitTime, stageDurations, stalledJobs } from '../spend/index.mts';
 import { listOf } from '../spend/shared.mts';
+import { cleanText } from '../markdown.mts';
+import { isPlain } from '../values.mts';
 import { renderBrief, validatePrDescription } from '../text/index.mts';
 import { spendVerdictLines, usageReportLines } from './usage.mts';
 import type { Config } from '../config-types.mts';
@@ -92,9 +94,24 @@ function budgetLine(job: StatusJob, cfg: Config): string | null {
   return `budget: ${parts.join(', ')} (${b.state}${b.grants ? `, ${b.grants} grant${b.grants === 1 ? '' : 's'}` : ''})${b.problems.length ? `; ${b.problems.join(' ')}` : ''}`;
 }
 
+/** One job's `flaky:` line for status (#649): each check its last gate recorded as failing and passing on one commit, with its failing tests. */
+function flakyLine(job: StatusJob): string | null {
+  const flaky = job.lastGate?.flaky;
+  if (flaky === undefined || flaky === null || (Array.isArray(flaky) && !flaky.length)) return null;
+  if (!Array.isArray(flaky)) return 'flaky: the gate record of flaky checks cannot be read';
+  const list: readonly unknown[] = flaky;
+  const one = (f: unknown): string => {
+    if (!isPlain(f) || typeof f.cmd !== 'string') return 'a record that cannot be read';
+    const names = Array.isArray(f.failing) ? f.failing.filter((n: unknown): n is string => typeof n === 'string') : [];
+    return `\`${cleanText(f.cmd)}\`${names.length ? ` (failing: ${names.slice(0, 5).map(cleanText).join(', ')}${names.length > 5 ? ', ...' : ''})` : ''}`;
+  };
+  return `flaky: ${list.map(one).join('; ')}: failed and passed on commit ${cleanText(job.lastGate?.head).slice(0, 7)}`;
+}
+
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
- * growth, budget, usage and overspend verdict, its files and its next step; a line with nothing to show is left out.
+ * the checks its gate found flaky, growth, budget, usage and overspend verdict, its files and its next step; a line
+ * with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
   const { cfg, report } = input;
@@ -105,6 +122,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     job.url ? `issue: ${job.url}` : null,
     job.pr ? `pr:    ${job.pr.url}` : null,
     `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
+    flakyLine(job),
     growthStatus(job, growthRules(cfg.growth)),
     budgetLine(job, cfg),
     ...usageReportLines(job, cfg.pricing),

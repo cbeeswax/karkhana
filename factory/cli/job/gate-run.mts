@@ -160,6 +160,7 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * It also checks the commits the job added for this job's trailers (decideAttribution), after the checks, and returns the offending shas in failure.attribution.
  * For a bug job that reaches its checks it also runs the regression check (regressionPlan, decideRegressionTest) and returns record.regression.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
+ * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky; that never changes the result.
  */
 export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [] }: { intro?: string; base?: string; sections?: readonly string[] } = {}): GateRunResult {
   const wt = worktreeOf(job);
@@ -192,8 +193,9 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   let draft = scans.draft;
   let ran: GateChecksRan | null = null;
   let regression: ReturnType<typeof regressionCheck> | null = null;
+  // The builder's own checks.mjs record: reused for a check it passed on this commit, and an earlier run for the flaky check (#649).
+  const builderRun = readCheckRun(wt);
   if (scans.next === 'checks') {
-    const builderRun = readCheckRun(wt);
     const results: GateCheckRun[] = [];
     const input = { mainChecks, ownChecks: scans.own.checks, results, builderRun, gated };
     for (let step = decideGateCheckNext(input); step.kind === 'run'; step = decideGateCheckNext(input)) {
@@ -218,7 +220,9 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   const mutation = afterAcceptance.next === 'mutation' ? mutationCheck(job, { diff: view.diff, nameStatus: view.nameStatus }) : null;
   draft = decideGateMutation(afterAcceptance.draft, mutation);
   const attribution = readAttribution(job, gated);
-  const facts = { title, intro, baseSha, gated, scans, ran, regression, rules, acceptance, mutation, attribution, note, view };
+  // The job's earlier gate record, read before this run replaces it: a check that failed there and passes here on the same commit is flaky (#649).
+  const earlier = { gates: job.lastGate ? [job.lastGate] : [], builderRun };
+  const facts = { title, intro, baseSha, gated, scans, ran, regression, rules, acceptance, mutation, attribution, note, view, earlier };
   const gate = decideGateFile(job, draft, facts);
   writeJobFile(job, file, gate.file);
   writeGateFile(job, gate.evidence.name, gate.evidence.content);

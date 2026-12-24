@@ -25,6 +25,8 @@ export interface GateCheck {
   pass?: boolean;
   code?: number | null;
   ms?: number;
+  /** A failed run's failing test names, when they could be read (#649). */
+  failing?: string[];
 }
 
 /** The gate's last run on a job. */
@@ -43,6 +45,8 @@ export interface LastGate {
   mutation?: unknown;
   acceptance?: unknown;
   criterionTests?: unknown;
+  /** The checks that both failed and passed on `head` (#649): `[{ cmd, set, failing }]`, there only when one did. */
+  flaky?: unknown;
   /** Set when the gate merged the base (merged), re-checked a merge (rechecked), or stopped on a base conflict (conflict). */
   merged?: unknown;
   rechecked?: boolean;

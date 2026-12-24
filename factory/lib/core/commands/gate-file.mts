@@ -3,12 +3,12 @@
 // record once every check has run, and what the run gives back to the gate command and the base check. The phases
 // before are in gate-run.mts. Callers import from core.mts.
 import { changedPaths } from '../paths.mts';
-import { checkPace, renderAttribution } from '../gate/index.mts';
+import { checkPace, failingNames, flakyChecks, renderAttribution, renderFlaky } from '../gate/index.mts';
 import { citationBlobPaths, contradictedCitations, unbackedRunClaims } from '../spec/index.mts';
 import { evidenceRecord } from '../evidence.mts';
 import { summarizeTestOutput } from '../test-output.mts';
 import { gateCheckSets, unattributedCommits } from './gate-run.mts';
-import type { AttributedCommit, Attribution, RegressionVerdict, ScanResult } from '../gate/index.mts';
+import type { AttributedCommit, Attribution, FlakyCheck, RegressionVerdict, ScanResult } from '../gate/index.mts';
 import type { Probe } from '../spec/index.mts';
 import type { GateCheck } from '../types.mts';
 import type { JobFileWrite } from './feedback.mts';
@@ -23,7 +23,7 @@ export interface GateRegression {
   readonly files: readonly string[];
 }
 
-/** The gate record a gate run saves as job.lastGate. The last four are there only when their check ran or had rows. */
+/** The gate record a gate run saves as job.lastGate. The last five are there only when their check ran or had rows. */
 export interface GateRunRecord {
   round: number;
   stats: ScanResult['stats'];
@@ -37,6 +37,8 @@ export interface GateRunRecord {
   mutation?: unknown;
   acceptance?: unknown;
   criterionTests?: unknown;
+  /** The checks that both failed and passed on `head` (flakyChecks, #649). */
+  flaky?: FlakyCheck[];
 }
 
 /** Everything the gate file, the record and the evidence record are made of. */
@@ -55,6 +57,8 @@ export interface GateFileInput {
   readonly attribution: Attribution;
   readonly note: GateNote;
   readonly view: GateView;
+  /** The earlier runs on record for the flaky check (#649): the job's earlier gate records and the builder's checks.mjs record. */
+  readonly earlier?: { readonly gates: unknown; readonly builderRun: unknown };
 }
 
 /** The gate file to write, then the evidence record, then (only when the checks ran) the cited files to read for the citation check. */
@@ -68,7 +72,7 @@ export interface GateFile {
   readonly citationPaths: readonly string[] | null;
 }
 
-/** A check in the gate record: its run, its test counts, what its per-test results held, its pace, and whether it was reused. */
+/** A check in the gate record: its run, its test counts, what its per-test results held, its pace, whether it was reused, and a failed run's failing tests when they could be read. */
 function checkRecord(r: GateCheckRun): GateCheck & { readonly [field: string]: unknown } {
   const summary = summarizeTestOutput(r.out);
   const tests = summary ? (({ failing, ...counts }) => counts)(summary) : null;
@@ -77,14 +81,17 @@ function checkRecord(r: GateCheckRun): GateCheck & { readonly [field: string]: u
   // A check with a usable baseline keeps it in the record, and whether this run was slow against it.
   const { state, baselineMs } = checkPace(r);
   const pace = state === 'slow' || state === 'within' ? { baselineMs, slow: state === 'slow' } : {};
-  return { name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests, ...perTest, ...pace, ...('reused' in r && r.reused === true && { reused: true }) };
+  // A failed run's failing test names, so a later gate on the same commit can name them if the check then passes (#649).
+  const failing = r.pass ? null : failingNames(r.out);
+  return { name: r.name, cmd: r.cmd, set: r.set, pass: r.pass, code: r.code, ms: r.ms, tests, ...perTest, ...pace, ...('reused' in r && r.reused === true && { reused: true }), ...(failing && { failing }) };
 }
 
 /**
  * Decides the gate file once every check has run: the attribution check's section and problem last, PASS when no
  * problem is left, the head naming the base and the gated commit, then "Must fix" and every section; the gate record
  * saved as job.lastGate, and the round's evidence record, built from the gate's own facts and never from what the
- * builder wrote.
+ * builder wrote. A check that both failed and passed on the gated commit (flakyChecks over this run and the earlier
+ * runs) is listed under "Flaky checks" and kept in the record; it does not change the gate's pass or fail.
  */
 export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: GateFileInput): GateFile {
   const problems = [...draft.problems];
@@ -92,13 +99,16 @@ export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: Gat
   const { scans, ran, regression, baseSha, gated } = input;
   const sets = gateCheckSets(ran);
   const unattributed = unattributedCommits(input.attribution);
+  const checks = [...sets.main.results, ...sets.own.results];
+  const flaky = flakyChecks({ head: gated, results: checks, gates: input.earlier?.gates, builderRun: input.earlier?.builderRun });
+  const flakySection = renderFlaky(flaky);
+  if (flakySection) sections.push(flakySection);
   sections.push(renderAttribution(input.attribution));
   if (unattributed.length) problems.push(`Commits on ${job.branch} do not carry this job's Factory-Job and Factory-Stage trailers (listed under "Commit attribution"). Add them as the builder instructions say: \`git commit --amend\` or \`git rebase --exec\` with \`--trailer\`, over your own commits only.`);
   const pass = problems.length === 0;
   const { stats } = scans.scan;
   const head = `# ${input.title}, round ${job.round}: ${pass ? 'PASS' : 'FAIL'}\n\n${input.intro}Checked against ${job.baseRef} at ${baseSha.slice(0, 7)}.\n\nGated commit: ${gated}.\n\nDiff: ${stats.files} files, +${stats.added} -${stats.removed}.`;
   const file = [head, pass ? '' : `## Must fix\n\n${problems.map((p) => `- ${p}`).join('\n')}`, ...sections].filter(Boolean).join('\n\n');
-  const checks = [...sets.main.results, ...sets.own.results];
   const { criteria } = input.rules;
   const record: GateRunRecord = {
     round: job.round, stats, none: sets.main.none, checks: checks.map(checkRecord), skipped: ran ? [...ran.skipped] : [], base: baseSha, head: gated,
@@ -107,6 +117,7 @@ export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: Gat
     ...(input.mutation?.record ? { mutation: input.mutation.record } : {}),
     ...(input.acceptance?.record ? { acceptance: input.acceptance.record } : {}),
     ...(criteria?.rows.length ? { criterionTests: { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) } } : {}),
+    ...(flaky.length ? { flaky } : {}),
   };
   const byTest = regression?.decision.byTest?.judged ? regression.decision.byTest : null;
   const regressionFacts = regression?.record ? { rule: regression.decision.rule, reproduced: byTest?.reproduced ?? [], missing: byTest?.missing ?? [] } : null;

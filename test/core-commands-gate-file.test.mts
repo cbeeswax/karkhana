@@ -109,6 +109,35 @@ test('decideGateFile keeps the regression, mutation, acceptance and criterion re
   assert.deepEqual(withRows.record.criterionTests, { mode: rules.criteria?.mode, readable: rules.criteria?.readable, statuses: Object.fromEntries((rules.criteria?.rows ?? []).map((r) => [r.id, r.status])) });
 });
 
+test('decideGateFile names a check that failed in the earlier gate and passes now on the same commit, without changing the result (#649)', () => {
+  const failing = ['fails plainly'];
+  const earlier = { gates: [{ head: HEAD, checks: [{ cmd: 'node check.js', set: 'main', pass: false, code: 1, failing }] }], builderRun: null };
+  const g = gateFile({ problems: [], sections: [] }, fileInput(run(), { earlier }));
+  assert.equal(g.pass, true, 'a flaky check does not fail the gate');
+  assert.deepEqual(g.record.flaky, [{ cmd: 'node check.js', set: 'main', failing }]);
+  assert.equal(Object.keys(g.record).at(-1), 'flaky');
+  assert.ok(g.file.includes('## Flaky checks\n\n'), g.file);
+  assert.ok(g.file.includes('- `node check.js`. Failing tests in its failed run:\n  - fails plainly\n\n## Commit attribution'), g.file);
+  // A failing gate still fails, and names the flaky check too.
+  const failed = gateFile({ problems: ['Checks failed.'], sections: [] }, fileInput(run(), { earlier }));
+  assert.equal(failed.pass, false);
+  assert.equal(Array.isArray(failed.record.flaky), true);
+  // An earlier gate on another commit, or none, gives no list and no section.
+  for (const other of [{ gates: [{ ...earlier.gates[0], head: BASE }], builderRun: null }, undefined]) {
+    const clean = gateFile({ problems: [], sections: [] }, fileInput(run(), other === undefined ? {} : { earlier: other }));
+    assert.equal(Object.hasOwn(clean.record, 'flaky'), false);
+    assert.ok(!clean.file.includes('## Flaky checks'));
+  }
+});
+
+test('decideGateFile keeps a failed check\'s failing test names in the record, for the next gate on the same commit (#649)', () => {
+  const out = 'TAP version 13\nnot ok 1 - adds\n1..1\n# tests 1\n# pass 0\n# fail 1\n';
+  const g = gateFile({ problems: [], sections: [] }, fileInput(run(1, { out })));
+  assert.deepEqual(dig(g.record.checks[0], 'failing'), ['adds']);
+  const passing = gateFile({ problems: [], sections: [] }, fileInput(run(0)));
+  assert.equal(passing.record.checks[0] && Object.hasOwn(passing.record.checks[0], 'failing'), false);
+});
+
 test('decideGateFile writes the round\'s evidence record, and names the cited files only after checks that ran (#588)', () => {
   const g = gateFile({ problems: [], sections: [] }, fileInput(run(), { note: { ...NOTE, noteText: CITED_TEXT } }));
   assert.equal(g.evidence.name, 'evidence-2.json');
