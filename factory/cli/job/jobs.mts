@@ -1,6 +1,9 @@
 // Part of the job program (factory/cli/job.mts): job.json as read from disk, and a job folder's files (#582).
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  unansweredGateFlags,
+} from '../../lib/core.mts';
 import {
   jobDir,
   listJobs as listJobFiles,
@@ -89,6 +92,20 @@ export function jobText(job: ListedJob, name: string): string | false | null {
   } catch (err) {
     return dig(err, 'code') === 'ENOENT' ? null : false;
   }
+}
+
+/**
+ * The flags in the round's gate-<round>.md that no review-<round>-<reviewer>.md in the job folder names
+ * (unansweredGateFlags; #640). A missing or unreadable gate file has no flags; an unreadable review answers nothing.
+ */
+export function unansweredFlags(job: JobRecord): string[] {
+  const gate = jobText(job, `gate-${job.round}.md`);
+  if (typeof gate !== 'string') return [];
+  const prefix = `review-${job.round}-`;
+  let names: string[] = [];
+  try { names = readdirSync(jobDir(job.id)); } catch { /* no folder: no reviews */ }
+  const reviews = names.filter((n) => n.startsWith(prefix) && n.endsWith('.md')).sort().map((n) => jobText(job, n));
+  return unansweredGateFlags({ gate, reviews });
 }
 
 /** A value read as a list: what is not a list holds nothing. */

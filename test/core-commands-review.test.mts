@@ -267,10 +267,13 @@ test('decideApproveHostPinned: a moved head is acted on; a merge means the host\
 test('decideVerdictApprover: the approver runs unless a rule already needs a human, who gets the factory\'s decision.md (#588)', () => {
   const j = job({ verdicts: passed, baseRef: 'main', type: 'chore', risk: 'low' });
   const auto = { ...cfg, approval: { ...cfg.approval, autoMerge: true, auditRate: 0 } };
-  assert.deepEqual(unchanged(j, (x) => decideVerdictApprover(x, { files: ['src/a.js'], size: null, cfg: auto })), { kind: 'report', message: 'All reviewers passed.' });
+  assert.deepEqual(unchanged(j, (x) => decideVerdictApprover(x, { files: ['src/a.js'], size: null, unansweredFlags: [], cfg: auto })), { kind: 'report', message: 'All reviewers passed.' });
   const reasons = decideApprover({ job: j, files: null, size: null }, cfg).reasons;
   assert.ok(reasons.includes('Auto-merge is turned off'), JSON.stringify(reasons));
-  assert.deepEqual(decideVerdictApprover(j, { files: null, size: null, cfg }), { kind: 'escalate', file: { name: 'decision.md', content: renderCodeDecision(j, reasons) }, reasons });
+  assert.deepEqual(decideVerdictApprover(j, { files: null, size: null, unansweredFlags: [], cfg }), { kind: 'escalate', file: { name: 'decision.md', content: renderCodeDecision(j, reasons) }, reasons });
+  // An unanswered gate flag alone skips the approver (#640).
+  const flagged = ["No review answers the gate's flag: `diff-too-large`"];
+  assert.deepEqual(decideVerdictApprover(j, { files: ['src/a.js'], size: null, unansweredFlags: ['diff-too-large'], cfg: auto }), { kind: 'escalate', file: { name: 'decision.md', content: renderCodeDecision(j, flagged) }, reasons: flagged });
 });
 
 test('decideVerdictEscalation: the approval is recorded as decided by code; a decision.md not written is noted (#588)', () => {

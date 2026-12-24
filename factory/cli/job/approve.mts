@@ -26,7 +26,7 @@ import {
 } from '../../lib/job-files.mts';
 import { dig } from '../../lib/core/values.mts';
 import { SELF, cfg, codeHost, fail, say } from './session.mts';
-import { loadJob, readJobText } from './jobs.mts';
+import { loadJob, readJobText, unansweredFlags } from './jobs.mts';
 import { touchedPaths } from './git.mts';
 import { comment } from './host-text.mts';
 import { nextHint } from './next.mts';
@@ -47,7 +47,7 @@ export const approveCommand: (args: Args) => void = ({ _, flags }) => {
   const file = decideApproveFile({ text, dir: jobDir(job.id) });
   if (file.kind === 'refuse') fail(file.message);
   const files = touchedPaths(job);
-  const decision = decideApproveRecord(job, { recommendation: start.recommendation, reason: flags.reason, files, size: budgetSize(job), cfg, now: Date.now() });
+  const decision = decideApproveRecord(job, { recommendation: start.recommendation, reason: flags.reason, files, size: budgetSize(job), unansweredFlags: unansweredFlags(job), cfg, now: Date.now() });
   job.approval = { ...decision.approval, escalations: [...decision.approval.escalations] };
   const then = decision.then;
   if (then.kind === 'merge') return tryMerge(job, then.by);

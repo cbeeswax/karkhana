@@ -66,7 +66,7 @@ test('decideApproveFile refuses a missing decision.md and the factory\'s own, an
 });
 
 const record = (j: CommandJob, more: Partial<ApproveRecordInput> = {}) =>
-  unchanged(j, (x) => decideApproveRecord(x, { recommendation: 'merge', reason: undefined, files: ['src/a.js'], size: null, cfg: merging, now: NOW, ...more }));
+  unchanged(j, (x) => decideApproveRecord(x, { recommendation: 'merge', reason: undefined, files: ['src/a.js'], size: null, unansweredFlags: [], cfg: merging, now: NOW, ...more }));
 
 test('decideApproveRecord records the approval and merges by the factory when every rule allows it (#588)', () => {
   const r = record(job({ round: 2 }), { reason: 'looks right' });
@@ -84,6 +84,12 @@ test('decideApproveRecord escalates with the rules\' reasons and the approver\'s
   const ruled = record(job({ pr: { number: 7, url: 'https://host/pr/7' } }), { files: null, cfg });
   assert.deepEqual(ruled.approval.escalations, ['Auto-merge is turned off', 'Could not list the files this job changed, so protected paths and the product charter were not checked']);
   assert.deepEqual(ruled.then, { kind: 'escalate', reason: 'Approval needed: Auto-merge is turned off. Could not list the files this job changed, so protected paths and the product charter were not checked. Review https://host/pr/7', waitingFor: 'approval', message: 'Escalated to a human.' });
+});
+
+test('decideApproveRecord passes the unanswered gate flags on: a merge every other rule allows escalates (#640)', () => {
+  const r = record(job(), { unansweredFlags: ['diff-too-large'] });
+  assert.deepEqual(r.approval.escalations, ["No review answers the gate's flag: `diff-too-large`"]);
+  assert.deepEqual(r.then, { kind: 'escalate', reason: "Approval needed: No review answers the gate's flag: `diff-too-large`.", waitingFor: 'approval', message: 'Escalated to a human.' });
 });
 
 test('decideMergeStart refuses out of approve, a job not waiting (with its NEXT hint), and an unreadable host, in that order (#588)', () => {

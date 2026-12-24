@@ -31,7 +31,7 @@ import {
 import { tail } from '../../lib/checks.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg, codeHost, fail } from './session.mts';
-import { loadJob, readJobText } from './jobs.mts';
+import { loadJob, readJobText, unansweredFlags } from './jobs.mts';
 import { isAncestor, touchedPaths } from './git.mts';
 import { comment } from './host-text.mts';
 import { blockJob, recordMistake, recordSloppy, refuseSloppy, stageRefusal, transition } from './transition.mts';
@@ -102,7 +102,7 @@ function approve(job: JobRecord): void {
   if (host.hostCheck) job.hostCheck = host.hostCheck;
   transition(job, 'approve');
   comment(job, host.comment);
-  const approver = decideVerdictApprover(job, { files: touchedPaths(job), size: budgetSize(job), cfg });
+  const approver = decideVerdictApprover(job, { files: touchedPaths(job), size: budgetSize(job), unansweredFlags: unansweredFlags(job), cfg });
   if (approver.kind === 'report') return report(job, approver.message);
   // A rule already needs a human, so the approver does not run: the factory writes its own decision.md.
   let writeError: { code: unknown } | null = null;

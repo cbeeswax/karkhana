@@ -185,7 +185,7 @@ test('diff-too-large flags between the target and the ceiling, and blocks over i
   }
   for (const n of [800, 0]) assert.deepEqual(sizeFindings(n ? sized(n) : '').size, [], `${n} lines`);
   // The gate file: the flag goes under the flags section only.
-  const intro = 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless.';
+  const intro = 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless. Name the rule when you do.';
   assert.deepEqual(renderFindings({ main: scanDiff(sized(801), '', cfg).findings }), [`## Flags for reviewers\n\n${intro}\n\n- \`diff-too-large\`: ${flagDetail(801)}`]);
   // A ceiling below the target is checked first; one equal to the target is today's hard limit.
   const sev = (diff: string, slop: unknown): string[] => sizeFindings(diff, merged(cfg, { slop })).size.map((f) => f.severity);
