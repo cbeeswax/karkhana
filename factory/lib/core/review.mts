@@ -227,7 +227,7 @@ export function renderCodeDecision(job: unknown, reasons: unknown): string {
   ].join('\n');
 }
 
-/** The gate record as decision.md lines: the commit, each check's result, each skipped check. */
+/** The gate record as decision.md lines: the commit, each check's result, each skipped check, each flaky check. */
 function gateLines(gate: unknown): string[] {
   if (!isPlain(gate)) return ['- No gate record.'];
   const checks = (Array.isArray(gate.checks) ? gate.checks : []).filter(isPlain)
@@ -240,6 +240,7 @@ function gateLines(gate: unknown): string[] {
     `- Commit: ${typeof gate.head === 'string' ? cleanText(gate.head.slice(0, 7)) : '?'}`,
     ...(checks.length ? checks : ['- No checks ran.']),
     ...skips,
+    ...(Array.isArray(gate.flaky) ? gate.flaky : []).filter(isPlain).map((f) => `- FLAKY \`${cleanText(f.cmd)}\`: failed and passed on this commit`),
   ];
 }
 
@@ -275,6 +276,19 @@ function journeyReason(allowed: unknown): string | null {
   return `Edits a journey test a person allowed: ${(paths.length ? [...new Set(paths)] : ['a record that cannot be read']).slice(0, 5).join(', ')}`;
 }
 
+/**
+ * The reason for the checks the gate recorded as flaky (#649), from job.lastGate.flaky: null when it is absent or an
+ * empty list. A value that is not a list, or an entry without a command, still gives a reason, so an unreadable record
+ * fails closed. At most five commands are named.
+ */
+function flakyReason(flaky: unknown): string | null {
+  if (flaky === undefined || flaky === null || (Array.isArray(flaky) && !flaky.length)) return null;
+  const list: readonly unknown[] = Array.isArray(flaky) ? flaky : [];
+  const cmds = list.map((f) => (isPlain(f) && typeof f.cmd === 'string' ? `\`${cleanText(f.cmd)}\`` : 'a record that cannot be read'));
+  const names = (cmds.length ? [...new Set(cmds)] : ['a record that cannot be read']).slice(0, 5);
+  return `${names.length === 1 ? 'A check' : 'Checks'} failed and then passed on the same commit: ${names.join(', ')}`;
+}
+
 /** Every deterministic reason a job needs a human, whatever the approver recommends: the shared core of decideApproval and decideApprover. */
 function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size: unknown = null, unansweredFlags: unknown = []): string[] {
   const a = cfg.approval;
@@ -296,6 +310,9 @@ function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size
   const gate = job.lastGate;
   if (!gate || (isObject(gate) && gate.none)) reasons.push('The gate ran no checks, so nothing verified this build');
   reasons.push(...skipReasons(gate));
+  // A check that failed and passed on the same commit (#649): a flaky test, which a person looks at before the merge.
+  const flaky = flakyReason(dig(gate, 'flaky'));
+  if (flaky) reasons.push(flaky);
   const flags = flagReason(unansweredFlags);
   if (flags) reasons.push(flags);
   const host = job.hostCheck;

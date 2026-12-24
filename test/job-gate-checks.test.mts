@@ -112,6 +112,30 @@ test('one full run per job: the gate reuses a passing checks.mjs run of the gate
   } finally { r.cleanup(); }
 });
 
+test('flaky check: a check that fails and then passes on the same commit is named in the gate file, kept in the record and shown by status (#649)', () => {
+  const r = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js' }] });
+  try {
+    const id = toBuild(r, 'Flaky');
+    specDone(r, id);
+    r.commit(id, 'a.txt', 'a\n');
+    const wt = worktreeOf(r.state(id));
+    // The check fails its first run and passes after, counting its runs in a file outside the worktree.
+    const runs = join(r.root, `runs-${id}.txt`);
+    writeFileSync(join(wt, 'check.js'), `const fs = require('fs'); const p = ${JSON.stringify(runs)}; const n = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').length : 0; fs.appendFileSync(p, 'x'); process.exit(n === 0 ? 1 : 0);\n`);
+    execFileSync('git', ['commit', '-qam', 'flaky check', '--trailer', `Factory-Job: ${id}`, '--trailer', 'Factory-Stage: build'], { cwd: wt });
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    const failed = present(r.state(id).lastGate);
+    assert.equal(Object.hasOwn(failed, 'flaky'), false, 'one failed run is not flaky');
+    // The same commit gated again: the check passes, so it is flaky; the gate still passes.
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = present(r.state(id).lastGate);
+    assert.equal(gate.head, failed.head);
+    assert.deepEqual(gate.flaky, [{ cmd: 'node check.js', set: 'main', failing: null }]);
+    assert.match(jobText(r, id, 'gate-1.md'), /\n## Flaky checks\n\n[^\n]+\n\n- `node check\.js`: the failing tests of its failed run could not be read\.\n/);
+    assert.match(r.job('status', id).out, /\nflaky: `node check\.js`: failed and passed on commit [0-9a-f]{7}\n/);
+  } finally { r.cleanup(); }
+});
+
 // A replacement that prints a node --test summary itself: a nested `node --test` prints nothing under the test runner.
 const SUMMARY_JS = (code = 0) => `console.log(['ℹ tests 1', 'ℹ pass 1', 'ℹ fail 0'].join('\\n'));\nprocess.exit(${code});\n`;
 const SWAP_CONFIG = (cmd: string, name = 'check') => JSON.stringify({ checks: [{ name, cmd }] });

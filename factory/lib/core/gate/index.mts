@@ -23,6 +23,8 @@ export { diffCeiling, journeyFindings, journeyTestsConfigProblems, SCAN_PATTERNS
 export type { ScanResult } from './scan.mts';
 export { CHECK_OUTPUT_LINES, checkLogNames, checkPace, formatDuration, headAndTail, renderCheck, renderCheckOutput, renderCheckPace, reusableCheckRun, SLOW_FACTOR } from './checks.mts';
 export type { CheckPace, CheckView, ReusedCheckRun } from './checks.mts';
+export { failingNames, flakyChecks, renderFlaky } from './flaky.mts';
+export type { FlakyCheck, FlakyInput } from './flaky.mts';
 export { decideGateFailure, failureSignature, renderStall } from './failure.mts';
 export type { FailureSignature, GateFailureDecision } from './failure.mts';
 export { decideRegressionTest } from './regression-verdict.mts';

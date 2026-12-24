@@ -495,3 +495,18 @@ test('approval: a job a person allowed to change a journey test always goes to a
   for (const bad of ['e2e/a.ts', 7, {}, [null], [{ path: 3 }]]) assert.deepEqual(reasons(bad), ['Edits a journey test a person allowed: a record that cannot be read'], JSON.stringify(bad));
   assert.deepEqual(reasons([{ path: 'e2e/a\nb.ts' }]), ['Edits a journey test a person allowed: e2e/a b.ts']);
 });
+
+test('approval: a job whose gate recorded a flaky check always goes to a human, naming the check (#649)', () => {
+  const reasons = (flaky: unknown): string[] => decideApproval({ job: { id: 'j1', risk: 'low', lastGate: { none: false, flaky } }, recommendation: 'merge', files: ['src/a.js'] }, noAudit).reasons;
+  const entry = { cmd: 'npm test', set: 'main', failing: ['adds'] };
+  assert.deepEqual(reasons([entry]), ['A check failed and then passed on the same commit: `npm test`']);
+  assert.deepEqual(reasons([entry, { ...entry, set: 'job' }, { cmd: 'npm run e2e', set: 'main', failing: null }]), ['Checks failed and then passed on the same commit: `npm test`, `npm run e2e`']);
+  assert.deepEqual(decideApprover({ job: { id: 'j1', risk: 'low', lastGate: { none: false, flaky: [entry] } }, files: ['src/a.js'] }, noAudit), { run: false, reasons: ['A check failed and then passed on the same commit: `npm test`'] });
+  // No flaky check, no reason.
+  for (const none of [undefined, null, []]) assert.deepEqual(reasons(none), [], JSON.stringify(none));
+  // A record that cannot be read still sends the job to a human.
+  for (const bad of ['npm test', 7, {}, [null], [{ cmd: 3 }]]) assert.deepEqual(reasons(bad), ['A check failed and then passed on the same commit: a record that cannot be read'], JSON.stringify(bad));
+  assert.deepEqual(reasons([{ cmd: 'npm\ntest' }]), ['A check failed and then passed on the same commit: `npm test`']);
+  // decision.md lists it under the gate record.
+  assert.match(renderCodeDecision({ round: 1, lastGate: { head: 'a'.repeat(40), checks: [], flaky: [entry] } }, ['x']), /^- FLAKY `npm test`: failed and passed on this commit$/m);
+});

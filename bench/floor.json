@@ -3,7 +3,7 @@
   "detected": 172,
   "falsePositivesMax": 0,
   "replayFindingsMax": 1,
-  "kernelModulesMax": 89,
+  "kernelModulesMax": 90,
   "kernelAdvisoryMax": 0,
   "claimsTrustedMax": 22,
   "byClass": {
