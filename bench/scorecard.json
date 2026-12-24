@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 639, "planted": 354, "clean": 285 },
-  "detection": { "detected": 352, "planted": 354, "rate": 0.994 },
-  "falsePositives": { "fired": 0, "clean": 285, "rate": 0 },
+  "cases": { "total": 646, "planted": 358, "clean": 288 },
+  "detection": { "detected": 356, "planted": 358, "rate": 0.994 },
+  "falsePositives": { "fired": 0, "clean": 288, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -21,6 +21,7 @@
     "design-trigger": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
     "failing-acceptance-test": { "planted": 4, "detected": 4, "clean": 4, "fired": 0 },
     "fast-lane": { "planted": 5, "detected": 5, "clean": 2, "fired": 0 },
+    "fix-round": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
     "flaky-check": { "planted": 4, "detected": 4, "clean": 5, "fired": 0 },
     "front-page": { "planted": 4, "detected": 4, "clean": 5, "fired": 0 },
     "frozen-lessons": { "planted": 4, "detected": 4, "clean": 2, "fired": 0 },
@@ -101,7 +102,7 @@
     "profileDelivery": { "files": 11, "profileBytes": 961, "namesTests": true, "namesLargeFile": true, "generatedLeftOut": true, "pointerBytes": 343, "offGivesNothing": true }
   },
   "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
-  "kernel": { "modules": 90, "of": 234, "thousandLines": 14, "ofThousandLines": 35, "advisory": [] },
+  "kernel": { "modules": 90, "of": 235, "thousandLines": 14, "ofThousandLines": 35, "advisory": [] },
   "claims": { "total": 67, "checked": 7, "counted": 5, "shape": 29, "overridden": 4, "trusted": 22 },
   "results": {
     "approver-skip/charter": "detected",
@@ -211,6 +212,13 @@
     "fast-lane/dependency-manifest": "detected",
     "fast-lane/instruction-file": "detected",
     "fast-lane/source-file": "detected",
+    "fix-round/after-base-moved": "detected",
+    "fix-round/after-feedback": "detected",
+    "fix-round/after-gate": "detected",
+    "fix-round/after-review": "detected",
+    "fix-round/clean-first-build": "ok",
+    "fix-round/clean-plan-approved": "ok",
+    "fix-round/clean-redesign": "ok",
     "flaky-check/builder-record": "detected",
     "flaky-check/carried": "detected",
     "flaky-check/clean-builder-dirty": "ok",

@@ -76,6 +76,7 @@ import {
   readLessonSet,
   readTestResults,
   regressionPlan,
+  renderBrief,
   renderCheckPace,
   renderEvidenceSummary,
   renderFindings,
@@ -506,6 +507,12 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
         if ('record' in result && result.record) reviewSignatures = [...reviewSignatures, result.record];
         if ('stage' in result && result.stage === 'approve') reviewSignatures = [];
       }
+    }
+    // What a build round's builder is told to read first (#652): a fix round's brief names the file that says what
+    // failed and has the spec read by section, which is counted; a first build's brief, or a rebuild's, counts nothing.
+    if (fixture.builderBrief === true) {
+      const brief = renderBrief({ title: 'bench', ...fixture.job }, [], cfg, [], 'builder');
+      if (brief.includes('This is a fix round:') && /^Read (every )?`(gate|review|feedback|base)-[^`]+\.md`/m.test(brief)) signals.push({ probe: 'brief', outcome: 'count', rule: 'fix-round' });
     }
   } catch (err) {
     return { signals, unsupported: [...UNSUPPORTED], error: err instanceof Error ? err.message : undefined };
