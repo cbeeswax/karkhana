@@ -25,6 +25,8 @@ export { CHECK_OUTPUT_LINES, checkLogNames, checkPace, formatDuration, headAndTa
 export type { CheckPace, CheckView, ReusedCheckRun } from './checks.mts';
 export { failingNames, flakyChecks, renderFlaky } from './flaky.mts';
 export type { FlakyCheck, FlakyInput } from './flaky.mts';
+export { decideFlakyTickets, flakyTicket, flakyTicketFailed, flakyTicketFiled, flakyTicketFound, flakyTicketKey } from './flaky-ticket.mts';
+export type { FlakyTicket, FlakyTicketInput, FlakyTicketPlan } from './flaky-ticket.mts';
 export { checkStats, FAST_CHECK_MS, rateCheck, ratingLine, readRating, renderCheckRating, TOO_SLOW_CHECK_MS, withCheckRating } from './rating.mts';
 export type { CheckStat } from './rating.mts';
 export { decideGateFailure, failureSignature, renderStall } from './failure.mts';

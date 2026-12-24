@@ -64,6 +64,8 @@ export interface GateFileInput {
    * never decides a merge, stays out of the kernel; without it a check record carries no rating.
    */
   readonly rate?: (run: GateCheckRun) => CheckRating;
+  /** True when no tracker is on, so the Flaky checks section says no ticket is filed (#658). */
+  readonly trackerOff?: boolean;
 }
 
 /** The gate file to write, then the evidence record, then (only when the checks ran) the cited files to read for the citation check. */
@@ -106,7 +108,7 @@ export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: Gat
   const unattributed = unattributedCommits(input.attribution);
   const checks = [...sets.main.results, ...sets.own.results];
   const flaky = flakyChecks({ head: gated, results: checks, gates: input.earlier?.gates, builderRun: input.earlier?.builderRun });
-  const flakySection = renderFlaky(flaky);
+  const flakySection = renderFlaky(flaky, input.trackerOff === true);
   if (flakySection) sections.push(flakySection);
   sections.push(renderAttribution(input.attribution));
   if (unattributed.length) problems.push(`Commits on ${job.branch} do not carry this job's Factory-Job and Factory-Stage trailers (listed under "Commit attribution"). Add them as the builder instructions say: \`git commit --amend\` or \`git rebase --exec\` with \`--trailer\`, over your own commits only.`);

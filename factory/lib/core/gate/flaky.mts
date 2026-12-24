@@ -115,9 +115,10 @@ export function flakyChecks({ head, results, gates, builderRun }: FlakyInput = {
 
 /**
  * The `## Flaky checks` section of a gate file: each check of `flaky` (the gate record's list) with its failing tests,
- * or '' when the list is empty or not a list. Never throws.
+ * and, when `trackerOff` is true, one line saying no ticket is filed for them (#658); '' when the list is empty or not
+ * a list. Never throws.
  */
-export function renderFlaky(flaky: unknown): string {
+export function renderFlaky(flaky: unknown, trackerOff: unknown = false): string {
   const lines: string[] = [];
   for (const f of listOf(flaky)) {
     if (!isPlain(f) || typeof f.cmd !== 'string') continue;
@@ -133,5 +134,6 @@ export function renderFlaky(flaky: unknown): string {
     'Each check below both failed and passed on the gated commit, so a test in it is flaky. This does not change the gate\'s result; a person approves the merge.',
     '',
     ...lines,
+    ...(trackerOff === true ? ['', 'No tracker is configured, so no ticket is filed for a flaky check.'] : []),
   ].join('\n');
 }
