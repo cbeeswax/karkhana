@@ -1,6 +1,7 @@
 // Part of factory/lib/core.mts: the grill area (#578), whose public names grill/index.mts lists.
 // A review file: its heading's verdict, what stops it being recorded, and its findings.
 // Callers import from core.mts, not from here.
+import { LINE_BREAKERS } from '../base.mts';
 import { fenced, sectionLines } from '../markdown.mts';
 import { WHERE_LINE, textCitations } from '../citations.mts';
 import { markerValue, repeatsValue } from '../grill-file.mts';
@@ -18,7 +19,8 @@ export function headingVerdict(lines: readonly FencedLine[]): string | null {
   return /\b(PASS|FAIL)$/i.exec(line.slice(0, end))?.[1]?.toLowerCase() ?? null;
 }
 
-/** What is wrong with recording `verdict` ('pass' or 'fail') for this review file. Empty means it may be recorded. */
+/** What is wrong with recording `verdict` ('pass' or 'fail') for this review file. Empty means it may be recorded. A PASS
+ * may hold no `### ` finding under "## Findings"; a FAIL needs at least one, each with a `Repeats:` line. */
 export function checkReview(text: unknown, verdict: unknown): Probe[] {
   const lines = fenced(text);
   const problems: Probe[] = [];
@@ -28,6 +30,16 @@ export function checkReview(text: unknown, verdict: unknown): Probe[] {
   const checked = sectionLines(lines, 'What I checked');
   if (!checked || !checked.some((l) => !l.line.startsWith('RESULT:') && /[A-Za-z]/.test(l.line))) {
     problems.push({ rule: 'nothing-checked', message: 'The review has no "## What I checked" section with anything in it. Say what was read and run.' });
+  }
+  if (verdict === 'pass' && word === 'pass') {
+    // The contract puts blockers and majors under "## Findings" and the rest under "## Minor": a PASS that lists one
+    // contradicts itself, and no later step reads a finding's severity (#634).
+    const listed = reviewFindingDetails(text);
+    const first = listed[0];
+    if (first) {
+      const title = first.title.replace(LINE_BREAKERS, ' ').slice(0, 80);
+      problems.push({ rule: 'pass-with-findings', message: `The review's heading says PASS, but "## Findings" holds ${listed.length} finding${listed.length === 1 ? '' : 's'} ("${title}"). A finding there is a blocker or a major: record FAIL, or move what does not affect the verdict under "## Minor".` });
+    }
   }
   if (verdict !== 'fail') return problems;
   const findings = reviewFindings(text);

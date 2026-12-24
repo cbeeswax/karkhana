@@ -34,9 +34,9 @@ import {
 } from './core-shared.mts';
 
 
-const REVIEW_RULES = ['heading-without-verdict', 'verdict-contradicts-heading', 'nothing-checked', 'fail-without-findings', 'finding-without-repeats'];
+const REVIEW_RULES = ['heading-without-verdict', 'verdict-contradicts-heading', 'nothing-checked', 'pass-with-findings', 'fail-without-findings', 'finding-without-repeats'];
 
-test('REVIEW_SLOPPY_RULES: the five frozen rules checkReview can raise, each raised by some review (#241 AC1 a)', () => {
+test('REVIEW_SLOPPY_RULES: the six frozen rules checkReview can raise, each raised by some review (#241 AC1 a)', () => {
   assert.deepEqual(REVIEW_SLOPPY_RULES, REVIEW_RULES);
   assert.ok(Object.isFrozen(REVIEW_SLOPPY_RULES));
   const checked = '\n\n## What I checked\n- read the diff\n';
@@ -45,6 +45,7 @@ test('REVIEW_SLOPPY_RULES: the five frozen rules checkReview can raise, each rai
     'heading-without-verdict': raised(`# Review${checked}`, 'pass'),
     'verdict-contradicts-heading': raised(`# Review: FAIL${checked}`, 'pass'),
     'nothing-checked': raised('# Review: PASS\n', 'pass'),
+    'pass-with-findings': raised(`# Review: PASS${checked}\n## Findings\n\n### One\nBroken.\n`, 'pass'),
     'fail-without-findings': raised(`# Review: FAIL${checked}`, 'fail'),
     'finding-without-repeats': raised(`# Review: FAIL${checked}\n## Findings\n\n### One\nBroken.\n`, 'fail'),
   };

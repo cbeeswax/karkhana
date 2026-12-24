@@ -75,7 +75,8 @@ export const BUILD_NOTE_SLOPPY_KINDS: readonly SloppyWorkKind[] = Object.freeze(
 // The rules checkReview can raise, in its order; a verdict refusal records them in its review-refused detail. A test
 // reads checkReview's source and fails when a rule there is missing here.
 export const REVIEW_SLOPPY_RULES: readonly string[] = Object.freeze([
-  'heading-without-verdict', 'verdict-contradicts-heading', 'nothing-checked', 'fail-without-findings', 'finding-without-repeats',
+  'heading-without-verdict', 'verdict-contradicts-heading', 'nothing-checked', 'pass-with-findings', 'fail-without-findings',
+  'finding-without-repeats',
 ]);
 
 // A stored detail: one bounded class with no slash or backslash, so it cannot hold a path, a line break or prose.

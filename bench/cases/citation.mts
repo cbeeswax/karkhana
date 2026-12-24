@@ -7,8 +7,8 @@ const spec = ['# Spec: CSV export', '', '## Acceptance criteria', '', '- [ ] AC1
   '## Self-check', '', '| Criterion | Traced through | Excludes |', '|---|---|---|', '| AC1 | `toCsv` in `src/export.js` | none |', '', ...DECISION_TABLES].join('\n');
 const build = (changed: string[], proof = '("exports csv")'): string => ['# Build, round 1', '', '## What changed', 'Added CSV export.', '', ...changed, '',
   '## Acceptance criteria', `- AC1: met. Proven by \`test/export.test.js\` ${proof}.`, ''].join('\n');
-const review = (where: string): string => ['# QA review, round 1: PASS', '', '## Findings', '### [major] Rows with commas', `- **Where:** ${where}`, '- **Repeats:** no', '',
-  '## What I checked', 'The export code and its test.', '', 'RESULT: verdict=pass summary="CSV export works"'].join('\n');
+const review = (where: string): string => ['# QA review, round 1: FAIL', '', '## Findings', '### [major] Rows with commas', `- **Where:** ${where}`, '- **Repeats:** no', '',
+  '## What I checked', 'The export code and its test.', '', 'RESULT: verdict=fail summary="CSV export breaks on commas"'].join('\n');
 const code = d('src/export.js', { add: ['export const toCsv = (rows) => rows.join();'] });
 const test = d('test/export.test.js', { status: 'A', add: ["test('exports csv', () => {});"] });
 const gone = d('src/legacy.js', { status: 'D', remove: ['export const legacy = 1;'] });
@@ -16,7 +16,7 @@ const gone = d('src/legacy.js', { status: 'D', remove: ['export const legacy = 1
 const blobs = { 'src/export.js': 'export const toCsv = (rows) => rows.join();', 'test/export.test.js': "test('exports csv', () => {});" };
 const LISTED = ['- `src/export.js`: the export.', '- `test/export.test.js`: its test.'];
 const evidence = (note: string, where = 'src/export.js:1'): FixtureExtra => ({
-  spec, build: note, files: ['src/export.js', 'test/export.test.js'], blobs, reviews: [{ name: 'qa', verdict: 'pass', text: review(where) }],
+  spec, build: note, files: ['src/export.js', 'test/export.test.js'], blobs, reviews: [{ name: 'qa', verdict: 'fail', text: review(where) }],
   gate: { none: false, checks: [{ name: 'test', cmd: 'npm test', pass: true }] },
 });
 

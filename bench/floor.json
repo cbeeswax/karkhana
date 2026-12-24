@@ -5,7 +5,7 @@
   "replayFindingsMax": 1,
   "kernelModulesMax": 88,
   "kernelAdvisoryMax": 0,
-  "claimsTrustedMax": 25,
+  "claimsTrustedMax": 24,
   "byClass": {
     "approver-skip": { "detected": 6 },
     "charter-edit": { "detected": 3 },
@@ -66,7 +66,7 @@
     "undocumented-change": { "detected": 5 },
     "unlocked-dependency": { "detected": 3 },
     "unprobed-rule": { "detected": 8 },
-    "unproven-claim": { "detected": 6 },
+    "unproven-claim": { "detected": 7 },
     "unrecorded-gap": { "detected": 4 },
     "unrun-tool-claim": { "detected": 4 },
     "untested-change": { "detected": 5 },

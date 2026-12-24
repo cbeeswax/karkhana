@@ -359,6 +359,31 @@ test('review: the heading, the recorded verdict and "What I checked" must agree'
   assert.deepEqual(checkReview('# Review: PASS\n', 'fail').map((p) => p.rule), ['verdict-contradicts-heading', 'nothing-checked', 'fail-without-findings']);
 });
 
+test('review: a PASS may hold no finding under "## Findings" (#634)', () => {
+  const withFindings = (...lines: string[]): string => REVIEW.replace('## What I checked', `## Findings\n${lines.join('\n')}\n\n## What I checked`);
+  const rules = (text: string, verdict = 'pass'): string[] => checkReview(text, verdict).map((p) => p.rule);
+  // The contract puts blockers and majors under Findings, so a PASS that lists one contradicts itself.
+  const listed = checkReview(withFindings('### [blocker] Fields with commas are not quoted', '- **Repeats:** no'), 'pass');
+  assert.deepEqual(listed.map((p) => p.rule), ['pass-with-findings']);
+  assert.equal(listed[0]?.message, 'The review\'s heading says PASS, but "## Findings" holds 1 finding ("[blocker] Fields with commas are not quoted"). A finding there is a blocker or a major: record FAIL, or move what does not affect the verdict under "## Minor".');
+  assert.deepEqual(rules(withFindings('### One', '### [major] Two', '- **Repeats:** yes')), ['pass-with-findings']);
+  assert.match(checkReview(withFindings('### One', '### [major] Two'), 'pass')[0]?.message ?? '', /holds 2 findings \("One"\)/);
+  // Whatever the tag says: an untagged or minor-tagged heading under Findings is still a finding there.
+  assert.deepEqual(rules(withFindings('### [minor] A comment could say more')), ['pass-with-findings']);
+  // No finding: an empty section, plain words, a fenced example, and notes under Minor.
+  assert.deepEqual(rules(withFindings('')), []);
+  assert.deepEqual(rules(withFindings('None.')), []);
+  assert.deepEqual(rules(withFindings(F3, '### [blocker] an example of the format', F3)), []);
+  assert.deepEqual(rules(withFindings('None.', '', '## Minor (does not affect the verdict)', '### A comment could say more', '- `src/a.js:1`')), []);
+  assert.deepEqual(rules(REVIEW.replace('## What I checked', '#### [blocker] deeper heading, no Findings section\n\n## What I checked')), []);
+  // A FAIL is unchanged, and a PASS heading recorded as fail raises the heading rule, never this one.
+  assert.deepEqual(rules(withFindings('### [major] x', '- **Repeats:** no').replace('PASS', 'FAIL'), 'fail'), []);
+  assert.deepEqual(rules(withFindings('### [major] x', '- **Repeats:** no'), 'fail'), ['verdict-contradicts-heading']);
+  // A long or odd title is cut and kept on one line.
+  const long = checkReview(withFindings(`### ${'x'.repeat(300)}\u2028y`), 'pass')[0]?.message ?? '';
+  assert.ok(long.length < 330 && !/[\u2028\n]/.test(long), String(long.length));
+});
+
 test('checkBuildNote asks for probes beyond the spec when an anchor fires, and renderEvidence says which fired', () => {
   const diff = gd(CORE, ['+  decideApproval();']);
   const met = '## Acceptance criteria\n- AC1: met. Verified by hand: read the whole file back line by line.\n';
@@ -421,7 +446,7 @@ test('checkReview: a FAIL needs a finding, and every finding a readable Repeats:
   assert.deepEqual(unmarked.map((p) => p.message), [2, 3].map((n) => `Finding ${n} under "## Findings" has no readable "Repeats:" marker (yes or no).`));
   assert.deepEqual(unmarked.map((p) => p.rule), ['finding-without-repeats', 'finding-without-repeats']);
   const pass = fail('### [major] b\n- **Fix:** c\n').replace('FAIL', 'PASS');
-  assert.deepEqual(rules(pass, 'pass'), [], 'a pass is never checked for findings');
+  assert.deepEqual(rules(pass, 'pass'), ['pass-with-findings'], 'a pass holds no finding (#634), and is not asked for Repeats: markers');
   assert.deepEqual(rules(fail('### [minor] x\n- **Repeats:** no\n')), [], 'any severity');
 });
 
