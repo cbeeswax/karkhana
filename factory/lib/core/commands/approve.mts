@@ -61,12 +61,13 @@ export interface ApproverApproval {
   readonly at: string;
 }
 
-/** What the approval reads: the recommendation, `--reason`, the paths the gated head changes (null: unreadable), the tree's size, the config and the time. */
+/** What the approval reads: the recommendation, `--reason`, the paths the gated head changes (null: unreadable), the tree's size, the gate flags no review names (#640), the config and the time. */
 export interface ApproveRecordInput {
   readonly recommendation: ApproveRecommendation;
   readonly reason: FlagInput;
   readonly files: readonly string[] | null;
   readonly size: unknown;
+  readonly unansweredFlags: readonly string[];
   readonly cfg: Config;
   readonly now: number;
 }
@@ -82,7 +83,7 @@ export interface ApproveRecord {
  * rule allows it, or waits for a human with the rules' reasons and the approver's own.
  */
 export function decideApproveRecord(job: CommandJob, input: ApproveRecordInput): ApproveRecord {
-  const verdict = decideApproval({ job, recommendation: input.recommendation, files: input.files, size: input.size }, input.cfg);
+  const verdict = decideApproval({ job, recommendation: input.recommendation, files: input.files, size: input.size, unansweredFlags: input.unansweredFlags }, input.cfg);
   const reason = input.reason === true ? '' : input.reason || '';
   const approval: ApproverApproval = { decidedBy: 'approver', round: job.round, recommendation: input.recommendation, reason, escalations: verdict.reasons, at: new Date(input.now).toISOString() };
   if (verdict.merge) return { approval, then: { kind: 'merge', by: 'factory' } };

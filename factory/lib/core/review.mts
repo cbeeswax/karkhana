@@ -144,21 +144,25 @@ export interface ApprovalJob {
 /** What the approval rules read of the config. */
 export type ApprovalConfig = Pick<Config, 'approval' | 'charter' | 'growth'>;
 
-/** The approval rules' input: the job, the approver's recommendation, the changed files (null: unreadable) and the tree's size. */
+/**
+ * The approval rules' input: the job, the approver's recommendation, the changed files (null: unreadable), the tree's size,
+ * and the gate flags no review of the round names (unansweredGateFlags; #640).
+ */
 export interface ApprovalInput {
   job: ApprovalJob;
   recommendation?: unknown;
   files?: unknown;
   size?: unknown;
+  unansweredFlags?: unknown;
 }
 
 /**
  * The approver agent recommends; this decides. An agent can always escalate, but it can only
  * merge when every deterministic rule also allows it.
  */
-export function decideApproval({ job, recommendation, files = [], size = null }: ApprovalInput, cfg: ApprovalConfig = DEFAULT_CONFIG): { merge: boolean; reasons: string[] } {
+export function decideApproval({ job, recommendation, files = [], size = null, unansweredFlags = [] }: ApprovalInput, cfg: ApprovalConfig = DEFAULT_CONFIG): { merge: boolean; reasons: string[] } {
   const a = cfg.approval;
-  const reasons = [...(recommendation !== 'merge' ? ['Approver agent escalated'] : []), ...ruleReasons(job, files, cfg, size)];
+  const reasons = [...(recommendation !== 'merge' ? ['Approver agent escalated'] : []), ...ruleReasons(job, files, cfg, size, unansweredFlags)];
   if (!reasons.length && a.auditRate > 0 && hashFraction(job.id) < a.auditRate) {
     reasons.push(`Spot-check audit (${Math.round(a.auditRate * 100)}% of auto-mergeable jobs get a human look)`);
   }
@@ -171,8 +175,8 @@ export function decideApproval({ job, recommendation, files = [], size = null }:
  * reason: it samples jobs the rules would merge so a human can check the approver's judgement, so an audited job
  * still runs the approver, and decideApproval escalates it afterwards.
  */
-export function decideApprover({ job, files = [], size = null }: Omit<ApprovalInput, 'recommendation'>, cfg: ApprovalConfig = DEFAULT_CONFIG): { run: boolean; reasons: string[] } {
-  const reasons = ruleReasons(job, files, cfg, size);
+export function decideApprover({ job, files = [], size = null, unansweredFlags = [] }: Omit<ApprovalInput, 'recommendation'>, cfg: ApprovalConfig = DEFAULT_CONFIG): { run: boolean; reasons: string[] } {
+  const reasons = ruleReasons(job, files, cfg, size, unansweredFlags);
   return { run: reasons.length === 0, reasons };
 }
 
@@ -251,8 +255,16 @@ function verdictLines(verdicts: unknown, round: number | null): string[] {
   return lines.length ? lines : [`- No verdicts recorded for round ${round ?? '?'}.`];
 }
 
+/** The reason for the gate flags no review names (#640): null when the list holds no string. At most five are named. */
+function flagReason(unanswered: unknown): string | null {
+  const rules = (Array.isArray(unanswered) ? unanswered : []).filter((r: unknown): r is string => typeof r === 'string');
+  if (!rules.length) return null;
+  const named = rules.slice(0, 5).map((r) => `\`${cleanText(r)}\``).join(', ');
+  return rules.length === 1 ? `No review answers the gate's flag: ${named}` : `No review answers the gate's flags: ${named}`;
+}
+
 /** Every deterministic reason a job needs a human, whatever the approver recommends: the shared core of decideApproval and decideApprover. */
-function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size: unknown = null): string[] {
+function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size: unknown = null, unansweredFlags: unknown = []): string[] {
   const a = cfg.approval;
   const reasons: string[] = [];
   if (!a.autoMerge) reasons.push('Auto-merge is turned off');
@@ -270,6 +282,8 @@ function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size
   const gate = job.lastGate;
   if (!gate || (isObject(gate) && gate.none)) reasons.push('The gate ran no checks, so nothing verified this build');
   reasons.push(...skipReasons(gate));
+  const flags = flagReason(unansweredFlags);
+  if (flags) reasons.push(flags);
   const host = job.hostCheck;
   if (isObject(host) && host.next === 'wait') reasons.push(`The host will refuse the merge: ${host.reason}`);
   // The size budget (#510): `size` is the tree at the gated head, measured only while growth.budget is on.

@@ -319,6 +319,22 @@ test('decideApprover and decideApproval give the same rule reasons, so run: fals
   assert.deepEqual(decideApproval({ job: AP_J, recommendation: 'escalate', files: ['src/a.js'] }, AP_AUDIT), { merge: false, reasons: ['Approver agent escalated'] });
 });
 
+test('an unanswered gate flag sends the job to a human, after the skipped checks and before the host, in both rules (#640)', () => {
+  const one = "No review answers the gate's flag: `diff-too-large`";
+  assert.deepEqual(decideApprover({ job: AP_J, files: ['src/a.js'], unansweredFlags: ['diff-too-large'] }, AP_C), { run: false, reasons: [one] });
+  assert.deepEqual(decideApproval({ job: AP_J, recommendation: 'merge', files: ['src/a.js'], unansweredFlags: ['diff-too-large'] }, AP_C), { merge: false, reasons: [one] });
+  const many = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  assert.deepEqual(decideApprover({ job: AP_J, files: ['src/a.js'], unansweredFlags: many }, AP_C).reasons, ["No review answers the gate's flags: `a`, `b`, `c`, `d`, `e`"]);
+  assert.deepEqual(decideApprover({ job: AP_J, files: ['src/a.js'], unansweredFlags: ['a', 'b'] }, AP_C).reasons, ["No review answers the gate's flags: `a`, `b`"]);
+  // Only string entries count: none, an empty list, or a value that is not a list adds nothing.
+  for (const unansweredFlags of [undefined, [], [1, null, {}], 'diff-too-large', null, { 0: 'x' }]) {
+    assert.deepEqual(decideApprover({ job: AP_J, files: ['src/a.js'], unansweredFlags }, AP_C), { run: true, reasons: [] }, JSON.stringify(unansweredFlags));
+  }
+  assert.deepEqual(decideApprover({ job: AP_J, files: ['src/a.js'], unansweredFlags: [1, 'x'] }, AP_C).reasons, ["No review answers the gate's flag: `x`"]);
+  const both = { ...AP_J, lastGate: { none: false, checks: [], skipped: [AP_SKIP] }, hostCheck: { next: 'wait', reason: 'The pull request is a draft.' } };
+  assert.deepEqual(decideApprover({ job: both, files: ['src/a.js'], unansweredFlags: ['r'] }, AP_C).reasons, [R_SKIP, "No review answers the gate's flag: `r`", R_HOST]);
+});
+
 // Boundary probes: [probe, job, files (undefined: omitted), cfg, expected reasons ([] is pass)]
 const APPROVER_PROBES: ApproverCase[] = [
   ['S1 missing lastGate', apWithout('lastGate'), ['src/a.js'], AP_C, [R_GATE]],

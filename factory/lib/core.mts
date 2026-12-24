@@ -206,6 +206,7 @@ export {
   reusableCheckRun,
   scanDiff,
   slopFinding,
+  unansweredGateFlags,
   withTrailers,
 } from './core/gate/index.mts';
 export { parseDiff } from './core/diff.mts';

@@ -314,7 +314,7 @@ test('a branch config that moves the target adds a second size flag (#232)', () 
   assert.deepEqual(main.findings.filter((f) => f.rule === 'diff-too-large').map((f) => [f.severity, f.detail]), [['flag', flagDetail(900)]]);
   const moved = jobSize({ slop: { maxDiffLines: 850 } });
   assert.deepEqual(moved.only.map((f) => [f.severity, f.detail]), [['flag', flagDetail(900, 850, 1700)]]);
-  const intro = 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless.';
+  const intro = 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless. Name the rule when you do.';
   assert.deepEqual(renderFindings({ main: main.findings, job: moved.only }), [
     `## Flags for reviewers\n\n${intro}\n\n- \`diff-too-large\`: ${flagDetail(900)}\n- \`diff-too-large\`: ${flagDetail(900, 850, 1700)} (this job's config)`,
   ]);

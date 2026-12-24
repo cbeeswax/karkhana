@@ -7,6 +7,7 @@ import {
   isFlag,
   renderFindings,
   slopFinding,
+  unansweredGateFlags,
 } from '../factory/lib/core.mts';
 import { untyped } from './untyped.mts';
 import { dig } from '../factory/lib/core/values.mts';
@@ -27,7 +28,7 @@ test('slopFinding decides blocking: a flag never blocks, a block blocks only in 
   }
 });
 
-const FLAGS_INTRO = ['## Flags for reviewers', '', 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless.', ''];
+const FLAGS_INTRO = ['## Flags for reviewers', '', 'Not blocking. Confirm each one as a finding in your review, or explain why it is harmless. Name the rule when you do.', ''];
 
 test('renderFindings writes the scan sections, then the flags, leaving out empty ones', () => {
   for (const input of [{}, { main: [], job: [] }, undefined]) assert.deepEqual(renderFindings(input), []);
@@ -91,4 +92,51 @@ test('isBlocking reads blocking by truthiness, and isFlag is a flag that does no
     [{ severity: 'flag', blocking: true }, false], [{ severity: 'Flag' }, false], [{ severity: 'block', blocking: false }, false], [null, false],
   ];
   for (const [f, expected] of cases) assert.equal(isFlag(f), expected, JSON.stringify(f));
+});
+
+const GATE = (...rows: string[]) => ['# Gate', '', '## Flags for reviewers', '', 'Not blocking.', '', ...rows, '', '## Checks', '- `not-a-flag` in a:1'].join('\n');
+
+test('unansweredGateFlags names each flag rule no review names, each once, in order (#640)', () => {
+  const gate = GATE('- `diff-too-large` in a.js:1: big', '- `todo-left` in b.js:2', '- `diff-too-large` in c.js:3', "- `own-rule` in d.js (this job's config)");
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: [] }), ['diff-too-large', 'todo-left', 'own-rule']);
+  // One review naming a rule answers it; the suffix row's rule is read without the suffix.
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: ['I confirm `todo-left`.', 'own-rule is harmless'] }), ['diff-too-large']);
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: ['diff-too-large: fine. todo-left, own-rule.'] }), []);
+  // Rows outside the section are not flags.
+  assert.ok(!unansweredGateFlags({ gate, reviews: [] }).includes('not-a-flag'));
+  // A rendered gate file reads back to its own rules.
+  const rendered = renderFindings({ main: [slopFinding({ rule: 'a-rule', file: 'x.js', line: 1, severity: 'flag' }, 'fail')], job: [slopFinding({ rule: 'b-rule', severity: 'flag' }, 'fail')] }).join('\n\n');
+  assert.deepEqual(unansweredGateFlags({ gate: rendered, reviews: [] }), ['a-rule', 'b-rule']);
+});
+
+test('unansweredGateFlags matches a rule only as a whole token (#640)', () => {
+  const gate = GATE('- `diff-too-large` in a.js');
+  for (const text of ['diff-too-large-x', 'xdiff-too-large', 'diff-too-large2', '9diff-too-large', 'diff-too-larg']) {
+    assert.deepEqual(unansweredGateFlags({ gate, reviews: [text] }), ['diff-too-large'], text);
+  }
+  for (const text of ['diff-too-large', '(diff-too-large)', 'xdiff-too-large and diff-too-large.', '`diff-too-large`', 'a_diff-too-large_b']) {
+    assert.deepEqual(unansweredGateFlags({ gate, reviews: [text] }), [], text);
+  }
+});
+
+test('unansweredGateFlags ignores fenced rows, an empty section and a gate file without one (#640)', () => {
+  assert.deepEqual(unansweredGateFlags({ gate: GATE('```', '- `fenced-rule` in a.js', '```', '- `real-rule` in b.js'), reviews: [] }), ['real-rule']);
+  assert.deepEqual(unansweredGateFlags({ gate: GATE(), reviews: [] }), []);
+  assert.deepEqual(unansweredGateFlags({ gate: '# Gate\n\n## Checks\n- `x` in a', reviews: [] }), []);
+  assert.deepEqual(unansweredGateFlags({ gate: '```\n## Flags for reviewers\n- `x` in a\n```', reviews: [] }), []);
+  // A row without a backticked name, or with an empty one, names no rule.
+  assert.deepEqual(unansweredGateFlags({ gate: GATE('- plain row', '- `` empty', 'not a row `r`'), reviews: [] }), []);
+});
+
+test('unansweredGateFlags never throws, whatever it is given (#640)', () => {
+  const gate = GATE('- `r` in a.js');
+  const hostile = { get gate(): string { throw new Error('boom'); } };
+  for (const arg of [undefined, null, 1, 'text', [], {}, { gate: 1 }, { gate: null, reviews: ['r'] }, hostile, { gate: ['x'] }]) {
+    assert.deepEqual(unansweredGateFlags(arg), [], String(arg));
+  }
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: 'r' }), ['r'], 'reviews that are not a list hold none');
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: [1, null, {}, ['r']] }), ['r'], 'non-string reviews are ignored');
+  assert.deepEqual(unansweredGateFlags({ gate, reviews: [null, 'r'] }), []);
+  const long = 'diff-too-large'.repeat(20000);
+  assert.deepEqual(unansweredGateFlags({ gate: GATE('- `diff-too-large` in a'), reviews: [long] }), ['diff-too-large']);
 });

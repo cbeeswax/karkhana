@@ -304,10 +304,11 @@ export function decideApproveHostPinned(job: CommandJob, input: { readonly view:
   return hostApproval(job, { next: 'merge', note: "the host's view was stale" }, input.view, input.now);
 }
 
-/** What the approver decision reads: the paths the gated head changes (null: unreadable), the tree's size, and the config. */
+/** What the approver decision reads: the paths the gated head changes (null: unreadable), the tree's size, the gate flags no review names (#640), and the config. */
 export interface VerdictApproverInput {
   readonly files: readonly string[] | null;
   readonly size: unknown;
+  readonly unansweredFlags: readonly string[];
   readonly cfg: Config;
 }
 
@@ -321,7 +322,7 @@ export type VerdictApprover =
  * the factory writes its own decision.md listing those rules.
  */
 export function decideVerdictApprover(job: CommandJob, input: VerdictApproverInput): VerdictApprover {
-  const approver = decideApprover({ job, files: input.files, size: input.size }, input.cfg);
+  const approver = decideApprover({ job, files: input.files, size: input.size, unansweredFlags: input.unansweredFlags }, input.cfg);
   if (approver.run) return { kind: 'report', message: 'All reviewers passed.' };
   return { kind: 'escalate', file: { name: 'decision.md', content: renderCodeDecision(job, approver.reasons) }, reasons: approver.reasons };
 }

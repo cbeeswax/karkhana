@@ -17,7 +17,7 @@ export { decideReviewRanges, lastReviewed } from './review-ranges.mts';
 export type { LastReview, RangeRule, ReviewRange } from './review-ranges.mts';
 export { attempt, BUILTIN_RULES, checkSlopScopes, compileSlopRules, MAX_SLOP_RULES } from './slop-rules.mts';
 export type { CompiledSlopRule, Severity, SlopRuleProblem, SlopRules } from './slop-rules.mts';
-export { isBlocking, isFlag, renderFindings, slopFinding } from './findings.mts';
+export { isBlocking, isFlag, renderFindings, slopFinding, unansweredGateFlags } from './findings.mts';
 export type { Finding, SlopFindingInput } from './findings.mts';
 export { diffCeiling, SCAN_PATTERNS, scanDiff } from './scan.mts';
 export type { ScanResult } from './scan.mts';

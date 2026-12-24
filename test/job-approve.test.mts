@@ -12,6 +12,7 @@ import {
 import {
   BUILD_NOTE,
   PR_DESCRIPTION,
+  review,
 } from './job-fixtures.mts';
 import {
   jobText,
@@ -154,6 +155,60 @@ test('approver skip: a decision.md the factory cannot write still escalates (#27
     const s = r.state(id);
     assert.deepEqual([s.stage, s.waitingFor, s.prevStage, present(s.approval).decidedBy], ['needs-human', 'approval', 'approve', 'code']);
     assert.match(present(s.blockedReason), /^Approval needed: Touches protected paths: factory\/notes\.txt\. The approver did not run: the rules already need a human\. decision\.md could not be written \([A-Z]+\)\.$/);
+  } finally { r.cleanup(); }
+});
+
+// #640: a flag in the round's gate file that no review names sends the job to a human.
+const FLAG_REASON = "No review answers the gate's flag: `swallowed-error`";
+// An added line with an empty catch, which the gate flags as `swallowed-error`; assembled so this file holds none.
+const SWALLOWING = ['function load(read) {', '  try {', '    return read();', `  } catch${' {}'}`, '}', ''].join('\n');
+
+// A job whose commit swallows an error, built and gated with the flag in gate-1.md.
+function toFlaggedReview(r: Repo) {
+  const id = toBuild(r, 'Load quietly');
+  specDone(r, id);
+  r.commit(id, 'load.js', SWALLOWING);
+  assert.match(r.job('gate', id).out, /Gate PASSED/);
+  assert.match(jobText(r, id, 'gate-1.md'), /## Flags for reviewers[\s\S]*- `swallowed-error` in load\.js/);
+  return id;
+}
+
+// Every reviewer of the round passes with a review whose detail is `detail`.
+function passWith(r: Repo, id: string, detail: string) {
+  const { round, reviewers } = r.state(id);
+  for (const { name } of reviewers) {
+    r.jobFile(id, `review-${round}-${name}.md`, review('pass', detail));
+    assert.equal(r.job('verdict', id, name, 'pass', '--summary', 'ok').code, 0);
+  }
+}
+
+test('unanswered flag: a gate flag no review names escalates at the last verdict without the approver (#640)', () => {
+  const r = makeRepo();
+  try {
+    const id = toFlaggedReview(r);
+    passWith(r, id, 'ok');
+    const s = r.state(id);
+    assert.deepEqual([s.stage, s.waitingFor, s.prevStage], ['needs-human', 'approval', 'approve']);
+    assert.equal(s.blockedReason, `Approval needed: ${FLAG_REASON}. The approver did not run: the rules already need a human.`);
+    assert.equal(jobText(r, id, 'decision.md'), renderCodeDecision(s, [FLAG_REASON]));
+  } finally { r.cleanup(); }
+});
+
+test('unanswered flag: one review naming the rule lets the approver run; approve reads the reviews again (#640)', () => {
+  const r = makeRepo();
+  try {
+    const id = toFlaggedReview(r);
+    passWith(r, id, 'The `swallowed-error` in load.js is harmless: a failed read means no config.');
+    const s = r.state(id);
+    assert.equal(s.stage, 'approve');
+    assert.ok(!String(s.blockedReason ?? '').includes(FLAG_REASON), String(s.blockedReason));
+    // A review rewritten after its verdict no longer names the rule: approve sees it and escalates.
+    for (const { name } of s.reviewers) r.jobFile(id, `review-1-${name}.md`, review('pass', 'ok'));
+    r.jobFile(id, 'decision.md', '# Decision\n');
+    assert.match(r.job('approve', id, '--decision', 'merge', '--reason', 'ok').out, /Escalated to a human\./);
+    const after = r.state(id);
+    assert.deepEqual([after.stage, after.waitingFor], ['needs-human', 'approval']);
+    assert.equal(after.blockedReason, `Approval needed: ${FLAG_REASON}. ok.`);
   } finally { r.cleanup(); }
 });
 

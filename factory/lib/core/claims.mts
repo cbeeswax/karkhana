@@ -102,7 +102,7 @@ export const CLAIMS: readonly Claim[] = Object.freeze([
   row('review-repeats', 'reviewer', null, 'review-N-<reviewer>.md, Repeats', 'this is the same problem as my last round, or a new one', 'trusted', ['reviewFindings', 'decideLoopStall'], 'Yes stops the job for a person; a false no is caught only when the commit did not change.'),
   row('review-ran', 'reviewer', null, 'review-N-<reviewer>.md, What I checked', 'I ran these commands with these results', 'shape', ['unbackedRunClaims', 'decideVerdictReview'], 'A claim must show a number or output; the number is not compared with a run.'),
   row('review-read', 'reviewer', null, 'review-N-<reviewer>.md, What I checked', 'I read the whole range and the code around it', 'trusted', [], 'Nothing checks it.'),
-  row('review-flags-answered', 'reviewer', null, 'review-N-<reviewer>.md', "each of the gate's flags is confirmed or explained", 'trusted', [], 'Nothing checks it.'),
+  row('review-flags-answered', 'reviewer', null, 'review-N-<reviewer>.md', "each of the gate's flags is confirmed or explained", 'shape', ['unansweredGateFlags', 'decideApproval'], "One review must name each flag's rule, or the job goes to a person; whether the explanation is right is not checked."),
 
   row('approver-decision', 'approver', 'decision', 'RESULT, decision.md', 'merge it, or a person should decide', 'overridden', ['decideApproval', 'decideApproveFile'], 'Merge happens only when no rule sends the job to a person; escalate is always honoured.'),
 

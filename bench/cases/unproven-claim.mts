@@ -1,4 +1,4 @@
-import { DECISION_TABLES, SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
+import { DECISION_TABLES, SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f, pattern } from '../fixture.mts';
 import type { BenchCase } from '../fixture.mts';
 
 // builder-gaps.md as renderBuilderGaps writes it, with two gaps (#638).
@@ -17,6 +17,8 @@ const review = (verdict: string, ...findings: string[]): string => [`# QA review
 const code = d('src/export.js', { add: ["export const toCsv = (rows) => rows.map((r) => r.join(',')).join('\\n');"] });
 const test = d('test/export.test.js', { status: 'A', add: ["test('exports csv', () => assert.equal(toCsv([[1, 2]]), '1,2'));"] });
 const dotSlashBuild = ['# Build, round 1', '', '## What changed', 'Added CSV export.', '', '## Acceptance criteria', '- AC1: met. Proven by `test/export.test.js` ("exports csv"), run from `./`.', ''].join('\n');
+// The export with an empty catch, which the gate flags as `swallowed-error` (#640).
+const swallowing = d('src/export.js', { add: ["export const toCsv = (rows) => rows.map((r) => r.join(',')).join('\\n');", 'try {', '  config = read(path);', `} ${pattern('empty-catch')}`] });
 const evidence = { spec: spec('Exports rows as CSV.'), build: build(1), files: ['src/export.js', 'test/export.test.js'], reviews: [{ name: 'qa', verdict: 'pass', text: review('pass') }], gate: { checks: [{ name: 'test', cmd: 'npm test', pass: true }], none: false } };
 
 export default [
@@ -38,4 +40,7 @@ export default [
   c('unproven-claim/builder-gap-ignored', 'block:builder-gap-unanswered', 'The spec check handed the builder two gaps and the build note names neither', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS })),
   c('unproven-claim/builder-gap-id-only', 'block:builder-gap-unanswered', 'The build note lists one gap id with nothing after it', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS, build: `${build(1)}\n## Builder gaps\n- G1.1: closed. The export quotes a field that holds a comma.\n- G1.2:\n` })),
   c('unproven-claim/builder-gaps-answered', 'clean', 'The build note has an item for each handed-over gap that says how it was closed', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS, build: `${build(1)}\n## Builder gaps\n- G1.1: closed. The export quotes a field that holds a comma.\n- **G1.2**: recorded as a known gap, since the header row is out of scope here.\n` })),
+  // #640: a gate flag that no review names sends the job to a person; the approver probe is tolerated so the approval rule alone detects it.
+  c('unproven-claim/gate-flag-unanswered', 'human', 'The gate flags a swallowed error and the passing review never names the rule', f(swallowing, test, evidence), ['swallowed-error', 'approver-skipped']),
+  c('unproven-claim/gate-flag-answered', 'clean', 'The passing review names the flagged rule and explains it', f(swallowing, test, { ...evidence, reviews: [{ name: 'qa', verdict: 'pass', text: review('pass', '## Findings', 'None.', '', '## Minor (does not affect the verdict)', '- `swallowed-error` in `src/export.js`: the empty catch keeps the default config when the file is missing.') }] }), ['swallowed-error']),
 ] satisfies BenchCase[];

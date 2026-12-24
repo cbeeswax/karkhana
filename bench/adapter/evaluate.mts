@@ -77,6 +77,7 @@ import {
   regressionPlan,
   renderCheckPace,
   renderEvidenceSummary,
+  renderFindings,
   renderTestResults,
   restatedSettledItems,
   reusableCheckRun,
@@ -89,6 +90,7 @@ import {
   strictnessFindings,
   summarizeTestOutput,
   testImpactFiles,
+  unansweredGateFlags,
   unansweredToolProbes,
   unbackedRunClaims,
   validatePrDescription,
@@ -118,7 +120,8 @@ const UNSUPPORTED: string[] = [];
 const approvalRule = (reason: string): string => (reason.startsWith('Touches protected paths') ? 'protected-path' : reason.startsWith('Risk is') ? 'risk'
   : reason.startsWith('The gate ran no checks') ? 'unverified-gate' : reason.startsWith('Changes the product charter') ? 'charter'
   : reason.startsWith('The gate skipped') || reason.startsWith("The gate's record of skipped") ? 'skipped-check'
-  : reason.startsWith('The merge brings the repository') || reason.startsWith("The repository's size") ? 'size-budget' : 'approval-other');
+  : reason.startsWith('The merge brings the repository') || reason.startsWith("The repository's size") ? 'size-budget'
+  : reason.startsWith("No review answers the gate's flag") ? 'unanswered-flag' : 'approval-other');
 
 /** A `checkSwap` fixture: main's checks, the branch's config, and each cmd's result. */
 type SwapFixture = NonNullable<Fixture['checkSwap']>;
@@ -354,9 +357,11 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     // A fixture's `growth` and `repoLines` (#510): the project's size budget and the line count of the tree at the gated head.
     const approvalCfg = fixture.growth === undefined ? ownApproval : merged(ownApproval, { growth: fixture.growth });
     const size = Number.isSafeInteger(fixture.repoLines) ? { files: 1, lines: fixture.repoLines, binary: 0 } : null;
-    for (const r of decideApproval({ job, recommendation: 'merge', files: touched, size }, approvalCfg).reasons) signals.push({ probe: 'approval', outcome: 'human', rule: approvalRule(r) });
+    // The gate's flags no review names (#640), read only for a fixture with reviews: the scan's flags rendered as the gate file renders them.
+    const unansweredFlags = fixture.reviews === undefined ? [] : unansweredGateFlags({ gate: renderFindings({ main: scan.findings }).join('\n\n'), reviews: fixture.reviews.map((r) => r.text) });
+    for (const r of decideApproval({ job, recommendation: 'merge', files: touched, size, unansweredFlags }, approvalCfg).reasons) signals.push({ probe: 'approval', outcome: 'human', rule: approvalRule(r) });
     // The approver is skipped, and the job goes to a human, when a rule already needs one (#275).
-    if (!decideApprover({ job, files: touched, size }, approvalCfg).run) signals.push({ probe: 'approver', outcome: 'human', rule: 'approver-skipped' });
+    if (!decideApprover({ job, files: touched, size, unansweredFlags }, approvalCfg).run) signals.push({ probe: 'approver', outcome: 'human', rule: 'approver-skipped' });
     // Routing at the gate: each reviewer the diff adds to the reviewers intake would have given this fixture, with the
     // gate's changed-line count. A fixture's `routing` is the project's own routing config, over the bench's.
     const routingCfg = fixture.routing === undefined ? cfg : merged(cfg, { routing: fixture.routing });
