@@ -29,7 +29,7 @@ This works the same in Claude Code and GitHub Copilot. The stage agents are defi
 
 "Delegate to agent X" means: run the custom agent named X as a subagent with its own fresh context.
 
-- **Claude Code:** the Agent tool with `subagent_type` set to the agent name and `model` set to the named model, in the background. Send all of a job's reviewers in one message so they run in parallel.
+- **Claude Code:** the Agent tool with `subagent_type` set to the agent name and `model` set to the named model, in the foreground, so its result comes back in the same turn. To run several agents at once (a job's reviewers, or the next stage of each running job), send them in one message: they run in parallel and the turn waits for all of them. Do not start an agent in the background: each one costs a waiting turn that re-reads your whole context, and a session whose turn ends while one is running stops it, which loses its work and leaves it unrecorded.
 - **GitHub Copilot:** the custom agent of that name, as a subagent. Run several at once if your surface supports it; otherwise run them one after another. The outcome is the same, only slower.
 - **Models:** the names in `NEXT:` (`fable`, `opus`, `sonnet`) come from `models` in `factory/factory.config.json`. If your harness lets you choose a model per agent, use them, or your harness's nearest equivalent. If it does not, ignore them.
 - **If your harness cannot run custom agents as subagents at all:** tell the user, then do each stage yourself in sequence by reading the agent's file and following it exactly, one stage at a time, never reviewing work in the same breath as writing it.
