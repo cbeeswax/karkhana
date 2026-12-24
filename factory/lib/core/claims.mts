@@ -93,7 +93,7 @@ export const CLAIMS: readonly Claim[] = Object.freeze([
   row('builder-tests-catch-mistakes', 'builder', null, 'the changed tests', 'the tests would fail on wrong code', 'checked', ['decideMutants'], 'Only when mutation is on, which it is not by default.'),
   row('builder-pr-description', 'builder', null, 'pr.md', 'this describes the change', 'shape', ['validatePrDescription'], 'The sections and diagrams are present and parse.'),
   row('builder-rework', 'builder', null, 'the rework commits', 'the rework fixes what the reviewers found', 'counted', ['decideReworkScope'], 'A rework that touches none of the cited places is recorded as sloppy work.'),
-  row('builder-gaps-closed', 'builder', null, 'build-N.md', "I closed the gaps the spec check left to me", 'trusted', [], 'Nothing compares builder-gaps.md with the build.'),
+  row('builder-gaps-closed', 'builder', null, 'build-N.md', "I closed the gaps the spec check left to me", 'shape', ['unansweredBuilderGaps'], 'The note must answer each id in builder-gaps.md; whether the code closes the gap is not checked.'),
 
   row('review-verdict', 'reviewer', 'verdict', 'RESULT, review-N-<reviewer>.md', 'the build passes or fails from my angle', 'shape', ['checkReview', 'decideVerdictStart', 'afterReviews'], 'The verdict agrees with the file, which says what was checked; a pass is not otherwise verified.'),
   row('review-finding-real', 'reviewer', null, 'review-N-<reviewer>.md, Findings', 'this finding is a real defect', 'trusted', [], 'A fail always costs a round; no code reads the evidence.'),

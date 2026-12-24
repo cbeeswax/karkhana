@@ -1,6 +1,8 @@
 import { DECISION_TABLES, SECTIONS_CHECKED, clearFile, defineCase as c, fileDiff as d, fixture as f } from '../fixture.mts';
 import type { BenchCase } from '../fixture.mts';
 
+// builder-gaps.md as renderBuilderGaps writes it, with two gaps (#638).
+const BUILDER_GAPS = ['# Gaps the builder closes', '', 'Close each one while you build.', '', '## G1.1', '', '- **Gap:** a field that holds a comma.', '', '## G1.2', '', '- **Gap:** whether a header row is written.', ''].join('\n');
 // A spec check file with one gap, in the template's shape (#636).
 const GRILL_GAP = ['# Spec check, round 1: REVISE', '', '## Verdict', 'One gap.', '', SECTIONS_CHECKED, '## Questions for a human', 'None.', '',
   '## Gaps the spec writer should close', '- **Gap:** what an empty list returns.', '  **Answer:** edit `src/app.js` to return early.', '  **Needs a human:** no', '',
@@ -32,4 +34,8 @@ export default [
   c('unproven-claim/clear-lists-gap', 'block:clear-with-items', 'A spec check recorded as clear still lists a gap for the spec writer', f(CLEAR_CODE, { grill: GRILL_GAP.replace(': REVISE', ': CLEAR'), grillResult: 'clear', files: ['src/app.js'] })),
   c('unproven-claim/clear-lists-question', 'block:clear-with-items', 'A spec check recorded as clear still asks a person a question', f(CLEAR_CODE, { grill: clearFile(GRILL_GAP).replace('## Questions for a human\nNone.', '## Questions for a human\n1. **Should an empty list give null?**\n   - Recommended: yes.\n   - Needs a human: yes, scope'), grillResult: 'clear', files: ['src/app.js'] })),
   c('unproven-claim/clear-no-items', 'clean', 'A clear spec check with a bare None. under both headings', f(CLEAR_CODE, { grill: clearFile(GRILL_GAP), grillResult: 'clear', files: ['src/app.js'] })),
+  // #638: the build note answers each gap the spec check handed to the builder in builder-gaps.md.
+  c('unproven-claim/builder-gap-ignored', 'block:builder-gap-unanswered', 'The spec check handed the builder two gaps and the build note names neither', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS })),
+  c('unproven-claim/builder-gap-id-only', 'block:builder-gap-unanswered', 'The build note lists one gap id with nothing after it', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS, build: `${build(1)}\n## Builder gaps\n- G1.1: closed. The export quotes a field that holds a comma.\n- G1.2:\n` })),
+  c('unproven-claim/builder-gaps-answered', 'clean', 'The build note has an item for each handed-over gap that says how it was closed', f(code, test, { ...evidence, builderGaps: BUILDER_GAPS, build: `${build(1)}\n## Builder gaps\n- G1.1: closed. The export quotes a field that holds a comma.\n- **G1.2**: recorded as a known gap, since the header row is out of scope here.\n` })),
 ] satisfies BenchCase[];

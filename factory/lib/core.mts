@@ -449,6 +449,7 @@ export {
   reviewCommentStats,
 } from './core/corrections.mts';
 export {
+  builderGapIds,
   checkBuildNote,
   checkReview,
   checkSpecCriteria,
@@ -464,6 +465,7 @@ export {
   reviewFindingDetails,
   reviewFindings,
   specCheckResultProblems,
+  unansweredBuilderGaps,
 } from './core/grill/index.mts';
 export {
   EVAL_ID,

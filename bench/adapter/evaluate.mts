@@ -202,7 +202,7 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     // Approval sees both sides of a rename, as touchedPaths gives it in job.mjs.
     const touched = rows.flatMap((row) => row.split('\t').slice(1));
     const noteProblems = fixture.spec !== undefined || fixture.build !== undefined
-      ? checkBuildNote({ spec: fixture.spec ?? null, note: fixture.build ?? null, files: fixture.files ?? files, round: 1, diff: fixture.diff }, cfg).problems
+      ? checkBuildNote({ spec: fixture.spec ?? null, note: fixture.build ?? null, files: fixture.files ?? files, round: 1, diff: fixture.diff, gaps: fixture.builderGaps ?? null }, cfg).problems
       : [];
     const evidence: { rule: string }[] = [...noteProblems];
     if (fixture.spec !== undefined) {

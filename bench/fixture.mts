@@ -89,6 +89,8 @@ export interface FixtureExtra {
   job?: Partial<FixtureJob>;
   spec?: string | undefined;
   build?: string;
+  /** builder-gaps.md's text: the gaps a spec check handed to the builder (#638). */
+  builderGaps?: string;
   pr?: string;
   intake?: string;
   issue?: string;

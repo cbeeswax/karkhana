@@ -112,7 +112,7 @@ export function noteEvidence(job: JobRecord, { diff, tracked }: { diff: string; 
   const note = `build-${job.round}.md`;
   const spec = jobText(job, 'spec.md');
   const noteText = jobText(job, note);
-  const evidence = checkBuildNote({ spec, note: noteText, files: tracked, round: job.round, diff }, cfg);
+  const evidence = checkBuildNote({ spec, note: noteText, files: tracked, round: job.round, diff, gaps: jobText(job, 'builder-gaps.md') }, cfg);
   return { note, noteText, spec, specProblem: checkSpecCriteria(spec), evidence };
 }
 

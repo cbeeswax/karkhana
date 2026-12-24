@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 618, "planted": 343, "clean": 275 },
-  "detection": { "detected": 341, "planted": 343, "rate": 0.994 },
-  "falsePositives": { "fired": 0, "clean": 275, "rate": 0 },
+  "cases": { "total": 621, "planted": 345, "clean": 276 },
+  "detection": { "detected": 343, "planted": 345, "rate": 0.994 },
+  "falsePositives": { "fired": 0, "clean": 276, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -69,7 +69,7 @@
     "undocumented-change": { "planted": 5, "detected": 5, "clean": 3, "fired": 0 },
     "unlocked-dependency": { "planted": 3, "detected": 3, "clean": 1, "fired": 0 },
     "unprobed-rule": { "planted": 9, "detected": 9, "clean": 4, "fired": 0 },
-    "unproven-claim": { "planted": 9, "detected": 9, "clean": 4, "fired": 0 },
+    "unproven-claim": { "planted": 11, "detected": 11, "clean": 5, "fired": 0 },
     "unrecorded-gap": { "planted": 4, "detected": 4, "clean": 5, "fired": 0 },
     "unrun-tool-claim": { "planted": 4, "detected": 4, "clean": 4, "fired": 0 },
     "untested-change": { "planted": 5, "detected": 5, "clean": 3, "fired": 0 },
@@ -99,8 +99,8 @@
     "profileDelivery": { "files": 11, "profileBytes": 961, "namesTests": true, "namesLargeFile": true, "generatedLeftOut": true, "pointerBytes": 343, "offGivesNothing": true }
   },
   "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
-  "kernel": { "modules": 88, "of": 230, "thousandLines": 14, "ofThousandLines": 34, "advisory": [] },
-  "claims": { "total": 67, "checked": 7, "counted": 5, "shape": 27, "overridden": 4, "trusted": 24 },
+  "kernel": { "modules": 89, "of": 230, "thousandLines": 14, "ofThousandLines": 34, "advisory": [] },
+  "claims": { "total": 67, "checked": 7, "counted": 5, "shape": 28, "overridden": 4, "trusted": 23 },
   "results": {
     "approver-skip/charter": "detected",
     "approver-skip/clean-audit-sampled": "ok",
@@ -672,6 +672,9 @@
     "unprobed-rule/syntax-rows-only": "detected",
     "unprobed-rule/trace-reader-no-section": "detected",
     "unproven-claim/build-without-spec": "detected",
+    "unproven-claim/builder-gap-id-only": "detected",
+    "unproven-claim/builder-gap-ignored": "detected",
+    "unproven-claim/builder-gaps-answered": "ok",
     "unproven-claim/clean-all-evidence": "ok",
     "unproven-claim/clear-lists-gap": "detected",
     "unproven-claim/clear-lists-question": "detected",

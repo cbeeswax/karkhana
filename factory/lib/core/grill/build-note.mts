@@ -5,6 +5,7 @@ import { LINE_BREAKERS } from '../base.mts';
 import { DEFAULT_CONFIG } from '../config/index.mts';
 import { missingProbesBeyond, parseBoundaryProbes, ruleAnchors } from '../spec/index.mts';
 import { fenced, itemEvidence, noteItems, sectionLines, specCriteria } from '../markdown.mts';
+import { unansweredBuilderGaps } from './builder-gaps.mts';
 import type { Probe, RuleAnchors } from '../spec/index.mts';
 
 const CITE_HOW = 'Cite a committed file in backticks (`path/to/file`, or `./name` at the root), or write "Verified by hand: <how>".';
@@ -33,6 +34,8 @@ export interface BuildNoteInput {
   files?: readonly string[];
   round?: unknown;
   diff?: unknown;
+  /** builder-gaps.md's text when the job folder has one (#638). */
+  gaps?: unknown;
 }
 
 /** What checkBuildNote gives: the problems, a row per criterion, the rule anchors, and whether the spec has Boundary probes. */
@@ -56,7 +59,7 @@ export function checkSpecCriteria(spec: unknown): Probe | null {
  * files: the branch's committed files, repository-relative with forward slashes. round: used in messages.
  * diff: the branch's diff, for the rule anchors it names (lesson L10).
  */
-export function checkBuildNote({ spec, note, files = [], round, diff = '' }: BuildNoteInput, cfg: unknown = DEFAULT_CONFIG): BuildNoteCheck {
+export function checkBuildNote({ spec, note, files = [], round, diff = '', gaps }: BuildNoteInput, cfg: unknown = DEFAULT_CONFIG): BuildNoteCheck {
   const text = typeof spec === 'string' ? spec : '';
   const probes = { anchors: ruleAnchors({ spec: text, diff }, cfg), specProbes: parseBoundaryProbes(text) !== null };
   const specProblem = checkSpecCriteria(spec);
@@ -98,7 +101,7 @@ export function checkBuildNote({ spec, note, files = [], round, diff = '' }: Bui
   for (const id of new Set(items.map((i) => i.id))) {
     if (!criteria.has(id)) problems.push({ rule: 'unknown-criterion', message: `${id} in the build note is not a criterion in the spec. The spec's criteria are ${ids.join(', ')}.`, criterion: id });
   }
-  return { problems: [...problems, ...beyond], rows, ...probes };
+  return { problems: [...problems, ...beyond, ...unansweredBuilderGaps({ gaps, note, file: `build-${round}.md` })], rows, ...probes };
 }
 
 /** What renderEvidence reads: checkBuildNote's result. */
