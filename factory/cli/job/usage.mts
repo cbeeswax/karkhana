@@ -1,7 +1,6 @@
 // Part of the job program (factory/cli/job.mts): the usage command and the spend report status and stats print (#582).
 // What the command decides is a pure function in factory/lib/core/commands/usage.mts (#588), in phases: it gathers
 // the facts each phase names, calls it, and applies the last one. The spend lines are made there too.
-import { statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   decideUsageLegacy,
@@ -27,6 +26,7 @@ import {
 } from '../../lib/env.mts';
 import {
   jobFileSize,
+  fileModifiedAt,
   readTextFile,
   regularFileBytes,
 } from '../../lib/job-files.mts';
@@ -120,8 +120,8 @@ function readSessions(jobs: readonly Job[], sessions: readonly string[]): Array<
   for (const session of sessions) {
     for (const { cli, file } of sessionTranscriptFiles(session, process.env)) {
       const agent = AGENT_FILE.exec(basename(file))?.[1] ?? null;
-      let modifiedAt: string;
-      try { modifiedAt = statSync(file).mtime.toISOString(); } catch { continue; }
+      const modifiedAt = fileModifiedAt(file);
+      if (modifiedAt === null) continue;
       if (!transcriptNeedsReading(jobs, session, agent, modifiedAt)) continue;
       const read = readTextFile(file);
       if (!read.ok) continue;
