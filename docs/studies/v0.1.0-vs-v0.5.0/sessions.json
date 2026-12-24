@@ -1,0 +1,192 @@
+[
+ {
+  "version": "v010",
+  "session": 1,
+  "finished": true,
+  "seconds": 1095,
+  "tokens": {
+   "input": 248,
+   "cacheWrite": 549931,
+   "cacheRead": 6346606,
+   "output": 107684,
+   "total": 7004469
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 2,
+  "finished": true,
+  "seconds": 274,
+  "tokens": {
+   "input": 68,
+   "cacheWrite": 150247,
+   "cacheRead": 1595893,
+   "output": 29471,
+   "total": 1775679
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 3,
+  "finished": true,
+  "seconds": 629,
+  "tokens": {
+   "input": 104,
+   "cacheWrite": 174987,
+   "cacheRead": 5061519,
+   "output": 46458,
+   "total": 5283068
+  },
+  "killedAgents": 2
+ },
+ {
+  "version": "v010",
+  "session": 4,
+  "finished": true,
+  "seconds": 530,
+  "tokens": {
+   "input": 136,
+   "cacheWrite": 386939,
+   "cacheRead": 3409731,
+   "output": 37685,
+   "total": 3834491
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 5,
+  "finished": true,
+  "seconds": 109,
+  "tokens": {
+   "input": 26,
+   "cacheWrite": 83037,
+   "cacheRead": 601986,
+   "output": 7571,
+   "total": 692620
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 6,
+  "finished": true,
+  "seconds": 543,
+  "tokens": {
+   "input": 80,
+   "cacheWrite": 244808,
+   "cacheRead": 1715534,
+   "output": 47048,
+   "total": 2007470
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 7,
+  "finished": true,
+  "seconds": 386,
+  "tokens": {
+   "input": 114,
+   "cacheWrite": 317976,
+   "cacheRead": 2569158,
+   "output": 35022,
+   "total": 2922270
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 8,
+  "finished": true,
+  "seconds": 1523,
+  "tokens": {
+   "input": 162,
+   "cacheWrite": 495620,
+   "cacheRead": 5139205,
+   "output": 64950,
+   "total": 5699937
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 9,
+  "finished": true,
+  "seconds": 86,
+  "tokens": {
+   "input": 22,
+   "cacheWrite": 40561,
+   "cacheRead": 507311,
+   "output": 6298,
+   "total": 554192
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v010",
+  "session": 10,
+  "finished": false,
+  "seconds": null,
+  "tokens": null,
+  "killedAgents": 0
+ },
+ {
+  "version": "v050",
+  "session": 1,
+  "finished": true,
+  "seconds": 948,
+  "tokens": {
+   "input": 166,
+   "cacheWrite": 399657,
+   "cacheRead": 4840755,
+   "output": 87350,
+   "total": 5327928
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v050",
+  "session": 2,
+  "finished": true,
+  "seconds": 627,
+  "tokens": {
+   "input": 84,
+   "cacheWrite": 206996,
+   "cacheRead": 4257938,
+   "output": 56739,
+   "total": 4521757
+  },
+  "killedAgents": 1
+ },
+ {
+  "version": "v050",
+  "session": 3,
+  "finished": true,
+  "seconds": 546,
+  "tokens": {
+   "input": 156,
+   "cacheWrite": 487628,
+   "cacheRead": 5010533,
+   "output": 46066,
+   "total": 5544383
+  },
+  "killedAgents": 0
+ },
+ {
+  "version": "v050",
+  "session": 4,
+  "finished": true,
+  "seconds": 50,
+  "tokens": {
+   "input": 14,
+   "cacheWrite": 53862,
+   "cacheRead": 453559,
+   "output": 2291,
+   "total": 509726
+  },
+  "killedAgents": 0
+ }
+]
