@@ -217,28 +217,29 @@ test('citations: verdict judges a reviewer\'s first accepted review in a round a
     const reviewText = (heading: string) => [`# Review, round 1: ${heading}`, '', '## Findings', '### [major] Reads past the config',
       '- **Where:** factory/factory.config.json:9, src/missing.js:3 and `factory/factory.config.json:1`', '- **Repeats:** no', '',
       '## What I checked', 'The diff and `src/elsewhere.js`.', ''].join('\n');
-    r.jobFile(id, 'review-1-code.md', reviewText('FAIL'));
-    assert.equal(r.job('verdict', id, 'code', 'pass').code, 1);
+    // A review with a finding is a FAIL (#634), so the refused file is the one whose heading says PASS.
+    r.jobFile(id, 'review-1-code.md', reviewText('PASS'));
+    assert.equal(r.job('verdict', id, 'code', 'fail').code, 1);
     const refused = ['review-refused', 'review', 1, 'code: verdict-contradicts-heading'];
     assert.deepEqual(sloppyOf(r, id), [refused], 'a refused file is not judged');
 
-    r.jobFile(id, 'review-1-code.md', reviewText('PASS'));
-    let out = r.job('verdict', id, 'code', 'pass');
+    r.jobFile(id, 'review-1-code.md', reviewText('FAIL'));
+    let out = r.job('verdict', id, 'code', 'fail');
     assert.equal(out.code, 0);
-    assert.match(out.out, /Recorded code: pass\. Waiting on: qa\./);
+    assert.match(out.out, /Recorded code: fail\. Waiting on: qa\./);
     const cited = ['review-citation-contradicted', 'review', 1, 'code: 2 citations, lines 5, 5'];
     assert.deepEqual(sloppyOf(r, id), [refused, cited]);
 
-    out = r.job('verdict', id, 'code', 'pass');
+    out = r.job('verdict', id, 'code', 'fail');
     assert.equal(out.code, 0);
     assert.deepEqual(sloppyOf(r, id), [refused, cited], 'a repeated verdict judges nothing');
 
     editJob(r, id, (s) => { present(s.lastGate).head = '0'.repeat(40); });
-    r.jobFile(id, 'review-1-qa.md', reviewText('PASS'));
-    assert.equal(r.job('verdict', id, 'qa', 'pass').code, 0);
+    r.jobFile(id, 'review-1-qa.md', reviewText('FAIL'));
+    assert.equal(r.job('verdict', id, 'qa', 'fail').code, 0);
     assert.deepEqual(sloppyOf(r, id), [refused, cited], 'a tree git cannot read judges nothing');
-    assert.deepEqual([r.state(id).stage, r.state(id).waitingFor], ['needs-human', 'approval']);
-    assert.ok(present(r.state(id).blockedReason).includes('Could not list the files this job changed'), present(r.state(id).blockedReason));
+    // Both reviews failed, so the job is back with the builder.
+    assert.deepEqual([r.state(id).stage, r.state(id).waitingFor], ['build', null]);
     const { sloppyWork } = JSON.parse(r.job('stats').out);
     assert.deepEqual([sloppyWork.byKind, sloppyWork.byStage.review.occurrences], [{ 'review-refused': 1, 'review-citation-contradicted': 1 }, 2]);
   } finally { r.cleanup(); }
