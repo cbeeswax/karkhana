@@ -546,6 +546,7 @@ const CONVERTED = [
   'test/core-text.test.mts',
   'test/core-tickets.test.mts',
   'test/adapters.test.mts',
+  'test/assumptions.test.mts',
   'test/bench.test.mts',
   'test/builder-gaps.test.mts',
   'test/check-reuse.test.mts',
