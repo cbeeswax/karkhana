@@ -1,7 +1,11 @@
 // Tests of factory/lib/core/text/build-round.mts (#652): why a build round exists, and what the builder brief tells it to read first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRound, renderBrief, renderBriefs } from '../factory/lib/core.mts';
+import {
+  buildRound,
+  renderBrief,
+  renderBriefs,
+} from '../factory/lib/core.mts';
 import type { HistoryEntry, Job } from '../factory/lib/core/types.mts';
 import { briefJob } from './core-shared.mts';
 

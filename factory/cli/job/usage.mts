@@ -10,12 +10,12 @@ import {
   decideUsageStart,
   explainSpend,
   sessionsToSweep,
+  spendVerdictLines,
   transcriptNeedsReading,
   unrecordedLine,
   unrecordedRecords,
   unrecordedRuns,
   unrecordedTotals,
-  spendVerdictLines,
   usageReportLines,
 } from '../../lib/core.mts';
 import {
