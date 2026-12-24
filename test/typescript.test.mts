@@ -332,6 +332,7 @@ const CONVERTED = [
   'bench/cases/host-pending.mts',
   'bench/cases/human-correction.mts',
   'bench/cases/journey-test.mts',
+  'bench/cases/flaky-check.mts',
   'bench/cases/large-change.mts',
   'bench/cases/lax-compiler.mts',
   'bench/cases/low-yield-reviewer.mts',

@@ -41,6 +41,7 @@ import {
   earlierGapAnswers,
   earlierGrillItems,
   failureSignature,
+  flakyChecks,
   findCorrections,
   grillFormatProblems,
   isFlag,
@@ -121,7 +122,8 @@ const approvalRule = (reason: string): string => (reason.startsWith('Touches pro
   : reason.startsWith('The gate ran no checks') ? 'unverified-gate' : reason.startsWith('Changes the product charter') ? 'charter'
   : reason.startsWith('The gate skipped') || reason.startsWith("The gate's record of skipped") ? 'skipped-check'
   : reason.startsWith('The merge brings the repository') || reason.startsWith("The repository's size") ? 'size-budget'
-  : reason.startsWith("No review answers the gate's flag") ? 'unanswered-flag' : reason.startsWith('Edits a journey test a person allowed') ? 'journey-allowed' : 'approval-other');
+  : reason.startsWith("No review answers the gate's flag") ? 'unanswered-flag' : reason.startsWith('Edits a journey test a person allowed') ? 'journey-allowed'
+  : reason.includes('failed and then passed on the same commit:') ? 'flaky-check' : 'approval-other');
 
 /** A `checkSwap` fixture: main's checks, the branch's config, and each cmd's result. */
 type SwapFixture = NonNullable<Fixture['checkSwap']>;
@@ -290,7 +292,11 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       // Only a known reason renders the warning, so `reason` is never null when it does.
       if (results.reason !== null && renderTestResults(results, configured)?.startsWith('  WARNING:')) signals.push({ probe: 'gate', outcome: 'flag', rule: results.reason });
     }
-    const job = { id: 'bench', title: 'bench', ...fixture.job, ...(fixture.journeyAllowed !== undefined && { journeyAllowed: fixture.journeyAllowed }), lastGate: fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] }, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
+    // Flaky checks (#649): the gate record keeps each check that failed and passed on the gated commit (flakyChecks over
+    // this run, the earlier gate records and the builder's checks.mjs record), and approval reads it.
+    const flaky = fixture.flaky ? flakyChecks(fixture.flaky) : [];
+    const gated = fixture.checkSwap ? swapGate(fixture.checkSwap, cfg) : fixture.gate ?? { none: false, checks: [] };
+    const job = { id: 'bench', title: 'bench', ...fixture.job, ...(fixture.journeyAllowed !== undefined && { journeyAllowed: fixture.journeyAllowed }), lastGate: flaky.length ? { ...gated, flaky } : gated, plan: { autoMerge: true, ...(frontPage && { frontPage }) } };
     // Run claims (#243), as the gate and verdict judge them: in a build note the detector only counts (a `count` signal);
     // in a review verdict refuses the file (lesson L117), a `block`. The gate judges the build note only when it reached
     // its checks, and verdict only an accepted review.
