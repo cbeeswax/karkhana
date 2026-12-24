@@ -88,7 +88,7 @@ checkSlopScopes(SUPPRESSION_RULES);
 /** Every rule name scanDiff can emit, and `threshold-lowered`, kept for a built-in flag (#22). slop.rules may not reuse one. */
 export const BUILTIN_RULES: readonly string[] = Object.freeze([...new Set([...SECRET_RULES, ...SUPPRESSION_RULES].map(([name]) => name)),
   'oversized-new-file', 'test-cases-removed', 'assertions-removed', 'unlisted-test-edit', 'swallowed-error', 'snapshot-without-test', 'added-dependency',
-  'dependency-without-lockfile', 'deleted-test-file', 'merge-leftover-file', 'diff-too-large', 'threshold-lowered', 'invalid-slop-rule']);
+  'dependency-without-lockfile', 'deleted-test-file', 'merge-leftover-file', 'diff-too-large', 'threshold-lowered', 'invalid-slop-rule', 'journey-test-edited']);
 export const MAX_SLOP_RULES = 50;
 const RULE_KEYS = ['name', 'pattern', 'paths', 'message', 'severity'];
 const RULE_NAME = /^[a-z][a-z0-9-]{0,63}$/;

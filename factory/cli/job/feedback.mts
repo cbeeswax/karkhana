@@ -30,6 +30,7 @@ export const feedbackCommand: (args: Args) => void = ({ _, flags }) => {
   const decision = decideFeedback(job, {
     text: _.slice(1).join(' '),
     to: flags.to,
+    allowJourney: flags['allow-journey'],
     feedbackNumber: nextFeedbackNumber(jobFiles(job.id)),
     grillFileExists: jobFileExists(job.id, `grill-${job.specRound}.md`),
     cfg,
@@ -38,6 +39,8 @@ export const feedbackCommand: (args: Args) => void = ({ _, flags }) => {
   if (decision.kind === 'refuse') fail(decision.message);
   writeJobFile(job, decision.file.name, decision.file.content);
   if (decision.mistake) recordMistake(job, decision.mistake.stage, decision.mistake.kind, decision.mistake.detail);
+  // A person's allowance for one journey test (#642); report and transition save it with the job.
+  if (decision.allowance) job.journeyAllowed = [...(Array.isArray(job.journeyAllowed) ? job.journeyAllowed : []), decision.allowance];
   const then = decision.then;
   if (then.kind === 'report') return report(job, then.message);
   Object.assign(job, then.changes);

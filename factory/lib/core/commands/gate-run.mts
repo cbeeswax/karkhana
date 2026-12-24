@@ -34,6 +34,8 @@ const CONTRACT_PROBLEM = 'Exported functions or classes were added or changed wi
 // The gate's problem line when a strict-compiler finding blocks.
 const EVIDENCE_PROBLEM = 'An acceptance criterion is proved by a test that did not run and pass in the gate\'s checks, or by a test file with no test name quoted (listed under "Acceptance criteria tests"). Make each quoted test run and pass, and quote each test\'s name exactly as its file writes it.';
 const DUPLICATION_PROBLEM = 'The diff copies code that already exists in the repository (listed under "Duplicated code"). Reuse the existing code, or move what both places need into one shared function, instead of copying it. A human who must keep a copy sets duplication.mode to flag or off in factory.config.json.';
+// The gate's problem line when a journey test was changed, deleted or renamed (#642).
+const JOURNEY_PROBLEM = 'A journey test was changed, deleted or renamed (`journey-test-edited` under "Slop and secrets scan"). Journey tests are the contract: restore the test and change the code until it passes. Only a person can allow this job to change one.';
 const STRICT_PROBLEM = 'The changed TypeScript, C# or Python code is compiled or type-checked with safety checks off, or no check runs the checker (listed under "Compiler strictness"). Turn the settings on and fix what the checker then reports, or add a check that runs it. Do not weaken a setting; a human who must keep them off sets strictCompiler to flag or off in factory.config.json.';
 
 /** A job as the gate run reads it: a CommandJob with the ref its branch merges into. */
@@ -165,9 +167,11 @@ export function decideGateScans(job: GateCommandJob, input: GateScanInput): Gate
   if (input.mergeTreeCode === 1) problems.push(`The branch conflicts with ${job.baseRef}. Merge ${job.baseRef} into the branch and resolve the conflicts.`);
   // The test files the spec lets the build change (#486); null without a spec, which leaves unlisted-test-edit silent.
   const testsThatChange = input.specText !== null ? testImpactFiles(input.specText) : null;
-  const deps = { tracked, manifests: input.manifests, testsThatChange };
+  // The paths of journey tests a person allowed this job to change (#642), recorded by feedback --allow-journey.
+  const deps = { tracked, manifests: input.manifests, testsThatChange, journeyAllowed: job.journeyAllowed };
   const scan = scanDiff(diff, nameStatus, cfg, deps);
   if (scan.blocking) problems.push('The slop and secrets scan found blocking problems (listed below). Fix the cause; do not suppress checks, skip tests, or commit credentials.');
+  if (scan.findings.some((f) => f.rule === 'journey-test-edited' && isBlocking(f))) problems.push(JOURNEY_PROBLEM);
   // The job's own rules: `checks` and `slop` from the branch's config, on top of main's (jobRules).
   const own = jobRules(cfg, branch.cfg, mainChecks);
   const ownError = branch.error || own.error;

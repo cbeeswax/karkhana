@@ -1,6 +1,7 @@
 // Part of factory/lib/core.mts, split by area: the gate area, whose index.mts lists its public names. Callers import from core.mts, not from here.
 import { DEFAULT_CONFIG } from '../config/index.mts';
-import { changedPaths, matchesAny, plainPath, unquoteGitPath } from '../paths.mts';
+import { LINE_BREAKERS } from '../base.mts';
+import { changedPaths, journeyGlobs, matchesAny, plainPath, unquoteGitPath } from '../paths.mts';
 import { isObject, isPlain } from '../values.mts';
 import { parseDiff } from '../diff.mts';
 import { PLACEHOLDER, SECRET_RULES, scanSecrets } from '../secrets.mts';
@@ -161,6 +162,58 @@ export function diffCeiling(slop: unknown): number {
   return Number.isFinite(target) ? 2 * target : Infinity;
 }
 
+/**
+ * What is wrong with the `journeyTests` key (#642), for job.mjs's start-up check.
+ * Requires: nothing; any JSON value is read.
+ * Ensures: returns [] for a missing key or a list of non-empty strings, else one problem naming the value as JSON on one line.
+ */
+export function journeyTestsConfigProblems(cfg: unknown): string[] {
+  const value = isPlain(cfg) ? cfg.journeyTests : undefined;
+  if (value === undefined || (Array.isArray(value) && value.every((g) => typeof g === 'string' && g !== ''))) return [];
+  return [`journeyTests must be a list of path patterns, each a non-empty string (it is ${JSON.stringify(value).replace(LINE_BREAKERS, ' ')}).`];
+}
+
+/** The paths a job's recorded allowances name (job.journeyAllowed): each entry's `path`, or the entry itself when it is a string. */
+function allowedPaths(allowed: unknown): Set<string> {
+  const list: readonly unknown[] = Array.isArray(allowed) ? allowed : [];
+  return new Set(list.flatMap((a) => (typeof a === 'string' ? [a] : isPlain(a) && typeof a.path === 'string' ? [a.path] : [])));
+}
+
+/**
+ * The journey test rule (#642): one blocking `journey-test-edited` finding per path the diff changes, deletes or
+ * renames that matches a `journeyTests` pattern (matchesAny, as escalatePaths reads them) and that no recorded
+ * allowance names. `nameStatus` is `git diff --name-status` output: an A row (a journey test the job adds) and a C row
+ * (a copy, whose source is unchanged) are no edit; an R row counts on both sides, each its own finding; every other
+ * status (M, D, T, U and any unknown one) is an edit of its path. `allowed` is job.journeyAllowed, the paths a person
+ * allowed with `feedback --allow-journey`. The finding blocks in every slop mode, like an invalid slop rule.
+ * Hostile input: a name-status that is not a string gives no finding, as the deleted-test-file rule reads it; patterns
+ * that cannot be read are none; allowances that cannot be read allow nothing, so the rule fails closed. Pure; never throws.
+ */
+export function journeyFindings(cfg: unknown, nameStatus: unknown, allowed: unknown): Finding[] {
+  const globs = journeyGlobs(cfg);
+  if (!globs.length || typeof nameStatus !== 'string') return [];
+  const allow = allowedPaths(allowed);
+  const seen = new Set<string>();
+  const findings: Finding[] = [];
+  const report = (path: string, what: string): void => {
+    if (seen.has(path) || allow.has(path) || !matchesAny(path, globs)) return;
+    seen.add(path);
+    const how = `A person who wants this job to change it runs: node factory/bin/job.mjs feedback <job> "<why>" --allow-journey ${path}`;
+    findings.push(slopFinding({ rule: 'journey-test-edited', file: path, detail: `journey test ${what}. Journey tests are the contract: make them pass, do not change them. ${how}` }, 'fail'));
+  };
+  for (const row of nameStatus.split('\n')) {
+    const [status = '', first, second] = row.replace(/\r$/, '').split('\t');
+    const from = first ? unquoteGitPath(first) : '';
+    const to = second ? unquoteGitPath(second) : '';
+    if (!from || status === 'A' || /^C\d{0,3}$/.test(status)) continue;
+    if (/^R\d{0,3}$/.test(status) && to) {
+      report(from, `renamed to ${to}`);
+      report(to, `renamed from ${from}`);
+    } else report(from, status === 'D' ? 'deleted' : 'changed');
+  }
+  return findings;
+}
+
 /** What scanDiff found: its findings, whether any blocks, and the size of the diff it counted. */
 export interface ScanResult {
   findings: Finding[];
@@ -176,7 +229,8 @@ export interface ScanResult {
  * dependency rules; without `tracked` the lockfile rule is silent. `slop.rules` adds a project's own rules: each runs
  * on the added lines of the files it admits, and each entry it refuses is a blocking `invalid-slop-rule`, listed first.
  * `opts.testsThatChange` (testImpactFiles of the job's spec) turns on the `unlisted-test-edit` flag (#486); without it
- * that rule is silent.
+ * that rule is silent. `opts.journeyAllowed` (job.journeyAllowed) is what journeyFindings reads as the person's
+ * allowances; the journey rule runs whenever `cfg.journeyTests` lists a pattern.
  */
 export function scanDiff(diff: unknown, nameStatus: unknown = '', cfg: Config = DEFAULT_CONFIG, opts: unknown = {}): ScanResult {
   const s = cfg.slop;
@@ -240,6 +294,7 @@ export function scanDiff(diff: unknown, nameStatus: unknown = '', cfg: Config = 
     }
   }
   findings.push(...orphanSnapshots(files, nameStatus, s), ...unlockedDependencies(kept, files, nameStatus, ownValue(opts, 'tracked'), s));
+  findings.push(...journeyFindings(cfg, nameStatus, ownValue(opts, 'journeyAllowed')));
   // slop.maxDiffLines is a target: over it the diff is a flag for the reviewers; over the ceiling it blocks.
   const n = added + removed;
   const target = Number(s.maxDiffLines);

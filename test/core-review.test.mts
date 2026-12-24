@@ -481,3 +481,17 @@ test('renderCodeDecision and isCodeDecision never throw on any JSON value', () =
   for (const job of values) for (const reasons of values) assert.equal(typeof renderCodeDecision(job, reasons), 'string');
   for (const text of values) assert.equal(typeof isCodeDecision(text), 'boolean');
 });
+
+test('approval: a job a person allowed to change a journey test always goes to a human (#642)', () => {
+  const base = { id: 'j1', risk: 'low', lastGate: { none: false } };
+  const allowance = { path: 'e2e/checkout.spec.ts', by: 'human', at: '2026-12-23T10:00:00.000Z', round: 1 };
+  const reasons = (journeyAllowed: unknown): string[] => decideApproval({ job: { ...base, journeyAllowed }, recommendation: 'merge', files: ['src/a.js'] }, noAudit).reasons;
+  assert.deepEqual(reasons([allowance]), ['Edits a journey test a person allowed: e2e/checkout.spec.ts']);
+  assert.deepEqual(reasons([allowance, allowance, { ...allowance, path: 'e2e/b.ts' }]), ['Edits a journey test a person allowed: e2e/checkout.spec.ts, e2e/b.ts']);
+  assert.deepEqual(decideApprover({ job: { ...base, journeyAllowed: [allowance] }, files: ['src/a.js'] }, noAudit), { run: false, reasons: ['Edits a journey test a person allowed: e2e/checkout.spec.ts'] });
+  // No allowance, no reason.
+  for (const none of [undefined, null, []]) assert.deepEqual(reasons(none), [], JSON.stringify(none));
+  // An allowance record that cannot be read still sends the job to a human.
+  for (const bad of ['e2e/a.ts', 7, {}, [null], [{ path: 3 }]]) assert.deepEqual(reasons(bad), ['Edits a journey test a person allowed: a record that cannot be read'], JSON.stringify(bad));
+  assert.deepEqual(reasons([{ path: 'e2e/a\nb.ts' }]), ['Edits a journey test a person allowed: e2e/a b.ts']);
+});

@@ -200,6 +200,10 @@ export const DEFAULT_CONFIG: Config = {
     // A project's own rules on added lines (compileSlopRules); patterns run on the linear matcher, never on V8's engine.
     rules: [],
   },
+  // Journey tests (#642): path patterns (matchesAny, as escalatePaths) of the end-to-end tests that are this project's
+  // contract. The builder's brief lists them; the gate fails a diff that changes, deletes or renames one, unless a person
+  // allowed that path for that job (feedback --allow-journey), and such a job goes to a human at approval. [] is off.
+  journeyTests: [],
   // Names that decide whether a job skips a human, a reviewer or a stage (lesson L10), and the Markdown readers
   // whose output those decisions read (this replaces lesson L8). A spec or diff naming one, or a spec whose Plan names a function and its file where one of them uses it (planCallers), needs Boundary probes.
   // Hand-maintained: a new function or config key that decides a skip, or a new reader of the factory's Markdown, must be added here.

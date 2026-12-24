@@ -1,6 +1,6 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { DEFAULT_CONFIG } from './config/index.mts';
-import { isCount, isPlain } from './values.mts';
+import { isCount, isPlain, stringList } from './values.mts';
 
 // Untyped modules still import isPlain from here; typed ones take it from values.mts.
 export { isPlain };
@@ -56,6 +56,14 @@ export function globMatcher(globs: readonly string[]): (path: string) => boolean
 export function charterGlobs(cfg: GlobsConfig | null | undefined = DEFAULT_CONFIG): string[] {
   const c = cfg?.charter;
   return isGlobList(c) ? c : DEFAULT_CONFIG.charter;
+}
+
+/**
+ * The journey test patterns (#642): the non-empty string entries of cfg.journeyTests, in order; [] when it is absent
+ * or not a list (the start-up config check refuses a bad value before any command runs). Pure; never throws.
+ */
+export function journeyGlobs(cfg: unknown): string[] {
+  return stringList(isPlain(cfg) ? cfg.journeyTests : undefined);
 }
 
 /** The string entries of `paths` that match one of `globs`, case-insensitively, in input order without duplicates and in their original spelling. */

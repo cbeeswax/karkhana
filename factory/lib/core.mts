@@ -99,6 +99,7 @@ export {
   frontPageFiles,
   frontPageGlobs,
   globToRegExp,
+  journeyGlobs,
   matchesAny,
   slugify,
 } from './core/paths.mts';
@@ -191,6 +192,8 @@ export {
   headAndTail,
   isBlocking,
   isFlag,
+  journeyFindings,
+  journeyTestsConfigProblems,
   lastReviewed,
   mergeMessage,
   needsRegeneration,

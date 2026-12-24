@@ -263,6 +263,18 @@ function flagReason(unanswered: unknown): string | null {
   return rules.length === 1 ? `No review answers the gate's flag: ${named}` : `No review answers the gate's flags: ${named}`;
 }
 
+/**
+ * The reason for the journey tests a person allowed this job to change (#642): null when job.journeyAllowed is absent
+ * or an empty list. A value that is not a list, or an entry without a path, still gives a reason, so an unreadable
+ * record fails closed. At most five paths are named.
+ */
+function journeyReason(allowed: unknown): string | null {
+  if (allowed === undefined || allowed === null || (Array.isArray(allowed) && !allowed.length)) return null;
+  const list: readonly unknown[] = Array.isArray(allowed) ? allowed : [];
+  const paths = list.map((a) => (isPlain(a) && typeof a.path === 'string' ? cleanText(a.path) : 'a record that cannot be read'));
+  return `Edits a journey test a person allowed: ${(paths.length ? [...new Set(paths)] : ['a record that cannot be read']).slice(0, 5).join(', ')}`;
+}
+
 /** Every deterministic reason a job needs a human, whatever the approver recommends: the shared core of decideApproval and decideApprover. */
 function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size: unknown = null, unansweredFlags: unknown = []): string[] {
   const a = cfg.approval;
@@ -274,6 +286,8 @@ function ruleReasons(job: ApprovalJob, files: unknown, cfg: ApprovalConfig, size
   const list = Array.isArray(files) ? files : null;
   const touched = (list ?? []).filter((f: unknown): f is string => typeof f === 'string' && matchesAny(f, a.escalatePaths));
   if (touched.length) reasons.push(`Touches protected paths: ${touched.slice(0, 5).join(', ')}`);
+  const journey = journeyReason(job.journeyAllowed);
+  if (journey) reasons.push(journey);
   if (list === null) reasons.push('Could not list the files this job changed, so protected paths and the product charter were not checked');
   else {
     const charter = charterFiles(list, cfg);

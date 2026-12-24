@@ -8,6 +8,7 @@ import {
   decideBlock,
   decideFeedback,
   decideReject,
+  mergeConfig,
   nextFeedbackNumber,
   rejectReport,
 } from '../factory/lib/core.mts';
@@ -51,10 +52,10 @@ function resume(d: FeedbackDecision) {
 
 test('decideFeedback refuses no text and a finished job, before anything is written (#588)', () => {
   for (const text of ['', '   ']) {
-    assert.deepEqual(decide(job('build'), input({ text })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' });
+    assert.deepEqual(decide(job('build'), input({ text })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>] [--allow-journey <path>]' });
   }
   // The usage refusal comes first, even on a finished job.
-  assert.deepEqual(decide(job('merged'), input({ text: '' })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>]' });
+  assert.deepEqual(decide(job('merged'), input({ text: '' })), { kind: 'refuse', message: 'Usage: feedback <job> "<what the human said>" [--to <stage>] [--allow-journey <path>]' });
   for (const stage of ['merged', 'rejected', 'split']) {
     assert.deepEqual(decide(job(stage)), { kind: 'refuse', message: `Job j-1 is already ${stage}.` });
   }
@@ -237,4 +238,58 @@ test('the decisions do not change the job they decide on (#588)', () => {
   resume(decideFeedback(j, input({ to: 'intake', grillFileExists: true })));
   resume(decideFeedback(j, input({ grillFileExists: true })));
   assert.deepEqual(j, before);
+});
+
+// ---------------------------------------------------------------- --allow-journey (#642)
+
+const journeyCfg = (): FeedbackInput['cfg'] => {
+  const c = mergeConfig(cfg, { journeyTests: ['e2e/**'] });
+  if (!isConfig(c)) throw new Error('mergeConfig gives a whole config');
+  return c;
+};
+function isConfig(x: unknown): x is FeedbackInput['cfg'] {
+  return typeof x === 'object' && x !== null && 'journeyTests' in x;
+}
+const USAGE = 'Usage: feedback <job> "<what the human said>" [--to <stage>] [--allow-journey <path>]';
+const ALLOWANCE = { path: 'e2e/checkout.spec.ts', by: 'human', at: '2026-12-22T10:00:00.000Z', round: 2 } as const;
+
+test('feedback --allow-journey records who, when and the round for a path the journey list matches, and resumes as feedback does (#642)', () => {
+  const d = decide(blocked('gate'), input({ allowJourney: 'e2e/checkout.spec.ts', cfg: journeyCfg() }));
+  assert.equal(d.kind, 'record');
+  if (d.kind !== 'record') return;
+  assert.deepEqual(d.allowance, ALLOWANCE);
+  const then = resume(d);
+  assert.equal(then.to, 'build');
+  assert.equal(then.message, 'Feedback recorded as feedback-2.md. This job may change the journey test e2e/checkout.spec.ts; it goes to a human at approval. Job resumed.');
+  // A job that is not blocked keeps going; the allowance is still recorded.
+  const running = decide(job('build'), input({ allowJourney: ' e2e/checkout.spec.ts ', cfg: journeyCfg() }));
+  assert.ok(running.kind === 'record' && running.allowance?.path === 'e2e/checkout.spec.ts');
+  assert.deepEqual(followUp(running), { kind: 'report', message: 'Feedback recorded as feedback-2.md. This job may change the journey test e2e/checkout.spec.ts; it goes to a human at approval.' });
+});
+
+test('feedback --allow-journey: recorded once per path; without the flag nothing changes (#642)', () => {
+  const again = decide(job('build', { journeyAllowed: [ALLOWANCE] }), input({ allowJourney: 'e2e/checkout.spec.ts', cfg: journeyCfg() }));
+  assert.ok(again.kind === 'record' && !('allowance' in again));
+  assert.match(followUp(again).message, /e2e\/checkout\.spec\.ts \(already allowed\); it goes to a human at approval\.$/);
+  const other = decide(job('build', { journeyAllowed: [ALLOWANCE] }), input({ allowJourney: 'e2e/b.ts', cfg: journeyCfg() }));
+  assert.ok(other.kind === 'record' && other.allowance?.path === 'e2e/b.ts');
+  const plain = decide(job('build'), input({ cfg: journeyCfg() }));
+  assert.ok(plain.kind === 'record' && !('allowance' in plain));
+  assert.deepEqual(followUp(plain), { kind: 'report', message: 'Feedback recorded as feedback-2.md.' });
+});
+
+test('feedback --allow-journey refuses, before anything is written, a bare flag, a path off the list, or a project with no list (#642)', () => {
+  const refuse = (allowJourney: FeedbackInput['allowJourney'], c: FeedbackInput['cfg'] = journeyCfg()): string => {
+    const d = decide(blocked('gate'), input({ allowJourney, cfg: c }));
+    assert.equal(d.kind, 'refuse');
+    return d.kind === 'refuse' ? d.message : '';
+  };
+  assert.equal(refuse(true), `--allow-journey needs the path of a journey test. ${USAGE}`);
+  assert.equal(refuse('  '), `--allow-journey needs the path of a journey test. ${USAGE}`);
+  assert.equal(refuse('src/a.ts'), `"src/a.ts" matches no journeyTests pattern (e2e/**). ${USAGE}`);
+  assert.equal(refuse('e2e'), `"e2e" matches no journeyTests pattern (e2e/**). ${USAGE}`);
+  assert.equal(refuse('e2e/a.ts', cfg), `This project lists no journey tests (journeyTests in factory.config.json), so there is nothing to allow. ${USAGE}`);
+  // The text and a finished job are still refused first.
+  assert.deepEqual(decide(job('build'), input({ text: '', allowJourney: 'src/a.ts', cfg: journeyCfg() })), { kind: 'refuse', message: USAGE });
+  assert.deepEqual(decide(job('merged'), input({ allowJourney: 'src/a.ts', cfg: journeyCfg() })), { kind: 'refuse', message: 'Job j-1 is already merged.' });
 });
