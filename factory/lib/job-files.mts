@@ -28,6 +28,11 @@ export function fileStat(path: string): { ok: true; file: boolean; size: number 
   try { const st = statSync(path); return { ok: true, file: st.isFile(), size: st.size }; } catch (e) { return { ok: false, code: dig(e, 'code') }; }
 }
 
+/** When the file at `path` was last changed, as an ISO time, or null when it cannot be looked at. Never throws. */
+export function fileModifiedAt(path: string): string | null {
+  try { return statSync(path).mtime.toISOString(); } catch { return null; }
+}
+
 /** The entries of the folder `dir`, each with whether it is a folder (readdirSync with file types); a folder that cannot be read throws. */
 export function folderEntries(dir: string): { name: string; directory: boolean }[] {
   return readdirSync(dir, { withFileTypes: true }).map((d) => ({ name: d.name, directory: d.isDirectory() }));

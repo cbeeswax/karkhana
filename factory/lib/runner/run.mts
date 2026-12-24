@@ -34,6 +34,7 @@ import {
 } from '../core.mts';
 import type { RunnerStop } from '../core/next/index.mts';
 import { dig, isPlain } from '../core/values.mts';
+import { withoutHarnessSession } from '../adapters.mts';
 import type { AgentOutcome, HarnessAdapter, Invocation } from '../adapters.mts';
 import {
   alive,
@@ -59,7 +60,8 @@ const MERGE_WAIT_MS = 60_000;
 export async function runFactory(options: RunOptions): Promise<RunResult> {
   const { root, jobScript, runner, adapter, signal, force, versionTimeoutMs = 60_000, outageUnitMs = 60_000 } = options;
   const roots = [root, tmpdir(), homedir()];
-  const env: NodeJS.ProcessEnv = { ...options.env, FACTORY_ROOT: root };
+  // Its job.mjs calls run in no agent session of whoever started the run: it records each agent run itself (#650).
+  const env: NodeJS.ProcessEnv = withoutHarnessSession({ ...options.env, FACTORY_ROOT: root });
   // The stages and models a coordinator's worker may take (FACTORY_ALLOWED_STAGES, FACTORY_ALLOWED_MODELS); null is any.
   const permits = permissionsFromEnv(options.env);
   const lockFile = join(root, '.factory', 'runner.lock');

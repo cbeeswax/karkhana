@@ -15,7 +15,7 @@ import { gateCommand } from './job/gate.mts';
 import { verdictCommand } from './job/review.mts';
 import { approveCommand, approveHumanCommand, mergeCommand } from './job/approve.mts';
 import { blockCommand, feedbackCommand, rejectCommand } from './job/feedback.mts';
-import { usageCommand } from './job/usage.mts';
+import { recordUnrecorded, usageCommand } from './job/usage.mts';
 import { briefCommand, listCommand, nextCommand, noteCheckCommand, prPreviewCommand, statsCommand, statusCommand } from './job/status.mts';
 import { atlasCommand } from './job/atlas.mts';
 import { noteCommand } from './job/note.mts';
@@ -67,5 +67,7 @@ const [cmd = 'help', ...rest] = process.argv.slice(2);
 const command = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
 if (!command) fail(`Unknown command "${cmd}". Run: ${SELF} help`);
 try { command(parseArgs(rest)); } catch (e) { fail(String(dig(e, 'stderr') || dig(e, 'message')).trim()); }
+// The runs of a saved job's sessions that no usage record holds yet are recorded after it (#650), before it is shared.
+recordUnrecorded();
 // A job saved by this command is shared after it, once, whatever the command (team.share).
 shareSaved();

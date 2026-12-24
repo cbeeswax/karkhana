@@ -113,6 +113,7 @@ const CONVERTED = [
   'factory/lib/core/spend/stats.mts',
   'factory/lib/core/spend/timeline.mts',
   'factory/lib/core/spend/usage.mts',
+  'factory/lib/core/spend/unrecorded.mts',
   // #551: the helper groups that held the last import cycle in the core.
   'factory/lib/core/citations.mts',
   'factory/lib/core/claims.mts',
@@ -556,6 +557,7 @@ const CONVERTED = [
   'test/core-spend-stats.test.mts',
   'test/core-spend-timeline.test.mts',
   'test/core-spend-usage.test.mts',
+  'test/core-spend-unrecorded.test.mts',
   'test/core-team.test.mts',
   'test/core-test-output.test.mts',
   'test/core-text.test.mts',

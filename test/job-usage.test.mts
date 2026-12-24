@@ -622,3 +622,45 @@ test('budget: a job over its cap waits for a human at its next hand-out, approva
     assert.match(refused.out, /The day budget of this checkout is spent: ~\$5\.20 of \$5\.00/);
   } finally { r.cleanup(); }
 });
+
+test('a command records the runs of its job\'s sessions that no record holds: a killed agent, a session that ended, the orchestrator\'s tail (#650)', () => {
+  const r = makeRepo();
+  const t = transcripts();
+  try {
+    const id = toBuild(r, 'Swept job');
+    const sentinel = ['SENT', 'INEL', String(process.pid)].join('-');
+    const prompt = (text: string) => JSON.stringify({ type: 'user', message: { content: text } });
+    // A harness config folder laid out as Claude Code lays it out: a main session and a subagent it delegated to.
+    t.write('projects/proj-a/sess-k.jsonl', [prompt(`${sentinel} go`), tline('o1'), tline('o2')]);
+    t.write('projects/proj-a/sess-k/subagents/agent-b1.jsonl', [prompt(`Build job ${id}. ${sentinel}`), tline('b1'), tline('b2')]);
+    t.write('projects/proj-a/sess-k/subagents/agent-b1.meta.json', [JSON.stringify({ agentType: 'factory-builder' })]);
+    r.env.CLAUDE_CONFIG_DIR = t.dir;
+    // Outside any session, no record names sess-k, so nothing can be told for the job.
+    assert.doesNotMatch(r.job('status', id).out, /unrecorded:/);
+    // Inside sess-k, status says what is unrecorded and writes nothing.
+    r.env.CLAUDE_CODE_SESSION_ID = 'sess-k';
+    const status = r.job('status', id);
+    assert.match(status.out, /^ {2}unrecorded: 40000 tokens in 2 runs not recorded yet; the job's next command records them$/m);
+    assert.equal(r.state(id).usage.length, 0, 'status records nothing');
+    // The session ends before recording anything; its next command (any that saves the job) records both runs.
+    const saved = r.job('usage', id, '--stage', 'build', '--tokens', '5');
+    assert.equal(saved.code, 0, saved.out);
+    assert.match(saved.out, new RegExp(`Recorded 40000 tokens of 2 unrecorded runs for ${id} \\(orchestrator, build\\)`));
+    const swept = () => transcriptRecords(r, id).map((u) => [u.stage, present(u.slice).session, present(u.slice).agent, u.messages, runIdentity(u).agent, runIdentity(u).cli, u.ms]);
+    assert.deepEqual(swept(), [['orchestrator', 'sess-k', null, 2, 'orchestrator', 'claude-code', null], ['build', 'sess-k', 'b1', 2, 'factory-builder', 'claude-code', null]]);
+    // Idempotent: the next command finds nothing new.
+    assert.doesNotMatch(r.job('usage', id, '--stage', 'build', '--tokens', '1').out, /unrecorded run/);
+    assert.equal(transcriptRecords(r, id).length, 2);
+    // Later, from outside the session: the orchestrator's tail and a builder that was killed before it was recorded.
+    delete r.env.CLAUDE_CODE_SESSION_ID;
+    t.write('projects/proj-a/sess-k.jsonl', [tline('o3')], true);
+    t.write('projects/proj-a/sess-k/subagents/agent-b2.jsonl', [prompt(`Build job ${id} again.`), tline('b3')]);
+    t.write('projects/proj-a/sess-k/subagents/agent-b2.meta.json', [JSON.stringify({ agentType: 'factory-builder' })]);
+    assert.match(r.job('status', id).out, /unrecorded: 20000 tokens in 2 runs/);
+    assert.deepEqual(JSON.parse(r.job('stats').out).unrecorded, { tokens: 20000, runs: 2, noJobTokens: 0, noJobRuns: 0 });
+    assert.equal(r.job('usage', id, '--stage', 'build', '--tokens', '1').code, 0);
+    assert.deepEqual(swept().slice(2), [['orchestrator', 'sess-k', null, 1, 'orchestrator', 'claude-code', null], ['build', 'sess-k', 'b2', 1, 'factory-builder', 'claude-code', null]]);
+    assert.doesNotMatch(r.job('status', id).out, /unrecorded:/);
+    assert.equal(readFileSync(join(r.root, 'factory', 'jobs', id, 'job.json'), 'utf8').includes(sentinel), false, 'no transcript text in job.json');
+  } finally { t.cleanup(); r.cleanup(); }
+});

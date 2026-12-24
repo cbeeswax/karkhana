@@ -202,6 +202,10 @@ function buildTemplate(config: RepoConfig): string {
 export function commandEnv(root: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = { ...process.env, FACTORY_ROOT: root, ...env };
   delete merged.NODE_TEST_CONTEXT;
+  // A command records the unrecorded runs of the agent session it runs in (#650): a test never reads the transcripts of
+  // the session running the tests, only those the repository's own env names.
+  if (!Object.hasOwn(env, 'CLAUDE_CODE_SESSION_ID')) delete merged.CLAUDE_CODE_SESSION_ID;
+  if (!Object.hasOwn(env, 'CLAUDE_CONFIG_DIR')) merged.CLAUDE_CONFIG_DIR = join(root, '.factory', 'no-claude-config');
   return merged;
 }
 

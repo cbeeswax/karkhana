@@ -23,7 +23,7 @@ import type { Config } from '../config-types.mts';
 import type { Attribution } from '../gate/index.mts';
 import type { BuildNoteCheck } from '../grill/index.mts';
 import type { NextContext, NextStep } from '../next/index.mts';
-import type { SpendReport } from '../spend/index.mts';
+import type { SpendReport, UnrecordedTotals } from '../spend/index.mts';
 import type { Job } from '../types.mts';
 import type { FlagInput, Refusal } from './feedback.mts';
 import type { SayLines } from './team.mts';
@@ -173,7 +173,12 @@ export interface StatsInput {
   readonly lessonSets: readonly { readonly job: string; readonly set: string | false | null }[];
   readonly split: number | null;
   readonly cfg: Config;
+  /** The tokens in the jobs' sessions that no usage record holds yet (#650), or null when they could not be read; stats shows them only when there are some. */
+  readonly unrecorded?: UnrecordedTotals | null;
 }
+
+// The unrecorded tokens as stats prints them: left out (undefined) when there are none or they could not be read.
+const unrecordedField = (u: UnrecordedTotals | null | undefined): UnrecordedTotals | undefined => (u && (u.runs || u.noJobRuns) ? u : undefined);
 
 /**
  * Decides what stats prints: one JSON object of the job statistics, the lessons and those to promote or landed, the
@@ -191,7 +196,7 @@ export function decideStats(input: StatsInput): SayLines {
   const lessonsLanded = lessons.filter((l) => promotionOf(l, cfg)?.state === 'landed').length;
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = input.report;
-  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs), checks: checkStats(jobs) }, null, 2)] };
+  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs), checks: checkStats(jobs), unrecorded: unrecordedField(input.unrecorded) }, null, 2)] };
 }
 
 // ---------------------------------------------------------------- pr-preview
