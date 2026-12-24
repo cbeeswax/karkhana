@@ -37,7 +37,7 @@ import { guidelineRoles, hasAtlasFile, hasNotesFile, hasProfileFile } from './co
 import { earlierFor, scopeFor } from './spec-rounds.mts';
 import { baseCharter } from './briefs.mts';
 import { branchView, hasAttribution, noteEvidence, readAttribution } from './gate-run.mts';
-import { spendReport } from './usage.mts';
+import { spendReport, unrecordedLines, unrecordedStats } from './usage.mts';
 import type { Args } from './args.mts';
 
 export const nextCommand: (args: Args) => void = ({ _, flags }) => {
@@ -63,6 +63,7 @@ export const statusCommand: (args: Args) => void = ({ _, flags }) => {
   const report = spendReport(jobs);
   const files = jobFiles(job.id);
   for (const line of decideStatus(job, { now, report, files, step: stepOf(job), ctx: NEXT_CTX, cfg }).lines) say(line);
+  for (const line of unrecordedLines(jobs, job.id)) say(line);
 };
 
 export const listCommand: (args: Args) => void = ({ flags }) => {
@@ -78,7 +79,7 @@ export const statsCommand: (args: Args) => void = ({ flags }) => {
   const jobs = listJobs();
   const report = spendReport(jobs);
   const lessonSets = jobs.map((j) => ({ job: j.id, set: jobText(j, LESSON_SET_FILE) }));
-  for (const line of decideStats({ lessons, jobs, report, lessonSets, split: start.split, cfg }).lines) say(line);
+  for (const line of decideStats({ lessons, jobs, report, lessonSets, split: start.split, cfg, unrecorded: unrecordedStats(jobs) }).lines) say(line);
 };
 
 // Prints the pull request description exactly as it will be posted, for a human or an agent to check.

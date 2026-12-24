@@ -410,3 +410,41 @@ export function openAdapter(name: string, options?: unknown): HarnessAdapter {
   if (open) return open(options);
   throw new Error(`Unknown CLI adapter ${JSON.stringify(name)}. Known: ${ADAPTER_NAMES.join(', ')}.`);
 }
+
+// The environment variable each harness sets, for the commands its sessions run, to the session's id (#650).
+const SESSION_ENV: Readonly<Partial<Record<AdapterName, string>>> = { 'claude-code': 'CLAUDE_CODE_SESSION_ID' };
+
+/**
+ * The agent session a command runs inside, when its harness names it in `env`: `{ cli, session }`, else null (outside
+ * a session, or a value of another shape).
+ */
+export function harnessSession(env: unknown): { cli: AdapterName; session: string } | null {
+  for (const cli of ADAPTER_NAMES) {
+    const name = lookup(SESSION_ENV, cli);
+    const session = name === undefined ? undefined : dig(env, name);
+    if (typeof session === 'string' && SESSION_ID.test(session)) return { cli, session };
+  }
+  return null;
+}
+
+/**
+ * The transcript files of `session` that any harness adapter can find (the main session's and its subagents'), each
+ * with the name of the harness that found it. A filesystem error gives nothing for the part it hit.
+ */
+export function sessionTranscriptFiles(session: string, env: unknown): Array<{ cli: AdapterName; file: string }> {
+  return ADAPTER_NAMES.flatMap((cli) => openAdapter(cli).transcripts({ sessionId: session }, env).map((file) => ({ cli, file })));
+}
+
+/**
+ * `env` without the session ids harnesses set (SESSION_ENV): a process started with it, and the commands it runs, are
+ * in no agent session of the caller's. The headless orchestrator records each agent run itself, so its job.mjs calls
+ * must not charge the session it was started from to a job (#650).
+ */
+export function withoutHarnessSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env };
+  for (const cli of ADAPTER_NAMES) {
+    const name = lookup(SESSION_ENV, cli);
+    if (name !== undefined) delete out[name];
+  }
+  return out;
+}

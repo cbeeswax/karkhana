@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openAdapter } from '../factory/lib/adapters.mts';
+import { harnessSession, openAdapter, sessionTranscriptFiles, withoutHarnessSession } from '../factory/lib/adapters.mts';
 import type { AgentRequest } from '../factory/lib/adapters.mts';
 import {
   ADAPTER_NAMES,
@@ -132,4 +132,15 @@ test('an agent file that cannot be read gives a problem instead of a run', () =>
     assert.match(inv.problem, /^cannot read the agent file for factory-builder \(ENOENT\)$/, name);
   }
   assert.equal(openAdapter('copilot', {}).invocation(req({ agentFile: join(dir, 'missing.md') })).problem, undefined, 'copilot loads the agent itself');
+});
+
+test('harnessSession reads the session a command runs in from its harness, and withoutHarnessSession drops it (#650)', () => {
+  assert.deepEqual(harnessSession({ CLAUDE_CODE_SESSION_ID: 'abc-123' }), { cli: 'claude-code', session: 'abc-123' });
+  assert.equal(harnessSession({ CLAUDE_CODE_SESSION_ID: 'not a session!' }), null);
+  assert.equal(harnessSession({}), null);
+  assert.deepEqual(withoutHarnessSession({ CLAUDE_CODE_SESSION_ID: 'abc-123', PATH: 'p' }), { PATH: 'p' });
+  const config = mkdtempSync(join(tmpdir(), 'factory-adapter-sessions-'));
+  try {
+    assert.deepEqual(sessionTranscriptFiles('abc-123', { CLAUDE_CONFIG_DIR: config }), []);
+  } finally { rmSync(config, { recursive: true, force: true }); }
 });

@@ -26,3 +26,5 @@ export { growthStats } from './growth-stats.mts';
 export type { RepoSizeAt, MonthGrowth, GrowthStats } from './growth-stats.mts';
 export { CONTEXT_TOP, contextKey, transcriptContext, contextReport } from './context-fill.mts';
 export type { ContextShare, ContextStage, ContextReport } from './context-fill.mts';
+export { sessionsToSweep, transcriptNeedsReading, unrecordedRuns, unrecordedRecords, unrecordedTotals, unrecordedLine } from './unrecorded.mts';
+export type { SessionTranscript, CurrentSession, UnrecordedInput, UnrecordedRun, UnrecordedTotals } from './unrecorded.mts';
