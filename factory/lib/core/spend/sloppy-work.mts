@@ -102,8 +102,8 @@ const REVIEW_LOOP_KINDS: Readonly<Record<string, SloppyWorkKind>> = { repeated: 
 const DETECTOR_SOURCES = ['spec-loop', 'review-loop', 'gate', 'build-note', 'run-claims', 'citations', 'rework-scope', 'settled-items'] as const;
 const REFUSAL_SOURCES = ['spec-done', 'grill', 'verdict'] as const;
 const SPEC_DONE_KINDS: Readonly<Record<string, SloppyWorkKind>> = { 'spec-missing': 'spec-missing', 'no-criteria': 'spec-no-criteria' };
-// grill's five checks of a spec check file, as the facts key that holds its problems and the name its detail uses.
-const GRILL_CHECKS: readonly (readonly [string, string])[] = [['beyond', 'probes beyond'], ['lessonRows', 'lesson rows'], ['earlierGaps', 'earlier gaps'], ['format', 'format'], ['sectionsChecked', 'sections checked'], ['toolProbes', 'tool probes']];
+// grill's checks of a spec check file, as the facts key that holds its problems and the name its detail uses.
+const GRILL_CHECKS: readonly (readonly [string, string])[] = [['beyond', 'probes beyond'], ['lessonRows', 'lesson rows'], ['earlierGaps', 'earlier gaps'], ['format', 'format'], ['sectionsChecked', 'sections checked'], ['toolProbes', 'tool probes'], ['result', 'result']];
 
 /** The one entry a write-time refusal of an agent's file records (spec-done, grill, verdict), or []. Reads plain facts. */
 function refusalSloppy(source: typeof REFUSAL_SOURCES[number], facts: Record<string, unknown>): DetectedSloppy[] {

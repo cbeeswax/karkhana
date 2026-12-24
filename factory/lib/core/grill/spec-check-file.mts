@@ -6,6 +6,7 @@ import { TABLE_REASONS, namesSomething, probe } from '../spec/index.mts';
 import { LESSON_RESULTS } from '../context/index.mts';
 import { isOneOf, isPlain } from '../values.mts';
 import { letters } from '../markdown.mts';
+import { parseGrill } from '../grill-file.mts';
 import { NEW_PROBE, probeKey, sectionTable, sectionTableRows } from '../tables.mts';
 import type { Probe } from '../spec/index.mts';
 import type { TableRow } from '../tables.mts';
@@ -155,5 +156,26 @@ export function earlierGapAnswers(arg: unknown): EarlierGapAnswers {
     return { problems, open: inRowOrder(answered.no), closed: inRowOrder(answered.yes) };
   } catch {
     return empty;
+  }
+}
+
+// ---------------------------------------------------------------- spec check files: a clear file lists no item
+
+/**
+ * What stops grill-<n>.md when it is recorded as clear and still lists an item under "## Questions for a human" or
+ * "## Gaps the spec writer should close" (#636). Until this, a clear file's sections were never read, so a spec check
+ * could say clear over a file full of gaps and the job went on to the build. [] for revise and ask, for any other
+ * `result`, and for a clear file with no item. Pure; never throws; takes its argument whole.
+ * arg: { text, file, result }
+ */
+export function specCheckResultProblems(arg: unknown): Probe[] {
+  try {
+    if (!isPlain(arg) || arg.result !== 'clear') return [];
+    const file = typeof arg.file === 'string' ? arg.file : SPEC_CHECK_FILE;
+    const items = parseGrill(typeof arg.text === 'string' ? arg.text : '').items.length;
+    if (items === 0) return [];
+    return [probe('clear-with-items', `${file} is recorded as clear, but it lists ${items} item${items === 1 ? '' : 's'} under "## Questions for a human" or "## Gaps the spec writer should close". A clear spec check has none: record revise or ask, or write a bare "None." under each heading.`)];
+  } catch {
+    return [];
   }
 }

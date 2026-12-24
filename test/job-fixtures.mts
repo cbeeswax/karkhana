@@ -31,6 +31,9 @@ export const READABLE_GRILL = `# Spec check, round 1: REVISE\n\n## Verdict\nOne 
 // Job 30's shape: `gap:` under Claims checked reads as a field label, so the factory cannot read the file.
 export const UNREADABLE_CLAIM = 'Accepted limit, not a gap: old jobs keep their files.';
 export const UNREADABLE_GRILL = READABLE_GRILL.replace('The claim about `src/app.js` holds.', UNREADABLE_CLAIM);
+// A clear spec check: no item under either heading, as `grill --result clear` requires (#636).
+export const CLEAR_GRILL = READABLE_GRILL.replace(': REVISE', ': CLEAR').replace('One gap, settled by the code.', 'No gap.')
+  .replace('- **Gap:** what an empty list returns.\n  **Answer:** return null.\n  **Repeats:** no\n  **Needs a human:** no\n', 'None.\n').replace('result=revise summary="one gap"', 'result=clear summary="no gap"');
 // Readable, with one gap only a person can settle.
 export const HUMAN_GRILL = READABLE_GRILL.replace('**Needs a human:** no', '**Needs a human:** yes, scope');
 

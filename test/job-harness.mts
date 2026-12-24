@@ -19,6 +19,7 @@ import {
   BUILD_NOTE,
   CRITERIA,
   FT1,
+  CLEAR_GRILL,
   HUMAN_GRILL,
   LENS_ANSWERS,
   PRESCOPED_TICKETS,
@@ -302,7 +303,7 @@ export function specDone(r: Repo, id: string, result = 'clear') {
   let out: CommandResult = { code: null, out: '' };
   if (r.state(id).stage === 'spec') { reviseSpec(r, id); out = r.job('spec-done', id); assert.equal(out.code, 0); }
   if (r.state(id).stage !== 'grill') return out;
-  r.jobFile(id, `grill-${r.state(id).specRound}.md`, withEarlier(r, id, HUMAN_GRILL));
+  r.jobFile(id, `grill-${r.state(id).specRound}.md`, withEarlier(r, id, result === 'clear' ? CLEAR_GRILL : HUMAN_GRILL));
   return r.job('grill', id, '--result', result, '--summary', 'checked');
 }
 

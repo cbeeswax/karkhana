@@ -70,8 +70,16 @@ test('decideGrillLessons refuses a lesson set that cannot be read, and lessons t
   assert.deepEqual(decideGrillLessons({ ok: true, lessons: [] }), { kind: 'lessons', lessons: [] });
 });
 
-const checkInput = (j: CommandJob, more: Partial<GrillCheckInput> = {}): GrillCheckInput =>
-  ({ result: 'revise', file: FILE, text: TEXT, spec: SPEC, lessons: [], earlier: earlierGrillItems(j, {}), noteIds: [], cfg, ...more });
+/** `text` with its heading naming `result`, as the file must (#636). */
+const headed = (text: string, result: string): string => text.replace(/^(# Spec check, round \d+: )[A-Z]+/, (_, start: string) => `${start}${result.toUpperCase()}`);
+/** A clear spec check file: no item under either heading. */
+const CLEAR = headed(grillText('None.\n'), 'clear');
+const checkInput = (j: CommandJob, more: Partial<GrillCheckInput> = {}): GrillCheckInput => {
+  const result = more.result ?? 'revise';
+  // A test's own text is given the heading of the result it records; with none, a clear result gets a file with no item.
+  const text = more.text === undefined ? (result === 'clear' ? CLEAR : headed(TEXT, result)) : typeof more.text === 'string' ? headed(more.text, result) : more.text;
+  return { file: FILE, spec: SPEC, lessons: [], earlier: earlierGrillItems(j, {}), noteIds: [], cfg, ...more, result, text };
+};
 
 /** decideGrillCheck's accepted file; fails on a refusal. */
 function checked(j: CommandJob, more: Partial<GrillCheckInput> = {}): GrillChecked {
@@ -114,7 +122,8 @@ test('decideGrillCheck refuses an unreadable revise or ask file with the rewrite
     if (d.kind !== 'refuse-sloppy') return;
     assert.match(d.message, /^grill-1\.md is not in the format the factory reads \(see "Output" in \.claude\/agents\/factory-grill\.md\)\. Rewrite it; it has:\n- /);
   }
-  assert.equal(checked(job(), { result: 'clear', text }).kind, 'record');
+  // The same stray lines in a clear file, which lists no item, are not read.
+  assert.equal(checked(job(), { result: 'clear', text: text.replace(GAP, 'None.\n') }).kind, 'record');
 });
 
 test('decideGrillDesignCopy copies design.md only when it was read (#588)', () => {
@@ -136,7 +145,7 @@ const outcomeInput = (d: GrillChecked, more: Partial<GrillOutcomeInput> = {}): G
   ({ result: 'revise', file: FILE, grill: d.grill, spec: SPEC, open: d.open, sources: [], files: null, summary: undefined, cfg, now: NOW, ...more });
 
 /** decideGrillOutcome on `text`, checked not to change the job. */
-function outcome(j: CommandJob, more: Partial<GrillOutcomeInput> = {}, text = TEXT): GrillRecord {
+function outcome(j: CommandJob, more: Partial<GrillOutcomeInput> = {}, text = more.result === 'clear' ? CLEAR : TEXT): GrillRecord {
   const d = checked(j, { text, ...(more.result ? { result: more.result } : {}) });
   return pure(j, (x) => decideGrillOutcome(x, outcomeInput(d, more)));
 }

@@ -5,7 +5,7 @@
 // spec-round helpers (factory/cli/job/spec-rounds.mts) only apply them. Callers import from core.mts.
 import { dig, isOneOf, isWhole } from '../values.mts';
 import { grillFormatProblems, parseGrill } from '../grill-file.mts';
-import { earlierGapAnswers, missingLessonRows, missingSectionsChecked, renderBuilderGaps, restatedSettledItems } from '../grill/index.mts';
+import { earlierGapAnswers, missingLessonRows, missingSectionsChecked, renderBuilderGaps, restatedSettledItems, specCheckResultProblems } from '../grill/index.mts';
 import { waitingLessonsFor } from '../memory/index.mts';
 import { missingBoundaryProbes, missingProbesBeyond, unansweredToolProbes } from '../spec/index.mts';
 import { detectedSloppy, specCheckRecord } from '../spend/index.mts';
@@ -126,11 +126,13 @@ export function decideGrillCheck(job: CommandJob, input: GrillCheckInput): Slopp
   const sectionsChecked = missingSectionsChecked({ text, file });
   // A Tool probes row that says no answer goes to a person, or the file names the note or source that answers it (#508).
   const toolProbes = unansweredToolProbes({ spec, text, file, noteIds: input.noteIds });
+  // A clear file lists no item (#636).
+  const resultAgrees = specCheckResultProblems({ text, file, result });
   // A waiting lesson, an earlier item and the Sections checked table need their rows for clear too: a clear spec check
   // that skipped one is the recurrence this stops.
-  if (beyond.length || lessonRows.length || earlierGaps.problems.length || sectionsChecked.length || toolProbes.length || format.length) {
-    const message = [...beyond, ...lessonRows, ...earlierGaps.problems, ...sectionsChecked, ...toolProbes].map((p) => p.message).concat(rewrite).join('\n');
-    return { kind: 'refuse-sloppy', found: detectedSloppy('grill', { beyond, lessonRows, earlierGaps: earlierGaps.problems, format, sectionsChecked, toolProbes }), message };
+  if (beyond.length || lessonRows.length || earlierGaps.problems.length || sectionsChecked.length || toolProbes.length || resultAgrees.length || format.length) {
+    const message = [...resultAgrees, ...beyond, ...lessonRows, ...earlierGaps.problems, ...sectionsChecked, ...toolProbes].map((p) => p.message).concat(rewrite).join('\n');
+    return { kind: 'refuse-sloppy', found: detectedSloppy('grill', { beyond, lessonRows, earlierGaps: earlierGaps.problems, format, sectionsChecked, toolProbes, result: resultAgrees }), message };
   }
   return {
     kind: 'record', grill, open: earlierGaps.open,

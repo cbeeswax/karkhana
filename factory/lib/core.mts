@@ -463,6 +463,7 @@ export {
   restatedSettledItems,
   reviewFindingDetails,
   reviewFindings,
+  specCheckResultProblems,
 } from './core/grill/index.mts';
 export {
   EVAL_ID,
