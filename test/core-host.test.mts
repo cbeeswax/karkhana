@@ -737,13 +737,13 @@ test('decideHostMerge names unresolved conversations by place, never by text, wh
   const W = { now: NOW, pushed: null, since: null };
   const decide = (extra: Record<string, unknown>, wait: unknown = W) => decideHostMerge({ ...BLOCKED_VIEW, statusCheckRollup: [], ...extra }, G, 'merge', wait);
   const two = decide({ reviewThreads: [thread('src/a.ts', 3), thread('src/b.ts', 9), thread('src/c.ts', 1, true)] });
-  assert.deepEqual(dig(two, 'blockers'), ['2 unresolved conversations (src/a.ts:3, src/b.ts:9)']);
-  assert.equal(dig(two, 'reason'), 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, src/b.ts:9).');
+  assert.deepEqual(dig(two, 'blockers'), ['2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule']);
+  assert.equal(dig(two, 'reason'), 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule.');
   assert.equal(dig(two, 'rule'), 'host-blocked');
   assert.ok(!JSON.stringify(two).includes('IGNORE'), 'a thread\'s text is never in the decision');
   const many = decide({ reviewThreads: [thread('a.ts', 1), thread(null, null), thread('b.ts', 0), thread('c d.ts', 2), thread('e.ts', 5)] });
-  assert.deepEqual(dig(many, 'blockers'), ['5 unresolved conversations (a.ts:1, a general comment, b.ts, and 2 more)'], 'no line, a line of 0 and more than three');
-  assert.deepEqual(dig(decide({ reviewThreads: [thread('x`y.ts', 4)] }), 'blockers'), ['1 unresolved conversation (a general comment)'], 'a path that cannot be shown');
+  assert.deepEqual(dig(many, 'blockers'), ['5 unresolved conversations (a.ts:1, a general comment, b.ts, and 2 more), or a ruleset or another branch rule'], 'no line, a line of 0 and more than three');
+  assert.deepEqual(dig(decide({ reviewThreads: [thread('x`y.ts', 4)] }), 'blockers'), ['1 unresolved conversation (a general comment), or a ruleset or another branch rule'], 'a path that cannot be shown');
   assert.deepEqual(dig(decide({ reviewThreads: [thread('a.ts', 1, true)] }), 'blockers'), RULESET, 'every thread resolved: the block stays unexplained');
   assert.deepEqual(dig(decide({ reviewThreads: 'x' }), 'blockers'), RULESET);
   // A review or a red check explains the block; threads the host does not name are then left out.

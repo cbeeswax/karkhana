@@ -417,8 +417,8 @@ test('host: a merge blocked by unresolved conversations names them by place in t
     editJob(r, id, (j) => { present(present(j.pr).pushed).at = iso(Date.now() - 31 * 60000); });
     r.job('approve', id, '--decision', 'merge', '--reason', 'ok');
     const s = r.state(id);
-    const named = 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, src/b.ts:9).';
-    assert.deepEqual([s.stage, s.waitingFor, present(s.hostCheck).rule, present(s.hostCheck).blockers], ['needs-human', 'host', 'host-blocked', ['2 unresolved conversations (src/a.ts:3, src/b.ts:9)']]);
+    const named = 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule.';
+    assert.deepEqual([s.stage, s.waitingFor, present(s.hostCheck).rule, present(s.hostCheck).blockers], ['needs-human', 'host', 'host-blocked', ['2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule']]);
     assert.ok(present(s.blockedReason).startsWith(named), String(s.blockedReason));
     const status = r.job('status', id).out;
     assert.ok(status.includes(named), status);

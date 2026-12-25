@@ -129,14 +129,18 @@ function threadsBlocker(view: Record<string, unknown>): string {
 /** Are there review threads in the view that are not resolved? */
 const hasOpenThreads = (view: Record<string, unknown>): boolean => Array.isArray(view.reviewThreads) && view.reviewThreads.some((t) => isPlain(t) && t.resolved !== true);
 
+/** Said after open conversations the host did not name as the cause: they may not be what blocks the merge. */
+const OR_A_RULE = 'or a ruleset or another branch rule';
+
 /**
  * What stops the host merging a BLOCKED pull request, as far as its view says. Never empty. Unresolved conversations
- * are named when the host says they block (`threadsBlock`), or when the view's threads have open ones and nothing else
- * explains the block; only then does "a ruleset or another branch rule" give way.
+ * are named as the cause when the host says they block (`threadsBlock`). When the host names no cause and the view's
+ * threads have open ones, they are named as the likely cause, with the ruleset beside them: the host did not say which.
  */
 function hostBlockers(view: Record<string, unknown>): string[] {
   const blockers = namedBlockers(view);
-  if (view.threadsBlock === true || (!blockers.length && hasOpenThreads(view))) blockers.push(threadsBlocker(view));
+  if (view.threadsBlock === true) blockers.push(threadsBlocker(view));
+  else if (!blockers.length && hasOpenThreads(view)) blockers.push(`${threadsBlocker(view)}, ${OR_A_RULE}`);
   return blockers.length ? blockers : ['a ruleset or another branch rule'];
 }
 
