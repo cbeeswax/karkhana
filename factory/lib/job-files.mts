@@ -1,6 +1,6 @@
 // The files of a job folder and the few plain file calls the job program needs, so that no command file imports
 // node:fs itself (#588). Each function is the one call the command used to make. Imports env.mts, never the reverse.
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobDir } from './env.mts';
 import { dig } from './core/values.mts';
@@ -131,6 +131,11 @@ export function regularFileText(file: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** The real path of `path`, every link in it followed (realpathSync), or null when it cannot be resolved. Never throws. */
+export function realPath(path: string): string | null {
+  try { return realpathSync(path); } catch { return null; }
 }
 
 /** Removes the file `path` (unlinkSync); a file that cannot be removed throws. */

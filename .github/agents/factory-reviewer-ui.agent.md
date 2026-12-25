@@ -23,4 +23,4 @@ Run the app and look at the result if the project lets you, and run an automated
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix) and use them as your method: `accessibility-engineering` and `frontend-ui-engineering`.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. Use the skills these instructions name as your method: `accessibility-engineering` and `frontend-ui-engineering`.

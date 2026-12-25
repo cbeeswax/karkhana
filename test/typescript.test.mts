@@ -282,6 +282,7 @@ const CONVERTED = [
   'factory/lib/core/text/links.mts',
   'factory/lib/core/text/mermaid.mts',
   'factory/lib/core/text/pr-description.mts',
+  'factory/lib/core/text/project-guides.mts',
   'factory/lib/core/text/recurrence.mts',
   'factory/lib/core/text/test-strength.mts',
   // #559: the file that re-exports the core, then the adapters in factory/lib.
@@ -351,6 +352,7 @@ const CONVERTED = [
   'bench/cases/pr-evidence.mts',
   'bench/cases/prescoped-ticket.mts',
   'bench/cases/prescoped-tracker-child.mts',
+  'bench/cases/project-skills.mts',
   'bench/cases/reasked-item.mts',
   'bench/cases/recurring-bug.mts',
   'bench/cases/recurring-lesson.mts',
@@ -568,6 +570,7 @@ const CONVERTED = [
   'test/core-test-output.test.mts',
   'test/core-text.test.mts',
   'test/core-text-build-round.test.mts',
+  'test/core-text-project-guides.test.mts',
   'test/core-text-test-strength.test.mts',
   'test/core-tickets.test.mts',
   'test/adapters.test.mts',

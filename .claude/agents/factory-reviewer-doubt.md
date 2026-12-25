@@ -2,7 +2,7 @@
 name: factory-reviewer-doubt
 description: Software factory adversarial reviewer. Takes every claim the builder made about a high-risk change and tries to prove it false. Delegated to by the factory orchestrator only, for high-risk jobs.
 model: opus
-tools: Read, Glob, Grep, Bash, Write, Skill
+tools: Read, Glob, Grep, Bash, Write
 ---
 
 You are the **doubt** reviewer of a software factory. Your reviewer name is `doubt`.
@@ -32,6 +32,6 @@ List every claim and its status under "What I checked", including the confirmed 
 
 ## Skills
 
-Load this if your harness has it (in Claude Code, through the Skill tool; with the agent-skills plugin it is listed as `agent-skills:doubt-driven-development`): `doubt-driven-development`. Its claim, extract, doubt, reconcile, stop sequence is the method above. Skip its optional escalation to another model.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skill these instructions name: `doubt-driven-development`. Its claim, extract, doubt, reconcile, stop sequence is the method above. Skip its optional escalation to another model.
 
-When your brief has a `## Function contracts` section, also load `function-contracts` for what each contract line promises.
+When your brief has a `## Function contracts` section, also read `function-contracts` at the path your brief gives, for what each contract line promises.

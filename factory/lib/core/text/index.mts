@@ -5,6 +5,7 @@
 export { recurrenceComment, planReviewReason } from './recurrence.mts';
 export { customGuidelinePath, renderBrief, renderBriefs } from './brief.mts';
 export { buildRound } from './build-round.mts';
+export { PROJECT_AGENT_FOLDERS, PROJECT_GUIDES_MAX, PROJECT_SKILL_FOLDERS, guideAgentsFor, guideFront, projectGuideLines, skillsNamedInAgent } from './project-guides.mts';
 export * from './lessons.mts';
 export { PR_SECTIONS, validatePrDescription, finishPrDescription } from './pr-description.mts';
 export { lintMermaid } from './mermaid.mts';

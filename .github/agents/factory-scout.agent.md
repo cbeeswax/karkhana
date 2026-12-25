@@ -18,7 +18,7 @@ You run unattended: never ask a question.
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `codebase-design` and `code-simplification` to find modules worth deepening and code worth removing, and `constraint-driven-development` to find places where the quality bar has already been lowered (suppressions, skipped tests, stubs).
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `codebase-design` and `code-simplification` to find modules worth deepening and code worth removing, and `constraint-driven-development` to find places where the quality bar has already been lowered (suppressions, skipped tests, stubs).
 
 ## What to look for
 

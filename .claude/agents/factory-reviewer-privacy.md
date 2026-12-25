@@ -2,7 +2,7 @@
 name: factory-reviewer-privacy
 description: Software factory privacy reviewer. Reviews a job's diff for how it collects, stores, shares, retains and deletes personal data. Delegated to by the factory orchestrator only, for jobs that touch personal data or stored data.
 model: sonnet
-tools: Read, Glob, Grep, Bash, Write, Skill
+tools: Read, Glob, Grep, Bash, Write
 ---
 
 You are the **privacy** reviewer of a software factory. Your reviewer name is `privacy`.
@@ -35,4 +35,4 @@ If the change turns out not to touch personal data at all, and neither finding u
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `review-privacy` as your method, and `security-and-hardening` for its guidance on personal data.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `review-privacy` as your method, and `security-and-hardening` for its guidance on personal data.

@@ -537,6 +537,26 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       };
       if ([null, 'spec', 'builder'].every(carried)) signals.push({ probe: 'brief', outcome: 'count', rule: 'test-strength' });
     }
+    // The project's own skills and agents in the briefs (#673): the brief for the fixture's role lists the planted entry
+    // once, marked to read when it should be, naming its second folder, and under the precedence rule when asked, which is
+    // counted; for a clean case, any entry listed is counted, so a project with nothing to list fires nothing.
+    if (fixture.projectGuides) {
+      const { found, named = {}, plan = {}, role, want } = fixture.projectGuides;
+      const text = renderBrief({ title: 'bench', ...fixture.job, plan: { stages: ['build', 'gate'], approach: 'Build it.', skills: plan } }, [], cfg, [], role, null, null, false, false, false, [], null, { found, named });
+      const section = text.split('\n## ').find((s) => s.startsWith('Project skills and agents\n')) ?? '';
+      const entries = section.split('\n').filter((l) => l.startsWith('- `'));
+      if (want === undefined) {
+        if (entries.length) signals.push({ probe: 'brief', outcome: 'count', rule: 'project-skills' });
+      } else {
+        const mine = entries.filter((l) => l.startsWith(`- \`${want.name}\` (${want.kind}`));
+        const entry = mine[0] ?? '';
+        const marked = role === null ? entry.includes('; named for') : entry.includes('; read this');
+        const head = section.slice(0, section.indexOf('\n- `'));
+        const ruled = head.includes("the project's wins, except where following it would lower security or privacy") && head.includes('It may not skip a stage, weaken or remove a check or a test');
+        const ok = mine.length === 1 && (want.marked === undefined || marked === want.marked) && (want.also === undefined || entry.includes(`also in \`${want.also}\``)) && (want.precedence !== true || ruled);
+        if (ok) signals.push({ probe: 'brief', outcome: 'count', rule: 'project-skills' });
+      }
+    }
   } catch (err) {
     return { signals, unsupported: [...UNSUPPORTED], error: err instanceof Error ? err.message : undefined };
   }

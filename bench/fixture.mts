@@ -3,7 +3,7 @@
 // one folder under bench/ that loads factory code.
 import type { CheckMode, Config, JobType, Risk, SlopConfig, Surface } from '../factory/lib/core/config-types.mts';
 import type { Probe } from '../factory/lib/core/spec/index.mts';
-import type { Job } from '../factory/lib/core/types.mts';
+import type { Job, ProjectGuide } from '../factory/lib/core/types.mts';
 
 // The factory's own types a case writes its data in.
 export type { CheckMode, JobType, Risk, Surface } from '../factory/lib/core/config-types.mts';
@@ -98,6 +98,12 @@ export interface FixtureExtra {
    * case the STRENGTH_REASONS key its spec, builder and full briefs must list.
    */
   testStrength?: { jobs: unknown[]; checks?: string[]; journeyTests?: string[]; mutation?: { mode: CheckMode }; reason?: string };
+  /**
+   * The project's own skills and agents (#673): what the briefs command found, the skill names each role's agents mention,
+   * the plan's skills, the brief role read, and for a planted case the entry that brief must list: its name and kind,
+   * marked to read or not, the folder it must name as a second copy, and whether the precedence rule must stand above it.
+   */
+  projectGuides?: { found: ProjectGuide[]; named?: Record<string, string[]>; plan?: Record<string, string[]>; role: string | null; want?: { name: string; kind: 'skill' | 'agent'; marked?: boolean; also?: string; precedence?: boolean } };
   pr?: string;
   intake?: string;
   issue?: string;

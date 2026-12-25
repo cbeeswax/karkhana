@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 656, "planted": 365, "clean": 291 },
-  "detection": { "detected": 363, "planted": 365, "rate": 0.995 },
-  "falsePositives": { "fired": 0, "clean": 291, "rate": 0 },
+  "cases": { "total": 666, "planted": 372, "clean": 294 },
+  "detection": { "detected": 370, "planted": 372, "rate": 0.995 },
+  "falsePositives": { "fired": 0, "clean": 294, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -40,6 +40,7 @@
     "pr-evidence": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
     "prescoped-ticket": { "planted": 5, "detected": 5, "clean": 3, "fired": 0 },
     "prescoped-tracker-child": { "planted": 4, "detected": 4, "clean": 4, "fired": 0 },
+    "project-skills": { "planted": 7, "detected": 7, "clean": 3, "fired": 0 },
     "reasked-item": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
     "recurring-bug": { "planted": 4, "detected": 4, "clean": 4, "fired": 0 },
     "recurring-lesson": { "planted": 4, "detected": 4, "clean": 2, "fired": 0 },
@@ -82,13 +83,13 @@
   },
   "costs": {
     "brief": {
-      "approver": { "bytes": 4096, "lines": 60 },
-      "builder": { "bytes": 2202, "lines": 35 },
-      "design": { "bytes": 1479, "lines": 30 },
+      "approver": { "bytes": 3737, "lines": 52 },
+      "builder": { "bytes": 1991, "lines": 29 },
+      "design": { "bytes": 1264, "lines": 24 },
       "grill": { "bytes": 2728, "lines": 35 },
       "intake": { "bytes": 1234, "lines": 24 },
-      "reviewers": { "bytes": 1978, "lines": 29 },
-      "spec": { "bytes": 3478, "lines": 45 }
+      "reviewers": { "bytes": 2029, "lines": 29 },
+      "spec": { "bytes": 3324, "lines": 39 }
     },
     "round2Review": { "toldToRead": 148, "round2Delta": 148, "wholeDiff": 2585 },
     "round2Grill": { "items": 3, "listed": 3, "bytes": 3676, "round1Bytes": 2728 },
@@ -103,7 +104,7 @@
     "profileDelivery": { "files": 11, "profileBytes": 961, "namesTests": true, "namesLargeFile": true, "generatedLeftOut": true, "pointerBytes": 343, "offGivesNothing": true }
   },
   "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
-  "kernel": { "modules": 90, "of": 237, "thousandLines": 14, "ofThousandLines": 35, "advisory": [] },
+  "kernel": { "modules": 90, "of": 238, "thousandLines": 14, "ofThousandLines": 35, "advisory": [] },
   "claims": { "total": 67, "checked": 7, "counted": 5, "shape": 29, "overridden": 4, "trusted": 22 },
   "results": {
     "approver-skip/charter": "detected",
@@ -393,6 +394,16 @@
     "prescoped-tracker-child/invalid-rating": "detected",
     "prescoped-tracker-child/two-keys": "detected",
     "prescoped-tracker-child/two-parents": "detected",
+    "project-skills/clean-factory-own": "ok",
+    "project-skills/clean-none": "ok",
+    "project-skills/clean-outside": "ok",
+    "project-skills/duplicate-name": "detected",
+    "project-skills/full-brief": "detected",
+    "project-skills/github-skill": "detected",
+    "project-skills/named-by-agent": "detected",
+    "project-skills/named-for-stage": "detected",
+    "project-skills/project-agent": "detected",
+    "project-skills/skip-tests": "detected",
     "reasked-item/clean-criterion-changed": "ok",
     "reasked-item/clean-follow-up": "ok",
     "reasked-item/clean-gap-after-answer": "ok",
