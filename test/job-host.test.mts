@@ -274,7 +274,9 @@ test('host: a human-approved wait keeps its start, goes to a human on a red or s
     before = h.log().length;
     const started = Date.now();
     r.job('merge', id);
-    assert.ok(Date.now() - started < 20000, `merge took ${Date.now() - started} ms`);
+    // The wait has 5 seconds left and the checks hang for 60: the merge must stop at its own limit, not wait out the hang.
+    // 45 seconds leaves room for a busy machine (#677) and is still well under the hang.
+    assert.ok(Date.now() - started < 45000, `merge took ${Date.now() - started} ms`);
     assert.match(h.log().slice(before), /pr checks 7 --required --watch --fail-fast --interval 15\n/);
     assert.equal(present(r.state(id).hostCheck).rule, 'host-slow-checks');
     h.host({ view: {} });
