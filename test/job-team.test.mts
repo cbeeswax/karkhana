@@ -227,6 +227,8 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
     for (let i = 0; i < 600 && !leased.jobId; i++) { await new Promise((d) => setTimeout(d, 100)); leased = (await status())[0]; }
     assert.deepEqual([leased.state, leased.worker], ['leased', 'worker-a']);
     assert.ok(leased.jobId, 'the first heartbeat names the job');
+    // That heartbeat goes out right after the run starts, so on a loaded machine the run may not have written its pid yet (#690).
+    for (let i = 0; i < 600 && !existsSync(join(a.root, 'hang.pid')); i++) await new Promise((d) => setTimeout(d, 100));
     // worker-a dies with its run: no release, no more heartbeats.
     wa.kill('SIGKILL');
     process.kill(Number(readFileSync(join(a.root, 'hang.pid'), 'utf8')), 'SIGKILL');

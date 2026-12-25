@@ -217,9 +217,10 @@ test('headless run: a run past its timeout is killed with its process tree (#120
   const s = runSetup(r, { 'factory-intake': [{ hang: true }] });
   try {
     const { id } = createJob(r, '--title', 'Hangs', '--no-setup');
-    const runner = { ...runnerChoice({}).runner, timeoutMinutes: { default: 45, build: 120, intake: 0.02 } };
+    // 6 seconds: on a loaded machine 1.2 s ended the fake agent before it had started the grandchild whose pid is read below (#690).
+    const runner = { ...runnerChoice({}).runner, timeoutMinutes: { default: 45, build: 120, intake: 0.1 } };
     const res = await runFactory(runOpts(r, s, { only: id, runner }));
-    assert.deepEqual(res.blocked, [{ job: id, reason: 'factory-intake failed twice: timed out after 0.02 minutes' }]);
+    assert.deepEqual(res.blocked, [{ job: id, reason: 'factory-intake failed twice: timed out after 0.1 minutes' }]);
     assert.ok(await runGone(join(s.dir, 'grandchild.pid')), 'the timed-out tree is gone');
   } finally { s.cleanup(); r.cleanup(); }
 });
