@@ -29,6 +29,7 @@ export { decideFlakyTickets, flakyTicket, flakyTicketFailed, flakyTicketFiled, f
 export type { FlakyTicket, FlakyTicketInput, FlakyTicketPlan } from './flaky-ticket.mts';
 export { checkStats, FAST_CHECK_MS, rateCheck, ratingLine, readRating, renderCheckRating, TOO_SLOW_CHECK_MS, withCheckRating } from './rating.mts';
 export type { CheckStat } from './rating.mts';
+export { rateTestStrength, RECENT_GATE_JOBS, recentGateJobs, STRENGTH_REASONS } from './test-strength.mts';
 export { decideGateFailure, failureSignature, renderStall } from './failure.mts';
 export type { FailureSignature, GateFailureDecision } from './failure.mts';
 export { decideRegressionTest } from './regression-verdict.mts';

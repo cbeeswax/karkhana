@@ -35,7 +35,7 @@ import { prBody } from './records.mts';
 import { LESSON_SET_FILE, briefLessons, lessonsForJob, readMemory } from './lesson-sets.mts';
 import { guidelineRoles, hasAtlasFile, hasNotesFile, hasProfileFile } from './context-files.mts';
 import { earlierFor, scopeFor } from './spec-rounds.mts';
-import { baseCharter } from './briefs.mts';
+import { baseCharter, testStrength } from './briefs.mts';
 import { branchView, hasAttribution, noteEvidence, readAttribution } from './gate-run.mts';
 import { spendReport, unrecordedLines, unrecordedStats } from './usage.mts';
 import type { Args } from './args.mts';
@@ -62,7 +62,7 @@ export const statusCommand: (args: Args) => void = ({ _, flags }) => {
   const now = Date.now();
   const report = spendReport(jobs);
   const files = jobFiles(job.id);
-  for (const line of decideStatus(job, { now, report, files, step: stepOf(job), ctx: NEXT_CTX, cfg }).lines) say(line);
+  for (const line of decideStatus(job, { now, report, files, step: stepOf(job), ctx: NEXT_CTX, cfg, strength: testStrength(jobs) }).lines) say(line);
   for (const line of unrecordedLines(jobs, job.id)) say(line);
 };
 
@@ -125,5 +125,6 @@ export const briefCommand: (args: Args) => void = ({ _, flags }) => {
   const notes = hasNotesFile(job);
   const profile = hasProfileFile(job);
   const guidelines = guidelineRoles(job);
-  for (const line of decideBrief(job, { lessons, role: start.role, charter, earlier, scope, atlas, notes, profile, guidelines, cfg }).lines) say(line);
+  const strength = testStrength();
+  for (const line of decideBrief(job, { lessons, role: start.role, charter, earlier, scope, atlas, notes, profile, guidelines, cfg, strength }).lines) say(line);
 };

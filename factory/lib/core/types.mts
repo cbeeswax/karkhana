@@ -40,6 +40,16 @@ export interface CheckRating {
   failure: 'tests' | 'values' | 'location' | 'unreadable' | null;
 }
 
+/**
+ * How far a project's checks can verify a job (rateTestStrength, #674): `weak`, `fair` or `strong`, with each reason
+ * as a fixed sentence, the weak ones first. Advisory: it reaches the spec, builder and approver briefs and status, and
+ * decides nothing.
+ */
+export interface TestStrength {
+  level: 'strong' | 'fair' | 'weak';
+  reasons: string[];
+}
+
 /** The gate's last run on a job. */
 export interface LastGate {
   round?: number;

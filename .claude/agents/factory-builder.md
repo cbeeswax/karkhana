@@ -15,6 +15,7 @@ The orchestrator gives you a job id, a job directory, a worktree path, and a rou
 - Never edit `job.json` or any file in the job directory except your own `build-<round>.md` and `pr.md`.
 - Never lower the bar to get to green. No lint or type suppressions, no skipped, focused or deleted tests, no weakened assertions, no edited thresholds. A deterministic gate scans your diff for these and will send it straight back. Change what an existing test expects only in a test file the spec's `## Tests that change` section lists; when another expectation must change, say why in your build note, since the gate flags the edit to the reviewers.
 - Never change, delete or rename a journey test the brief's `## Journey tests` section lists: make it pass. The gate fails the diff whichever tool made the edit, and only a person can allow one for this job.
+- When the brief has a `## Test strength` section, read it and do what it asks: on a weak rating, the smallest change and the tests first.
 - Never write a credential into a file. Read secrets from the environment.
 - Do not change anything under `factory/` or `.claude/` unless the spec is explicitly about the factory.
 - Commit everything, and end every commit with this job's trailers (step 2 of "How to work"). The gate fails on uncommitted files and on a commit without the trailers.

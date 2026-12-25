@@ -163,6 +163,20 @@ test('decideStatus: the checks line, after flaky, naming each check whose rating
   assert.equal(lines.findIndex((l) => l.startsWith('checks:')), lines.findIndex((l) => l.startsWith('flaky:')) + 1);
 });
 
+test('decideStatus: the test strength line, after growth, with the level and its reasons; none without a rating (#674)', () => {
+  const linesOf = (strength: StatusInput['strength']): string[] => {
+    const j = job('review', { lastGate: { head: 'c'.repeat(40), checks: [{ cmd: 'npm test', pass: false, ms: 10, rating: { speed: 'fast', failure: 'unreadable' } }] } });
+    return (decideStatus(j, statusInput(j, { strength })).lines[0] ?? '').split('\n');
+  };
+  const strengthOf = (strength: StatusInput['strength']): string | undefined => linesOf(strength).find((l) => l.startsWith('test strength:'));
+  assert.equal(strengthOf(undefined), undefined);
+  assert.equal(strengthOf(null), undefined);
+  assert.equal(strengthOf({ level: 'strong', reasons: [] }), 'test strength: strong');
+  assert.equal(strengthOf({ level: 'weak', reasons: ['A.', 'B.'] }), 'test strength: weak: A. B.');
+  const lines = linesOf({ level: 'fair', reasons: ['A.'] });
+  assert.equal(lines.findIndex((l) => l.startsWith('test strength:')), lines.findIndex((l) => l.startsWith('growth:')) + 1);
+});
+
 test('decideStats: checks gives per check command its runs, median time, failures, unreadable failures and flaky count (#658)', () => {
   const jobs = [job('merged', { lastGate: { checks: [{ cmd: 'npm test', pass: false, ms: 40, rating: { speed: 'fast', failure: 'unreadable' } }], flaky: [{ cmd: 'npm test', set: 'main', failing: null }] } }), job('build', { id: 'j-2' })];
   const input: StatsInput = { lessons: [], jobs, report: explainSpend(jobs, cfg.pricing, { briefBytes: {} }), lessonSets: [], split: null, cfg };
@@ -292,6 +306,10 @@ test('decideBrief: renderBrief over the facts, for a role or the full brief (#58
     const input = { lessons: [], role, charter: ['PRODUCT.md'], earlier: null, scope: null, atlas: true, notes: false, profile: true, guidelines: [], cfg };
     assert.deepEqual(unchanged(j, (x) => decideBrief(x, input)), { kind: 'say', lines: [renderBrief(j, [], cfg, ['PRODUCT.md'], role, null, null, true, false, true, [])] });
   }
+  const strength = { level: 'weak' as const, reasons: ['A check is flaky.'] };
+  const input = { lessons: [], role: 'builder', charter: [], earlier: null, scope: null, atlas: false, notes: false, profile: false, guidelines: [], cfg, strength };
+  assert.deepEqual(decideBrief(j, input), { kind: 'say', lines: [renderBrief(j, [], cfg, [], 'builder', null, null, false, false, false, [], strength)] });
+  assert.match(decideBrief(j, input).lines[0] ?? '', /## Test strength/);
 });
 
 test('decideBaseCharterStart and decideBaseCharter: no charter, no base, or the base listing (#588)', () => {
