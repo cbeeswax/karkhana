@@ -163,6 +163,10 @@ export const DEFAULT_CONFIG: Config = {
     escalateRisk: ['high'],
     escalatePaths: ['**/migrations/**', '**/billing/**', '**/auth/**', '.github/**', 'factory/**', '.claude/**'],
   },
+  // Review threads on a job's pull request (#688, sortThreads): the factory may answer only threads whose author's login
+  // is in trustedAuthors (case ignored), and only with answer on; maxRounds caps the rounds a job may go back to build for
+  // them. Nothing acts on these yet. Trust no one by default: on a public repository anyone can comment.
+  hostThreads: { answer: false, trustedAuthors: [], maxRounds: 2 },
   // The product charter: durable intent files at the repository root, matched case-insensitively. The brief
   // lists the ones on the base branch, and any change to one needs a human (decideApproval). [] turns it off.
   charter: ['PRODUCT.md', 'DESIGN.md', 'CONSTRAINTS.md', 'GLOSSARY.md', 'CONTEXT.md', 'docs/adr/**'],

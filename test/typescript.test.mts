@@ -48,6 +48,7 @@ const CONVERTED = [
   'factory/lib/core/azure.mts',
   'factory/lib/core/jira.mts',
   'factory/lib/core/github.mts',
+  'factory/lib/core/host-threads.mts',
   // #523: the config, out of the import cycle, and its type.
   'factory/lib/core/config-types.mts',
   'factory/lib/core/config/contracts-mode.mts',
@@ -339,6 +340,7 @@ const CONVERTED = [
   'bench/cases/gate-base-resolve.mts',
   'bench/cases/gate-off.mts',
   'bench/cases/host-pending.mts',
+  'bench/cases/host-threads.mts',
   'bench/cases/human-correction.mts',
   'bench/cases/journey-test.mts',
   'bench/cases/flaky-check.mts',
@@ -511,6 +513,7 @@ const CONVERTED = [
   'test/core-grill.test.mts',
   'test/core-history.test.mts',
   'test/core-github.test.mts',
+  'test/core-host-threads.test.mts',
   'test/core-host.test.mts',
   'test/core-manifests.test.mts',
   'test/core-memory.test.mts',

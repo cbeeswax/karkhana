@@ -633,6 +633,11 @@ export {
 } from './core/gitlab.mts';
 export { githubReviewThreads } from './core/github.mts';
 export {
+  hostThreadsConfigProblems,
+  hostThreadsSettings,
+  sortThreads,
+} from './core/host-threads.mts';
+export {
   adfToText,
   jiraConfigProblems,
   jiraQueries,
