@@ -66,6 +66,14 @@ test('agents: every stage agent names its tools, none lists Skill, and the build
   assert.deepEqual(files.filter((name) => toolsOf(name).includes('Skill')), []);
 });
 
+// A skill on the machine (the home folder, a plugin) is not the project's: no brief lists it, so the checker must not
+// count it as installed (#680).
+test('skills.mjs looks for skills in the project folders only (#680)', () => {
+  const source = readFileSync(new URL('../factory/cli/skills.mts', import.meta.url), 'utf8');
+  assert.ok(source.includes('PROJECT_SKILL_FOLDERS.map('), 'the project folder list is the one the briefs use');
+  for (const machine of ['homedir', 'plugin list', '.copilot']) assert.ok(!source.includes(machine), 'skills.mts still reads the machine: ' + machine);
+});
+
 test('keywordsOf feeds one-character prefixes and the Rust attribute opener their tails', () => {
   assert.ok(keywordsOf(/#\s*\s*rubocop/).includes('#'));
   assert.ok(keywordsOf(/^\s*#\[\s*\s*ignore/).includes('#['));
