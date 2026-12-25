@@ -8,7 +8,6 @@
 // both read that folder, and once committed every teammate has them too.
 // The factory still works without these skills: each agent carries fallback instructions.
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   PROJECT_SKILL_FOLDERS,
@@ -47,23 +46,13 @@ const cfg: SkillsSetting = {
 };
 const mode = process.argv[2] || 'check';
 
-// The project's own skill folders are the ones the briefs list skills from (#673). The home folders, and a plugin below,
-// still count as present here, though no brief lists a skill from them.
-const SKILL_DIRS = [
-  ...PROJECT_SKILL_FOLDERS.map((folder) => join(ROOT, ...folder.split('/'))),
-  join(homedir(), '.claude', 'skills'), join(homedir(), '.agents', 'skills'), join(homedir(), '.copilot', 'skills'),
-];
+// Only the project's own skill folders count (#673, #680): they are the ones the briefs list skills from. A skill in
+// the home folder or from a plugin is the machine's, and no stage agent reads it, so it does not count as installed.
+const SKILL_DIRS = PROJECT_SKILL_FOLDERS.map((folder) => join(ROOT, ...folder.split('/')));
 
 function present(): string[] {
   const names = cfg.sources.flatMap((s) => s.skills);
-  const found = new Set(names.filter((n) => SKILL_DIRS.some((d) => existsSync(join(d, n, 'SKILL.md')))));
-  // A Claude Code plugin provides all of a source's skills at once, under a "plugin:" prefix.
-  const viaPlugin = cfg.sources.filter((s) => s.claudePlugin && s.skills.some((n) => !found.has(n)));
-  if (viaPlugin.length) {
-    const list = sh('claude plugin list', ROOT);
-    if (list.code === 0) for (const s of viaPlugin) if (s.claudePlugin && list.out.includes(s.claudePlugin)) s.skills.forEach((n) => found.add(n));
-  }
-  return [...found];
+  return [...new Set(names.filter((n) => SKILL_DIRS.some((d) => existsSync(join(d, n, 'SKILL.md')))))];
 }
 
 let missing = missingSkills(cfg.sources, present());
