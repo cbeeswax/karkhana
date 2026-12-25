@@ -104,6 +104,11 @@ export interface FixtureExtra {
    * marked to read or not, the folder it must name as a second copy, and whether the precedence rule must stand above it.
    */
   projectGuides?: { found: ProjectGuide[]; named?: Record<string, string[]>; plan?: Record<string, string[]>; role: string | null; want?: { name: string; kind: 'skill' | 'agent'; marked?: boolean; also?: string; precedence?: boolean } };
+  /**
+   * A pull request's review threads (#688): the threads as a host's parser gives them (any value, so a case may plant a
+   * malformed one), the ids already answered, the hostThreads block, and for a planted case the ids that must be answered.
+   */
+  hostThreads?: { threads: unknown[]; answered?: string[]; config: unknown; want?: string[] };
   pr?: string;
   intake?: string;
   issue?: string;

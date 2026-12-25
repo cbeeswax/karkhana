@@ -198,6 +198,8 @@ export interface Config {
   tracker: TrackerConfig;
   codeHost: { type: CodeHostType };
   approval: { autoMerge: boolean; mergeMethod: string; auditRate: number; escalateRisk: Risk[]; escalatePaths: string[] };
+  /** Review threads the factory may answer (#688): read by sortThreads; nothing acts on them yet. */
+  hostThreads: { answer: boolean; trustedAuthors: string[]; maxRounds: number };
   charter: string[];
   frontPage: string[];
   designTriggers: { paths: string[]; surfaces: Surface[]; keywords: string[] };

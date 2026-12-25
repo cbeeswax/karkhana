@@ -91,6 +91,7 @@ import {
   reviewerYield,
   route,
   scanDiff,
+  sortThreads,
   specCheckResultProblems,
   specSize,
   strictnessFindings,
@@ -556,6 +557,16 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
         const ok = mine.length === 1 && (want.marked === undefined || marked === want.marked) && (want.also === undefined || entry.includes(`also in \`${want.also}\``)) && (want.precedence !== true || ruled);
         if (ok) signals.push({ probe: 'brief', outcome: 'count', rule: 'project-skills' });
       }
+    }
+    // Which review threads the factory answers (#688): sortThreads over the fixture's threads, with its hostThreads block.
+    // A planted case counts when the threads sorted must-answer are exactly the ones it names, each sort with a reason;
+    // for a clean case, any thread sorted must-answer is counted, so a thread the factory must not answer fires.
+    if (fixture.hostThreads) {
+      const { threads, answered = [], config, want } = fixture.hostThreads;
+      const sorted = sortThreads(threads, answered, { ...cfg, hostThreads: config });
+      const must = sorted.filter((s) => s.sort === 'must-answer').map((s) => s.id);
+      const exact = want !== undefined && sorted.every((s) => s.reason !== '') && must.length === want.length && want.every((id) => must.includes(id));
+      if (want === undefined ? must.length > 0 : exact) signals.push({ probe: 'host-threads', outcome: 'count', rule: 'host-threads' });
     }
   } catch (err) {
     return { signals, unsupported: [...UNSUPPORTED], error: err instanceof Error ? err.message : undefined };
