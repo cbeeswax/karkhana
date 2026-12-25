@@ -367,18 +367,25 @@ export {
   waitingLessonsFor,
 } from './core/memory/index.mts';
 export {
+  PROJECT_AGENT_FOLDERS,
+  PROJECT_GUIDES_MAX,
+  PROJECT_SKILL_FOLDERS,
   PR_SECTIONS,
   archivedDay,
   buildRound,
   customGuidelinePath,
   finishPrDescription,
+  guideAgentsFor,
+  guideFront,
   lintMermaid,
   planReviewReason,
+  projectGuideLines,
   recurrenceComment,
   relativeLinks,
   renderBrief,
   renderBriefs,
   renderLessons,
+  skillsNamedInAgent,
   validatePrDescription,
 } from './core/text/index.mts';
 export {

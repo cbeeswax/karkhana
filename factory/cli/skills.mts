@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  PROJECT_SKILL_FOLDERS,
   installCommand,
   missingSkills,
 } from '../lib/core.mts';
@@ -46,8 +47,10 @@ const cfg: SkillsSetting = {
 };
 const mode = process.argv[2] || 'check';
 
+// The project's own skill folders are the ones the briefs list skills from (#673). The home folders, and a plugin below,
+// still count as present here, though no brief lists a skill from them.
 const SKILL_DIRS = [
-  join(ROOT, '.claude', 'skills'), join(ROOT, '.agents', 'skills'), join(ROOT, '.github', 'skills'),
+  ...PROJECT_SKILL_FOLDERS.map((folder) => join(ROOT, ...folder.split('/'))),
   join(homedir(), '.claude', 'skills'), join(homedir(), '.agents', 'skills'), join(homedir(), '.copilot', 'skills'),
 ];
 

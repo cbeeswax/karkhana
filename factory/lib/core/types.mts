@@ -50,6 +50,28 @@ export interface TestStrength {
   reasons: string[];
 }
 
+/**
+ * A skill or agent file in one of a project's own folders (#673), as the briefs command found it: its kind, its name
+ * (the front matter's, else the folder's or file's), the front matter's description or null, its absolute path and the
+ * project folder it is in (one of PROJECT_SKILL_FOLDERS or PROJECT_AGENT_FOLDERS).
+ */
+export interface ProjectGuide {
+  kind: 'skill' | 'agent';
+  name: string;
+  description: string | null;
+  path: string;
+  folder: string;
+}
+
+/**
+ * What the briefs list under "## Project skills and agents" (#673): the project's skills and agents found, and for each
+ * brief role the skill names its factory agents' own `## Skills` sections mention.
+ */
+export interface ProjectGuides {
+  found: ProjectGuide[];
+  named: Record<string, string[]>;
+}
+
 /** The gate's last run on a job. */
 export interface LastGate {
   round?: number;

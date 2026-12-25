@@ -21,6 +21,6 @@ Before you hand back with your final `RESULT:` line, stop or wait for every back
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix) and use them as your method. Their output format does not apply here: yours is the review contract's.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. Use the skills listed below as your method. Their output format does not apply here: yours is the review contract's.
 
 - `code-review`: its question of whether the code follows this repository's own documented standards is the whole of your job.

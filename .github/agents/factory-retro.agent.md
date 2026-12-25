@@ -14,7 +14,7 @@ Before you hand back with your final `RESULT:` line, stop or wait for every back
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `writing-for-agents` for every lesson and proposal you write, since an agent will read it cold at the start of a later job and must be able to act on it; and `context-engineering` to judge whether a mistake came from what an agent was, or was not, given to read.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `writing-for-agents` for every lesson and proposal you write, since an agent will read it cold at the start of a later job and must be able to act on it; and `context-engineering` to judge whether a mistake came from what an agent was, or was not, given to read.
 
 ## Mode 1: finished jobs
 

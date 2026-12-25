@@ -800,11 +800,11 @@ test('role brief: it names its reader and keeps the facts, the approach and the 
     const full = ['intake', 'design', 'grill'].includes(role) ? withContracts.replace(/## Function contracts\n\n[^\n]*\n\n/, '') : withContracts;
     const mine = renderBrief(briefJob, [briefLesson], cfg, charter, role);
     assert.deepEqual(mine.split('\n').slice(0, 6), [...full.split('\n').slice(0, 4), `This copy is for the ${lookup(ROLE_LABEL, role)}: only that stage's skills and the lessons for it and for everyone. The full brief is \`brief.md\`.`, '']);
-    assert.equal(between(mine, '- **Kind of job:**', '## Lessons'), between(full, '- **Kind of job:**', '## Lessons').replace(/## Skills that fit this job[\s\S]*?\n\n(?=## Product charter)/, role === 'builder' ? '$&' : ''));
+    assert.equal(between(mine, '- **Kind of job:**', '## Lessons'), between(full, '- **Kind of job:**', '## Lessons'));
     assert.equal(between(mine, '## Product charter', '## Lessons'), between(full, '## Product charter', '## Lessons'));
     const bare = renderBrief(bareJob, [], cfg, [], role);
     assert.ok(bare.includes('This job has not been through intake yet.'));
-    assert.doesNotMatch(bare, /Kind of job|Skills that fit/);
+    assert.doesNotMatch(bare, /Kind of job/);
   }
 });
 
@@ -991,17 +991,18 @@ test('decideSpecScope: grill.fullReadAbove is a number from 0 to 1, 0.4 by defau
 });
 
 test('brief order: each brief lists its sections in the stable-first order, and each role keeps its own set (#281 AC1)', () => {
-  const [approach, skills, charter, contracts, lessons, waiting, earlier, scope] = [
-    '## How to approach this kind of job', '## Skills that fit this job', '## Product charter', '## Function contracts', '## Lessons from earlier jobs',
+  // The plan's skills reach a brief only through "## Project skills and agents", for a project that has them (#673).
+  const [approach, charter, contracts, lessons, waiting, earlier, scope] = [
+    '## How to approach this kind of job', '## Product charter', '## Function contracts', '## Lessons from earlier jobs',
     '## Lessons waiting for a check', '## Earlier spec check items', '## Spec changes since round 1',
   ];
   const expected: Record<string, string[]> = {
-    null: [approach, skills, charter, contracts, lessons, waiting, earlier, scope],
+    null: [approach, charter, contracts, lessons, waiting, earlier, scope],
     intake: [approach, charter, lessons],
     design: [approach, charter, lessons],
     spec: [approach, charter, contracts, lessons, waiting],
     grill: [approach, charter, lessons, waiting, earlier, scope],
-    builder: [approach, skills, charter, contracts, lessons],
+    builder: [approach, charter, contracts, lessons],
     reviewers: [approach, charter, contracts, lessons],
   };
   assert.deepEqual(Object.keys(expected).slice(1), BRIEF_ROLES);

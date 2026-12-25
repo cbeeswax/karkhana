@@ -51,7 +51,7 @@ test('agents: every stage agent stops or waits for its background commands befor
 
 // An agent file with no tools line gets every tool the harness has, and their definitions are re-read with each message:
 // measured 2026-12-24 with two probe agents alike but for the line, 40,768 tokens against 18,170 as a subagent (#652).
-test('agents: every stage agent names its tools, and the builder keeps the ones it works with (#652)', () => {
+test('agents: every stage agent names its tools, none lists Skill, and the builder keeps the ones it works with (#652, #673)', () => {
   const dir = new URL('../.claude/agents/', import.meta.url);
   const files = readdirSync(dir).filter((name) => /^factory-.*\.md$/.test(name));
   assert.ok(files.length > 0, 'no factory-*.md file found in .claude/agents/');
@@ -61,7 +61,9 @@ test('agents: every stage agent names its tools, and the builder keeps the ones 
     return line.slice('tools: '.length).split(',').map((t) => t.trim()).filter(Boolean);
   };
   for (const name of files) assert.ok(toolsOf(name).length > 0, name + ' has no tools line in its frontmatter');
-  assert.deepEqual(toolsOf('factory-builder.md'), ['Read', 'Glob', 'Grep', 'Bash', 'Write', 'Edit', 'Skill', 'WebFetch', 'WebSearch']);
+  assert.deepEqual(toolsOf('factory-builder.md'), ['Read', 'Glob', 'Grep', 'Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch']);
+  // No agent lists Skill, so the machine's installed skills are not sent: the brief lists the project's own by path (#673).
+  assert.deepEqual(files.filter((name) => toolsOf(name).includes('Skill')), []);
 });
 
 test('keywordsOf feeds one-character prefixes and the Rust attribute opener their tails', () => {

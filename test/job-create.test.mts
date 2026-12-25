@@ -510,3 +510,29 @@ test('pre-scoped tickets: a bug ticket\'s Factory-Source key links its recurrenc
     assert.deepEqual(present(s.recurrence).fixes.map((f) => [f.id, f.link]), [['old-src', ['source']]]);
   } finally { r.cleanup(); }
 });
+
+test("project skills and agents: create lists the project's own, with absolute paths, and never the factory's (#673)", () => {
+  const r = makeRepo();
+  try {
+    const put = (rel: string, text: string): void => {
+      mkdirSync(join(r.root, rel, '..'), { recursive: true });
+      writeFileSync(join(r.root, rel), text);
+    };
+    put('.github/skills/house-style/SKILL.md', '---\nname: house-style\ndescription: How this shop writes code.\n---\n# House style\n');
+    put('.claude/skills/tdd/SKILL.md', '---\nname: tdd\ndescription: Test first.\n---\n');
+    put('.agents/skills/tdd/SKILL.md', '---\nname: tdd\ndescription: Another copy.\n---\n');
+    put('.claude/agents/api-guide.md', '---\nname: api-guide\ndescription: Reviews our API shapes.\n---\n');
+    put('.claude/agents/factory-extra.md', '---\nname: factory-extra\ndescription: Not listed.\n---\n');
+    const id = createJob(r, '--title', 'Add a thing', '--no-setup').id;
+    for (const name of ['brief.md', 'brief-builder.md', 'brief-intake.md']) {
+      const brief = jobText(r, id, name);
+      const at = brief.indexOf('## Project skills and agents');
+      assert.ok(at > 0, name);
+      const section = brief.slice(at, brief.indexOf('\n## ', at + 1));
+      assert.ok(section.includes(`- \`house-style\` (skill): How this shop writes code. File: \`${join(r.root, '.github', 'skills', 'house-style', 'SKILL.md')}\``), section);
+      assert.ok(section.includes(`- \`tdd\` (skill; also in \`.agents/skills\`, not listed again): Test first. File: \`${join(r.root, '.claude', 'skills', 'tdd', 'SKILL.md')}\``), section);
+      assert.ok(section.includes(`- \`api-guide\` (agent): Reviews our API shapes. File: \`${join(r.root, '.claude', 'agents', 'api-guide.md')}\``), section);
+      assert.doesNotMatch(section, /factory-extra|Another copy|\`factory\` \(skill/, name);
+    }
+  } finally { r.cleanup(); }
+});

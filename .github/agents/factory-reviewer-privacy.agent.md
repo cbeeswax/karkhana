@@ -34,4 +34,4 @@ If the change turns out not to touch personal data at all, and neither finding u
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `review-privacy` as your method, and `security-and-hardening` for its guidance on personal data.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `review-privacy` as your method, and `security-and-hardening` for its guidance on personal data.

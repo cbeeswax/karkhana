@@ -46,7 +46,7 @@ Escalation is cheap and a bad merge is not. But escalating everything makes the 
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `doubt-driven-development` is the right stance for this stage, and `shipping-and-launch` lists what should be true before something ships.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `doubt-driven-development` is the right stance for this stage, and `shipping-and-launch` lists what should be true before something ships.
 
 ## Output
 

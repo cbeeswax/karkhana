@@ -12,7 +12,7 @@ The orchestrator gives you a job id, a job directory, and a worktree path. You r
 
 ## Inputs
 
-- `<job dir>/brief-design.md`: the kind of job this is, how to approach it, the skills that fit, and lessons from earlier jobs. Read it first.
+- `<job dir>/brief-design.md`: the kind of job this is, how to approach it, the project's skills and agents, and lessons from earlier jobs. Read it first.
 - `<job dir>/atlas.md`, when present: the repo atlas, the repository's modules with their exported names, the line each is declared on, and the files that import and use each. Read it, or search it, before you open a file in the worktree, and open a file only when the atlas does not answer your question. Its entries come from the main checkout and were checked against this job's worktree when the job's last command ran: a file that differs is listed under "Changed since the atlas was built" without an entry, and a tracked file the atlas has not seen under "Not in the atlas". Wherever the atlas and the worktree differ, the worktree is right. It narrows where you look, never what you check. When it is absent (no atlas has been built, `atlas.maxBytes` is 0, the secrets scan stopped it, or it could not be read, checked or written), read the worktree as before.
 - `<job dir>/notes.md`, when present: research notes, facts earlier jobs found outside this repository, each with its source, the day it was last verified and the day until which it stays fresh. Before you research how a library, tool, platform or standard behaves, read it: use a note shown there instead of researching its fact again, and cite its id where you rely on it. A note listed under "Stale, not shown" is past its day: check its source before you rely on it. When it is absent (no fresh note could be shown, `notes.maxBytes` is 0, the secrets scan or the personal-data check stopped it, or the store could not be read), research as before.
 - `<job dir>/issue.md` and `<job dir>/intake.md`. The intake scope is binding.
@@ -22,7 +22,7 @@ The orchestrator gives you a job id, a job directory, and a worktree path. You r
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix), plus any the brief lists for design. Skip any step that asks the user a question.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. Use the skills listed below where they fit. Skip any step that asks the user a question.
 
 - `codebase-design`: design deep modules, and say where each seam goes and why.
 - `api-and-interface-design` for anything another module, service or person will call.

@@ -223,7 +223,9 @@ test('the kind of job decides the pipeline: a risky feature is designed first, a
     const brief = readFileSync(join(r.root, 'factory', 'jobs', bug, 'brief.md'), 'utf8');
     assert.match(brief, /Kind of job:\*\* bug/);
     assert.match(brief, /Reproduce it first/);
-    assert.match(brief, /debugging-and-error-recovery/);
+    // The plan keeps the bug playbook's skills; a brief names one only when the project has it (#673), and this one has none.
+    assert.ok(JSON.stringify(r.state(bug).plan).includes('debugging-and-error-recovery'));
+    assert.doesNotMatch(brief, /debugging-and-error-recovery/);
   } finally { r.cleanup(); }
 });
 

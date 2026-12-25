@@ -24,5 +24,5 @@ The deterministic gate already scans the diff for committed credentials. You are
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix) and use them as your method: `security-and-hardening` (or `review-security`), and `constraint-driven-development` to check that no security check was switched off to get the build through.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. Use the skills these instructions name as your method: `security-and-hardening` (or `review-security`), and `constraint-driven-development` to check that no security check was switched off to get the build through.
 

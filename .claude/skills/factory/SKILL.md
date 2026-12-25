@@ -65,7 +65,7 @@ Do this first on every command. It matters only when this skill was loaded from 
 Run `node factory/bin/skills.mjs ensure` once at the start of a run. It checks that the skills the agents rely on are installed and installs any that are missing into `.claude/skills`, which both Claude Code and Copilot read.
 
 - `"ok": true` with nothing installed: carry on.
-- Something was installed: tell the user which skills were added, that they should be committed so everyone has them, and that they load from the next session. Carry on; this run uses the agents' built-in fallback instructions.
+- Something was installed: tell the user which skills were added and that they should be committed so everyone has them. Carry on: the stage agents read a project's skills from the paths their briefs list, so each brief written from now on lists the new ones.
 - An error: tell the user what failed and carry on. The factory works without the skills, at lower quality.
 
 ## Commands

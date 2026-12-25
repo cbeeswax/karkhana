@@ -10,7 +10,7 @@ The factory is written once and runs in both.
 | The function-contracts skill | `.claude/skills/function-contracts` | reads the same folder |
 | Stage agents | `.claude/agents/factory-*.md` | `.github/agents/factory-*.agent.md`, generated from the Claude files by `node factory/bin/sync-agents.mjs` |
 | Project guidance | `CLAUDE.md` | `AGENTS.md` |
-| Agent skills | `.claude/skills`, or the agent-skills plugin | reads `.claude/skills` |
+| Agent skills | the project's `.claude/skills`, `.github/skills` or `.agents/skills`, which each brief lists by path | the same folders |
 | Job control, gate, dashboard | plain Node scripts | the same scripts |
 | Secret guard hook | `.claude/settings.json` | not wired; the gate's scan of the final diff still applies |
 
@@ -54,10 +54,16 @@ Three things keep the quality of a change up, beyond the reviewers:
 
 - **The builder reviews its own work first.** Before handing back, it simplifies its diff, reviews it on five axes (correctness, readability, architecture, security, performance), and writes what that pass changed under "Self-review" in its build notes.
 - **The quality bar is a contract.** If the project has a `CONSTRAINTS.md` (the `constraint-driven-development` skill writes one), the spec carries it into the acceptance criteria, the builder meets it, and the code reviewer treats any lowered bar as at least a major finding. The gate's scan for suppressions and skipped tests still applies either way.
-- **The kind of job picks the skills.** The playbook for a feature, bug, refactor, docs change, chore or spike lists the skills that fit, and the job's brief hands them to each stage.
+- **The kind of job picks the skills.** The playbook for a feature, bug, refactor, docs change, chore or spike lists the skills that fit, and the job's brief marks the ones the project has for the stage that should read them.
 
 Each agent also carries its own fallback instructions, so the factory works without the skills.
 
-`node factory/bin/skills.mjs ensure` checks for every skill listed under `skills.sources` in the config and installs the missing ones into `.claude/skills` with the open [`skills`](https://github.com/vercel-labs/skills) installer. The project installer runs it, and so does the orchestrator at the start of each run. Commit the installed skills and everyone on the project has them, in either harness. Set `skills.autoInstall` to `false` to only report what is missing. If you already have the agent-skills plugin in Claude Code, its skills count as installed.
+### The project's own skills and agents
 
-A few agents also name skills that are neither set's (`review-security`, `humanize-writing` and the like, listed under `skills.optional`). They are used when you already have them and never installed. A test fails if an agent or a playbook names a skill that is in neither list nor a folder of the factory's own .claude/skills, so the agents cannot drift from what the factory installs.
+The stage agents use the project's skills and agents, and nothing from the machine's installed skills or plugins: no factory agent has the `Skill` tool. Every brief has a `## Project skills and agents` section that lists each skill under `.claude/skills`, `.github/skills` or `.agents/skills` (a `<name>/SKILL.md`) and each agent file under `.claude/agents`, `.github/agents` or `.agents` whose name does not start with `factory-`, with its description and its absolute path in the main checkout. The ones the job's playbook or the stage agent's own instructions name are marked to read; an agent reads the others when the description covers its work. A name in two folders is listed once, from the first in that order. The factory's own `factory` skill and agents are never listed, a description the secrets scan matches is withheld, and the section lists at most 25 entries.
+
+Where a project skill or agent disagrees with a factory agent's instructions, the project's wins, except where it would lower security, privacy or the quality of the factory's output (the gate and its checks, the review contract, the acceptance criteria, tests written first, function contracts, the slop rules, human approval). An agent that sets a project instruction aside says which and why in its note. The gate, the review verdicts and the approval rules are code and read no skill, so no skill can turn them off. A stage agent cannot hand work to another agent, so it reads a project agent's file as guidance and does not run it.
+
+`node factory/bin/skills.mjs ensure` checks for every skill listed under `skills.sources` in the config and installs the missing ones into `.claude/skills` with the open [`skills`](https://github.com/vercel-labs/skills) installer. The project installer runs it, and so does the orchestrator at the start of each run. Commit the installed skills and everyone on the project has them, in either harness. Set `skills.autoInstall` to `false` to only report what is missing. A skill in your home folder or from the agent-skills plugin still counts as installed here, but no brief lists it: install it into the project to have the stage agents read it.
+
+A few agents also name skills that are neither set's (`review-security`, `humanize-writing` and the like, listed under `skills.optional`). They are used when the project has them and never installed. A test fails if an agent or a playbook names a skill that is in neither list nor a folder of the factory's own .claude/skills, so the agents cannot drift from what the factory installs.

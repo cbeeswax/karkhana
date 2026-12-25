@@ -24,6 +24,6 @@ You may write throwaway scripts to probe the build, but do not commit them and d
 
 ## Skills
 
-Load these if your harness has them (in Claude Code, through the Skill tool; with the agent-skills plugin they are listed with an `agent-skills:` prefix): `test-driven-development` and `tdd` for what good tests look like (they test behaviour through the public interface and would fail if the behaviour broke), `diagnosing-bugs` when you need to pin down something that misbehaves, and `browser-testing-with-devtools` when the job has UI and a browser is available.
+Your brief's `## Project skills and agents` section lists the skills and agents this project has, each with its file's path: read the ones it marks and any whose description covers your work; when the brief has no such section, work from these instructions. The skills these instructions name: `test-driven-development` and `tdd` for what good tests look like (they test behaviour through the public interface and would fail if the behaviour broke), `diagnosing-bugs` when you need to pin down something that misbehaves, and `browser-testing-with-devtools` when the job has UI and a browser is available.
 
-When your brief has a `## Function contracts` section, also load `function-contracts` for what each contract line promises.
+When your brief has a `## Function contracts` section, also read `function-contracts` at the path your brief gives, for what each contract line promises.

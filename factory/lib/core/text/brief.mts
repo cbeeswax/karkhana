@@ -2,7 +2,7 @@
 // The job brief, the page an agent reads first, in full and per role, and its team guidelines, lens and contracts sections.
 // Callers import from core.mts, not from here.
 import type { Config, ContractsMode } from '../config-types.mts';
-import type { Job, TestStrength } from '../types.mts';
+import type { Job, ProjectGuides, TestStrength } from '../types.mts';
 import { BRIEF_ROLES, DEFAULT_CONFIG, LESSON_AGENTS, contractsMode } from '../config/index.mts';
 import { designTriggerText } from '../plan.mts';
 import { journeyGlobs } from '../paths.mts';
@@ -10,6 +10,7 @@ import { AGENT_LABEL, ATLAS_POINTER, NOTES_POINTER, NOTE_ROLES, PROFILE_POINTER,
 import { LENS_QUESTIONS, specLenses } from '../spec/index.mts';
 import { isPlain } from '../values.mts';
 import { buildRoundLines } from './build-round.mts';
+import { projectGuideLines } from './project-guides.mts';
 import { recurrenceLines } from './recurrence.mts';
 import { testStrengthLines } from './test-strength.mts';
 
@@ -55,7 +56,7 @@ function contractLines(mode: ContractsMode): string[] {
   if (mode === 'off') return [];
   const all = mode === 'all' ? ' Under `all`, also write and check contract blocks on functions that are not exported but have real logic (money, dates, limits, state changes, parsing); the gate checks exported ones only.' : '';
   return ['## Function contracts', '',
-    `This project's \`contracts\` setting is \`${mode}\`. Load the \`function-contracts\` skill if your harness has it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class without a doc comment holding a \`Requires:\` or \`Ensures:\` line, a function with parameters and no \`Requires:\` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
+    `This project's \`contracts\` setting is \`${mode}\`. Read the \`function-contracts\` skill at the path the project skills and agents section gives, when it lists it. The gate fails a diff that adds or changes a public JavaScript, TypeScript, C#, Python, Java, Kotlin, Scala, Go, Rust, Ruby, PHP, C, C++ or Swift function or class without a doc comment holding a \`Requires:\` or \`Ensures:\` line, a function with parameters and no \`Requires:\` line, a contracted function it adds that no changed test file names, and a contract tag that names no criterion of this job's spec, written as \`(AC3)\` after the label.${all}`, ''];
 }
 
 // The briefs whose readers build against the journey tests (#642); null is the full brief.
@@ -73,7 +74,7 @@ function journeyLines(cfg: Config): string[] {
 /**
  * The page an agent reads first: what kind of job this is, how to approach it, what was learned before.
  * charter: the product charter files on the base branch ([] prints nothing), or null when they could not be listed.
- * role: null for the full brief, or one of BRIEF_ROLES for a copy with only that stage's skills and the lessons for it and for everyone.
+ * role: null for the full brief, or one of BRIEF_ROLES for a copy with only that stage's skills marked and the lessons for it and for everyone.
  * earlier: earlierGrillItems' result, listed in the full and grill briefs; null, or nothing listable, adds nothing.
  * scope: decideSpecScope's result, shown in the full and grill briefs; null adds nothing.
  * atlas: true when the job folder holds atlas.md, which adds the fixed "## Repo atlas" section to every brief; any other value adds nothing.
@@ -86,9 +87,10 @@ function journeyLines(cfg: Config): string[] {
  * A planned job whose reviewers include security, privacy or architecture (specLenses) has the "## Questions this spec answers" section in its full, design, spec and grill briefs, after the contracts section.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
  * strength: rateTestStrength's result (#674), which adds the "## Test strength" section to the full, spec and builder briefs after the lessons (testStrengthLines); null adds nothing.
+ * guides: the project's own skills and agents (#673), which add the "## Project skills and agents" section to every brief after the team guidelines (projectGuideLines): the ones the plan's skills for the role or the role's agents name are marked, and a plan skill the project does not have is not mentioned; null, or none found, adds nothing.
  * The builder brief of a job in build ends with the "## This build round" section (buildRoundLines, #652): why the round exists and what to read first.
  */
-export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], role: string | null = null, earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null): string {
+export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], role: string | null = null, earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null, guides: ProjectGuides | null = null): string {
   if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
   // A plan is read only when it is a plain object: job.json holds one once the job is planned.
   const plan = isPlain(job.plan) ? job.plan : null;
@@ -106,12 +108,11 @@ export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config =
     if (plan.acceptance === true) lines.push('- **Acceptance tests:** on. The design writes the new or changed interface as stubs and commits them; the acceptance agent writes one test per criterion into `acceptance/` in the job folder, from the spec and the interface; the builder fills in the stubs without changing them, and the gate runs those tests.');
     // String(), as Array.prototype.join reads an entry: null and undefined print nothing.
     lines.push('', '## How to approach this kind of job', '', String(plan.approach ?? ''), '');
-    const listed = isPlain(plan.skills) ? Object.entries(plan.skills) : [];
-    const skills = listed.flatMap(([agent, list]): [string, unknown[]][] => (Array.isArray(list) && (!role || (agent === role && list.length)) ? [[agent, list]] : []));
-    if (skills.length) lines.push('## Skills that fit this job', '', 'Load the ones for your stage if your harness has them, in addition to the ones in your own instructions.', '', ...skills.map(([agent, list]) => `- **${agent}:** ${list.map((s) => `\`${s}\``).join(', ')}`), '');
   } else lines.push('This job has not been through intake yet.', '');
   lines.push(...charterLines(charter, cfg));
   lines.push(...guidelineLines(guidelines, role));
+  // The plan's skills reach an agent only through this section, and only those the project has (#673).
+  if (guides !== null) lines.push(...projectGuideLines(guides.found, role, plan?.skills, guides.named));
   if (plan && CONTRACT_ROLES.includes(role)) lines.push(...contractLines(contractsMode(cfg)));
   if (JOURNEY_ROLES.includes(role)) lines.push(...journeyLines(cfg));
   if (plan && LENS_ROLES.includes(role)) lines.push(...lensLines(job.reviewers));
@@ -133,9 +134,9 @@ export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config =
   return lines.join('\n').trimEnd() + '\n';
 }
 
-/** Every brief file a job folder holds, in a fixed order: the full brief.md, then brief-<role>.md for each of BRIEF_ROLES, each given `strength` (#674). scope, atlas, notes, profile and guidelines as renderBrief. */
-export function renderBriefs(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null): Record<string, string> {
-  const files: Record<string, string> = { 'brief.md': renderBrief(job, lessons, cfg, charter, null, earlier, scope, atlas, notes, profile, guidelines, strength) };
-  for (const role of BRIEF_ROLES) files[`brief-${role}.md`] = renderBrief(job, lessons, cfg, charter, role, earlier, scope, atlas, notes, profile, guidelines, strength);
+/** Every brief file a job folder holds, in a fixed order: the full brief.md, then brief-<role>.md for each of BRIEF_ROLES, each given `strength` (#674) and `guides` (#673). scope, atlas, notes, profile and guidelines as renderBrief. */
+export function renderBriefs(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null, guides: ProjectGuides | null = null): Record<string, string> {
+  const files: Record<string, string> = { 'brief.md': renderBrief(job, lessons, cfg, charter, null, earlier, scope, atlas, notes, profile, guidelines, strength, guides) };
+  for (const role of BRIEF_ROLES) files[`brief-${role}.md`] = renderBrief(job, lessons, cfg, charter, role, earlier, scope, atlas, notes, profile, guidelines, strength, guides);
   return files;
 }
