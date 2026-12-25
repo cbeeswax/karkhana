@@ -78,3 +78,6 @@ export const ascendingUnique = (list: Iterable<number>): number[] => [...new Set
 
 /** `holder`'s own entry for `key`, or undefined when it has none or is not a plain object. */
 export const ownField = (holder: unknown, key: string): unknown => (isPlain(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined);
+
+/** A string from a host that can be shown on one line (a path, a login): 1 to `max` characters with no control character, line separator or backtick; else null. */
+export const oneLineText = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length <= max && /^[^\u0000-\u001f\u007f-\u009f\u2028\u2029`]+$/.test(v) ? v : null);

@@ -28,6 +28,7 @@ import {
   decideRecheckMerge,
   decideRecordMerged,
   mergeMessage,
+  needsReviewThreads,
   repoSizeFrom,
   sizeBudget,
 } from '../../lib/core.mts';
@@ -45,6 +46,7 @@ import {
 } from '../../lib/job-files.mts';
 import { tail } from '../../lib/checks.mts';
 import { attempt } from '../../lib/hosts.mts';
+import type { Attempt } from '../../lib/hosts.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg, codeHost, tracker } from './session.mts';
 import { worktreeOf } from './jobs.mts';
@@ -55,6 +57,7 @@ import { openPr } from './records.mts';
 import { report } from './briefs.mts';
 import { adoptAttribution, runGate } from './gate-run.mts';
 import type { RepoSize } from '../../lib/core/spend/index.mts';
+import type { HostThread } from '../../lib/core/types.mts';
 import type { BaseCheckFacts, HeadPinDecision, HostPending } from '../../lib/core/host.mts';
 import type { BaseMove, HostHold, MergeHostInput, MergeRechecked } from '../../lib/core/commands/index.mts';
 import type { JobRecord } from './jobs.mts';
@@ -66,9 +69,20 @@ type GateRecord = GateOutcome['record'];
 /** The clock and the push record decideHostMerge needs; `since` is when the wait for the host's checks began. */
 export const waitFacts = (job: JobRecord, since: unknown = dig(job.checksWait, 'since') ?? null) => ({ now: Date.now(), pushed: job.pr?.pushed ?? null, since });
 
-/** The pull request as the host sees it; null with no pull request, GitHub off, or an answer that is not JSON. */
+/**
+ * The pull request as the host sees it; null with no pull request, GitHub off, or an answer that is not JSON. A blocked
+ * pull request that needsReviewThreads also carries its review threads, so the reason can name unresolved ones; threads
+ * that cannot be read leave the view as it was.
+ */
 export function hostFacts(job: JobRecord): unknown {
-  return job.pr && codeHost.enabled ? codeHost.pull(job.pr.number) : null;
+  if (!job.pr || !codeHost.enabled) return null;
+  const number = job.pr.number;
+  const view = codeHost.pull(number);
+  if (!needsReviewThreads(view)) return view;
+  let threads: Attempt<HostThread[] | null>;
+  // Any failure, not only a HostError: reading threads only explains a block, so it must never stop a merge decision.
+  try { threads = attempt(() => codeHost.reviewThreads(number)); } catch { return view; }
+  return threads.ok && threads.value !== null ? { ...view, reviewThreads: threads.value } : view;
 }
 
 /** The host facts the merge decisions read: `view`, a fresh waitFacts(job), whether the code host is on, and the config. */

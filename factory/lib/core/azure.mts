@@ -1,10 +1,11 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The pure side of the Azure DevOps adapter (factory/lib/azure.mts): its config check, the WIQL it sends, the reading
 // of a work item's HTML, the workflow state it moves a work item to, and a pull request with its policy evaluations
-// turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host.
+// turned into the view decideHostMerge reads (GitHub's field names), so the merge rules are the same on every host,
+// and a pull request's threads turned into review threads (HostThread).
 import { LINE_BREAKERS } from './base.mts';
-import type { PullView, RollupCheck } from './types.mts';
-import { dig, isPlain, lookup } from './values.mts';
+import type { HostThread, PullView, RollupCheck } from './types.mts';
+import { dig, isPlain, isWhole, lookup, oneLineText } from './values.mts';
 
 /** The WIQL the Azure DevOps tracker sends. */
 export interface AzureQueries {
@@ -173,4 +174,47 @@ export function azurePullView(pr: unknown, evaluations: unknown): PullView | nul
     reviewDecision,
     statusCheckRollup: checks,
   };
+}
+
+// Thread statuses that leave a thread open; any other status (fixed, wontFix, closed, byDesign) resolves it.
+const OPEN_THREAD = ['active', 'pending', 'unknown'];
+/** A line number Azure DevOps gives: a positive safe integer, else null. */
+const threadLine = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
+
+/**
+ * A pull request's threads (GET .../pullRequests/{id}/threads, the whole answer) as HostThreads.
+ * Requires: `answer` any JSON value.
+ * Ensures: null when `answer.value` is not a list; otherwise one thread per entry that is an object, is not deleted,
+ * has a whole-number or non-empty string id and a string status, and whose first comment is not a system comment
+ * (votes, pushes and merge attempts), in input order. It is resolved unless its status is active, pending or unknown.
+ * Its path is threadContext.filePath without the leading slash (when oneLineText allows it), its line the right side's
+ * start, else the left side's. It is never outdated, the factory may not resolve it, and its author is always an app:
+ * an Azure DevOps identity has no type field. The author's login is the first comment's displayName.
+ * Ensures: never throws.
+ */
+export function azureReviewThreads(answer: unknown): HostThread[] | null {
+  const list = dig(answer, 'value');
+  if (!Array.isArray(list)) return null;
+  const threads: HostThread[] = [];
+  for (const t of list) {
+    if (!isPlain(t) || t.isDeleted === true || typeof t.status !== 'string') continue;
+    const id = isWhole(t.id) ? String(t.id) : typeof t.id === 'string' && t.id !== '' ? t.id : null;
+    const first: unknown = Array.isArray(t.comments) ? t.comments[0] : undefined;
+    if (id === null || !isPlain(first) || first.commentType === 'system') continue;
+    const file = dig(t, 'threadContext', 'filePath');
+    const body = first.content;
+    const at = first.publishedDate;
+    threads.push({
+      id,
+      author: { login: oneLineText(dig(first, 'author', 'displayName'), 100), kind: 'app' },
+      path: oneLineText(typeof file === 'string' ? file.replace(/^\//, '') : null, 300),
+      line: threadLine(dig(t, 'threadContext', 'rightFileStart', 'line')) ?? threadLine(dig(t, 'threadContext', 'leftFileStart', 'line')),
+      outdated: false,
+      resolved: !OPEN_THREAD.includes(t.status),
+      canResolve: false,
+      text: typeof body === 'string' ? body : '',
+      at: typeof at === 'string' ? at : null,
+    });
+  }
+  return threads;
 }

@@ -393,6 +393,8 @@ function hostStub() {
   }
   if (call === 'issue edit' && st.edit?.code) { process.stderr.write('edit refused'); process.exit(st.edit.code); }
   if (call === 'pr create') console.log('https://example.invalid/o/r/pull/7');
+  // `threads` answers `api graphql`, the review threads read for a blocked merge (#684); without it gh prints nothing.
+  if (call === 'api graphql' && st.threads !== undefined) console.log(JSON.stringify(st.threads));
   // `views` answers the next reads in turn, each over the same default as `view`; `checks` acts once on `pr checks`.
   if (call === 'pr view' && st.views?.length) fs.writeFileSync(file, JSON.stringify({ ...st, views: st.views.slice(1) }));
   if (call === 'pr view') console.log(JSON.stringify({ state: 'OPEN', headRefOid: tip, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', ...(st.views?.length ? st.views[0] : st.view) }));
