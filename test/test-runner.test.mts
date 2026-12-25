@@ -52,7 +52,8 @@ function runInUnlessSkipped(files: Record<string, string> | null, { args = [], e
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'test.mts'), ...args], { cwd: tmpdir(), encoding: 'utf8', env });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    // A test here kills its node --test; Windows frees the folder some time after a kill, so the removal retries (#686).
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 }
 

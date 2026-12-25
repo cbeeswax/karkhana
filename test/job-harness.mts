@@ -215,10 +215,10 @@ const PROCESS_ENV_KEYS = new Set(['HOME', 'USERPROFILE', 'NODE_OPTIONS']);
 /**
  * How often and how far apart the harness retries removing a test repository. On Windows a folder stays locked for a
  * moment after a process that ran in it is killed, and the default five tries about 1.5 seconds in all were too few
- * under the full suite (#670). Node waits one step longer on each try, so these wait up to about 11 seconds, and only
+ * under the full suite (#670). Node waits one step longer on each try, so these wait up to about 42 seconds (#686), and only
  * when a removal fails.
  */
-const CLEANUP_RETRIES = 10;
+const CLEANUP_RETRIES = 20;
 const CLEANUP_RETRY_MS = 200;
 
 /**
