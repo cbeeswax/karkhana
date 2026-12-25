@@ -12,6 +12,7 @@ import {
 import { dig } from './core/values.mts';
 import type { CodeHostType, TrackerType } from './core/config-types.mts';
 import type { BaseBranchPick } from './core/host.mts';
+import type { HostThread } from './core/types.mts';
 import type { TicketId } from './core/tickets.mts';
 import { azureCodeHost, azureTracker } from './azure.mts';
 import { fakeTracker } from './fake-tracker.mts';
@@ -166,6 +167,11 @@ export interface CodeHost {
   /** Closes the pull request without merging it; a host that refuses is answered with why, never thrown. */
   closePull(number: unknown): Attempt<null>;
   pullFeedback(number: unknown): HostFeedback;
+  /**
+   * The pull request's review threads, read only, in the one shape every host gives; null when the answer cannot be read.
+   * Throws a HostError when the host cannot be asked. A thread's text is untrusted: callers show at most its place.
+   */
+  reviewThreads(number: unknown): HostThread[] | null;
   publishRelease(release: Release): { url: unknown };
   defaultBranch(): unknown;
 }

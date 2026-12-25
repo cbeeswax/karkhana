@@ -8,6 +8,7 @@ import {
   AZURE_CLOSED_CATEGORIES,
   azurePullView,
   azureQueries,
+  azureReviewThreads,
   azureText,
   pickAzureState,
 } from './core.mts';
@@ -240,6 +241,8 @@ export function azureCodeHost(cfg: unknown, env: Env = process.env): CodeHost {
     closePull: (number) => attempt(() => { call('PATCH', pullPath(number), { status: 'abandoned' }); return null; }),
     // People's comments on a pull request (#502) are not read on Azure DevOps yet: null, which the scan reads as nothing.
     pullFeedback: () => null,
+    // The pull request's threads (#684), system threads left out (azureReviewThreads). Throws a HostError when the request fails.
+    reviewThreads: (number) => azureReviewThreads(call('GET', `/${project}/_apis/git/repositories/${repo}/pullRequests/${encodeURIComponent(String(number))}/threads?${V}`)),
     // Azure Repos has no releases: the annotated tag, which carries the notes, is the release.
     publishRelease: () => ({ url: null }),
     defaultBranch: () => {

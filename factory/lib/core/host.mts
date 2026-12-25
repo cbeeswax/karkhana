@@ -11,7 +11,7 @@ import {
   MECHANICAL_KINDS,
   classifyBaseConflict,
 } from './gate/index.mts';
-import { dig, isOneOf, isPlain, isWhole, readTime, readable, under } from './values.mts';
+import { dig, isOneOf, isPlain, isWhole, oneLineText, readTime, readable, under } from './values.mts';
 
 /** A commit id as git or the host prints it, trimmed and lower-cased; null when it is not one. */
 const readSha = (x: unknown): string | null => (typeof x === 'string' && SHA.test(x.trim().toLowerCase()) ? x.trim().toLowerCase() : null);
@@ -98,15 +98,60 @@ function ageOf(now: unknown, at: unknown): number {
   return typeof now === 'number' && Number.isFinite(now) && t !== null ? now - t : NaN;
 }
 
-/** What stops the host merging a BLOCKED pull request, as far as its view says. Never empty. */
-function hostBlockers(view: Record<string, unknown>): string[] {
+/** The reviews and checks that stop the host merging a BLOCKED pull request, as its view names them; empty when it names none. */
+function namedBlockers(view: Record<string, unknown>): string[] {
   const blockers: string[] = [];
   const decision = hostEnum(view.reviewDecision);
   if (decision === 'REVIEW_REQUIRED') blockers.push('a required review');
   if (decision === 'CHANGES_REQUESTED') blockers.push('changes requested by a reviewer');
   const checks: unknown[] = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
   for (const c of checks.filter((x) => !green(x)).slice(0, 10)) blockers.push(checkName(c));
+  return blockers;
+}
+
+/** Where an unresolved thread sits, to show: `path:line`, `path`, or "a general comment". Only the place is shown, never the thread's text. */
+function threadPlace(t: Record<string, unknown>): string {
+  const path = oneLineText(t.path, 300);
+  if (path === null) return 'a general comment';
+  const place = isWhole(t.line) && t.line > 0 ? `${path}:${t.line}` : path;
+  return place.replace(LINE_BREAKERS, ' ').slice(0, 100);
+}
+
+/** The unresolved conversations as one blocker: how many, and where the first three sit. */
+function threadsBlocker(view: Record<string, unknown>): string {
+  const open = (Array.isArray(view.reviewThreads) ? view.reviewThreads : []).filter((t): t is Record<string, unknown> => isPlain(t) && t.resolved !== true);
+  if (!open.length) return 'unresolved conversations';
+  const places = open.slice(0, 3).map(threadPlace);
+  const more = open.length > 3 ? `, and ${open.length - 3} more` : '';
+  return `${open.length} unresolved conversation${open.length === 1 ? '' : 's'} (${places.join(', ')}${more})`;
+}
+
+/** Are there review threads in the view that are not resolved? */
+const hasOpenThreads = (view: Record<string, unknown>): boolean => Array.isArray(view.reviewThreads) && view.reviewThreads.some((t) => isPlain(t) && t.resolved !== true);
+
+/** Said after open conversations the host did not name as the cause: they may not be what blocks the merge. */
+const OR_A_RULE = 'or a ruleset or another branch rule';
+
+/**
+ * What stops the host merging a BLOCKED pull request, as far as its view says. Never empty. Unresolved conversations
+ * are named as the cause when the host says they block (`threadsBlock`). When the host names no cause and the view's
+ * threads have open ones, they are named as the likely cause, with the ruleset beside them: the host did not say which.
+ */
+function hostBlockers(view: Record<string, unknown>): string[] {
+  const blockers = namedBlockers(view);
+  if (view.threadsBlock === true) blockers.push(threadsBlocker(view));
+  else if (!blockers.length && hasOpenThreads(view)) blockers.push(`${threadsBlocker(view)}, ${OR_A_RULE}`);
   return blockers.length ? blockers : ['a ruleset or another branch rule'];
+}
+
+/**
+ * Should the job program read the pull request's review threads before deciding on this view? Only for an open,
+ * BLOCKED pull request whose block the host names as unresolved threads, or that no review or check explains, the
+ * cases in which hostBlockers names them. Never throws.
+ */
+export function needsReviewThreads(view: unknown): view is Record<string, unknown> {
+  if (!isPlain(view) || hostEnum(view.state) !== 'OPEN' || hostEnum(view.mergeStateStatus) !== 'BLOCKED') return false;
+  return view.threadsBlock === true || !namedBlockers(view).length;
 }
 
 /** A merge that waits on the host: the rule, why, what a person does about it, and what it waits for. */
@@ -148,7 +193,8 @@ function blockedByHost(view: Record<string, unknown>, pinned: unknown, facts: un
   const rollup: unknown[] = Array.isArray(raw) ? raw : [];
   const states: CheckState[] = Array.isArray(raw) ? Array.from(rollup, checkState) : ['red'];
   const ms = waitMs(cfg);
-  if (ms === null || states.includes('red') || ['REVIEW_REQUIRED', 'CHANGES_REQUESTED'].includes(hostEnum(view.reviewDecision))) return blocked;
+  // Unresolved threads the host says block the merge need a person, as a blocking review does: no check will clear them.
+  if (ms === null || states.includes('red') || ['REVIEW_REQUIRED', 'CHANGES_REQUESTED'].includes(hostEnum(view.reviewDecision)) || view.threadsBlock === true) return blocked;
   const f = isPlain(facts) ? facts : {};
   const pushedAge = isPlain(f.pushed) && readSha(f.pushed.head) === readSha(pinned) ? ageOf(f.now, f.pushed.at) : NaN;
   const runningNames = rollup.filter((_, i) => states[i] === 'running').slice(0, 10).map(checkName);
@@ -208,7 +254,8 @@ export function notesLockHeld(text: unknown, now: unknown, alive: unknown): bool
 }
 
 /**
- * Will the host merge the pinned head? view: `gh pr view`'s parsed JSON, or null. when: 'approve' or 'merge'.
+ * Will the host merge the pinned head? view: `gh pr view`'s parsed JSON (with `reviewThreads` when needsReviewThreads
+ * asked for them), or null. when: 'approve' or 'merge'.
  * facts `{ now, pushed, since }` and cfg (hostWaitMinutes) decide whether a BLOCKED view only waits for running checks.
  */
 export function decideHostMerge(view: unknown, pinned: unknown, when: unknown, facts: unknown, cfg: unknown = DEFAULT_CONFIG): HostMergeDecision {

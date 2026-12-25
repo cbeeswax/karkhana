@@ -1,9 +1,10 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 // The pure side of the GitLab adapter (factory/lib/gitlab.mts): a merge request read from GitLab's REST API v4 turned
 // into the view decideHostMerge reads (GitHub's field names), a project member's access level turned into the
-// role tracker.trusted lists, and a merge request's notes turned into the comments pullFeedback reads, so the merge
-// rules, the comment trust rule and the learning filter stay the same on either host.
-import type { PullView, RollupCheck } from './types.mts';
+// role tracker.trusted lists, a merge request's notes turned into the comments pullFeedback reads, and its
+// discussions turned into review threads (HostThread), so the merge rules, the comment trust rule and the learning
+// filter stay the same on either host.
+import type { HostThread, PullView, RollupCheck } from './types.mts';
 import { isPlain, isWhole, lookup } from './values.mts';
 
 /** Who wrote a note, in GitHub's words. */
@@ -39,6 +40,7 @@ function pipelineCheck(p: Record<string, unknown>): RollupCheck {
  * A GitLab merge request (GET /projects/:id/merge_requests/:iid) as `{ state, headRefOid, mergeable,
  * mergeStateStatus, reviewDecision, statusCheckRollup }`, the view decideHostMerge reads; null when `mr` is not an
  * object. A field GitLab leaves out maps to a value decideHostMerge treats as unreadable or blocked, never as clean.
+ * `discussions_not_resolved` blocks and sets `threadsBlock`, so the reason names unresolved threads.
  */
 export function gitlabPullView(mr: unknown): PullView | null {
   if (!isPlain(mr)) return null;
@@ -59,6 +61,7 @@ export function gitlabPullView(mr: unknown): PullView | null {
     mergeStateStatus: status,
     reviewDecision,
     statusCheckRollup: isPlain(mr.head_pipeline) ? [pipelineCheck(mr.head_pipeline)] : [],
+    ...(detail === 'discussions_not_resolved' && { threadsBlock: true }),
   };
 }
 
@@ -118,4 +121,38 @@ export function gitlabPullFeedback(notes: unknown): PullFeedback {
     else comments.push({ id: n.id, body: n.body, createdAt: n.created_at, author: who });
   }
   return { comments, reviews: [], lines };
+}
+
+/**
+ * A merge request's discussions (GET /projects/:id/merge_requests/:iid/discussions) as HostThreads: one per discussion
+ * that can be resolved, so a thread is what GitLab's "All threads must be resolved" counts.
+ * Requires: `discussions` any JSON value.
+ * Ensures: null when it is not a list; otherwise one thread per discussion with a non-empty string id whose first note
+ * is an object, is not a system note and has at least one resolvable note, in input order. It is resolved only when
+ * every resolvable note says `resolved: true`; the factory may resolve it (it opened the merge request); it is never
+ * outdated, since GitLab's discussions carry no such field. Its place is the first note's (notePlace) and its author is
+ * always an app: GitLab's note author has no type field.
+ * Ensures: never throws.
+ */
+export function gitlabReviewThreads(discussions: unknown): HostThread[] | null {
+  if (!Array.isArray(discussions)) return null;
+  const threads: HostThread[] = [];
+  for (const d of discussions) {
+    if (!isPlain(d) || typeof d.id !== 'string' || d.id === '' || !Array.isArray(d.notes)) continue;
+    const notes = d.notes.filter(isPlain);
+    const first = notes[0];
+    const resolvable = notes.filter((n) => n.resolvable === true);
+    if (!first || d.notes[0] !== first || first.system === true || !resolvable.length) continue;
+    threads.push({
+      id: d.id,
+      author: { login: noteAuthor(first.author)?.login ?? null, kind: 'app' },
+      ...notePlace(first.position),
+      outdated: false,
+      resolved: resolvable.every((n) => n.resolved === true),
+      canResolve: true,
+      text: typeof first.body === 'string' ? first.body : '',
+      at: typeof first.created_at === 'string' ? first.created_at : null,
+    });
+  }
+  return threads;
 }

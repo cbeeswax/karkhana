@@ -153,6 +153,7 @@ export {
   hostWaitDeadline,
   hostWaitSlice,
   mergeLockHeld,
+  needsReviewThreads,
   notesLockHeld,
   pickBaseBranch,
   waitingOnChecks,
@@ -529,6 +530,7 @@ export {
   azureConfigProblems,
   azurePullView,
   azureQueries,
+  azureReviewThreads,
   azureText,
   pickAzureState,
   wiqlString,
@@ -626,8 +628,10 @@ export {
 export {
   gitlabPullFeedback,
   gitlabPullView,
+  gitlabReviewThreads,
   gitlabRole,
 } from './core/gitlab.mts';
+export { githubReviewThreads } from './core/github.mts';
 export {
   adfToText,
   jiraConfigProblems,

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import {
   gitlabPullFeedback,
   gitlabPullView,
+  gitlabReviewThreads,
   gitlabRole,
 } from './core.mts';
 import { ROOT } from './env.mts';
@@ -164,6 +165,8 @@ export function gitlabCodeHost(): CodeHost {
     // What people said on the merge request (#502, #506): its notes, oldest first, every page, shaped as GitHub's comments
     // and line comments (gitlabPullFeedback). Throws a HostError when glab cannot read them.
     pullFeedback: (number) => gitlabPullFeedback(listOf(api('GET', `${pullPath(number)}/notes`, { query: { sort: 'asc', order_by: 'created_at', per_page: PER_PAGE }, all: true }))),
+    // The merge request's resolvable threads (#684), every page (gitlabReviewThreads). Throws a HostError when glab cannot read them.
+    reviewThreads: (number) => gitlabReviewThreads(api('GET', `${pullPath(number)}/discussions`, { query: { per_page: PER_PAGE }, all: true })),
     // A GitLab release on an existing tag; returns its url.
     publishRelease: ({ tag, title, notes }) => {
       const made = api('POST', 'projects/:id/releases', { body: { tag_name: tag, name: title, description: notes } });

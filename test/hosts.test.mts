@@ -21,10 +21,12 @@ import {
   azureConfigProblems,
   azurePullView,
   azureQueries,
+  azureReviewThreads,
   azureText,
   decideHostMerge,
   gitlabPullFeedback,
   gitlabPullView,
+  gitlabReviewThreads,
   gitlabRole,
   hostChoice,
   pickAzureState,
@@ -38,7 +40,7 @@ import type { Env } from '../factory/lib/rest.mts';
 
 const href = (path: string) => new URL(path, import.meta.url).href;
 const TRACKER_METHODS = ['readyTickets', 'openTicketIds', 'openTickets', 'ticket', 'ticketStatus', 'comments', 'comment', 'addLabel', 'removeLabel', 'ensureLabel', 'create', 'edit', 'reopen', 'linkPull', 'resolve', 'findBySource', 'assignedToMe'];
-const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease', 'defaultBranch', 'pullFeedback'];
+const CODE_HOST_METHODS = ['openPull', 'updatePull', 'pull', 'merge', 'watchChecks', 'closePull', 'publishRelease', 'defaultBranch', 'pullFeedback', 'reviewThreads'];
 const LF = String.fromCharCode(10);
 const CR = String.fromCharCode(13);
 
@@ -1239,4 +1241,79 @@ test('azure: a merge method of __proto__, constructor or toString falls back to 
     assert.equal(r.threw, null, String(at(r.threw, 'stack')));
     assert.deepEqual(at(r.log, 0, 'body', 'completionOptions'), { mergeStrategy: 'squash', mergeCommitMessage: 'm', deleteSourceBranch: false, transitionWorkItems: false }, method);
   }
+});
+
+// ---------------------------------------------------------------- review threads on every host (#684)
+
+const DISCUSSIONS = [
+  { id: 'd1', individual_note: false, notes: [
+    { id: 1, type: 'DiffNote', body: 'Rename this.', created_at: '2026-12-25T10:00:00Z', author: { username: 'ann' }, system: false, resolvable: true, resolved: false, position: { new_path: 'src/a.ts', new_line: 3 } },
+    { id: 2, type: 'DiffNote', body: 'Done.', author: { username: 'bob' }, resolvable: true, resolved: true },
+  ] },
+  { id: 'd2', notes: [{ id: 3, type: 'DiscussionNote', body: 'Looks fine.', author: { username: 'project_7_bot_' + 'a'.repeat(32) }, resolvable: true, resolved: true }] },
+  { id: 'd3', individual_note: true, notes: [{ id: 4, body: 'A plain comment.', author: { username: 'ann' }, resolvable: false }] },
+  { id: 'd4', notes: [{ id: 5, body: 'added 1 commit', system: true, resolvable: true, resolved: false }] },
+  { id: 'd5', notes: [{ id: 6, type: 'DiffNote', body: 'x', author: null, resolvable: true, position: { old_path: 'old.ts', old_line: 8 } }] },
+  { id: '', notes: [] }, { id: 'd6', notes: 'x' }, { id: 'd7', notes: ['x', { id: 7, resolvable: true }] }, null,
+];
+
+test('gitlabReviewThreads keeps resolvable discussions, resolved only when every resolvable note is, and authors are apps (#684)', () => {
+  assert.deepStrictEqual(gitlabReviewThreads(DISCUSSIONS), [
+    { id: 'd1', author: { login: 'ann', kind: 'app' }, path: 'src/a.ts', line: 3, outdated: false, resolved: false, canResolve: true, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
+    { id: 'd2', author: { login: 'project_7_bot_' + 'a'.repeat(32), kind: 'app' }, path: null, line: null, outdated: false, resolved: true, canResolve: true, text: 'Looks fine.', at: null },
+    { id: 'd5', author: { login: null, kind: 'app' }, path: 'old.ts', line: 8, outdated: false, resolved: false, canResolve: true, text: 'x', at: null },
+  ]);
+  for (const odd of [null, 'x', {}, 7]) assert.equal(gitlabReviewThreads(odd), null);
+  assert.deepStrictEqual(gitlabReviewThreads([]), []);
+});
+
+test('gitlabPullView maps discussions_not_resolved to a block the reason names as unresolved conversations (#684)', () => {
+  const sha = 'd'.repeat(40);
+  const view = gitlabPullView({ state: 'opened', sha, detailed_merge_status: 'discussions_not_resolved' });
+  assert.deepStrictEqual([view?.mergeStateStatus, view?.threadsBlock], ['BLOCKED', true]);
+  assert.equal(dig(decideHostMerge(view, sha, 'merge', {}), 'reason'), 'The host blocks the merge: unresolved conversations.');
+  const read = { ...view, reviewThreads: gitlabReviewThreads(DISCUSSIONS) };
+  assert.equal(dig(decideHostMerge(read, sha, 'merge', {}), 'reason'), 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, old.ts:8).');
+  assert.equal(gitlabPullView({ state: 'opened', sha, detailed_merge_status: 'not_approved' })?.threadsBlock, undefined);
+});
+
+const AZ_THREADS = { value: [
+  { id: 11, status: 'active', threadContext: { filePath: '/src/a.ts', rightFileStart: { line: 4, offset: 1 } }, comments: [{ id: 1, content: 'Rename this.', publishedDate: '2026-12-25T10:00:00Z', commentType: 'text', author: { displayName: 'GitHub Copilot' } }] },
+  { id: 12, status: 'fixed', threadContext: { filePath: '/src/b.ts', leftFileStart: { line: 2 } }, comments: [{ content: 'Old line.', commentType: 'text', author: { displayName: 'Ann' } }] },
+  { id: 13, status: 'pending', threadContext: null, comments: [{ content: 'General.', commentType: 'text', author: {} }] },
+  { id: 14, comments: [{ content: 'Ann voted 10', commentType: 'system' }], properties: { CodeReviewThreadType: { $value: 'VoteUpdate' } } },
+  { id: 15, status: 'active', comments: [{ content: 'Pushed.', commentType: 'system' }] },
+  { id: 16, status: 'active', isDeleted: true, comments: [{ content: 'gone', commentType: 'text' }] },
+  { id: 17, status: 'active', comments: [] }, { status: 'active', comments: [{ commentType: 'text' }] }, 'x',
+] };
+
+test('azureReviewThreads drops system and deleted threads; active and pending are unresolved; authors are apps (#684)', () => {
+  assert.deepStrictEqual(azureReviewThreads(AZ_THREADS), [
+    { id: '11', author: { login: 'GitHub Copilot', kind: 'app' }, path: 'src/a.ts', line: 4, outdated: false, resolved: false, canResolve: false, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
+    { id: '12', author: { login: 'Ann', kind: 'app' }, path: 'src/b.ts', line: 2, outdated: false, resolved: true, canResolve: false, text: 'Old line.', at: null },
+    { id: '13', author: { login: null, kind: 'app' }, path: null, line: null, outdated: false, resolved: false, canResolve: false, text: 'General.', at: null },
+  ]);
+  for (const odd of [null, [], { value: 'x' }, 'x']) assert.equal(azureReviewThreads(odd), null);
+});
+
+test('every code host reads review threads: the call each makes, and a failure thrown as a HostError (#684)', () => {
+  const nodes = [{ id: 'T1', isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [{ body: 'b', author: { login: 'ann', __typename: 'User' } }] } }];
+  const ok = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } }) }] } });
+  assert.deepEqual(at(ok.value, 0, 'id'), 'T1');
+  const args = items(at(ok.log, 0, 'args'));
+  assert.deepEqual(args.slice(0, 8), ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', 'number=12']);
+  assert.match(str(args[9]), /^query=query\(\$owner: String!, \$name: String!, \$number: Int!\) .*reviewThreads\(first: 100\)/);
+  assert.equal(inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: 'not json' }] } }).value, null);
+  const failed = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ code: 1, stderr: 'HTTP 401' }] } }).value;
+  assert.deepEqual([at(failed, 'threw', 'name'), at(failed, 'threw', 'err')], ['HostError', 'HTTP 401']);
+
+  const lab = withGlab([{ out: DISCUSSIONS }], (_, host) => host.reviewThreads(12));
+  assert.deepStrictEqual(lab.value, gitlabReviewThreads(DISCUSSIONS));
+  assert.deepStrictEqual(items(lab.log).map((c) => at(c, 'args')), [['api', '-X', 'GET', 'projects/:id/merge_requests/12/discussions', '-f', 'per_page=100', '--paginate']]);
+  assert.ok(withGlab([{ code: 1, stderr: 'glab: 404 Not Found (HTTP 404)' }], (_, host) => host.reviewThreads(12)).threw instanceof HostError);
+
+  const az = withAzure([{ status: 200, body: AZ_THREADS }], (_, h) => h.reviewThreads(5));
+  assert.deepStrictEqual(az.value, azureReviewThreads(AZ_THREADS));
+  assert.ok(azPath(at(az.log, 0)).endsWith('/Shop%20App/_apis/git/repositories/shop/pullRequests/5/threads?api-version=7.1'), azPath(at(az.log, 0)));
+  assert.ok(withAzure([{ status: 404, body: { message: 'TF401180: no such pull request' } }], (_, h) => h.reviewThreads(5)).threw instanceof HostError);
 });

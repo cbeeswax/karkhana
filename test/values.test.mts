@@ -6,7 +6,7 @@ import {
   azureText,
   gitlabPullView,
 } from '../factory/lib/core.mts';
-import { ascendingUnique, at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, own, ownField, readTime, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
+import { ascendingUnique, at, byCodeUnit, countable, dig, filled, isCount, isWhole, lookup, oneLineText, own, ownField, readTime, readable, stringList, timeOf, under, wholeIn } from '../factory/lib/core/values.mts';
 
 test('wholeIn and isWhole: whole numbers only, and wholeIn keeps both ends', () => {
   for (const v of [1, 720, 5]) assert.equal(wholeIn(v, 1, 720), true, String(v));
@@ -83,4 +83,10 @@ test('readTime, ascendingUnique and ownField: a recorded time, a sorted set of n
   assert.deepEqual(ownField(holder, 'reviewer'), { a: 1 });
   for (const key of ['toString', 'constructor', '__proto__', 'missing']) assert.equal(ownField(holder, key), undefined, key);
   for (const h of [null, undefined, 'reviewer', ['reviewer'], 7]) assert.equal(ownField(h, '0'), undefined, String(h));
+});
+
+test('oneLineText: a string from a host that fits on one line, up to a length, or null (#684)', () => {
+  assert.equal(oneLineText('src/a b.ts', 300), 'src/a b.ts');
+  assert.equal(oneLineText('x'.repeat(300), 300), 'x'.repeat(300));
+  for (const odd of ['x'.repeat(301), '', 'a\nb', 'a\u2028b', 'a\u0085b', 'a`b', 'a\u007fb', 7, null, ['a']]) assert.equal(oneLineText(odd, 300), null, JSON.stringify(odd));
 });

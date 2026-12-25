@@ -201,4 +201,31 @@ export interface PullView {
   mergeStateStatus: string;
   reviewDecision: string;
   statusCheckRollup: RollupCheck[];
+  /** True when the host itself says unresolved threads block the merge (GitLab's `discussions_not_resolved`). */
+  threadsBlock?: boolean;
+  /** The pull request's review threads, added by the job program when it read them for a blocked merge. */
+  reviewThreads?: HostThread[];
+}
+
+/**
+ * Who wrote a review thread: a person, the host's own review agent, or an app. A kind is `person` only when the host's
+ * answer says so in its own type field; anything it does not say is `app`.
+ */
+export type ThreadAuthorKind = 'person' | 'host-agent' | 'app';
+
+/**
+ * One review thread on a pull or merge request, the same shape on every host. `text` is the first comment's words and
+ * is untrusted: it is never shown, stored in job state or put in a brief. `path` and `line` are null for a thread that
+ * is not on a line; `canResolve` says whether the factory may resolve it.
+ */
+export interface HostThread {
+  id: string;
+  author: { login: string | null; kind: ThreadAuthorKind };
+  path: string | null;
+  line: number | null;
+  outdated: boolean;
+  resolved: boolean;
+  canResolve: boolean;
+  text: string;
+  at: string | null;
 }

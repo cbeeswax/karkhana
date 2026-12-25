@@ -403,3 +403,27 @@ test('host: a partly present waiting state is an ordinary approve job (#211)', (
     assert.deepEqual([s.stage, s.waitingFor, 'checksWait' in s], ['needs-human', 'approval', false]);
   } finally { r.cleanup(); }
 });
+
+test('host: a merge blocked by unresolved conversations names them by place in the wait and in status, never by their text (#684)', () => {
+  const r = makeRepo();
+  const h = makeHost(r);
+  const words = ['UNTRUSTED', 'THREAD', 'WORDS'].join('-');
+  const node = (path: string, line: number, isResolved = false) => ({ id: `T-${path}`, isResolved, isOutdated: false, path, line, viewerCanResolve: true, comments: { nodes: [{ body: words, createdAt: '2026-12-25T10:00:00Z', author: { login: 'ann', __typename: 'User' } }] } });
+  const threads = { data: { repository: { pullRequest: { reviewThreads: { nodes: [node('src/a.ts', 3), node('src/b.ts', 9), node('src/c.ts', 1, true)] } } } } };
+  try {
+    h.host({ view: { mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ name: 'ci/test', status: 'COMPLETED', conclusion: 'SUCCESS' }] }, threads });
+    const id = toApprove(r, 7, 'a.txt', 'a\n');
+    // A push older than hostWaitMinutes: no wait for checks the host has not reported yet.
+    editJob(r, id, (j) => { present(present(j.pr).pushed).at = iso(Date.now() - 31 * 60000); });
+    r.job('approve', id, '--decision', 'merge', '--reason', 'ok');
+    const s = r.state(id);
+    const named = 'The host blocks the merge: 2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule.';
+    assert.deepEqual([s.stage, s.waitingFor, present(s.hostCheck).rule, present(s.hostCheck).blockers], ['needs-human', 'host', 'host-blocked', ['2 unresolved conversations (src/a.ts:3, src/b.ts:9), or a ruleset or another branch rule']]);
+    assert.ok(present(s.blockedReason).startsWith(named), String(s.blockedReason));
+    const status = r.job('status', id).out;
+    assert.ok(status.includes(named), status);
+    assert.match(h.log(), /^api graphql -F owner=\{owner\} -F name=\{repo\} -F number=7 -f query=query\(/m);
+    for (const seen of [jobText(r, id, 'job.json'), status, h.log()]) assert.ok(!seen.includes(words), 'a thread\'s text is never stored, shown or posted');
+    assert.doesNotMatch(h.log(), /pr merge/);
+  } finally { r.cleanup(); }
+});

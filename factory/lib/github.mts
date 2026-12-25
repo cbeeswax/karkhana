@@ -6,6 +6,7 @@ import {
   ghTry,
 } from './env.mts';
 import type { GhOptions } from './env.mts';
+import { githubReviewThreads } from './core.mts';
 import { dig } from './core/values.mts';
 import { HostError, answerList, field } from './hosts.mts';
 import type { CodeHost, Tracker } from './hosts.mts';
@@ -80,6 +81,11 @@ export function githubTracker(cfg: unknown): Tracker {
   } satisfies Tracker;
 }
 
+// The GraphQL query reviewThreads sends: the first 100 threads of a pull request, each with its first comment.
+const THREADS_QUERY = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { '
+  + 'reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine viewerCanResolve '
+  + 'comments(first: 1) { nodes { body createdAt author { login __typename } } } } } } } }';
+
 /** The default branch `gh repo view` names, or null when it names none; a gh that fails or prints no JSON throws a HostError. */
 function defaultBranch(): unknown {
   const out = run(['repo', 'view', '--json', 'defaultBranchRef'], { timeout: 30_000 });
@@ -127,6 +133,13 @@ export function githubCodeHost(): CodeHost {
       let lines: unknown = [];
       try { lines = r.ok ? parse(r.out) : []; } catch { lines = []; }
       return { comments, reviews, lines };
+    },
+    // The pull request's review threads (#684): the first 100, each with its first comment, through GraphQL, the only API
+    // that gives a thread's resolved state (githubReviewThreads). Throws a HostError when gh fails; an answer that is not
+    // JSON reads as null.
+    reviewThreads: (number) => {
+      const out = run(['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${String(number)}`, '-f', `query=${THREADS_QUERY}`]);
+      try { return githubReviewThreads(parse(out)); } catch { return null; }
     },
     // A GitHub release on an existing tag; returns its url.
     publishRelease: ({ tag, title, notes }) => ({ url: lastLine(run(['release', 'create', tag, '--verify-tag', '--title', title, '--notes-file', '-'], { input: notes })) }),
