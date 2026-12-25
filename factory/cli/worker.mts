@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // A factory worker (E6.5): `node factory/bin/worker.mjs [--once]` asks the coordinator (coordinator.url, or
 // FACTORY_COORDINATOR_URL) for a ticket, runs its job with the headless orchestrator, and reports how it ended. While
-// the job runs it sends heartbeats; if the coordinator says the lease is gone, it stops the run, since another worker
-// now owns the ticket. A lease that names a job resumes it: from this checkout, or adopted from the shared refs
+// it holds the lease it sends heartbeats, through the job's setup and its run; if the coordinator says the lease is gone,
+// it stops the run (or does not start it), since another worker now owns the ticket. A lease that names a job resumes it: from this checkout, or adopted from the shared refs
 // (team.share), so a job whose worker died goes on here. With nothing queued it asks again every minute; --once asks
 // once and exits. Needs FACTORY_INSTANCE (this worker's name) and FACTORY_COORDINATOR_TOKEN (its own token when the
 // coordinator lists its workers). Its name goes on every job history entry and git commit its runs make (E6.6), and the
 // stages and models the lease permits go to the run, which stops a job at a step this worker may not take.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,17 +64,32 @@ async function call(path: string, body: Record<string, unknown>): Promise<Answer
   }
 }
 
-const job = (...argv: string[]) => spawnSync(process.execPath, [JOB, ...argv], { cwd: ROOT, env, encoding: 'utf8' });
+/** What one job.mjs command ended with. */
+interface Ran {
+  status: number | null;
+  out: string;
+  stdout: string;
+}
+
+/** Runs one job.mjs command without blocking this process, so heartbeats go out while it runs (#682). */
+const job = (...argv: string[]): Promise<Ran> => new Promise((done) => {
+  const p = spawn(process.execPath, [JOB, ...argv], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ran: Ran = { status: null, out: '', stdout: '' };
+  p.stdout.setEncoding('utf8').on('data', (c: string) => { ran.stdout += c; ran.out += c; });
+  p.stderr.setEncoding('utf8').on('data', (c: string) => { ran.out += c; });
+  p.on('error', (e) => done({ ...ran, out: `${ran.out}${e.message}` }));
+  p.on('close', (status) => done({ ...ran, status }));
+});
 const stageOf = (id: string): unknown => { try { return dig(JSON.parse(readFileSync(join(JOBS_DIR, id, 'job.json'), 'utf8')), 'stage'); } catch { return null; } };
 
 /** The job for a lease, here: the one it names (adopted when this checkout lacks it), or a new one for its ticket. */
-function jobFor(lease: unknown): { id: string } | { error: string } {
+async function jobFor(lease: unknown): Promise<{ id: string } | { error: string }> {
   const named = dig(lease, 'jobId');
   const jobId = typeof named === 'string' ? named : null;
   if (jobId && existsSync(join(JOBS_DIR, jobId, 'job.json'))) return { id: jobId };
-  const r = jobId ? job('adopt', jobId, '--force') : job('create', String(dig(lease, 'ticket')));
+  const r = await (jobId ? job('adopt', jobId, '--force') : job('create', String(dig(lease, 'ticket'))));
   const id = jobId ?? /^Created job (\S+) on branch /m.exec(r.stdout)?.[1];
-  if (r.status !== 0 || !id) return { error: `${(r.stdout + r.stderr).trim().split('\n').pop()}` };
+  if (r.status !== 0 || !id) return { error: `${r.out.trim().split('\n').pop()}` };
   return { id };
 }
 
@@ -81,29 +97,36 @@ function jobFor(lease: unknown): { id: string } | { error: string } {
 async function work(lease: unknown): Promise<boolean> {
   const [name, jobId] = [dig(lease, 'lease'), dig(lease, 'jobId')];
   log(`Leased ticket ${dig(lease, 'ticket')} (${name})${jobId ? `, resuming ${jobId}` : ''}.`);
-  const got = jobFor(lease);
-  if ('error' in got) {
-    log(`Could not set up the job: ${got.error}`);
+  let lost = false;
+  let current = jobId;
+  let child: ChildProcess | null = null;
+  // Heartbeats start with the lease, not with the run: the setup can take longer than the lease (#682).
+  const beat = async () => {
+    const r = await call('/heartbeat', { lease: name, jobId: current });
+    if (r.status === 409 && !lost) {
+      lost = true;
+      log(`The coordinator took the lease back (${dig(r.body, 'error')}). ${child ? 'Stopping the run.' : 'The run will not start.'}`);
+      child?.kill('SIGINT');
+    }
+  };
+  const every = Math.max(5_000, Math.floor((Number(dig(lease, 'until')) - Date.now()) / 3));
+  const timer = setInterval(beat, every);
+  const got = await jobFor(lease);
+  if (lost || 'error' in got) {
+    clearInterval(timer);
+    if (lost) return false;
+    if ('error' in got) log(`Could not set up the job: ${got.error}`);
     await call('/release', { lease: name, stage: 'setup-failed', jobId });
     return true;
   }
-  let lost = false;
+  current = got.id;
   // The coordinator sends each permission as a list of names (workerAuth).
   const [stages, models] = [dig(lease, 'permissions', 'stages'), dig(lease, 'permissions', 'models')];
   const runEnv = { ...env, ...(stages ? { FACTORY_ALLOWED_STAGES: stringList(stages).join(',') } : {}), ...(models ? { FACTORY_ALLOWED_MODELS: stringList(models).join(',') } : {}) };
-  const child = spawn(process.execPath, [RUN, got.id], { cwd: ROOT, env: runEnv, stdio: ['ignore', 'inherit', 'inherit'] });
-  const beat = async () => {
-    const r = await call('/heartbeat', { lease: name, jobId: got.id });
-    if (r.status === 409 && !lost) {
-      lost = true;
-      log(`The coordinator took the lease back (${dig(r.body, 'error')}). Stopping the run.`);
-      child.kill('SIGINT');
-    }
-  };
+  const run = spawn(process.execPath, [RUN, got.id], { cwd: ROOT, env: runEnv, stdio: ['ignore', 'inherit', 'inherit'] });
+  child = run;
   await beat();
-  const every = Math.max(5_000, Math.floor((Number(dig(lease, 'until')) - Date.now()) / 3));
-  const timer = setInterval(beat, every);
-  const code = await new Promise<number | null>((done) => child.on('exit', (exit) => done(exit)));
+  const code = await new Promise<number | null>((done) => run.on('exit', (exit) => done(exit)));
   clearInterval(timer);
   if (lost) return false;
   const stage = stageOf(got.id);
