@@ -248,6 +248,50 @@ test('coordinator: a worker that dies loses its lease, and the next worker resum
   }
 });
 
+test('coordinator: a worker whose job setup outlasts the lease keeps the lease with heartbeats (#682)', async () => {
+  // The lease is 15 s and the setup takes 40 s. The worker beats every 5 s (its minimum), so the lease holds only when
+  // heartbeats go out while the setup runs; the coordinator looks for lapsed leases every 10 s (its minimum).
+  const SETUP_MS = 40_000;
+  const slowDir = mkdtempSync(join(tmpdir(), 'factory-slow-setup-'));
+  const script = join(slowDir, 'slow-setup.mjs').replaceAll('\\', '/');
+  writeFileSync(script, `setTimeout(() => {}, ${SETUP_MS});\n`);
+  const cfg = { tracker: { type: 'fake' }, setup: [`node "${script}"`], coordinator: { leaseSeconds: 15, refreshSeconds: 10 } };
+  const hub = makeRepo(cfg);
+  const a = makeRepo(cfg);
+  const token = ['coordinator', 'token', 'for', 'tests'].join('-');
+  const bin = (name: string) => resolve(dirname(JOB), name);
+  const procs: Proc[] = [];
+  const start = (r: Repo, file: string, argv: string[], env: NodeJS.ProcessEnv): Proc => {
+    const p = Object.assign(spawn(process.execPath, [file, ...argv], { cwd: r.root, env: commandEnv(r.root, { ...r.env, FACTORY_COORDINATOR_TOKEN: token, ...env }) }), { out: '' });
+    p.stdout.on('data', (c) => { p.out += c; });
+    p.stderr.on('data', (c) => { p.out += c; });
+    procs.push(p);
+    return p;
+  };
+  const exited = (p: Proc) => new Promise<void>((d) => { if (p.exitCode !== null || p.signalCode !== null) d(); else p.on('exit', () => d()); });
+  try {
+    const tickets = { next: 100, tickets: [{ id: 7, title: 'Add a', body: '', url: null, open: true, labels: ['factory'], comments: [] }], calls: [] };
+    for (const r of [hub, a]) fakeState(r, tickets);
+    writeFileSync(join(a.root, 'finish.mjs'), `import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, [${JSON.stringify(JOB)}, 'reject', process.argv[2], '--reason', 'finished'], { stdio: 'inherit' });\n`);
+    const hubProc = start(hub, bin('coordinator.mjs'), ['--port', '0'], {});
+    for (let i = 0; i < 250 && !/Factory coordinator: (http:\/\/\S+),/.test(hubProc.out); i++) await new Promise((d) => setTimeout(d, 100));
+    const url = present(/Factory coordinator: (http:\/\/\S+),/.exec(hubProc.out), hubProc.out)[1];
+    const began = Date.now();
+    const wa = start(a, bin('worker.mjs'), ['--once'], { FACTORY_COORDINATOR_URL: url, FACTORY_INSTANCE: 'worker-a', FACTORY_WORKER_RUN: join(a.root, 'finish.mjs') });
+    await exited(wa);
+    const all = procs.map((x) => x.out).join('\n----\n');
+    assert.ok(Date.now() - began >= SETUP_MS, `the setup ran for its ${SETUP_MS} ms\n${all}`);
+    assert.doesNotMatch(wa.out, /took the lease back/, all);
+    assert.match(wa.out, /with \S+ at rejected: the coordinator marks the ticket done\./, all);
+    assert.doesNotMatch(hubProc.out, /lapsed/, all);
+  } finally {
+    for (const p of procs) if (p.exitCode === null) p.kill('SIGKILL');
+    await Promise.all(procs.map(exited));
+    for (const r of [hub, a]) r.cleanup();
+    rmSync(slowDir, { recursive: true, force: true });
+  }
+});
+
 test('coordinator: each worker proves who it is with its own token, takes only what it may, and every action is audited (#140)', async () => {
   const tok = (name: string) => [name, 'token', 'value', 'long'].join('-');
   const sha = (s: string) => createHash('sha256').update(s).digest('hex');
