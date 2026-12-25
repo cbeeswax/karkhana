@@ -4,6 +4,7 @@ import type { TestSummary } from '../../factory/lib/core/test-output.mts';
 import type { Fixture, FixtureReview, Outcome } from '../fixture.mts';
 import {
   BUILTIN_REVIEWERS,
+  STRENGTH_REASONS,
   acceptancePlan,
   acceptanceWanted,
   acceptedPlan,
@@ -14,6 +15,7 @@ import {
   changedPaths,
   checkBuildNote,
   checkReview,
+  checkStats,
   citationBlobPaths,
   contractFindings,
   contradictedCitations,
@@ -73,8 +75,10 @@ import {
   missingToolProbes,
   mutationPlan,
   parseGrill,
+  rateTestStrength,
   readLessonSet,
   readTestResults,
+  recentGateJobs,
   regressionPlan,
   renderBrief,
   renderCheckPace,
@@ -513,6 +517,25 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     if (fixture.builderBrief === true) {
       const brief = renderBrief({ title: 'bench', ...fixture.job }, [], cfg, [], 'builder');
       if (brief.includes('This is a fix round:') && /^Read (every )?`(gate|review|feedback|base)-[^`]+\.md`/m.test(brief)) signals.push({ probe: 'brief', outcome: 'count', rule: 'fix-round' });
+    }
+    // The project's test strength in the briefs (#674): the full, spec and builder briefs, written for the fixture's jobs
+    // and config, each list a reason under "## Test strength" (the planted case's own reason, when it names one), which is
+    // counted; a strong project's briefs list none.
+    if (fixture.testStrength) {
+      const { jobs, reason, ...over } = fixture.testStrength;
+      const strengthCfg = merged(cfg, over);
+      const strength = rateTestStrength(checkStats(recentGateJobs(jobs)), strengthCfg);
+      const wanted = reason === undefined ? null : Object.entries(STRENGTH_REASONS).find(([key]) => key === reason)?.[1] ?? `unknown reason ${reason}`;
+      const listed = (role: string | null): string[] => {
+        const text = renderBrief({ title: 'bench', ...fixture.job }, [], strengthCfg, [], role, null, null, false, false, false, [], strength);
+        const section = text.split('\n## ').find((s) => s.startsWith('Test strength\n')) ?? '';
+        return section.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+      };
+      const carried = (role: string | null): boolean => {
+        const reasons = listed(role);
+        return reasons.length > 0 && (wanted === null || reasons.includes(wanted));
+      };
+      if ([null, 'spec', 'builder'].every(carried)) signals.push({ probe: 'brief', outcome: 'count', rule: 'test-strength' });
     }
   } catch (err) {
     return { signals, unsupported: [...UNSUPPORTED], error: err instanceof Error ? err.message : undefined };

@@ -93,6 +93,11 @@ export interface FixtureExtra {
   builderGaps?: string;
   /** True to judge brief-builder.md as job.mjs writes it for `job` (its stage, round, history and baseRef) (#652). */
   builderBrief?: boolean;
+  /**
+   * The project's test strength (#674): the jobs whose gate records it reads, the config keys it reads, and for a planted
+   * case the STRENGTH_REASONS key its spec, builder and full briefs must list.
+   */
+  testStrength?: { jobs: unknown[]; checks?: string[]; journeyTests?: string[]; mutation?: { mode: CheckMode }; reason?: string };
   pr?: string;
   intake?: string;
   issue?: string;

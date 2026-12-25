@@ -24,7 +24,7 @@ import type { Attribution } from '../gate/index.mts';
 import type { BuildNoteCheck } from '../grill/index.mts';
 import type { NextContext, NextStep } from '../next/index.mts';
 import type { SpendReport, UnrecordedTotals } from '../spend/index.mts';
-import type { Job } from '../types.mts';
+import type { Job, TestStrength } from '../types.mts';
 import type { FlagInput, Refusal } from './feedback.mts';
 import type { SayLines } from './team.mts';
 
@@ -80,6 +80,8 @@ export interface StatusInput {
   readonly step: NextStep;
   readonly ctx: NextContext;
   readonly cfg: Config;
+  /** The project's test strength (rateTestStrength over the recent gate records, #674); null or left out prints no line. */
+  readonly strength?: TestStrength | null;
 }
 
 /** One job's `budget:` line for status: what it charged and its agent runs since its last grant, against its limits. */
@@ -108,10 +110,16 @@ function flakyLine(job: StatusJob): string | null {
   return `flaky: ${list.map(one).join('; ')}: failed and passed on commit ${cleanText(job.lastGate?.head).slice(0, 7)}`;
 }
 
+/** The `test strength:` line of status (#674): the level, then its reasons after a colon; null without a rating. */
+function strengthLine(strength: TestStrength | null | undefined): string | null {
+  if (!strength) return null;
+  return `test strength: ${strength.level}${strength.reasons.length ? `: ${strength.reasons.join(' ')}` : ''}`;
+}
+
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
- * the checks its gate found flaky, the checks whose rating is a problem (ratingLine), growth, budget, usage and
- * overspend verdict, its files and its next step; a line with nothing to show is left out.
+ * the checks its gate found flaky, the checks whose rating is a problem (ratingLine), growth, the project's test strength,
+ * budget, usage and overspend verdict, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
   const { cfg, report } = input;
@@ -125,6 +133,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     flakyLine(job),
     ratingLine(job.lastGate?.checks),
     growthStatus(job, growthRules(cfg.growth)),
+    strengthLine(input.strength),
     budgetLine(job, cfg),
     ...usageReportLines(job, cfg.pricing),
     ...spendVerdictLines(Object.hasOwn(report.byJob, job.id) ? report.byJob[job.id] : null, report.rules),
@@ -299,11 +308,13 @@ export interface BriefInput {
   readonly profile: boolean;
   readonly guidelines: unknown;
   readonly cfg: Config;
+  /** The project's test strength (#674), for the brief's "## Test strength" section; null or left out adds none. */
+  readonly strength?: TestStrength | null;
 }
 
 /** Decides what brief prints: the job's brief for `role`, or the full brief without one (renderBrief). */
 export function decideBrief(job: StatusJob, input: BriefInput): SayLines {
-  return { kind: 'say', lines: [renderBrief(job, input.lessons, input.cfg, input.charter, input.role, input.earlier, input.scope, input.atlas, input.notes, input.profile, input.guidelines)] };
+  return { kind: 'say', lines: [renderBrief(job, input.lessons, input.cfg, input.charter, input.role, input.earlier, input.scope, input.atlas, input.notes, input.profile, input.guidelines, input.strength ?? null)] };
 }
 
 /** Where a brief's product charter comes from: known at once (none configured, or no base to list), or by listing `ref`. */

@@ -2,7 +2,7 @@
 // The job brief, the page an agent reads first, in full and per role, and its team guidelines, lens and contracts sections.
 // Callers import from core.mts, not from here.
 import type { Config, ContractsMode } from '../config-types.mts';
-import type { Job } from '../types.mts';
+import type { Job, TestStrength } from '../types.mts';
 import { BRIEF_ROLES, DEFAULT_CONFIG, LESSON_AGENTS, contractsMode } from '../config/index.mts';
 import { designTriggerText } from '../plan.mts';
 import { journeyGlobs } from '../paths.mts';
@@ -11,6 +11,7 @@ import { LENS_QUESTIONS, specLenses } from '../spec/index.mts';
 import { isPlain } from '../values.mts';
 import { buildRoundLines } from './build-round.mts';
 import { recurrenceLines } from './recurrence.mts';
+import { testStrengthLines } from './test-strength.mts';
 
 /** Where a project's own rules for one brief role live, relative to the repository root (#483). The installer never writes factory/custom/. */
 export const customGuidelinePath = (role: string): string => `factory/custom/guidelines/${role}.md`;
@@ -84,9 +85,10 @@ function journeyLines(cfg: Config): string[] {
  * guidelines: the BRIEF_ROLES whose factory/custom/guidelines/<role>.md exists; each adds the "## Team guidelines" section, after the charter, to its own brief and to the full brief (#483). Anything but an array adds nothing.
  * A planned job whose reviewers include security, privacy or architecture (specLenses) has the "## Questions this spec answers" section in its full, design, spec and grill briefs, after the contracts section.
  * job.recurrence (decideRecurrence's record) adds the "## Earlier fixes of this bug" section after the atlas and notes pointers, when it is well formed and shows something.
+ * strength: rateTestStrength's result (#674), which adds the "## Test strength" section to the full, spec and builder briefs after the lessons (testStrengthLines); null adds nothing.
  * The builder brief of a job in build ends with the "## This build round" section (buildRoundLines, #652): why the round exists and what to read first.
  */
-export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], role: string | null = null, earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = []): string {
+export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], role: string | null = null, earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null): string {
   if (role != null && !BRIEF_ROLES.includes(role)) throw new Error(`Unknown brief role ${JSON.stringify(role)}: expected one of ${BRIEF_ROLES.join(', ')}`);
   // A plan is read only when it is a plain object: job.json holds one once the job is planned.
   const plan = isPlain(job.plan) ? job.plan : null;
@@ -124,15 +126,16 @@ export function renderBrief(job: Job, lessons: readonly unknown[], cfg: Config =
   if (!picked.length) lines.push(waiting.length ? 'None besides the ones waiting for a check below.' : 'None recorded yet that apply here.', '');
   else lines.push('Each of these is a mistake this factory already made on this codebase. Do not repeat it. Read the ones for your stage and the ones for everyone.', '', ...lessonLines(picked, role ? ['all', role] : LESSON_AGENTS));
   if (waiting.length) lines.push(...waitingLines(waiting, plan?.specCheck === true, cfg));
+  lines.push(...testStrengthLines(strength, role));
   // Per-round sections last: without them a brief is a byte prefix of the same brief with them, which helps prompt caching.
   if (!role || role === 'grill') lines.push(...earlierLines(earlier), ...scopeLines(scope));
   if (role === 'builder') lines.push(...buildRoundLines(job));
   return lines.join('\n').trimEnd() + '\n';
 }
 
-/** Every brief file a job folder holds, in a fixed order: the full brief.md, then brief-<role>.md for each of BRIEF_ROLES. scope, atlas, notes, profile and guidelines as renderBrief. */
-export function renderBriefs(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = []): Record<string, string> {
-  const files: Record<string, string> = { 'brief.md': renderBrief(job, lessons, cfg, charter, null, earlier, scope, atlas, notes, profile, guidelines) };
-  for (const role of BRIEF_ROLES) files[`brief-${role}.md`] = renderBrief(job, lessons, cfg, charter, role, earlier, scope, atlas, notes, profile, guidelines);
+/** Every brief file a job folder holds, in a fixed order: the full brief.md, then brief-<role>.md for each of BRIEF_ROLES, each given `strength` (#674). scope, atlas, notes, profile and guidelines as renderBrief. */
+export function renderBriefs(job: Job, lessons: readonly unknown[], cfg: Config = DEFAULT_CONFIG, charter: unknown = [], earlier: unknown = null, scope: unknown = null, atlas: unknown = false, notes: unknown = false, profile: unknown = false, guidelines: unknown = [], strength: TestStrength | null = null): Record<string, string> {
+  const files: Record<string, string> = { 'brief.md': renderBrief(job, lessons, cfg, charter, null, earlier, scope, atlas, notes, profile, guidelines, strength) };
+  for (const role of BRIEF_ROLES) files[`brief-${role}.md`] = renderBrief(job, lessons, cfg, charter, role, earlier, scope, atlas, notes, profile, guidelines, strength);
   return files;
 }
