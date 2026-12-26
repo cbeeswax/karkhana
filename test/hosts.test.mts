@@ -1247,21 +1247,21 @@ test('azure: a merge method of __proto__, constructor or toString falls back to 
 
 const DISCUSSIONS = [
   { id: 'd1', individual_note: false, notes: [
-    { id: 1, type: 'DiffNote', body: 'Rename this.', created_at: '2026-12-25T10:00:00Z', author: { username: 'ann' }, system: false, resolvable: true, resolved: false, position: { new_path: 'src/a.ts', new_line: 3 } },
+    { id: 1, type: 'DiffNote', body: 'Rename this.', created_at: '2026-12-25T10:00:00Z', author: { username: 'ann', name: 'Ann Example' }, system: false, resolvable: true, resolved: false, position: { new_path: 'src/a.ts', new_line: 3 } },
     { id: 2, type: 'DiffNote', body: 'Done.', author: { username: 'bob' }, resolvable: true, resolved: true },
   ] },
-  { id: 'd2', notes: [{ id: 3, type: 'DiscussionNote', body: 'Looks fine.', author: { username: 'project_7_bot_' + 'a'.repeat(32) }, resolvable: true, resolved: true }] },
+  { id: 'd2', notes: [{ id: 3, type: 'DiscussionNote', body: 'Looks fine.', author: { username: 'project_7_bot_' + 'a'.repeat(32), name: 'Bot\nName' }, resolvable: true, resolved: true }] },
   { id: 'd3', individual_note: true, notes: [{ id: 4, body: 'A plain comment.', author: { username: 'ann' }, resolvable: false }] },
   { id: 'd4', notes: [{ id: 5, body: 'added 1 commit', system: true, resolvable: true, resolved: false }] },
   { id: 'd5', notes: [{ id: 6, type: 'DiffNote', body: 'x', author: null, resolvable: true, position: { old_path: 'old.ts', old_line: 8 } }] },
   { id: '', notes: [] }, { id: 'd6', notes: 'x' }, { id: 'd7', notes: ['x', { id: 7, resolvable: true }] }, null,
 ];
 
-test('gitlabReviewThreads keeps resolvable discussions, resolved only when every resolvable note is, and authors are apps (#684)', () => {
+test('gitlabReviewThreads keeps resolvable discussions, resolved only when every resolvable note is, and authors are apps named by username (#684, #693)', () => {
   assert.deepStrictEqual(gitlabReviewThreads(DISCUSSIONS), [
-    { id: 'd1', author: { login: 'ann', kind: 'app' }, path: 'src/a.ts', line: 3, outdated: false, resolved: false, canResolve: true, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
-    { id: 'd2', author: { login: 'project_7_bot_' + 'a'.repeat(32), kind: 'app' }, path: null, line: null, outdated: false, resolved: true, canResolve: true, text: 'Looks fine.', at: null },
-    { id: 'd5', author: { login: null, kind: 'app' }, path: 'old.ts', line: 8, outdated: false, resolved: false, canResolve: true, text: 'x', at: null },
+    { id: 'd1', author: { login: 'ann', name: 'Ann Example', kind: 'app' }, path: 'src/a.ts', line: 3, outdated: false, resolved: false, canResolve: true, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
+    { id: 'd2', author: { login: 'project_7_bot_' + 'a'.repeat(32), name: null, kind: 'app' }, path: null, line: null, outdated: false, resolved: true, canResolve: true, text: 'Looks fine.', at: null },
+    { id: 'd5', author: { login: null, name: null, kind: 'app' }, path: 'old.ts', line: 8, outdated: false, resolved: false, canResolve: true, text: 'x', at: null },
   ]);
   for (const odd of [null, 'x', {}, 7]) assert.equal(gitlabReviewThreads(odd), null);
   assert.deepStrictEqual(gitlabReviewThreads([]), []);
@@ -1278,31 +1278,36 @@ test('gitlabPullView maps discussions_not_resolved to a block the reason names a
 });
 
 const AZ_THREADS = { value: [
-  { id: 11, status: 'active', threadContext: { filePath: '/src/a.ts', rightFileStart: { line: 4, offset: 1 } }, comments: [{ id: 1, content: 'Rename this.', publishedDate: '2026-12-25T10:00:00Z', commentType: 'text', author: { displayName: 'GitHub Copilot' } }] },
-  { id: 12, status: 'fixed', threadContext: { filePath: '/src/b.ts', leftFileStart: { line: 2 } }, comments: [{ content: 'Old line.', commentType: 'text', author: { displayName: 'Ann' } }] },
+  { id: 11, status: 'active', threadContext: { filePath: '/src/a.ts', rightFileStart: { line: 4, offset: 1 } }, comments: [{ id: 1, content: 'Rename this.', publishedDate: '2026-12-25T10:00:00Z', commentType: 'text', author: { id: '6ba7b810-9dad-11d1-80b4-00c04fd430c8', displayName: 'GitHub Copilot', uniqueName: 'copilot@example.invalid' } }] },
+  { id: 12, status: 'fixed', threadContext: { filePath: '/src/b.ts', leftFileStart: { line: 2 } }, comments: [{ content: 'Old line.', commentType: 'text', author: { id: 'ann', displayName: 'Ann' } }] },
   { id: 13, status: 'pending', threadContext: null, comments: [{ content: 'General.', commentType: 'text', author: {} }] },
   { id: 14, comments: [{ content: 'Ann voted 10', commentType: 'system' }], properties: { CodeReviewThreadType: { $value: 'VoteUpdate' } } },
   { id: 15, status: 'active', comments: [{ content: 'Pushed.', commentType: 'system' }] },
   { id: 16, status: 'active', isDeleted: true, comments: [{ content: 'gone', commentType: 'text' }] },
+  { id: 18, status: 'active', comments: [{ content: 'No id.', commentType: 'text', author: { displayName: 'Ann Example', uniqueName: 'ann@example.invalid' } }] },
   { id: 17, status: 'active', comments: [] }, { status: 'active', comments: [{ commentType: 'text' }] }, 'x',
 ] };
 
-test('azureReviewThreads drops system and deleted threads; active and pending are unresolved; authors are apps (#684)', () => {
+test('azureReviewThreads drops system and deleted threads; active and pending are unresolved; authors are apps known by identity id (#684, #693)', () => {
   assert.deepStrictEqual(azureReviewThreads(AZ_THREADS), [
-    { id: '11', author: { login: 'GitHub Copilot', kind: 'app' }, path: 'src/a.ts', line: 4, outdated: false, resolved: false, canResolve: false, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
-    { id: '12', author: { login: 'Ann', kind: 'app' }, path: 'src/b.ts', line: 2, outdated: false, resolved: true, canResolve: false, text: 'Old line.', at: null },
-    { id: '13', author: { login: null, kind: 'app' }, path: null, line: null, outdated: false, resolved: false, canResolve: false, text: 'General.', at: null },
+    { id: '11', author: { login: '6ba7b810-9dad-11d1-80b4-00c04fd430c8', name: 'GitHub Copilot', kind: 'app' }, path: 'src/a.ts', line: 4, outdated: false, resolved: false, canResolve: false, text: 'Rename this.', at: '2026-12-25T10:00:00Z' },
+    { id: '12', author: { login: null, name: 'Ann', kind: 'app' }, path: 'src/b.ts', line: 2, outdated: false, resolved: true, canResolve: false, text: 'Old line.', at: null },
+    { id: '13', author: { login: null, name: null, kind: 'app' }, path: null, line: null, outdated: false, resolved: false, canResolve: false, text: 'General.', at: null },
+    { id: '18', author: { login: null, name: 'Ann Example', kind: 'app' }, path: null, line: null, outdated: false, resolved: false, canResolve: false, text: 'No id.', at: null },
   ]);
+  const json = JSON.stringify(azureReviewThreads(AZ_THREADS));
+  assert.ok(!json.includes('example.invalid'), 'uniqueName, a sign-in name, is never read');
   for (const odd of [null, [], { value: 'x' }, 'x']) assert.equal(azureReviewThreads(odd), null);
 });
 
 test('every code host reads review threads: the call each makes, and a failure thrown as a HostError (#684)', () => {
   const nodes = [{ id: 'T1', isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [{ body: 'b', author: { login: 'ann', __typename: 'User' } }] } }];
-  const ok = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } }) }] } });
+  const ok = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: threadsPage(nodes, false) }] } });
   assert.deepEqual(at(ok.value, 0, 'id'), 'T1');
   const args = items(at(ok.log, 0, 'args'));
   assert.deepEqual(args.slice(0, 8), ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', 'number=12']);
-  assert.match(str(args[9]), /^query=query\(\$owner: String!, \$name: String!, \$number: Int!\) .*reviewThreads\(first: 100\)/);
+  assert.match(str(args[9]), /^query=query\(\$owner: String!, \$name: String!, \$number: Int!, \$after: String\) .*reviewThreads\(first: 100, after: \$after\) \{ pageInfo \{ hasNextPage endCursor \}/);
+  assert.equal(args.length, 10, 'the first page sends no cursor');
   assert.equal(inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: 'not json' }] } }).value, null);
   const failed = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ code: 1, stderr: 'HTTP 401' }] } }).value;
   assert.deepEqual([at(failed, 'threw', 'name'), at(failed, 'threw', 'err')], ['HostError', 'HTTP 401']);
@@ -1316,4 +1321,32 @@ test('every code host reads review threads: the call each makes, and a failure t
   assert.deepStrictEqual(az.value, azureReviewThreads(AZ_THREADS));
   assert.ok(azPath(at(az.log, 0)).endsWith('/Shop%20App/_apis/git/repositories/shop/pullRequests/5/threads?api-version=7.1'), azPath(at(az.log, 0)));
   assert.ok(withAzure([{ status: 404, body: { message: 'TF401180: no such pull request' } }], (_, h) => h.reviewThreads(5)).threw instanceof HostError);
+});
+
+/** One page of GitHub's review threads answer, as gh prints it. */
+const threadsPage = (nodes: unknown[], hasNextPage: boolean, endCursor: unknown = null): string => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes } } } } });
+const ghThread = (id: string) => ({ id, isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [{ body: 'b', author: { login: 'ann', __typename: 'User' } }] } });
+
+test('GitHub reads review threads page by page, the cursor as a variable, and reads as null rather than a short list (#693)', () => {
+  const two = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: threadsPage([ghThread('T1'), ghThread('T2')], true, 'Y3Vyc29yOjE=') }, { out: threadsPage([ghThread('T3')], false) }] } });
+  assert.deepEqual(items(two.value).map((t) => at(t, 'id')), ['T1', 'T2', 'T3']);
+  const calls = items(two.log).map((c) => items(at(c, 'args')));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]?.slice(10), ['-f', 'after=Y3Vyc29yOjE=']);
+  assert.ok(!str(calls[1]?.[9]).includes('Y3Vyc29y'), 'the cursor never goes into the query text');
+
+  // The stub repeats its last answer: a pull request that always has another page stops at the cap of 10 pages.
+  const capped = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: threadsPage([ghThread('T1')], true, 'next') }] } });
+  assert.equal(capped.value, null);
+  assert.equal(items(capped.log).length, 10);
+
+  const failing = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: threadsPage([ghThread('T1')], true, 'c1') }, { code: 1, stderr: 'HTTP 502' }] } });
+  assert.equal(failing.value, null, 'a failing second page reads as null');
+  const unreadable = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: threadsPage([ghThread('T1')], true, 'c1') }, { out: 'not json' }] } });
+  assert.equal(unreadable.value, null);
+  for (const odd of [threadsPage([ghThread('T1')], true, ''), threadsPage([ghThread('T1')], true, null), JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } })]) {
+    const r = inChild('return host.reviewThreads(12);', { answers: { 'api graphql': [{ out: odd }] } });
+    assert.equal(r.value, null, odd);
+    assert.equal(items(r.log).length, 1);
+  }
 });

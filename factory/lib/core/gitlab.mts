@@ -5,7 +5,7 @@
 // discussions turned into review threads (HostThread), so the merge rules, the comment trust rule and the learning
 // filter stay the same on either host.
 import type { HostThread, PullView, RollupCheck } from './types.mts';
-import { isPlain, isWhole, lookup } from './values.mts';
+import { dig, isPlain, isWhole, lookup, oneLineText } from './values.mts';
 
 /** Who wrote a note, in GitHub's words. */
 export interface NoteAuthor {
@@ -131,7 +131,8 @@ export function gitlabPullFeedback(notes: unknown): PullFeedback {
  * is an object, is not a system note and has at least one resolvable note, in input order. It is resolved only when
  * every resolvable note says `resolved: true`; the factory may resolve it (it opened the merge request); it is never
  * outdated, since GitLab's discussions carry no such field. Its place is the first note's (notePlace) and its author is
- * always an app: GitLab's note author has no type field.
+ * always an app: GitLab's note author has no type field. The author's login is the note author's username; its name is
+ * the author's `name` (oneLineText, 100 characters), else null.
  * Ensures: never throws.
  */
 export function gitlabReviewThreads(discussions: unknown): HostThread[] | null {
@@ -145,7 +146,7 @@ export function gitlabReviewThreads(discussions: unknown): HostThread[] | null {
     if (!first || d.notes[0] !== first || first.system === true || !resolvable.length) continue;
     threads.push({
       id: d.id,
-      author: { login: noteAuthor(first.author)?.login ?? null, kind: 'app' },
+      author: { login: noteAuthor(first.author)?.login ?? null, name: oneLineText(dig(first, 'author', 'name'), 100), kind: 'app' },
       ...notePlace(first.position),
       outdated: false,
       resolved: resolvable.every((n) => n.resolved === true),

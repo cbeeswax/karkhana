@@ -631,7 +631,10 @@ export {
   gitlabReviewThreads,
   gitlabRole,
 } from './core/gitlab.mts';
-export { githubReviewThreads } from './core/github.mts';
+export {
+  githubReviewThreads,
+  githubReviewThreadsPage,
+} from './core/github.mts';
 export {
   hostThreadsConfigProblems,
   hostThreadsSettings,

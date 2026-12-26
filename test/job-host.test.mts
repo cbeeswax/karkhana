@@ -404,12 +404,13 @@ test('host: a partly present waiting state is an ordinary approve job (#211)', (
   } finally { r.cleanup(); }
 });
 
-test('host: a merge blocked by unresolved conversations names them by place in the wait and in status, never by their text (#684)', () => {
+test('host: a merge blocked by unresolved conversations names them by place in the wait and in status, never by their text, from every page (#684, #693)', () => {
   const r = makeRepo();
   const h = makeHost(r);
   const words = ['UNTRUSTED', 'THREAD', 'WORDS'].join('-');
   const node = (path: string, line: number, isResolved = false) => ({ id: `T-${path}`, isResolved, isOutdated: false, path, line, viewerCanResolve: true, comments: { nodes: [{ body: words, createdAt: '2026-12-25T10:00:00Z', author: { login: 'ann', __typename: 'User' } }] } });
-  const threads = { data: { repository: { pullRequest: { reviewThreads: { nodes: [node('src/a.ts', 3), node('src/b.ts', 9), node('src/c.ts', 1, true)] } } } } };
+  const page = (nodes: unknown[], hasNextPage: boolean, endCursor: string | null) => ({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes } } } } });
+  const threads = [page([node('src/a.ts', 3)], true, 'Y3Vyc29yOjE='), page([node('src/b.ts', 9), node('src/c.ts', 1, true)], false, null)];
   try {
     h.host({ view: { mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ name: 'ci/test', status: 'COMPLETED', conclusion: 'SUCCESS' }] }, threads });
     const id = toApprove(r, 7, 'a.txt', 'a\n');
@@ -423,6 +424,7 @@ test('host: a merge blocked by unresolved conversations names them by place in t
     const status = r.job('status', id).out;
     assert.ok(status.includes(named), status);
     assert.match(h.log(), /^api graphql -F owner=\{owner\} -F name=\{repo\} -F number=7 -f query=query\(/m);
+    assert.match(h.log(), / -f after=Y3Vyc29yOjE=$/m, 'the second page is read after the first page\'s cursor');
     for (const seen of [jobText(r, id, 'job.json'), status, h.log()]) assert.ok(!seen.includes(words), 'a thread\'s text is never stored, shown or posted');
     assert.doesNotMatch(h.log(), /pr merge/);
   } finally { r.cleanup(); }

@@ -178,6 +178,12 @@ export function azurePullView(pr: unknown, evaluations: unknown): PullView | nul
 
 // Thread statuses that leave a thread open; any other status (fixed, wontFix, closed, byDesign) resolves it.
 const OPEN_THREAD = ['active', 'pending', 'unknown'];
+/**
+ * A comment author's identity id (IdentityRef.id), else null. Only the id is unique and fixed: Microsoft's docs call
+ * displayName "the non-unique display name", and uniqueName is a sign-in name (personal data) marked deprecated.
+ * https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-threads/list?view=azure-devops-rest-7.1
+ */
+const identityId = (v: unknown): string | null => (typeof v === 'string' && GUID.test(v) ? v : null);
 /** A line number Azure DevOps gives: a positive safe integer, else null. */
 const threadLine = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
 
@@ -189,7 +195,8 @@ const threadLine = (v: unknown): number | null => (typeof v === 'number' && Numb
  * (votes, pushes and merge attempts), in input order. It is resolved unless its status is active, pending or unknown.
  * Its path is threadContext.filePath without the leading slash (when oneLineText allows it), its line the right side's
  * start, else the left side's. It is never outdated, the factory may not resolve it, and its author is always an app:
- * an Azure DevOps identity has no type field. The author's login is the first comment's displayName.
+ * an Azure DevOps identity has no type field. The author's login is the first comment's author id when it is a GUID
+ * (else null), never its displayName, which is only the author's name (oneLineText, 100 characters).
  * Ensures: never throws.
  */
 export function azureReviewThreads(answer: unknown): HostThread[] | null {
@@ -206,7 +213,7 @@ export function azureReviewThreads(answer: unknown): HostThread[] | null {
     const at = first.publishedDate;
     threads.push({
       id,
-      author: { login: oneLineText(dig(first, 'author', 'displayName'), 100), kind: 'app' },
+      author: { login: identityId(dig(first, 'author', 'id')), name: oneLineText(dig(first, 'author', 'displayName'), 100), kind: 'app' },
       path: oneLineText(typeof file === 'string' ? file.replace(/^\//, '') : null, 300),
       line: threadLine(dig(t, 'threadContext', 'rightFileStart', 'line')) ?? threadLine(dig(t, 'threadContext', 'leftFileStart', 'line')),
       outdated: false,

@@ -6,7 +6,8 @@ import {
   ghTry,
 } from './env.mts';
 import type { GhOptions } from './env.mts';
-import { githubReviewThreads } from './core.mts';
+import { githubReviewThreadsPage } from './core.mts';
+import type { HostThread } from './core/types.mts';
 import { dig } from './core/values.mts';
 import { HostError, answerList, field } from './hosts.mts';
 import type { CodeHost, Tracker } from './hosts.mts';
@@ -81,10 +82,40 @@ export function githubTracker(cfg: unknown): Tracker {
   } satisfies Tracker;
 }
 
-// The GraphQL query reviewThreads sends: the first 100 threads of a pull request, each with its first comment.
-const THREADS_QUERY = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { '
-  + 'reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine viewerCanResolve '
+// The GraphQL query reviewThreads sends: one page of up to 100 threads of a pull request after the cursor $after (none
+// for the first page), each with its first comment, and where the next page starts.
+const THREADS_QUERY = 'query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { '
+  + 'reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line originalLine viewerCanResolve '
   + 'comments(first: 1) { nodes { body createdAt author { login __typename } } } } } } } }';
+// The most pages reviewThreads reads (1,000 threads); a pull request with more reads as null, never as a short list.
+const MAX_THREAD_PAGES = 10;
+
+/**
+ * Every review thread of a pull request, page by page. The first page's gh call throws a HostError when gh fails, as a
+ * single read always did; after that, null when a page fails, is not JSON, cannot be read (githubReviewThreadsPage)
+ * or when MAX_THREAD_PAGES pages still leave more. The cursor goes to gh as a variable, never into the query text.
+ */
+function readReviewThreads(number: unknown): HostThread[] | null {
+  const base = ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${String(number)}`, '-f', `query=${THREADS_QUERY}`];
+  const threads: HostThread[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+    let out: string;
+    if (after === null) out = run(base);
+    else {
+      const r = ghTry([...base, '-f', `after=${after}`]);
+      if (!r.ok) return null;
+      out = r.out;
+    }
+    let read: ReturnType<typeof githubReviewThreadsPage>;
+    try { read = githubReviewThreadsPage(parse(out)); } catch { return null; }
+    if (read === null) return null;
+    threads.push(...read.threads);
+    if (read.next === null) return threads;
+    after = read.next;
+  }
+  return null;
+}
 
 /** The default branch `gh repo view` names, or null when it names none; a gh that fails or prints no JSON throws a HostError. */
 function defaultBranch(): unknown {
@@ -134,13 +165,10 @@ export function githubCodeHost(): CodeHost {
       try { lines = r.ok ? parse(r.out) : []; } catch { lines = []; }
       return { comments, reviews, lines };
     },
-    // The pull request's review threads (#684): the first 100, each with its first comment, through GraphQL, the only API
-    // that gives a thread's resolved state (githubReviewThreads). Throws a HostError when gh fails; an answer that is not
-    // JSON reads as null.
-    reviewThreads: (number) => {
-      const out = run(['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${String(number)}`, '-f', `query=${THREADS_QUERY}`]);
-      try { return githubReviewThreads(parse(out)); } catch { return null; }
-    },
+    // The pull request's review threads (#684, #693): every page up to 1,000 threads, each with its first comment, through
+    // GraphQL, the only API that gives a thread's resolved state (readReviewThreads). Throws a HostError when gh fails on
+    // the first page; any other failed, unreadable or capped read is null.
+    reviewThreads: readReviewThreads,
     // A GitHub release on an existing tag; returns its url.
     publishRelease: ({ tag, title, notes }) => ({ url: lastLine(run(['release', 'create', tag, '--verify-tag', '--title', title, '--notes-file', '-'], { input: notes })) }),
     defaultBranch,
