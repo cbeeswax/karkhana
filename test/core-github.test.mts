@@ -1,7 +1,10 @@
 // Tests of factory/lib/core/github.mts: a pull request's review threads from GitHub's GraphQL answer (#684).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { githubReviewThreads, githubReviewThreadsPage } from '../factory/lib/core.mts';
+import {
+  githubReviewThreads,
+  githubReviewThreadsPage,
+} from '../factory/lib/core.mts';
 
 const answer = (nodes: unknown) => ({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } });
 const comment = (author: unknown, body: unknown = 'Rename this.', createdAt: unknown = '2026-12-25T10:00:00Z') => ({ nodes: [{ body, createdAt, author }, { body: 'a reply', createdAt: 'later', author: null }] });
