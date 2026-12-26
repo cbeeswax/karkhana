@@ -81,8 +81,9 @@ const idOf = (thread: unknown): string | null => { const id = ownField(thread, '
  * are never read, and neither is any other field.
  * Requires: threads a list of HostThreads (an entry that is not an object, or a value that is not a list, is read as
  * having nothing); answered a list of thread ids already answered; cfg anything.
- * Ensures: reads only each thread's `id`, `author.login`, `resolved` and `outdated`, never its `text`; each result has
- * a reason. Never throws on any JSON value.
+ * Ensures: reads only each thread's `id`, `author.login`, `resolved` and `outdated`, never its `text` or its
+ * `author.name` (a display name, which is not unique and its owner can change); each result has a reason, which names
+ * an author only by login. Never throws on any JSON value.
  */
 export function sortThreads(threads: unknown, answered: unknown, cfg: unknown): SortedThread[] {
   const list: readonly unknown[] = Array.isArray(threads) ? threads : [];

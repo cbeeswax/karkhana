@@ -216,11 +216,13 @@ export type ThreadAuthorKind = 'person' | 'host-agent' | 'app';
 /**
  * One review thread on a pull or merge request, the same shape on every host. `text` is the first comment's words and
  * is untrusted: it is never shown, stored in job state or put in a brief. `path` and `line` are null for a thread that
- * is not on a line; `canResolve` says whether the factory may resolve it.
+ * is not on a line; `canResolve` says whether the factory may resolve it. The author's `login` is the host's unique
+ * handle for the account (a GitHub login, a GitLab username, an Azure DevOps identity id), the only thing trust is
+ * matched on; `name` is a display name for messages only, never matched, or null.
  */
 export interface HostThread {
   id: string;
-  author: { login: string | null; kind: ThreadAuthorKind };
+  author: { login: string | null; name: string | null; kind: ThreadAuthorKind };
   path: string | null;
   line: number | null;
   outdated: boolean;

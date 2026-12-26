@@ -394,7 +394,14 @@ function hostStub() {
   if (call === 'issue edit' && st.edit?.code) { process.stderr.write('edit refused'); process.exit(st.edit.code); }
   if (call === 'pr create') console.log('https://example.invalid/o/r/pull/7');
   // `threads` answers `api graphql`, the review threads read for a blocked merge (#684); without it gh prints nothing.
-  if (call === 'api graphql' && st.threads !== undefined) console.log(JSON.stringify(st.threads));
+  // A list of pages is served by cursor (#693): no `after=` gets the first, `after=<c>` the page after the one whose endCursor is c.
+  if (call === 'api graphql' && st.threads !== undefined) {
+    const pages = Array.isArray(st.threads) ? st.threads : [st.threads];
+    const after = args.find((a) => a.startsWith('after='))?.slice('after='.length);
+    let at = after === undefined ? 0 : -1;
+    for (let i = 0; i < pages.length && at < 0; i++) if (JSON.stringify(pages[i]).includes(`"endCursor":${JSON.stringify(after)}`)) at = i + 1;
+    if (at >= 0) console.log(JSON.stringify(pages[at]));
+  }
   // `views` answers the next reads in turn, each over the same default as `view`; `checks` acts once on `pr checks`.
   if (call === 'pr view' && st.views?.length) fs.writeFileSync(file, JSON.stringify({ ...st, views: st.views.slice(1) }));
   if (call === 'pr view') console.log(JSON.stringify({ state: 'OPEN', headRefOid: tip, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', ...(st.views?.length ? st.views[0] : st.view) }));

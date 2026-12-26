@@ -1,8 +1,8 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 682, "planted": 380, "clean": 302 },
-  "detection": { "detected": 378, "planted": 380, "rate": 0.995 },
+  "cases": { "total": 683, "planted": 381, "clean": 302 },
+  "detection": { "detected": 379, "planted": 381, "rate": 0.995 },
   "falsePositives": { "fired": 0, "clean": 302, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
@@ -27,7 +27,7 @@
     "frozen-lessons": { "planted": 4, "detected": 4, "clean": 2, "fired": 0 },
     "gate-off": { "planted": 3, "detected": 2, "clean": 3, "fired": 0 },
     "host-pending": { "planted": 7, "detected": 7, "clean": 4, "fired": 0 },
-    "host-threads": { "planted": 5, "detected": 5, "clean": 7, "fired": 0 },
+    "host-threads": { "planted": 6, "detected": 6, "clean": 7, "fired": 0 },
     "human-correction": { "planted": 3, "detected": 3, "clean": 6, "fired": 0 },
     "journey-test": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
     "large-change": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
@@ -263,6 +263,7 @@
     "host-pending/threads-block-fresh-push": "detected",
     "host-pending/threads-block-pipeline-running": "detected",
     "host-pending/unresolved-threads-unexplained": "detected",
+    "host-threads/azure-display-name-impostor": "detected",
     "host-threads/case-ignored": "detected",
     "host-threads/clean-answer-off": "ok",
     "host-threads/clean-default": "ok",
