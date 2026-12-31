@@ -7,7 +7,7 @@
 import { LESSON_AGENTS, TYPES } from '../config/index.mts';
 import { ticketRef } from '../base.mts';
 import { isTicketId } from '../tickets.mts';
-import { addLesson, changePromotion, defersLessonTickets, editLesson, isArchived, lessonSet, lessonsToFile, markSeen, promotionOf, promotionTicket, readLessonSet, unarchiveLesson } from '../memory/index.mts';
+import { addLesson, changePromotion, correctionRef, defersLessonTickets, editLesson, isArchived, lessonSet, lessonsToFile, markSeen, promotionOf, promotionTicket, readLessonSet, unarchiveLesson } from '../memory/index.mts';
 import { archivedDay } from '../text/lessons.mts';
 import { dig, lookup } from '../values.mts';
 import type { Config } from '../config-types.mts';
@@ -132,13 +132,21 @@ export interface LessonInput {
 /** The lesson command's decision for any action but edit and unarchive. */
 export type LessonDecision = Refusal | Thrown | LessonApply | ByOrigin<LessonApply>;
 
-/** The `{ draft }` promotion change that --kind and --draft ask for, or null when neither is given. */
-function draftChange(flags: LessonFlags): { draft: Record<string, unknown> } | null {
+/**
+ * The `{ draft }` promotion change that --kind and --draft ask for, or null when neither is given. A `test` draft on a
+ * sighting whose --job a person corrected after it merged carries that correction (correctionRef, #696), so it waits at once.
+ */
+function draftChange(flags: LessonFlags, job?: unknown): { draft: Record<string, unknown> } | null {
   const draft: Record<string, unknown> = {};
   if (Object.hasOwn(flags, 'kind')) draft.kind = flags.kind;
   if (Object.hasOwn(flags, 'draft')) draft.text = flags.draft;
+  const correction = flags.kind === 'test' ? correctionRef(job) : null;
+  if (correction) draft.correction = correction;
   return Object.keys(draft).length ? { draft } : null;
 }
+
+/** What a sighting says of a `test` draft from a person's correction, which waits without further sightings (#696). */
+const correctionWait = (job: string): string => `Its test draft comes from a person's correction to job ${job}, so it waits for a check now, and the spec check must answer it on every job whose brief carries it.`;
 
 /** What a sighting says: the plain count, or that the lesson now waits for a check, or that its landed check missed. */
 function sightingLine(lesson: unknown, cfg: Config): string {
@@ -146,6 +154,7 @@ function sightingLine(lesson: unknown, cfg: Config): string {
   const [id, seen] = [dig(lesson, 'id'), dig(lesson, 'seen')];
   if (p?.state === 'landed') return `Lesson ${String(id)} has gone wrong ${String(seen)} times, though its check landed (${String(p.check)}). Say in the retro why the check did not catch it.`;
   const count = `Lesson ${String(id)} has now gone wrong ${String(seen)} times.`;
+  if (p?.correction) return `${count} ${correctionWait(p.correction.job)}`;
   return p ? `${count} Advice is not working: it now waits for a check (${p.kind}), and the spec check must answer it on every job whose brief carries it.` : count;
 }
 
@@ -178,7 +187,7 @@ function lessonList(lessons: readonly unknown[], cfg: Config): string {
  */
 function decideSighting(action: 'add' | 'seen', id: string | undefined, flags: LessonFlags, input: LessonInput): Refusal | Thrown | LessonApply {
   const { job, cfg, now } = input;
-  const change = draftChange(flags);
+  const change = draftChange(flags, job);
   let lessons: readonly unknown[];
   let lessonId: string | undefined = id;
   let duplicate = false;
@@ -202,7 +211,9 @@ function decideSighting(action: 'add' | 'seen', id: string | undefined, flags: L
   const said = action === 'seen' ? sightingLine(lesson, cfg)
     : !duplicate ? `Added lesson ${String(lessonId)}.`
       : [`That lesson already exists as ${String(lessonId)}; counted it as happening again.`, ...(promotionOf(lesson, cfg) ? [sightingLine(lesson, cfg)] : [])].join('\n');
-  const lines = [said, ...(unarchived ? [`Lesson ${String(lessonId)} was archived; this sighting brings it back into briefs of jobs planned from now on.`] : [])];
+  const fix = promotionOf(lesson, cfg)?.correction;
+  const filedAtOnce = action === 'add' && !duplicate && fix && change?.draft.correction ? [correctionWait(fix.job)] : [];
+  const lines = [said, ...filedAtOnce, ...(unarchived ? [`Lesson ${String(lessonId)} was archived; this sighting brings it back into briefs of jobs planned from now on.`] : [])];
   // A job still waiting to be learned has its tickets filed and edited once, by its `learned`.
   if (defersLessonTickets(job)) {
     const owed = lessonsToFile(lessons, cfg).length > 0 || Boolean(change && promotionOf(lesson, cfg)?.issue);

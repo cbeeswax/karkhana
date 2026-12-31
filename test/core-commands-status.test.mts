@@ -196,6 +196,14 @@ test('decideStats: checks gives per check command its runs, median time, failure
   assert.deepEqual(Reflect.get(Object(out), 'checks'), [{ cmd: 'npm test', runs: 1, medianMs: 40, failures: 1, unreadable: 1, flaky: 1, unrated: 0 }]);
 });
 
+test('decideStats: a test draft from a person\'s correction is listed under lessonsToPromote like any lesson waiting for a check (#696)', () => {
+  const correction = { job: 'j-1', commits: [{ sha: 'abc1234', files: ['src/a.js'] }] };
+  const lessons = [{ id: 'L1', text: 'Keep the time zone.', agents: ['builder'], jobs: ['j-1'], seen: 1, promotion: { state: 'waiting', kind: 'test', draft: null, issue: null, filedAt: null, check: null, landedAt: null, since: '2026-01-01T00:00:00.000Z', correction } }];
+  const input: StatsInput = { lessons, jobs: [], report: explainSpend([], cfg.pricing, { briefBytes: {} }), lessonSets: [], split: null, cfg };
+  const out: unknown = JSON.parse(decideStats(input).lines[0] ?? '');
+  assert.deepEqual(Reflect.get(Object(out), 'lessonsToPromote'), [{ id: 'L1', seen: 1, text: 'Keep the time zone.', state: 'waiting', kind: 'test', issue: null }]);
+});
+
 test('decideList: JSON under --json, a note for no job, else a line per job, with why it waits and whether it stalled (#588)', () => {
   assert.deepEqual(decideList([], { json: undefined, now: NOW }), { kind: 'say', lines: ['No jobs yet.'] });
   assert.deepEqual(decideList([], { json: true, now: NOW }), { kind: 'say', lines: ['[]'] }, '--json comes first');

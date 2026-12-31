@@ -190,7 +190,7 @@ test('memory: every refusal of the new lesson flags and actions leaves the memor
     const landedCheck = 'missingIoTrace in factory/lib/core.mts';
     assert.equal(r.job('lesson', 'landed', 'L3', '--check', landedCheck).code, 0);
     const usage = 'lesson draft <id> [--kind <k>] [--draft "<the check>"]   |   lesson landed <id> --check "<what and where>" | --reopen   |   lesson file';
-    const kindMsg = (id: string) => `Lesson ${id}'s check kind must be one of slop-rule, spec-done, gate-check.`;
+    const kindMsg = (id: string) => `Lesson ${id}'s check kind must be one of slop-rule, spec-done, gate-check, test.`;
     const draftMsg = (id: string) => `Lesson ${id}'s draft must be 20 to 1500 characters.`;
     const noJob = 'No job matches "nosuch". Run: node factory/bin/job.mjs list';
     const check = 'a check that is long enough';

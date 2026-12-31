@@ -14,6 +14,7 @@ import {
   createJob,
   jobText,
   list,
+  loggedBody,
   makeHost,
   makeRepo,
   memoryFiles,
@@ -50,6 +51,37 @@ test('human corrections (#469): a person fixing a merged job\'s lines is recorde
     assert.equal(s.learn, 'pending');
     assert.equal(r.job('corrections').out.trim(), 'No new human corrections of merged jobs.', 'recorded once');
     assert.deepEqual(JSON.parse(r.job('stats').out).corrections, { merged: 1, corrected: 1, commits: 1, lines: 2 });
+  } finally { r.cleanup(); }
+});
+
+test('human corrections (#696): a test draft from a correction waits at once, and learned files its ticket naming the commit and path only', () => {
+  const r = makeRepo();
+  try {
+    const id = toApprove(r, 'Write rules', 'rules.txt', 'alpha rule one\nbeta rule two\ngamma rule three\n');
+    assert.match(r.job('approve', id, '--decision', 'merge', '--reason', 'clean').out, /Merged/);
+    const later = new Date(Date.now() + 60000).toISOString();
+    writeFileSync(join(r.root, 'rules.txt'), 'alpha rule one\nbeta rule TWO\ngamma rule THREE\n');
+    r.g('add', '-A');
+    execFileSync('git', ['commit', '-q', '-m', 'Fix the rules my way'], { cwd: r.root, env: { ...process.env, GIT_AUTHOR_DATE: later, GIT_COMMITTER_DATE: later } });
+    const fix = r.g('rev-parse', 'HEAD').trim();
+    assert.equal(r.job('corrections').code, 0);
+    assert.equal(r.state(id).learn, 'pending');
+    const h = makeHost(r);
+    const draft = 'In test/rules.test.mts, "rules are upper case after the first": parse(rules.txt) gives ["one", "TWO", "THREE"].';
+    const add = r.job('lesson', 'add', '--job', id, '--agents', 'builder', '--text', FORMAT_LESSON, '--kind', 'test', '--draft', draft);
+    assert.equal(add.code, 0, add.out);
+    assert.ok(add.out.includes(`Its test draft comes from a person's correction to job ${id}, so it waits for a check now`), add.out);
+    assert.ok(add.out.includes(`Ticket filing for lesson(s) waits for learned (job ${id} is waiting to be learned).`), add.out);
+    assert.doesNotMatch(h.log(), /issue create/);
+    assert.match(r.job('lesson', 'list').out, /^L1 {2}seen=1 {2}\[builder\] {2}waiting test, not filed$/m);
+    const learned = r.job('learned', id);
+    assert.equal(learned.code, 0, learned.out);
+    assert.ok(learned.out.trimEnd().endsWith('Filed ticket #101 for lesson L1.'), learned.out);
+    const body = loggedBody(h.log(), 'issue create');
+    assert.ok(body.includes(`- commit \`${fix}\` changed \`rules.txt\``), body);
+    assert.ok(body.includes('**Drafted check (test)**'), body);
+    assert.ok(!body.includes('Fix the rules my way') && !body.includes(r.root), 'no commit message or local path');
+    assert.deepEqual(JSON.parse(r.job('stats').out).lessonsToPromote.map((l: Rec) => [l.id, l.kind, l.issue]), [['L1', 'test', 101]]);
   } finally { r.cleanup(); }
 });
 

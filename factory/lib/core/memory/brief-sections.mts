@@ -64,7 +64,9 @@ export function waitingLines(waiting: readonly unknown[], specCheck: unknown, cf
   const line = (l: unknown): string[] => {
     const p = promotionOf(l, cfg);
     if (p === null || !isPlain(l)) return [];
-    return [`- [${l.id}] ${l.text} (gone wrong ${l.seen} times; drafted check: ${p.kind}; ${p.issue === null ? 'ticket not filed yet' : `ticket ${ticketRef(p.issue)}`})`];
+    const why = p.correction ? `a person corrected job ${p.correction.job} after it merged` : `gone wrong ${l.seen} times`;
+    return [`- [${l.id}] ${l.text} (${why}; drafted check: ${p.kind}; ${p.issue === null ? 'ticket not filed yet' : `ticket ${ticketRef(p.issue)}`})`];
   };
-  return ['## Lessons waiting for a check', '', `These mistakes have happened ${promoteAt(cfg)} or more times, and the check that would catch them has not landed yet. ${sentence}`, '', ...waiting.flatMap(line), ''];
+  const corrected = waiting.some((l) => promotionOf(l, cfg)?.correction);
+  return ['## Lessons waiting for a check', '', `These mistakes have happened ${promoteAt(cfg)} or more times${corrected ? ', or a person corrected what a factory job merged' : ''}, and the check that would catch them has not landed yet. ${sentence}`, '', ...waiting.flatMap(line), ''];
 }

@@ -215,7 +215,7 @@ test('decideLesson seen with --kind or --draft: applied after the sighting, refu
   assert.deepEqual(decide('seen', 'L1', { kind: 'spec-done' }, input([lesson('L1', 1)])), { kind: 'refuse', message: 'Lesson L1 is not waiting for a check (seen 2 of 3). Run it without --kind and --draft.' });
   assert.deepEqual(decide('seen', 'L1', { draft: DRAFT }, input([lesson('L1', 1, { promotion: LANDED })])), { kind: 'refuse', message: `Lesson L1's check has landed (${CHECK}); run lesson landed L1 --reopen before changing its draft. Run it without --kind and --draft.` });
   // A value out of bounds: its own words.
-  assert.deepEqual(decide('seen', 'L1', { kind: 'nope' }, input([lesson('L1', 2)])), { kind: 'refuse', message: "Lesson L1's check kind must be one of slop-rule, spec-done, gate-check." });
+  assert.deepEqual(decide('seen', 'L1', { kind: 'nope' }, input([lesson('L1', 2)])), { kind: 'refuse', message: "Lesson L1's check kind must be one of slop-rule, spec-done, gate-check, test." });
   assert.deepEqual(decide('add', undefined, { text: TEXT, draft: 'short' }, input([lesson('L1', 2)])), { kind: 'refuse', message: "Lesson L1's draft must be 20 to 1500 characters." });
 });
 
@@ -364,4 +364,54 @@ test('decideFreezeLessons and decideLessonSetWritten: refused for an unreadable 
   assert.deepEqual(decideFreezeLessons({ ok: true, memory: [lesson('L1')] }, { type: 'bug' }, cfg), { kind: 'set', set });
   assert.deepEqual(decideLessonSetWritten('j-1', set, { ok: true, at: NOW }), { kind: 'record', lessonSet: { at: NOW, count: set.count, sha256: set.sha256 } });
   assert.deepEqual(decideLessonSetWritten('j-1', set, { ok: false, code: 'ENOSPC' }), { kind: 'failed', message: 'Could not write lessons.json in factory/jobs/j-1: ENOSPC.' });
+});
+
+// ---------------------------------------------------------------- a test draft from a person's correction (#696)
+
+const TEST_DRAFT = 'In test/format.test.mts, "formatDate keeps the time zone": formatDate(new Date(0), "UTC") returns "1970-01-01".';
+const SHA = 'abc1234def5678abc1234def5678abc1234def56';
+const corrected = (learn = 'pending') => job(learn, { corrections: [{ sha: SHA, at: OLD, files: ['src/lib/format.js'], lines: 3, focus: 2, author: 'Some Person', email: 'person@example.com', subject: 'Fix what the bot did' }] });
+
+test('decideLesson: a test draft on a sighting of a job a person corrected waits at once, its ticket left to learned (#696)', () => {
+  const add = applied(decide('add', undefined, { text: TEXT, agents: 'builder', kind: 'test', draft: TEST_DRAFT }, input([], { job: corrected() })));
+  const l = find(add.save ?? [], 'L1');
+  assert.deepEqual(l.promotion, { state: 'waiting', kind: 'test', draft: TEST_DRAFT, issue: null, filedAt: null, check: null, landedAt: null, since: NOW, correction: { job: 'j-1', commits: [{ sha: SHA, files: ['src/lib/format.js'] }] } });
+  assert.deepEqual(add.lines, ['Added lesson L1.', "Its test draft comes from a person's correction to job j-1, so it waits for a check now, and the spec check must answer it on every job whose brief carries it."]);
+  assert.deepEqual(add.tickets, { kind: 'by-origin', withOrigin: { kind: 'say', lines: ['Ticket filing for lesson(s) waits for learned (job j-1 is waiting to be learned).'] }, withoutOrigin: { kind: 'none' } });
+  // lesson seen on an existing lesson seen once: the same, with the sighting line.
+  const seen = applied(decide('seen', 'L1', { kind: 'test' }, input([lesson('L1', 1)], { job: corrected() })));
+  assert.equal(find(seen.save ?? [], 'L1').seen, 2);
+  assert.deepEqual(seen.lines, ["Lesson L1 has now gone wrong 2 times. Its test draft comes from a person's correction to job j-1, so it waits for a check now, and the spec check must answer it on every job whose brief carries it."]);
+  // A job already learned files at once.
+  assert.equal(applied(decide('seen', 'L1', { kind: 'test' }, input([lesson('L1', 1)], { job: corrected('done') }))).tickets.kind, 'update-and-file');
+  // lesson list shows it as any lesson waiting for a check.
+  assert.match(applied(decide('list', undefined, {}, input(add.save ?? []))).lines.join('\n'), /^L1  seen=1  \[builder\]  waiting test, not filed\n/);
+});
+
+test('decideLesson: below promoteAfter, a test draft without a correction, or another kind on a corrected job, is refused before anything is saved (#696)', () => {
+  const notWaiting = { kind: 'refuse', message: 'Lesson L1 is not waiting for a check (seen 2 of 3). Run it without --kind and --draft.' };
+  assert.deepEqual(decide('seen', 'L1', { kind: 'test', draft: TEST_DRAFT }, input([lesson('L1', 1)], { job: job('pending') })), notWaiting);
+  assert.deepEqual(decide('seen', 'L1', { kind: 'slop-rule' }, input([lesson('L1', 1)], { job: corrected() })), notWaiting);
+  // A correction whose only file is a local path or whose hash is not one names nothing: no correction.
+  for (const bad of [{ sha: SHA, files: ['C:/Users/someone/repo/src/a.js', '/home/someone/a.js', '~/a.js', '../a.js'] }, { sha: 'not-a-sha', files: ['src/a.js'] }]) {
+    assert.deepEqual(decide('seen', 'L1', { kind: 'test' }, input([lesson('L1', 1)], { job: job('pending', { corrections: [bad] }) })), notWaiting, JSON.stringify(bad));
+  }
+  // lesson draft names no job, so it cannot start a lesson waiting.
+  assert.deepEqual(decide('draft', 'L1', { kind: 'test' }, input([lesson('L1', 1)])), { kind: 'throw', message: 'Lesson L1 is not waiting for a check (seen 1 of 3).' });
+});
+
+test('decideLesson: a correction test draft keeps its kind, and its ticket is filed by learned with the correction named by commit and path only (#696)', () => {
+  const memory = saved(decide('add', undefined, { text: TEXT, agents: 'builder', kind: 'test', draft: TEST_DRAFT }, input([], { job: corrected() })));
+  assert.deepEqual(decide('draft', 'L1', { kind: 'gate-check' }, input(memory)), { kind: 'throw', message: "Lesson L1's draft comes from a person's correction to job j-1, so its kind stays test." });
+  const filing = decideTicketFiling(memory, { trackerEnabled: true, cfg });
+  assert.equal(filing.kind, 'by-origin');
+  if (filing.kind !== 'by-origin') return;
+  assert.deepEqual(filing.withOrigin.kind === 'file' ? filing.withOrigin.due.map((l) => l.id) : [], ['L1']);
+  const t = waitingTicket(find(memory, 'L1'), cfg, (s) => String(s));
+  assert.equal(t.title, `Turn lesson L1 into a check (test): ${TEXT.slice(0, 60)}...`);
+  assert.ok(t.body.startsWith("A person corrected code that factory job `j-1` merged. A person fixing merged work is evidence enough once, so this lesson's test is filed without waiting for `memory.promoteAfter` (3) sightings"), t.body);
+  assert.ok(t.body.includes(`**The correction**\n\n- commit \`${SHA}\` changed \`src/lib/format.js\`\n`), t.body);
+  assert.ok(t.body.includes(`**Drafted check (test)**\n\n\`\`\`\n${TEST_DRAFT}\n\`\`\``), t.body);
+  // Privacy: the correction's author, email and message never reach the ticket.
+  for (const leak of ['Some Person', 'person@example.com', 'Fix what the bot did']) assert.ok(!t.body.includes(leak) && !t.title.includes(leak), leak);
 });

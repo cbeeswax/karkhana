@@ -106,7 +106,7 @@ import {
   waitingLessonsFor,
 } from '../../factory/lib/core.mts';
 import { BENCH_CONFIG, isPlainObject, merged, stackConfig } from './config.mts';
-import { lessonsIn } from './lessons.mts';
+import { correctionTestFiled, lessonsIn } from './lessons.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
 export interface Signal {
@@ -439,6 +439,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const { jobDiff, commits, refs } = fixture.corrections;
       for (const found of findCorrections(jobAddedLines(jobDiff), commits, refs).corrections) signals.push({ probe: 'corrections', outcome: 'count', rule: 'human-correction', sha: found.sha });
     }
+    // A correction's test draft (#696) is filed by the corrected job's learned, naming the commit and path only.
+    if (fixture.correctionTest && correctionTestFiled(fixture.correctionTest, '2026-12-31T00:00:00.000Z')) signals.push({ probe: 'corrections', outcome: 'count', rule: 'correction-test' });
     if (fixture.gateBase) {
       const d = decideGateBase(fixture.gateBase);
       if (d.next === 'build') signals.push({ probe: 'gate-base', outcome: 'block', rule: d.rule });

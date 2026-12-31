@@ -9,6 +9,7 @@ const CHECK_TEMPLATES: Readonly<Record<CheckKind, string>> = {
   'slop-rule': 'Add a `slop.rules` entry to `factory/factory.config.json` (`name`, `pattern`, optional `paths`, `message`, `severity`) whose pattern, within the subset `docs/configuration.md` lists under "Project slop rules", matches the added lines this lesson warns about. Use `flag` when it can also match correct code.',
   'spec-done': 'Add a reader in `factory/lib/core.mts`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in the `test/core-spec-*.test.mts` file of its rule and a case in `bench/cases/`.',
   'gate-check': 'Add a check the gate runs that fails a build repeating this mistake: a `checks` entry in `factory/factory.config.json`, or a `scanDiff` rule in `factory/lib/core.mts` with a test.',
+  test: 'Add a test, in the project\'s own test style and beside the tests of the code it covers, that fails on the code as the factory shipped it and passes once the mistake is fixed: name its file, its name, its input and the expected result.',
 };
 const TITLE_CODE_POINTS = 60;
 
@@ -42,8 +43,17 @@ export function promotionTicket(lesson: unknown, cfg: unknown = DEFAULT_CONFIG, 
   const agents = onlyStrings(lesson.agents);
   const jobs = onlyStrings(lesson.jobs);
   const fenced = (s: string): string[] => [fenceFor(s), s, fenceFor(s)];
+  // A correction is named by its job, commits and repository paths only (#696): never a person's words or a local path.
+  const fix = p.correction;
+  const opening = fix ? [
+    `A person corrected code that factory job \`${fix.job}\` merged. A person fixing merged work is evidence enough once, so this lesson's test is filed without waiting for \`memory.promoteAfter\` (${promoteAt(cfg)}) sightings: a test that fails on what the factory shipped stops the same mistake merging again, whoever reads the brief.`,
+    '',
+    '**The correction**',
+    '',
+    ...fix.commits.map((c) => `- commit \`${c.sha}\` changed ${c.files.map((f) => `\`${f}\``).join(', ')}`),
+  ] : [`A lesson in the factory's memory has gone wrong ${lesson.seen} times, at or over \`memory.promoteAfter\` (${promoteAt(cfg)}). Advice is not working: it needs a check.`];
   const body = [
-    `A lesson in the factory's memory has gone wrong ${lesson.seen} times, at or over \`memory.promoteAfter\` (${promoteAt(cfg)}). Advice is not working: it needs a check.`,
+    ...opening,
     '',
     `**The lesson** (${lesson.id}, for ${agents.length ? agents.join(', ') : 'everyone'})`,
     '',

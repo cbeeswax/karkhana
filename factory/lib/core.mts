@@ -356,6 +356,7 @@ export {
   addLesson,
   archiveLessons,
   changePromotion,
+  correctionRef,
   defersLessonTickets,
   editLesson,
   extendLessonSet,

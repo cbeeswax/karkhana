@@ -4,6 +4,7 @@
 import type { CheckMode, Config, JobType, Risk, SlopConfig, Surface } from '../factory/lib/core/config-types.mts';
 import type { Probe } from '../factory/lib/core/spec/index.mts';
 import type { Job, ProjectGuide } from '../factory/lib/core/types.mts';
+import type { CommandJob } from '../factory/lib/core/commands/index.mts';
 
 // The factory's own types a case writes its data in.
 export type { CheckMode, JobType, Risk, Surface } from '../factory/lib/core/config-types.mts';
@@ -159,6 +160,8 @@ export interface FixtureExtra {
   ticket?: unknown;
   trackerChild?: { issue: unknown; jobs: unknown };
   corrections?: { jobDiff: string; commits: unknown; refs: unknown };
+  /** A correction's test draft (#696): the retro's lesson command on a job, then that job's learned. */
+  correctionTest?: CorrectionTestFixture;
   gateBase?: Record<string, unknown>;
   attribution?: unknown;
   panel?: { job: { round?: number; reviewers: { name: string }[] }; previous: Readonly<Record<string, { verdict: string }>>; reopened: { round: number; rule: string; [field: string]: unknown } | null; resolution: { conflicted: string[]; files: string[]; diff: string; texts: Readonly<Record<string, string>> } };
@@ -166,6 +169,16 @@ export interface FixtureExtra {
   specRoute?: { grill: string; result?: string };
   specRuns?: SpecRun[];
   reviewRuns?: ReviewRun[];
+}
+
+/** A lesson command the retro runs on a job a person corrected (#696): the memory before it, its words and flags, the job, and text its ticket must not hold. */
+export interface CorrectionTestFixture {
+  action: 'add' | 'seen';
+  id: string | undefined;
+  flags: Readonly<Record<string, string>>;
+  memory: unknown[];
+  job: CommandJob;
+  forbidden?: string[];
 }
 
 /** A whole fixture: the change, then what the probes read besides it, with the job filled in from the default. */

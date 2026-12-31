@@ -993,6 +993,16 @@ test('planReviewReason: the return text after a return to design, the first-pass
   assert.equal(planReviewReason({ reroutes: [{ redesign: ['auth'] }, { redesign: [] }, null, { redesign: ['Data', 7, 'migrations'] }] }), NEW('auth'));
 });
 
+test('renderBrief: a test draft from a person\'s correction waits in the brief at one sighting, and says why (#696)', () => {
+  const job = { ...briefJob, plan: { ...briefJob.plan, specCheck: true } };
+  const correction = { job: 'j9', commits: [{ sha: 'abc1234', files: ['src/a.js'] }] };
+  const fixed = promoLesson({ seen: 1, promotion: { state: 'waiting', kind: 'test', draft: null, issue: null, filedAt: null, check: null, landedAt: null, since: '2026-01-01T00:00:00.000Z', correction } });
+  const brief = renderBrief(job, [fixed], cfg, [], 'spec');
+  assert.ok(brief.includes('These mistakes have happened 3 or more times, or a person corrected what a factory job merged, and the check that would catch them has not landed yet.'), brief);
+  assert.ok(brief.includes('- [L7] Lesson L7 text. (a person corrected job j9 after it merged; drafted check: test; ticket not filed yet)\n'), brief);
+  assert.ok(!renderBrief(job, [promoLesson()], cfg, [], 'spec').includes('or a person corrected'), 'only when one is listed');
+});
+
 test('renderBrief: lessons waiting for a check get their own section in the full, spec and grill briefs (AC7)', () => {
   const job = { ...briefJob, plan: { ...briefJob.plan, specCheck: true } };
   const waiting = promoLesson();

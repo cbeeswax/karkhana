@@ -9,13 +9,19 @@ import type { StoredLesson } from './lesson-match.mts';
 
 // ------------------------------------------------ promotion: a lesson that keeps recurring waits for a check
 
-/** The kinds of check a recurring lesson can become. */
-export const CHECK_KINDS = Object.freeze(['slop-rule', 'spec-done', 'gate-check'] as const);
+/** The kinds of check a recurring lesson can become; `test` is a test in the project's own suite (#696). */
+export const CHECK_KINDS = Object.freeze(['slop-rule', 'spec-done', 'gate-check', 'test'] as const);
 
 /** A kind of check a recurring lesson can become. */
 export type CheckKind = typeof CHECK_KINDS[number];
 
-/** A lesson's promotion as promotionOf reads it: waiting for a check, or the check landed. */
+/** A person's correction a `test` draft comes from (#696): the corrected job, and each commit by its hash and the repository paths it changed. */
+export interface CorrectionRef {
+  job: string;
+  commits: { sha: string; files: string[] }[];
+}
+
+/** A lesson's promotion as promotionOf reads it: waiting for a check, or the check landed. `correction` only on a `test` draft made from a person's correction. */
 export interface Promotion {
   state: 'waiting' | 'landed';
   kind: CheckKind;
@@ -25,6 +31,7 @@ export interface Promotion {
   check: string | null;
   landedAt: string | null;
   since: string | null;
+  correction?: CorrectionRef;
 }
 
 const PROMOTION_STATES = ['waiting', 'landed'] as const;
@@ -40,9 +47,36 @@ export const within = (s: string, [min, max]: readonly [number, number]): boolea
 const isIssue = (n: unknown): n is TicketId => isTicketId(n);
 const isCheck = (s: unknown): s is string => typeof s === 'string' && within(s, CHECK_CHARS) && s.search(LINE_BREAKERS) < 0;
 
+// A correction is named by commit and repository path only, and kept small: it goes into a public ticket.
+const CORRECTION_COMMITS = 5;
+const CORRECTION_FILES = 10;
+const SHA = /^[0-9a-f]{7,40}$/;
+const oneLine = (s: unknown, max: number): s is string => typeof s === 'string' && s.length > 0 && s.length <= max && s.search(LINE_BREAKERS) < 0;
+/** A path inside the repository as git prints it: relative, forward slashes, no `.` or `..` part, no drive letter or home folder. */
+const isRepoPath = (p: unknown): p is string => oneLine(p, 300) && !p.includes('\x5c') && !/^[A-Za-z]:|^~/.test(p) && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+const isCorrectionCommit = (c: unknown): c is { sha: string; files: string[] } => isPlain(c) && typeof c.sha === 'string' && SHA.test(c.sha) && Array.isArray(c.files) && c.files.length > 0 && c.files.length <= CORRECTION_FILES && c.files.every(isRepoPath);
+const isCorrectionRef = (r: unknown): r is CorrectionRef => isPlain(r) && oneLine(r.job, 200) && Array.isArray(r.commits) && r.commits.length > 0 && r.commits.length <= CORRECTION_COMMITS && r.commits.every(isCorrectionCommit);
+
+/**
+ * The correction a `test` draft names, from a job's record (#696): its id and, for each of its first five
+ * `corrections` with a full or short hash, the hash and up to ten of its files that are repository paths. Nothing
+ * else of the record is copied, so no author, message or local path reaches a ticket. Null when no commit is left
+ * or `job` has no id. Never throws.
+ */
+export function correctionRef(job: unknown): CorrectionRef | null {
+  if (!isPlain(job) || !oneLine(job.id, 200) || !Array.isArray(job.corrections)) return null;
+  const commits = job.corrections.flatMap((c) => {
+    if (!isPlain(c) || typeof c.sha !== 'string' || !SHA.test(c.sha) || !Array.isArray(c.files)) return [];
+    const files = c.files.filter(isRepoPath).slice(0, CORRECTION_FILES);
+    return files.length ? [{ sha: c.sha, files }] : [];
+  }).slice(0, CORRECTION_COMMITS);
+  return commits.length ? { job: job.id, commits } : null;
+}
+
 /** Is this a promotion record the factory can act on? Anything else reads as no record. */
 function validPromotion(p: unknown): p is Promotion {
   if (!isPlain(p) || !isOneOf(PROMOTION_STATES, p.state) || !isOneOf(CHECK_KINDS, p.kind) || !filled(p.since)) return false;
+  if (p.correction !== undefined && !(p.kind === 'test' && isCorrectionRef(p.correction))) return false;
   if (p.draft !== null && !(typeof p.draft === 'string' && within(p.draft.trim(), DRAFT_CHARS))) return false;
   if (p.issue === null ? p.filedAt !== null : !(isIssue(p.issue) && filled(p.filedAt))) return false;
   return p.state === 'landed' ? isCheck(p.check) && filled(p.landedAt) : p.check === null && p.landedAt === null;
@@ -63,7 +97,7 @@ export function suggestCheckKind(lesson: unknown): CheckKind {
 export function promotionOf(lesson: unknown, cfg: unknown = DEFAULT_CONFIG): Promotion | null {
   if (!isPlain(lesson)) return null;
   const p = lesson.promotion;
-  if (validPromotion(p)) return { state: p.state, kind: p.kind, draft: p.draft, issue: p.issue, filedAt: p.filedAt, check: p.check, landedAt: p.landedAt, since: p.since };
+  if (validPromotion(p)) return { state: p.state, kind: p.kind, draft: p.draft, issue: p.issue, filedAt: p.filedAt, check: p.check, landedAt: p.landedAt, since: p.since, ...(p.correction ? { correction: p.correction } : {}) };
   if (typeof lesson.seen !== 'number' || lesson.seen < promoteAt(cfg)) return null;
   return { state: 'waiting', kind: suggestCheckKind(lesson), draft: null, issue: null, filedAt: null, check: null, landedAt: null, since: typeof lesson.updatedAt === 'string' ? lesson.updatedAt : null };
 }
@@ -102,9 +136,14 @@ function applyPromotionChange(lesson: StoredLesson, change: StoredLesson, base: 
     if (hasKind && !isOneOf(CHECK_KINDS, kind)) throw new Error(`Lesson ${id}'s check kind must be one of ${CHECK_KINDS.join(', ')}.`);
     const text = hasText ? cleanDraft(d.text) : null;
     if (hasText && text === null) throw new Error(`Lesson ${id}'s draft must be ${DRAFT_CHARS[0]} to ${DRAFT_CHARS[1]} characters.`);
-    if (!base) throw notWaiting();
-    if (base.state === 'landed') throw landedFirst(base, 'changing its draft');
-    return { ...base, ...(isOneOf(CHECK_KINDS, kind) ? { kind } : {}), ...(hasText ? { draft: text } : {}), since: since(base) };
+    const correction = d.correction;
+    if (correction !== undefined && !(kind === 'test' && isCorrectionRef(correction))) throw new Error(`Lesson ${id}'s correction must come with --kind test and name a job and its commits by hash and repository path.`);
+    // A person correcting merged work is evidence enough once (#696): a `test` draft from it waits without further sightings.
+    const from: Promotion | null = base ?? (isCorrectionRef(correction) ? { state: 'waiting', kind: 'test', draft: null, issue: null, filedAt: null, check: null, landedAt: null, since: now } : null);
+    if (!from) throw notWaiting();
+    if (from.state === 'landed') throw landedFirst(from, 'changing its draft');
+    if (from.correction && hasKind && kind !== 'test') throw stateRefusal(`Lesson ${id}'s draft comes from a person's correction to job ${from.correction.job}, so its kind stays test.`);
+    return { ...from, ...(isOneOf(CHECK_KINDS, kind) ? { kind } : {}), ...(hasText ? { draft: text } : {}), ...(isCorrectionRef(correction) ? { correction } : {}), since: since(from) };
   }
   if (key === 'filed') {
     const issue = isPlain(change.filed) ? change.filed.issue : undefined;
@@ -125,7 +164,8 @@ function applyPromotionChange(lesson: StoredLesson, change: StoredLesson, base: 
 }
 
 /**
- * The one way a promotion record changes. `change` is exactly one of `{ draft: { kind?, text? } }`, `{ filed: { issue } }`,
+ * The one way a promotion record changes. `change` is exactly one of `{ draft: { kind?, text?, correction? } }` (a
+ * `correction` (correctionRef) comes with kind `test` and makes a lesson below promoteAfter wait), `{ filed: { issue } }`,
  * `{ landed: { check } }` or `{ reopen: true }`. Returns `{ lessons, lesson }` with only that lesson's `promotion`
  * replaced; the input is not mutated. Refusals throw, in this order: the change's shape, an unknown id, the values,
  * then the base state (an Error with `baseState: true`). Every record written is valid, so promotionOf reads it back as written.

@@ -12,6 +12,7 @@ import {
   addLesson,
   archiveLessons,
   changePromotion,
+  correctionRef,
   defersLessonTickets,
   editLesson,
   extendLessonSet,
@@ -268,7 +269,49 @@ test('suggestCheckKind: from who the lesson is for (AC2)', () => {
   assert.equal(suggestCheckKind({ agents: ['builder', 'all'] }), 'slop-rule');
   for (const agents of [['all'], ['reviewers'], [], undefined, 'spec', null]) assert.equal(suggestCheckKind({ agents }), 'gate-check', String(agents));
   assert.equal(suggestCheckKind(null), 'gate-check');
-  assert.deepEqual(CHECK_KINDS, ['slop-rule', 'spec-done', 'gate-check']);
+  assert.deepEqual(CHECK_KINDS, ['slop-rule', 'spec-done', 'gate-check', 'test']);
+});
+
+const FIX_SHA = '0123456789abcdef0123456789abcdef01234567';
+const FIX = { job: 'j9', commits: [{ sha: FIX_SHA, files: ['src/a.js'] }] };
+
+test('correctionRef: a job\'s corrections by hash and repository path only, the first five commits and ten files, else null; never throws (#696)', () => {
+  const c = (sha: unknown, files: unknown, more: Record<string, unknown> = {}) => ({ sha, at: null, files, lines: 3, focus: 2, ...more });
+  assert.deepEqual(correctionRef({ id: 'j9', corrections: [c(FIX_SHA, ['src/a.js'], { author: 'A Person', email: 'a@example.com', subject: 'their words' })] }), FIX);
+  // Local paths, parent steps and backslashes are dropped; a commit left with no file, or with no hash, is dropped.
+  const local = ['C:/Users/someone/a.js', 'c:\\x\\a.js', '/home/someone/a.js', '~/a.js', '../a.js', 'src/./a.js', 'src//a.js', 'a\nb', ''];
+  assert.deepEqual(correctionRef({ id: 'j9', corrections: [c(FIX_SHA, [...local, 'src/b.js']), c('abc1234', local), c('XYZ', ['src/a.js']), c(FIX_SHA.toUpperCase(), ['src/a.js']), 'junk', null] }), { job: 'j9', commits: [{ sha: FIX_SHA, files: ['src/b.js'] }] });
+  const many = Array.from({ length: 12 }, (_, i) => `src/f${i}.js`);
+  const ref = correctionRef({ id: 'j9', corrections: Array.from({ length: 7 }, () => c('abc1234', many)) });
+  assert.deepEqual([ref?.commits.length, ref?.commits[0]?.files], [5, many.slice(0, 10)]);
+  for (const bad of [null, undefined, [null], 'j9', {}, { id: 'j9' }, { id: 'j9', corrections: [] }, { id: '', corrections: [c(FIX_SHA, ['src/a.js'])] }, { id: 'j9', corrections: 'x' }]) assert.equal(correctionRef(bad), null, JSON.stringify(bad));
+});
+
+test('changePromotion: a test draft with a correction waits below promoteAfter, keeps its kind, and reads back; a bad correction is refused (#696)', () => {
+  const below = promoLesson({ id: 'L1', seen: 1 });
+  const r = changePromotion([below], 'L1', { draft: { kind: 'test', correction: FIX } }, cfg, PROMO_NOW);
+  const waiting: Promotion = { state: 'waiting', kind: 'test', draft: null, issue: null, filedAt: null, check: null, landedAt: null, since: PROMO_NOW, correction: FIX };
+  assert.deepEqual(r.lesson.promotion, waiting);
+  assert.deepEqual(promotionOf(r.lesson), waiting, 'the record reads back as written');
+  assert.deepEqual(lessonsToFile(r.lessons).map((l) => l.id), ['L1'], 'filed without further sightings');
+  // On a lesson already waiting, the correction is added and the kind becomes test.
+  assert.deepEqual(changePromotion([promoLesson()], 'L7', { draft: { kind: 'test', correction: FIX } }, cfg, PROMO_NOW).lesson.promotion, { ...DERIVED, kind: 'test', correction: FIX });
+  // Its kind stays test; its text can change; it can be filed and land like any other.
+  assert.throws(() => changePromotion(r.lessons, 'L1', { draft: { kind: 'slop-rule' } }, cfg, PROMO_NOW), (e) => e instanceof Error && e.message === "Lesson L1's draft comes from a person's correction to job j9, so its kind stays test." && 'baseState' in e);
+  const texted = changePromotion(r.lessons, 'L1', { draft: { text: 'A test in test/a.test.mts that fails on the old code.' } }, cfg, PROMO_NOW);
+  assert.deepEqual(dig(texted.lesson, 'promotion', 'correction'), FIX);
+  const filed = changePromotion(r.lessons, 'L1', { filed: { issue: 12 } }, cfg, PROMO_NOW);
+  assert.equal(promotionOf(changePromotion(filed.lessons, 'L1', { landed: { check: 'test/a.test.mts covers it' } }, cfg, PROMO_NOW).lesson)?.correction?.job, 'j9');
+  // A correction without kind test, or one that names a local path, a bad hash or nothing, is refused; nothing waits.
+  const refusal = "Lesson L1's correction must come with --kind test and name a job and its commits by hash and repository path.";
+  assert.throws(() => changePromotion([below], 'L1', { draft: { correction: FIX } }, cfg, PROMO_NOW), /A draft change gives kind, text or both\./);
+  for (const draft of [{ kind: 'gate-check', correction: FIX }, { kind: 'test', correction: { ...FIX, commits: [{ sha: FIX_SHA, files: ['/home/someone/a.js'] }] } }, { kind: 'test', correction: { ...FIX, commits: [{ sha: 'zz', files: ['src/a.js'] }] } }, { kind: 'test', correction: { job: 'j9', commits: [] } }, { kind: 'test', correction: null }]) {
+    assert.throws(() => changePromotion([below], 'L1', { draft }, cfg, PROMO_NOW), (e) => e instanceof Error && e.message === refusal, JSON.stringify(draft));
+  }
+  // A stored correction on another kind, or a damaged one, makes the record invalid: below promoteAfter nothing waits.
+  for (const correction of [FIX, { job: 'j9', commits: [{ sha: FIX_SHA, files: ['C:/x/a.js'] }] }]) {
+    assert.equal(promotionOf(promoLesson({ seen: 1, promotion: { ...waiting, kind: correction === FIX ? 'slop-rule' : 'test', correction } })), null);
+  }
 });
 
 test('changePromotion: each change, the refusals in order, and every record reads back as written (AC3)', () => {
@@ -325,7 +368,7 @@ test('changePromotion: each change, the refusals in order, and every record read
 
   refuses(list, 'L7', { draft: {} }, 'A draft change gives kind, text or both.');
   refuses(list, 'L7', { draft: { kind: undefined, text: undefined } }, 'A draft change gives kind, text or both.');
-  for (const k of [null, '', 'lint']) refuses(list, 'L7', { draft: { kind: k } }, "Lesson L7's check kind must be one of slop-rule, spec-done, gate-check.");
+  for (const k of [null, '', 'lint']) refuses(list, 'L7', { draft: { kind: k } }, "Lesson L7's check kind must be one of slop-rule, spec-done, gate-check, test.");
   for (const t of [null, '', 'x'.repeat(19), `  ${'x'.repeat(19)}  `, 'x'.repeat(1501), 5]) refuses(list, 'L7', { draft: { text: t } }, "Lesson L7's draft must be 20 to 1500 characters.");
   const shape = 'A promotion change is exactly one of draft, filed, landed or reopen.';
   for (const change of [{}, null, [], 'draft', { bogus: 1 }, { reopen: false }, { draft: {}, landed: {} }]) refuses(list, 'L7', change, shape);
@@ -333,7 +376,7 @@ test('changePromotion: each change, the refusals in order, and every record read
   refuses(null, 'L7', { reopen: true }, 'No lesson L7');
 
   // Which refusal wins: one pair from each adjacent level.
-  refuses([promoLesson({ id: 'L2', seen: 2 })], 'L2', { draft: { kind: 'bogus' } }, "Lesson L2's check kind must be one of slop-rule, spec-done, gate-check.");
+  refuses([promoLesson({ id: 'L2', seen: 2 })], 'L2', { draft: { kind: 'bogus' } }, "Lesson L2's check kind must be one of slop-rule, spec-done, gate-check, test.");
   refuses([promoLesson({ promotion: LANDED_RECORD })], 'L7', { draft: { text: 'short' } }, "Lesson L7's draft must be 20 to 1500 characters.");
   refuses(list, 'L99', { filed: { issue: 0 } }, 'No lesson L99');
   refuses(list, 'L99', { draft: {}, landed: {} }, shape);
@@ -407,6 +450,7 @@ test('promotionTicket: the key, the title cut after blanking, and the whole body
     'slop-rule': 'Add a `slop.rules` entry to `factory/factory.config.json` (`name`, `pattern`, optional `paths`, `message`, `severity`) whose pattern, within the subset `docs/configuration.md` lists under "Project slop rules", matches the added lines this lesson warns about. Use `flag` when it can also match correct code.',
     'spec-done': 'Add a reader in `factory/lib/core.mts`, called by `spec-done` beside `missingIoTrace`, that refuses a spec repeating this mistake, with a test in the `test/core-spec-*.test.mts` file of its rule and a case in `bench/cases/`.',
     'gate-check': 'Add a check the gate runs that fails a build repeating this mistake: a `checks` entry in `factory/factory.config.json`, or a `scanDiff` rule in `factory/lib/core.mts` with a test.',
+    test: 'Add a test, in the project\'s own test style and beside the tests of the code it covers, that fails on the code as the factory shipped it and passes once the mistake is fixed: name its file, its name, its input and the expected result.',
   };
   for (const [kind, template] of Object.entries(templates)) {
     assert.ok(isCheckKind(kind), kind);
