@@ -131,6 +131,18 @@ test('decideStatus: the budget line, with its spend cap, run cap and grants, onl
   assert.match(budgetOf(budgeted({ runs: { job: 3, day: null } }), { budgetGrants: [...grants, ...grants] }) ?? '', /, 2 grants\)$/);
 });
 
+test('decideStatus: a new tests line when the last gate found new tests passing without the change (#695)', () => {
+  const lineOf = (lastGate: unknown): string | undefined => {
+    const j = job('review', { lastGate });
+    return (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n').find((l) => l.startsWith('new tests:'));
+  };
+  assert.equal(lineOf(undefined), undefined);
+  assert.equal(lineOf({ newTests: { rule: 'none-pass', mode: 'flag', listed: 0 } }), undefined, 'none listed: no line');
+  assert.equal(lineOf({ newTests: { rule: 'not-configured' } }), undefined);
+  assert.equal(lineOf({ newTests: { rule: 'passes-on-base', mode: 'flag', listed: 1 } }), 'new tests: 1 passes on the base code without the change');
+  assert.equal(lineOf({ newTests: { rule: 'passes-on-base', mode: 'block', listed: 3 } }), 'new tests: 3 pass on the base code without the change, blocking');
+});
+
 test('decideStatus: the flaky line, after time, naming each check the last gate found flaky and its failing tests (#649)', () => {
   const flakyOf = (lastGate: unknown): string | undefined => {
     const j = job('review', { lastGate });

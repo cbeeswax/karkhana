@@ -264,9 +264,9 @@ export function regressionSections(outcome: RegressionOutcome, path: string | nu
   return outcome.log && path !== null ? [...outcome.sections, renderCheckOutput({ cmd: outcome.log.cmd, out: outcome.log.content }, path)] : [...outcome.sections];
 }
 
-/** Why the branch's test files cannot be laid over the base code for the regression check, naming no local path. */
-export function regressionLayFailed(job: CommandJob & { readonly baseRef: string }, mergeBase: string, code: unknown): string {
-  return `Could not lay the branch's test files over ${job.baseRef} at ${mergeBase.slice(0, 7)} for the regression check (${code || 'error'}).`;
+/** Why the branch's test files cannot be laid over the base code for `check` (the regression check by default), naming no local path. */
+export function regressionLayFailed(job: CommandJob & { readonly baseRef: string }, mergeBase: string, code: unknown, check = 'the regression check'): string {
+  return `Could not lay the branch's test files over ${job.baseRef} at ${mergeBase.slice(0, 7)} for ${check} (${code || 'error'}).`;
 }
 
 // ---------------------------------------------------------------- the mutation check

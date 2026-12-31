@@ -259,7 +259,7 @@ function recheckBase(job: JobRecord, target: string, facts: BaseCheckFacts, mess
   if (next.kind === 'conflict') {
     gitTry(['merge', '--abort'], wt); // fails harmlessly when git refused to start the merge
     writeJobFile(job, next.file.name, next.file.content);
-  } else run = runGate(job, next.file, next.title, { intro: next.intro, base: next.base });
+  } else run = runGate(job, next.file, next.title, { intro: next.intro, base: next.base, merging: true });
   const head = git(['rev-parse', 'HEAD'], wt);
   const d = decideMergeRechecked(job, { facts, target, head, merged: m.ok, run: run && { pass: run.pass, skipped: run.record.skipped }, cfg });
   return { d, record: run && run.record };

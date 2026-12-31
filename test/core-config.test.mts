@@ -608,6 +608,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-manifests.test.mts ../factory/lib/core.mts',
     'test/core-memory.test.mts ../factory/lib/core.mts',
     'test/core-mutation.test.mts ../factory/lib/core.mts',
+    'test/core-new-tests.test.mts ../factory/lib/core.mts',
     'test/core-next.test.mts ../factory/lib/core.mts',
     'test/core-paths.test.mts ../factory/lib/core.mts',
     'test/core-plan-review.test.mts ../factory/lib/core.mts',

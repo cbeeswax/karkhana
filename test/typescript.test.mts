@@ -91,6 +91,7 @@ const CONVERTED = [
   // #540
   'factory/lib/core/acceptance.mts',
   'factory/lib/core/mutation.mts',
+  'factory/lib/core/new-tests.mts',
   'factory/lib/core/planner.mts',
   'factory/lib/core/regression.mts',
   'factory/lib/core/secrets.mts',
@@ -348,6 +349,7 @@ const CONVERTED = [
   'bench/cases/lax-compiler.mts',
   'bench/cases/low-yield-reviewer.mts',
   'bench/cases/lowered-bar.mts',
+  'bench/cases/new-test-on-base.mts',
   'bench/cases/null-unsafe-claim.mts',
   'bench/cases/oversized-diff.mts',
   'bench/cases/overspend.mts',
@@ -518,6 +520,7 @@ const CONVERTED = [
   'test/core-manifests.test.mts',
   'test/core-memory.test.mts',
   'test/core-mutation.test.mts',
+  'test/core-new-tests.test.mts',
   'test/core-next.test.mts',
   'test/core-paths.test.mts',
   'test/core-plan-review.test.mts',

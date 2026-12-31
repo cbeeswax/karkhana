@@ -16,7 +16,7 @@ import { reviewerYield } from '../routing/index.mts';
 import { computeStats, contextReport, growthRules, growthStatus, inputTokenStats, splitTime, stageDurations, stalledJobs } from '../spend/index.mts';
 import { listOf } from '../spend/shared.mts';
 import { cleanText } from '../markdown.mts';
-import { isPlain } from '../values.mts';
+import { isCount, isPlain } from '../values.mts';
 import { renderBrief, validatePrDescription } from '../text/index.mts';
 import { spendVerdictLines, usageReportLines } from './usage.mts';
 import type { Config } from '../config-types.mts';
@@ -110,6 +110,14 @@ function flakyLine(job: StatusJob): string | null {
   return `flaky: ${list.map(one).join('; ')}: failed and passed on commit ${cleanText(job.lastGate?.head).slice(0, 7)}`;
 }
 
+/** One job's `new tests:` line for status (#695): how many new tests its last gate found passing on the base code, when any did. */
+function newTestsLine(job: StatusJob): string | null {
+  const n = job.lastGate?.newTests;
+  if (!isPlain(n) || !isCount(n.listed) || n.listed === 0) return null;
+  const mode = n.mode === 'block' ? ', blocking' : '';
+  return `new tests: ${n.listed} pass${n.listed === 1 ? 'es' : ''} on the base code without the change${mode}`;
+}
+
 /** The `test strength:` line of status (#674): the level, then its reasons after a colon; null without a rating. */
 function strengthLine(strength: TestStrength | null | undefined): string | null {
   if (!strength) return null;
@@ -118,7 +126,7 @@ function strengthLine(strength: TestStrength | null | undefined): string | null 
 
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
- * the checks its gate found flaky, the checks whose rating is a problem (ratingLine), growth, the project's test strength,
+ * the checks its gate found flaky, how many new tests it found passing without the change, the checks whose rating is a problem (ratingLine), growth, the project's test strength,
  * budget, usage and overspend verdict, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
@@ -131,6 +139,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     job.pr ? `pr:    ${job.pr.url}` : null,
     `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
     flakyLine(job),
+    newTestsLine(job),
     ratingLine(job.lastGate?.checks),
     growthStatus(job, growthRules(cfg.growth)),
     strengthLine(input.strength),

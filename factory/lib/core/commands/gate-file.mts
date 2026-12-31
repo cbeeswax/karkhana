@@ -23,6 +23,17 @@ export interface GateRegression {
   readonly files: readonly string[];
 }
 
+/** The new-tests check's verdict as the gate file, the record and the stall brake read it (newTestsCheck, #695). */
+export interface GateNewTests {
+  readonly pass: boolean;
+  readonly rule: string;
+  readonly reason: string | null;
+  readonly section: string | null;
+  readonly record: unknown;
+  /** The files of the tests it listed. */
+  readonly files: readonly string[];
+}
+
 /** The gate record a gate run saves as job.lastGate. The last five are there only when their check ran or had rows. */
 export interface GateRunRecord {
   round: number;
@@ -36,6 +47,7 @@ export interface GateRunRecord {
   regression?: unknown;
   mutation?: unknown;
   acceptance?: unknown;
+  newTests?: unknown;
   criterionTests?: unknown;
   /** The checks that both failed and passed on `head` (flakyChecks, #649). */
   flaky?: FlakyCheck[];
@@ -51,6 +63,8 @@ export interface GateFileInput {
   readonly scans: GateScans;
   readonly ran: GateChecksRan | null;
   readonly regression: GateRegression | null;
+  /** The new-tests check (#695); null or left out when it did not run. */
+  readonly newTests?: GateNewTests | null;
   readonly rules: GateRules;
   readonly acceptance: GateTestVerdict | null;
   readonly mutation: GateTestVerdict | null;
@@ -123,6 +137,7 @@ export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: Gat
     ...(regression?.record ? { regression: regression.record } : {}),
     ...(input.mutation?.record ? { mutation: input.mutation.record } : {}),
     ...(input.acceptance?.record ? { acceptance: input.acceptance.record } : {}),
+    ...(input.newTests?.record ? { newTests: input.newTests.record } : {}),
     ...(criteria?.rows.length ? { criterionTests: { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) } } : {}),
     ...(flaky.length ? { flaky } : {}),
   };
@@ -169,6 +184,8 @@ export interface GateFailureFacts {
   readonly checks: GateCheckRun[];
   readonly attribution: string[];
   readonly regression: { readonly rule: string; readonly files: readonly string[] } | null;
+  /** The new-tests check when it failed the gate (block mode), with the files of the tests it listed. */
+  readonly newTests: { readonly rule: string; readonly files: readonly string[] } | null;
 }
 
 /** What the gate run's result is made of, beside the gate file: where the gate ran (for the stall brake to strip), and the cited files read. */
@@ -200,6 +217,7 @@ export function decideGateRunResult(input: GateFileInput & { readonly gate: Gate
     findings: [...scans.scan.findings.map(set('main')), ...scans.contracts.findings.map(set('main')), ...scans.strictness.findings.map(set('main')), ...scans.own.findings.map(set('job'))],
     jobConfigError: scans.own.error || null, checks: [...sets.main.results, ...sets.own.results], attribution: gate.unattributed.map((c) => c.sha),
     regression: regression ? { rule: regression.decision.rule, files: regression.files } : null,
+    newTests: input.newTests && !input.newTests.pass ? { rule: input.newTests.rule, files: input.newTests.files } : null,
   };
   return { pass: gate.pass, problems: gate.problems, record: gate.record, specProblem: note.specProblem, files: changedPaths(view.nameStatus), failure, runClaims, citations };
 }

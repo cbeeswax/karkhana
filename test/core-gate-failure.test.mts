@@ -19,6 +19,12 @@ test('failureSignature keeps a finding whose blocking is truthy', () => {
   assert.deepEqual(failureSignature({ findings: [{ set: 'main', rule: 'r', blocking: 0 }] }).parts, []);
 });
 
+test('failureSignature names the new-tests check when it failed the gate, with its files (#695)', () => {
+  assert.deepEqual(failureSignature({ newTests: { rule: 'passes-on-base', files: ['test/a.test.js', 'test/b.test.js'] } }).parts, ['new-tests passes-on-base: test/a.test.js test/b.test.js']);
+  assert.deepEqual(failureSignature({ newTests: null }).parts, []);
+  assert.deepEqual(failureSignature({ newTests: { rule: 3 } }).parts, []);
+});
+
 const emptyFp = createHash('sha256').update('').digest('hex').slice(0, 12);
 
 test('failureSignature never throws and gives no signature without a part', () => {

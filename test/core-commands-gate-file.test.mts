@@ -94,6 +94,18 @@ test('decideGateFile records the checks with their test counts, per-test results
   assert.deepEqual([none.record.checks, none.record.skipped, none.record.none], [[], [], false]);
 });
 
+test('decideGateFile keeps the new-tests record apart from the checks, and a blocking one joins the failure facts with its files (#695)', () => {
+  const newTests = { pass: false, rule: 'passes-on-base', reason: 'r', section: 's', record: { rule: 'passes-on-base', listed: 1 }, files: ['test/a.test.js'] };
+  const input = fileInput(run(), { newTests });
+  const g = gateFile({ problems: ['r'], sections: ['s'] }, input);
+  assert.deepEqual(g.record.newTests, { rule: 'passes-on-base', listed: 1 });
+  const r = decideGateRunResult({ ...input, gate: g, roots: [], dirtyLines: [], ahead: 1, mergeTreeCode: 0, pr: null, blobs: null });
+  assert.deepEqual(r.failure.newTests, { rule: 'passes-on-base', files: ['test/a.test.js'] });
+  const flagged = fileInput(run(), { newTests: { ...newTests, pass: true } });
+  assert.equal(decideGateRunResult({ ...flagged, gate: gateFile({ problems: [], sections: [] }, flagged), roots: [], dirtyLines: [], ahead: 1, mergeTreeCode: 0, pr: null, blobs: null }).failure.newTests, null);
+  assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run())).record, 'newTests'), false);
+});
+
 test('decideGateFile keeps the regression, mutation, acceptance and criterion records only when there is one, in that order (#588)', () => {
   const regression = { decision: { pass: true, rule: 'reproduced' as const, reason: null, section: 's' }, sections: ['s'], record: { rule: 'reproduced' }, files: ['test/a.test.js'] };
   const verdict = (record: unknown) => ({ pass: true, reason: null, section: null, record });
@@ -170,11 +182,11 @@ test('decideGateRunResult judges the run claims and citations, and gives the fai
   assert.deepEqual([r.pass, r.problems, r.record, r.specProblem, r.files], [false, gate.problems, gate.record, null, ['a.txt']]);
   assert.deepEqual(r.runClaims, unbackedRunClaims({ document: 'build-note', text: CITED_TEXT, checks: gate.record.checks }));
   assert.deepEqual(r.citations, contradictedCitations({ document: 'build-note', text: CITED_TEXT, files: ['a.txt', 'test/a.test.js'], changed: ['a.txt'], blobs }));
-  assert.deepEqual(Object.keys(r.failure), ['roots', 'dirty', 'noCommits', 'conflict', 'prProblems', 'evidence', 'findings', 'jobConfigError', 'checks', 'attribution', 'regression']);
+  assert.deepEqual(Object.keys(r.failure), ['roots', 'dirty', 'noCommits', 'conflict', 'prProblems', 'evidence', 'findings', 'jobConfigError', 'checks', 'attribution', 'regression', 'newTests']);
   assert.deepEqual(r.failure, {
     roots: ['/wt', '/root'], dirty: ['?? a', '?? b'], noCommits: true, conflict: { base: BASE, files: [] }, prProblems: ['pr.md is missing'], evidence: [...NOTE.evidence.problems],
     findings: [...SCANS.scan.findings.map((f) => ({ ...f, set: 'main' })), ...SCANS.contracts.findings.map((f) => ({ ...f, set: 'main' })), ...SCANS.strictness.findings.map((f) => ({ ...f, set: 'main' }))],
-    jobConfigError: null, checks: [run(1)], attribution: [], regression: null,
+    jobConfigError: null, checks: [run(1)], attribution: [], regression: null, newTests: null,
   });
 });
 

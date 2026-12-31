@@ -1,5 +1,5 @@
-// Part of the job program (factory/cli/job.mts): the gate's regression, mutation and acceptance checks (#582). What
-// each decides is a pure function in factory/lib/core/ (regression.mts, mutation.mts, acceptance.mts and
+// Part of the job program (factory/cli/job.mts): the gate's regression, new-tests, mutation and acceptance checks (#582). What
+// each decides is a pure function in factory/lib/core/ (regression.mts, new-tests.mts, mutation.mts, acceptance.mts and
 // commands/gate-checks.mts, #588); the functions here run the commands, lay files over the worktree and put them back,
 // and write the logs the decisions name.
 import { createHash } from 'node:crypto';
@@ -12,6 +12,7 @@ import {
   acceptancePlan,
   decideAcceptance,
   decideMutants,
+  decideNewTests,
   decideRegressionCheck,
   decideRegressionRuns,
   gateLogUnwritten,
@@ -19,6 +20,7 @@ import {
   mutantOutcome,
   mutantTimeLimit,
   mutationPlan,
+  newTestsPlan,
   readTestResults,
   regressionLayFailed,
   regressionPlan,
@@ -51,34 +53,50 @@ function removeRegressionBase(path: string): void {
   try { gitTry(['worktree', 'prune']); } catch { /* the next run prunes again */ }
 }
 
+/** The base worktree's folder: `<worktreeDir>/<job id>.base`, shared by the regression and new-tests checks (a job runs one of them). */
+const basePath = (job: JobRecord): string => resolve(ROOT, cfg.worktreeDir, `${job.id}.base`);
+
+/** Lays `files` from the `gated` commit over the base worktree at `path`; one that cannot be written throws a message that names no local path. */
+function layOver(job: JobRecord, path: string, mergeBase: string, gated: string, files: readonly string[], check: string): void {
+  for (const file of files) {
+    const bytes = gitBytes(['cat-file', 'blob', `${gated}:${file}`], worktreeOf(job));
+    try {
+      makeDir(dirname(join(path, file)));
+      writeFileBytes(join(path, file), bytes);
+    } catch (e) {
+      throw new Error(regressionLayFailed(job, mergeBase, dig(e, 'code'), check));
+    }
+  }
+}
+
 /**
- * The regression check's run on the base code: a detached worktree at `mergeBase`, beside the job's, with the plan's
- * test files from the `gated` commit laid over it and the project's setup run, then `plan.cmd` in it. Returns the run
- * (`{ code, out, ms }`) or `{ setupFailed: { cmd, code } }`. The worktree is removed on every path; a git error throws
- * as git throws it, and a file that cannot be written throws a message that names no local path.
+ * Runs `work` in a detached worktree at `mergeBase`, beside the job's, after laying `first` (test files from the
+ * `gated` commit) over it and running the project's setup. Returns what `work` returns, or `{ setupFailed: { cmd, code } }`.
+ * The worktree is removed on every path; a git error throws as git throws it.
  */
-function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: RegressionPlan): RegressionRunFacts | RegressionSetupFailed {
-  const path = resolve(ROOT, cfg.worktreeDir, `${job.id}.base`);
+function onBase<T>(job: JobRecord, mergeBase: string, first: { gated: string; files: readonly string[] }, work: (path: string) => T): T | RegressionSetupFailed {
+  const path = basePath(job);
   removeRegressionBase(path);
   git(['worktree', 'add', '--detach', path, mergeBase]);
   try {
-    for (const file of plan.files) {
-      const bytes = gitBytes(['cat-file', 'blob', `${gated}:${file}`], worktreeOf(job));
-      try {
-        makeDir(dirname(join(path, file)));
-        writeFileBytes(join(path, file), bytes);
-      } catch (e) {
-        throw new Error(regressionLayFailed(job, mergeBase, dig(e, 'code')));
-      }
-    }
+    layOver(job, path, mergeBase, first.gated, first.files, 'the regression check');
     for (const cmd of cfg.setup === null ? detectSetup(path) : cfg.setup) {
       const r = sh(cmd, path);
       if (r.code !== 0) return { setupFailed: { cmd, code: r.code } };
     }
-    return regressionRun(plan.cmd ?? '', path);
+    return work(path);
   } finally {
     removeRegressionBase(path);
   }
+}
+
+/**
+ * The regression check's run on the base code: onBase with the plan's test files laid over it, then `plan.cmd` in it.
+ * Returns the run (`{ code, out, ms }`) or `{ setupFailed: { cmd, code } }`; a file that cannot be written throws a
+ * message that names no local path.
+ */
+function regressionBase(job: JobRecord, mergeBase: string, gated: string, plan: RegressionPlan): RegressionRunFacts | RegressionSetupFailed {
+  return onBase(job, mergeBase, { gated, files: plan.files }, (path) => regressionRun(plan.cmd ?? '', path));
 }
 
 /** One run of the regression command in `dir`, with the per-test results read from its output or its `regression.results` reports. */
@@ -115,6 +133,26 @@ export function regressionCheck(job: JobRecord, { gated, baseSha, nameStatus, st
   if (outcome.log) writeLog(job, outcome.log.name, outcome.log.content);
   const sections = regressionSections(outcome, outcome.log && jobFilePath(job.id, outcome.log.name));
   return { decision: outcome.decision, sections, record: outcome.record, files: outcome.files };
+}
+
+/**
+ * The new-tests check of a gate that reached its checks (#695), with main's config: newTestsPlan, then in one base
+ * worktree at the merge base (onBase, setup run once) each modified test file's own copy run on the base code, then the
+ * branch's test files laid over it and each run there, one file per run so every test is matched to its file. That is
+ * one run per added file and two per modified one. `merging` is true for the base check at merge time, where flag mode
+ * does not run. Returns decideNewTests' verdict.
+ */
+export function newTestsCheck(job: JobRecord, { gated, baseSha, nameStatus, merging }: { gated: string; baseSha: string; nameStatus: unknown; merging: boolean }) {
+  const plan = newTestsPlan({ type: job.type, nameStatus, merging }, cfg);
+  if (plan.rule !== 'run') return decideNewTests({ plan });
+  const mergeBase = git(['merge-base', gated, baseSha], worktreeOf(job));
+  const done = onBase(job, mergeBase, { gated, files: [] }, (path) => {
+    const own = plan.files.map((f) => (f.baseCmd === null ? null : regressionRun(f.baseCmd, path).perTest));
+    layOver(job, path, mergeBase, gated, plan.files.map((f) => f.file), 'the new-tests check');
+    return plan.files.map((f, i) => ({ file: f.file, base: own[i] ?? null, laid: regressionRun(f.cmd, path).perTest }));
+  });
+  const setupFailed = !Array.isArray(done);
+  return decideNewTests({ plan, runs: setupFailed ? [] : done, setupFailed, baseRef: job.baseRef, baseSha: mergeBase, roots: [basePath(job)] });
 }
 
 /**

@@ -262,6 +262,14 @@ export {
   mutationPlan,
 } from './core/mutation.mts';
 export {
+  NEW_TESTS_HEAD,
+  NEW_TESTS_MAX_FILES,
+  NEW_TESTS_MODES,
+  decideNewTests,
+  newTestsConfigProblems,
+  newTestsPlan,
+} from './core/new-tests.mts';
+export {
   BUILD_NOTE_SLOPPY_KINDS,
   CONTEXT_TOP,
   OVERSPEND,

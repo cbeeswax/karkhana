@@ -257,6 +257,73 @@ test('regression check: a regression log that cannot be written stops the gate w
   } finally { r.cleanup(); }
 });
 
+// ---------------------------------------------------------------- new tests that pass without the change (#695)
+
+// A feature job with the same fix: test/add.test.js is added (ADD_PASSES passes on main, ADD_FAILS does not), and
+// test/other.test.js, which main already has, gains a test that passes on main too.
+const NT_OTHER: [string, string] = ['test/other.test.js', `${RG_HEAD}test('other', () => assert.ok(true));\ntest('other again', () => assert.ok(true));\n`];
+const ntConfig = (mode: string) => ({ ...RG_CONFIG, newTests: { mode } });
+
+test('new tests: under flag a new test that passes on the base is listed by file and name, the gate passes, and status counts it (#695)', () => {
+  const r = makeRepo(ntConfig('flag'));
+  try {
+    const id = regressionJob(r, [RG_FIX, ['test/add.test.js', ADD_PASSES], NT_OTHER], { type: 'feature' });
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const main = r.g('rev-parse', 'main').trim();
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes(`## New tests that pass without the change\n\nThese new tests pass on main at ${main.slice(0, 7)}, the code before the change,`), gate);
+    assert.ok(gate.includes('\n- `test/add.test.js`: "adds"\n- `test/other.test.js`: "other again"'), gate);
+    assert.equal(gate.includes('"other"'), false, 'the test main already has is not listed');
+    assert.equal(gate.includes('## Regression test'), false, 'a feature job gets no regression check');
+    assert.deepEqual(present(r.state(id).lastGate).newTests, { rule: 'passes-on-base', mode: 'flag', base: main, files: 2, listed: 2, undecided: 0 });
+    assert.equal(Object.hasOwn(present(r.state(id).lastGate), 'regression'), false);
+    assert.equal(existsSync(rgBase(r, id)), false);
+    assert.deepEqual(rgWorktrees(r, id), []);
+    assert.ok(r.job('status', id).out.includes('new tests: 2 pass on the base code without the change\n'));
+  } finally { r.cleanup(); }
+});
+
+test('new tests: under block a new test that passes on the base fails the gate and stalls the second time; one that fails there passes (#695)', () => {
+  const r = makeRepo(ntConfig('block'));
+  try {
+    const id = regressionJob(r, [RG_FIX, ['test/add.test.js', ADD_PASSES]], { type: 'feature' });
+    assert.match(r.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.split(/\r?\n/).some((l) => l.startsWith('- New tests (passes-on-base): 1 new test in `test/add.test.js` passes on main at')), gate);
+    assert.equal(dig(r.state(id).lastGate, 'newTests', 'rule'), 'passes-on-base');
+    r.job('gate', id);
+    const again = r.state(id);
+    assert.equal(again.stage, 'needs-human');
+    assert.ok(present(again.blockedReason).includes('new-tests passes-on-base: test/add.test.js'), present(again.blockedReason));
+  } finally { r.cleanup(); }
+  const clean = makeRepo(ntConfig('block'));
+  try {
+    const id = regressionJob(clean, [RG_FIX, ['test/add.test.js', ADD_FAILS]], { type: 'feature' });
+    assert.match(clean.job('gate', id).out, /Gate PASSED/);
+    assert.equal(dig(clean.state(id).lastGate, 'newTests', 'rule'), 'none-pass');
+  } finally { clean.cleanup(); }
+});
+
+test('new tests: a bug job is left to the regression check, and without regression.cmd a feature job gets a note and passes (#695)', () => {
+  const r = makeRepo(ntConfig('block'));
+  try {
+    const id = regressionJob(r, RG_REPRODUCED);
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.equal(gate.includes('## New tests that pass without the change'), false, gate);
+    assert.equal(Object.hasOwn(present(r.state(id).lastGate), 'newTests'), false);
+    assert.equal(present(present(r.state(id).lastGate).regression).rule, 'reproduced');
+  } finally { r.cleanup(); }
+  const plain = makeRepo({ newTests: { mode: 'block' } });
+  try {
+    const id = regressionJob(plain, [RG_FIX, ['test/add.test.js', ADD_PASSES]], { type: 'feature' });
+    assert.match(plain.job('gate', id).out, /Gate PASSED/);
+    assert.ok(jobText(plain, id, 'gate-1.md').includes('## New tests that pass without the change\n\nNot checked: `regression.cmd` is not set'));
+    assert.deepEqual(present(plain.state(id).lastGate).newTests, { rule: 'not-configured' });
+  } finally { plain.cleanup(); }
+});
+
 // ---------------------------------------------------------------- code growth (#110)
 
 // The regression check, test by test: with node --test TAP output, the gate names the tests that reproduce the bug, and

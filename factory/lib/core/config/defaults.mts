@@ -24,6 +24,10 @@ export const DEFAULT_CONFIG: Config = {
   // test per acceptance criterion from the spec and the interface, before the build, into the job folder. The gate runs
   // them through regression.cmd: a failing one is for the reviewers under 'flag', a gate failure under 'block'.
   acceptance: { mode: 'off', minRisk: 'high' },
+  // New tests that pass without the change (#695): for a job that is not a bug, the gate runs the branch's new tests on
+  // the base code through regression.cmd (which must take {files}), as the regression check does. A new test that passes
+  // there is listed in the gate file: for the reviewers under 'flag', a gate failure under 'block'. 'off' runs nothing.
+  newTests: { mode: 'off' },
   planReview: 'high-pain',
   specReview: true,
   maxSpecRounds: 2,

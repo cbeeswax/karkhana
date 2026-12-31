@@ -175,6 +175,7 @@ export interface Config {
   regression: { cmd: string | null; paths: string[] | null };
   mutation: { mode: CheckMode; minRisk: Risk; max: number };
   acceptance: { mode: CheckMode; minRisk: Risk };
+  newTests: { mode: CheckMode };
   planReview: 'high-pain' | 'always' | 'never';
   specReview: boolean;
   maxSpecRounds: number;

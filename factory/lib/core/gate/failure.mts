@@ -65,6 +65,11 @@ export function failureSignature(facts: unknown): FailureSignature {
       const files = strings(f.regression.files);
       raw.push(`regression ${f.regression.rule}${files.length ? `: ${files.join(' ')}` : ''}`);
     }
+    // The new-tests check is there only when it failed the gate (#695).
+    if (isPlain(f.newTests) && typeof f.newTests.rule === 'string') {
+      const files = strings(f.newTests.files);
+      raw.push(`new-tests ${f.newTests.rule}${files.length ? `: ${files.join(' ')}` : ''}`);
+    }
     const parts = raw.map((p) => blankRoots(p, f.roots)).sort();
     return { signature: parts.length ? sha256(parts.join('\n')).slice(0, 16) : '', parts };
   } catch {

@@ -95,7 +95,7 @@ export type RegressionByTest = { judged: false } | { judged: true; reproduced: s
 
 // A test's key across two checkouts: its suite path and name, with each checkout's own folder taken out of the path
 // (older node --test names a file's tests after the file's absolute path).
-function testKey(t: TestResult, roots: readonly string[]): string {
+export function testKey(t: TestResult, roots: readonly string[]): string {
   const strip = (p: unknown): string => {
     let s = String(p).replaceAll('\\', '/');
     for (const root of roots) {

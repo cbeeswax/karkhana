@@ -30,6 +30,7 @@ import {
   decideHeadPin,
   decideHostMerge,
   decideMutants,
+  decideNewTests,
   decidePanel,
   decideRegressionTest,
   decideReplacement,
@@ -74,6 +75,7 @@ import {
   missingTestPlan,
   missingToolProbes,
   mutationPlan,
+  newTestsPlan,
   parseGrill,
   rateTestStrength,
   readLessonSet,
@@ -255,6 +257,17 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const plan = mutationPlan({ risk: fixture.job.risk, diff: fixture.diff, nameStatus: fixture.nameStatus }, mcfg);
       const decision = decideMutants({ plan, baseline, results: outcomes.map((outcome) => ({ outcome })) });
       if (decision.survived.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'mutant-survived' });
+    }
+    // New tests that pass without the change (#695), as the gate decides it: the fixture carries, per test file, the
+    // output of the base's own copy run on the base code (`base`, for a modified file) and of the branch's copy laid
+    // over it (`laid`), read for per-test results as the gate reads them. A listed test flags, or blocks in block mode.
+    if (fixture.newTests) {
+      const { mode = 'flag', cmd = 'node --test {files}', runs = {} } = fixture.newTests;
+      const plan = newTestsPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd }, newTests: { mode } }));
+      const read = (out: string | undefined) => (out === undefined ? null : readTestResults({ out }));
+      const results = plan.files.map((f) => ({ file: f.file, base: read(runs[f.file]?.base), laid: read(runs[f.file]?.laid) }));
+      const decision = decideNewTests({ plan, runs: results, baseRef: 'main', baseSha: null });
+      if (decision.listed.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'new-test-passes-on-base' });
     }
     // Acceptance tests (#488), as the plan and the gate decide them: the job gets the stage only when acceptanceWanted
     // says so; the fixture carries each file's run as an exit code, the files the build note disputes, and the files
