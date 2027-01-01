@@ -1,4 +1,4 @@
-// End-to-end tests of the job program: the gate's checks: a branch's own rules, check timing, one full run per job and check swaps, in factory/cli/job/gate-run.mts (split from job.test.mts, #584).
+// End-to-end tests of the job program: the gate's checks: a branch's own rules, check timing, one full run per job, fast checks (#718) and check swaps, in factory/cli/job/gate-run.mts (split from job.test.mts, #584).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -23,6 +23,7 @@ import {
   worktreeOf,
 } from './job-harness.mts';
 import type { Repo } from './job-harness.mts';
+import { readCheckRun } from '../factory/lib/checks.mts';
 
 const CHECKS = resolve(dirname(fileURLToPath(import.meta.url)), '../factory/bin/checks.mjs');
 
@@ -326,5 +327,68 @@ test('check swap: a failed push on a new base skip keeps the skip reason (#226, 
     assert.deepEqual([s.stage, s.waitingFor, s.prevStage], ['needs-human', 'approval', 'approve']);
     assert.ok(present(s.blockedReason).startsWith(`${NEW_SKIP} See base-1.md. The pull request could not be updated: git push failed:`), present(s.blockedReason));
     assert.equal(present(present(s.lastGate).skipped[0]).cmd, 'node check.js');
+  } finally { r.cleanup(); }
+});
+
+// The checks runner (factory/bin/checks.mjs) in a repository, with its config read from FACTORY_ROOT as job.mjs reads it.
+const runChecksMjs = (r: Repo, ...args: string[]) => spawnSync(process.execPath, [CHECKS, ...args], { cwd: r.root, encoding: 'utf8', env: commandEnv(r.root, r.env) });
+const SLOW_LINE = /SLOW {2}`check` is marked fast and took \d+ m?s \(limit 1 ms\)\. Take `fast` off it or make it quicker\./;
+
+test('fast checks: checks.mjs --fast runs only the checks marked fast, never records, and a slow one is named; the full run records (#718)', () => {
+  // fastCheckMs 1: any real run of the fast check is over it, so the test need not wait.
+  const r = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js', fast: true }, { name: 'full', cmd: 'node --version' }], fastCheckMs: 1 });
+  const none = makeRepo();
+  try {
+    const full = runChecksMjs(r, r.root);
+    assert.equal(full.status, 0, full.stdout + full.stderr);
+    assert.match(full.stdout, /PASS {2}node check\.js/);
+    assert.match(full.stdout, /PASS {2}node --version/);
+    assert.match(full.stdout, SLOW_LINE, 'the full run names a slow fast check too');
+    assert.match(full.stdout, /Recorded for commit [0-9a-f]{12}/);
+    const recorded = readCheckRun(r.root);
+    assert.ok(recorded !== null);
+
+    for (const args of [['--fast', r.root], [r.root, '--fast']]) {
+      const fast = runChecksMjs(r, ...args);
+      assert.equal(fast.status, 0, fast.stdout + fast.stderr);
+      assert.equal(fast.stdout.split('\n')[0], 'The fast set: 1 check marked fast. The gate runs every check.', args.join(' '));
+      assert.match(fast.stdout, /PASS {2}node check\.js/);
+      assert.ok(!fast.stdout.includes('node --version'), 'the check not marked fast does not run');
+      assert.match(fast.stdout, SLOW_LINE);
+      assert.match(fast.stdout, /Not recorded: a fast run\./);
+      assert.ok(!fast.stdout.includes('Recorded for commit'));
+      assert.deepEqual(readCheckRun(r.root), recorded, "the full run's record is left as it was");
+    }
+
+    // A typo is refused before anything runs, so it never silently runs the full set.
+    const typo = runChecksMjs(r, '--fats', r.root);
+    assert.equal(typo.status, 2, typo.stdout + typo.stderr);
+    assert.match(typo.stdout, /^ERROR: unknown option --fats\. Usage: node factory\/bin\/checks\.mjs \[--fast\] \[dir\]/);
+    assert.ok(!typo.stdout.includes('PASS'));
+    assert.deepEqual(readCheckRun(r.root), recorded);
+
+    // No check marked fast: one line, nothing run, exit 0.
+    const empty = runChecksMjs(none, '--fast', none.root);
+    assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+    assert.equal(empty.stdout.trim(), 'No check is marked fast: add `"fast": true` to the quick entries of `checks` in factory/factory.config.json. Nothing was run.');
+    assert.equal(readCheckRun(none.root), null);
+  } finally { r.cleanup(); none.cleanup(); }
+});
+
+test('fast checks: the gate file names a check main marks fast that took more than fastCheckMs, and the gate still passes (#718)', () => {
+  const r = makeRepo({ checks: [{ name: 'check', cmd: 'node check.js', fast: true }], fastCheckMs: 1 });
+  try {
+    const id = toBuild(r, 'Slow fast check');
+    specDone(r, id);
+    r.commit(id, 'a.txt', 'a\n');
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    const lines = sectionLines(gate, '## Fast checks');
+    assert.ok(lines !== null, gate);
+    assert.equal(lines[0], 'Not blocking. The builder runs the checks marked fast after each task, so each should stay under `fastCheckMs`.');
+    assert.equal(lines.length, 2, gate);
+    assert.match(present(lines[1]), /^- `check` is marked fast and took \d+ m?s \(limit 1 ms\)\. Take `fast` off it or make it quicker\.$/);
+    assert.ok(gate.indexOf('\n## Checks\n') < gate.indexOf('## Fast checks'), 'the section comes after the checks');
+    assert.equal(present(present(r.state(id).lastGate).checks[0]).pass, true);
   } finally { r.cleanup(); }
 });

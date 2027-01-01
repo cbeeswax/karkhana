@@ -17,6 +17,7 @@ import {
   TRACKER_TYPES,
   acceptedPlan,
   decideTicketIntake,
+  fastChecksConfigProblems,
   hostChoice,
   localSplitStatus,
   mergeConfig,
@@ -993,6 +994,21 @@ test('services: the data change check flags by default, adds no path and starts 
   assert.equal(keys[keys.indexOf('testPlan') + 1], 'services');
   assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { mode: 'block' } }), { ...DEFAULT_CONFIG, services: { mode: 'block', paths: [], run: [] } });
   assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'], run: [] } });
+});
+
+test('fast checks: fastCheckMs is 60000 by default, just before checks, and a checks entry may carry fast (#718)', () => {
+  assert.equal(DEFAULT_CONFIG.fastCheckMs, 60000);
+  const keys = Object.keys(DEFAULT_CONFIG);
+  assert.equal(keys[keys.indexOf('fastCheckMs') + 1], 'checks');
+  assert.deepEqual(fastChecksConfigProblems(DEFAULT_CONFIG), []);
+  const checks = [{ name: 'unit', cmd: 'npm run unit', fast: true }, { name: 'test', cmd: 'npm test' }];
+  const merged = configOf(DEFAULT_CONFIG, { fastCheckMs: 20000, checks });
+  assert.deepEqual([merged.fastCheckMs, merged.checks], [20000, checks]);
+  assert.deepEqual(fastChecksConfigProblems(merged), []);
+  assert.deepEqual(fastChecksConfigProblems(configOf(DEFAULT_CONFIG, { fastCheckMs: 0, checks: [{ cmd: 'x', fast: 'yes' }] })), [
+    'fastCheckMs must be a whole number of milliseconds from 1 to 3600000 (it is 0).',
+    'checks[0].fast must be true or false (it is "yes").',
+  ]);
 });
 
 const NEW_EVERYWHERE = SCOPE_PREV.split('\n').map((l) => (l.trim() ? `${l} (new)` : l)).join('\n');

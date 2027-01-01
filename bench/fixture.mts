@@ -153,6 +153,8 @@ export interface FixtureExtra {
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };
   checkPace?: CheckRun[];
+  /** A check marked fast that took more than fastCheckMs (#718): main's `checks` (which marks the fast ones), its fastCheckMs when set, and the runs. */
+  slowFastCheck?: { checks: unknown[]; fastCheckMs?: number; results: CheckRun[] };
   /** The flaky check's input (#649): the gated commit, this run's results, the earlier gate records and the builder's checks.mjs record. */
   flaky?: { head: string; results: unknown; gates?: unknown; builderRun?: unknown };
   evidenceRecord?: unknown;

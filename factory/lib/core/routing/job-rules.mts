@@ -9,8 +9,9 @@ import { cleanText } from '../markdown.mts';
 import { fullPassingRun, summarizeTestOutput } from '../test-output.mts';
 import type { Config } from '../config-types.mts';
 
-// The keys a check may have: name and cmd always, baselineMs and results when set.
-const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results']);
+// The keys a check may have: name and cmd always, baselineMs, results and fast when set. A branch's `fast` is checked
+// but not kept: the gate reads which checks are fast from main's config (#718).
+const CHECK_KEYS = Object.freeze(['name', 'cmd', 'baselineMs', 'results', 'fast']);
 
 /** One check a job's own branch config adds, and main's check it replaces when it is a replacement (markReplacements). */
 export interface BranchCheck {
@@ -46,13 +47,14 @@ export function jobRules(mainCfg: Pick<Config, 'slop'>, raw: unknown, mainChecks
     const mainsOwn = (c: unknown): boolean => isPlain(c) && mains.some((m) => isPlain(m) && same(m, c));
     for (const [i, c] of given.entries()) {
       if (mainsOwn(c)) continue;
-      if (!isPlain(c) || !['name', 'cmd'].every((k) => Object.hasOwn(c, k)) || Object.keys(c).some((k) => !CHECK_KEYS.includes(k))) return invalid(`checks[${i}] must have the keys name and cmd, and may have baselineMs and results`);
+      if (!isPlain(c) || !['name', 'cmd'].every((k) => Object.hasOwn(c, k)) || Object.keys(c).some((k) => !CHECK_KEYS.includes(k))) return invalid(`checks[${i}] must have the keys name and cmd, and may have baselineMs, results and fast`);
       const { name, cmd } = c;
       if (typeof name !== 'string' || !name.trim()) return invalid(`checks[${i}].name must be a non-blank string`);
       if (typeof cmd !== 'string' || !cmd.trim()) return invalid(`checks[${i}].cmd must be a non-blank string`);
       const timed = Object.hasOwn(c, 'baselineMs');
       const baselineMs = c.baselineMs;
       if (timed && !(typeof baselineMs === 'number' && Number.isSafeInteger(baselineMs) && baselineMs > 0)) return invalid(`checks[${i}].baselineMs must be a whole number of milliseconds above 0`);
+      if (Object.hasOwn(c, 'fast') && typeof c.fast !== 'boolean') return invalid(`checks[${i}].fast must be true or false`);
       const reports = Object.hasOwn(c, 'results') ? resultsSetting(c.results) : null;
       if (reports && 'error' in reports) return invalid(`checks[${i}].results: ${reports.error}`);
       if (!seen.has(cmd)) checks.push({ name, cmd, ...(timed && typeof baselineMs === 'number' && { baselineMs }), ...(reports && { results: c.results }) });
