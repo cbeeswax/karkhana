@@ -322,7 +322,9 @@ test('headless run: a stop waits for running job script calls, and force does no
       assert.deepEqual([r.state(id).stage, existsSync(runLock(r))], ['intake', false]);
     } finally { hung.cleanup(); }
     for (const forced of [false, true]) {
-      const s = runSetup(r, {}, { usage: { started: 'usage-started', sleepMs: 1500, done: 'usage-done' } });
+      // The forced call sleeps long enough for a slow kill on a loaded machine to land first (#702).
+      const sleepMs = forced ? 8000 : 1500;
+      const s = runSetup(r, {}, { usage: { started: 'usage-started', sleepMs, done: 'usage-done' } });
       try {
         const { id } = createJob(r, '--title', `Stopped ${forced}`, '--no-setup');
         const [signal, force] = [new AbortController(), new AbortController()];
@@ -334,7 +336,7 @@ test('headless run: a stop waits for running job script calls, and force does no
         assert.equal(present(res.stopped).reason, 'aborted');
         assert.ok(!existsSync(runLock(r)));
         if (forced) {
-          await new Promise((wait) => setTimeout(wait, 3000));
+          await new Promise((wait) => setTimeout(wait, sleepMs + 1500));
           assert.ok(!existsSync(join(s.dir, 'usage-done')), 'force kills the running usage call');
         } else {
           assert.ok(existsSync(join(s.dir, 'usage-done')), 'a stop waits for the running usage call');
