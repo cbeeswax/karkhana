@@ -985,12 +985,12 @@ test('testPlan: the gate check flags by default and declares no test paths; a pr
   assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { testPlan: { mode: 'off', paths } }), { ...DEFAULT_CONFIG, testPlan: { mode: 'off', gate: 'flag', paths } });
 });
 
-test('services: the data change check flags by default and adds no path; a project that sets one key keeps the other (#712)', () => {
-  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [] });
+test('services: the data change check flags by default, adds no path and starts no service; a project that sets one key keeps the others (#712, #713)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [], run: [] });
   const keys = Object.keys(DEFAULT_CONFIG);
   assert.equal(keys[keys.indexOf('testPlan') + 1], 'services');
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { mode: 'block' } }), { ...DEFAULT_CONFIG, services: { mode: 'block', paths: [] } });
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'] } });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { mode: 'block' } }), { ...DEFAULT_CONFIG, services: { mode: 'block', paths: [], run: [] } });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'], run: [] } });
 });
 
 const NEW_EVERYWHERE = SCOPE_PREV.split('\n').map((l) => (l.trim() ? `${l} (new)` : l)).join('\n');

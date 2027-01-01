@@ -18,6 +18,8 @@ export type CheckMode = 'off' | 'flag' | 'block';
 
 /** One command the gate runs. A bare string is a command with no name. */
 export type CheckEntry = string | { name?: string; cmd: string; baselineMs?: number | null; [key: string]: unknown };
+/** One service `services.run` declares (#713): its start command, the ready command polled until it exits 0, and an optional stop command. */
+export interface ServiceRunEntry { name: string; start: string; ready: string; stop?: string; readyTimeoutMs?: number }
 
 /** When a reviewer joins a job's panel: any trigger that fires is enough. */
 export interface ReviewerTrigger {
@@ -184,8 +186,8 @@ export interface Config {
   specSize: { budget: number; ceiling: number };
   /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
   testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
-  /** The gate's check of a data change proven only by unit tests (#712), and the path patterns it adds to surfacePaths.data. */
-  services: { mode: CheckMode; paths: string[] };
+  /** The gate's check of a data change proven only by unit tests (#712), the path patterns it adds to surfacePaths.data, and the services started around the checks (#713). */
+  services: { mode: CheckMode; paths: string[]; run: ServiceRunEntry[] };
   resume: { enabled: boolean; maxIdleMinutes: number; maxContextTokens: number };
   contextPack: { maxBytes: number };
   atlas: { maxBytes: number };

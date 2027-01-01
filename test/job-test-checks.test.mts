@@ -510,6 +510,58 @@ test('data changes: a changed services path with only a unit test cited is a war
   } finally { b.cleanup(); }
 });
 
+// Services around the checks (#713): main's config declares a fake node service that writes a ready file after a
+// delay. A check asserts the file exists, so it passes only while the service is up.
+const SV_SERVICE = "const fs = require('node:fs');\nconst path = require('node:path');\nconst [dir, mode] = process.argv.slice(2);\nfs.writeFileSync(path.join(dir, 'service.pid'), String(process.pid));\nif (mode === 'never') setInterval(() => console.log('still starting'), 200);\nelse setTimeout(() => fs.writeFileSync(path.join(dir, 'ready'), 'yes'), 300);\nsetInterval(() => {}, 1000);\n";
+const SV_EXISTS = "process.exit(require('node:fs').existsSync(process.argv[2]) ? 0 : 1);\n";
+const SV_MARK = "require('node:fs').writeFileSync(process.argv[2], 'ran');\n";
+function serviceFixture(mode: string, readyTimeoutMs: number) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-gate-service-'));
+  for (const [name, text] of [['service.js', SV_SERVICE], ['exists.js', SV_EXISTS], ['mark.js', SV_MARK]] as const) writeFileSync(join(dir, name), text);
+  const q = (s: string) => `"${s}"`;
+  const node = (script: string, ...args: string[]) => [q(process.execPath), q(join(dir, script)), ...args.map(q)].join(' ');
+  const config = {
+    checks: [...EV_CHECKS.checks, { name: 'service', cmd: node('exists.js', join(dir, 'ready')) }, { name: 'mark', cmd: node('mark.js', join(dir, 'check-ran')) }],
+    evidence: 'block',
+    services: { run: [{ name: 'db', start: node('service.js', dir, mode), ready: node('exists.js', join(dir, 'ready')), readyTimeoutMs }] },
+  };
+  const pid = (): number => Number(readFileSync(join(dir, 'service.pid'), 'utf8'));
+  const gone = (p: number): boolean => { const until = Date.now() + 20000; while (alive(p) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); return !alive(p); };
+  const cleanup = () => {
+    if (existsSync(join(dir, 'service.pid'))) { try { process.kill(pid()); } catch { /* already gone */ } }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  };
+  return { dir, config, pid, gone, cleanup };
+}
+
+test('services: a declared service is up while the checks run, the gate file lists it, and it is gone after; one never ready fails the gate before any check (#713)', () => {
+  const up = serviceFixture('ok', 60000);
+  const r = makeRepo(up.config);
+  try {
+    const id = evidenceJob(r, 'Proven by `test/split.test.js` ("splits evenly (#1 AC1)").');
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes("\n## Services\n\nStarted from main's config (`services.run`) before the checks, in list order, and stopped after them in reverse order.\n\n- db: ready after "), gate);
+    assert.ok(gate.includes(' ms; no stop command, its process tree was ended.'), gate);
+    assert.ok(up.gone(up.pid()), 'the service is gone after the gate');
+    assert.equal(existsSync(join(r.root, 'factory', 'jobs', id, 'services.json')), false, 'the pid file is removed');
+  } finally { r.cleanup(); up.cleanup(); }
+  const never = serviceFixture('never', 2000);
+  const b = makeRepo(never.config);
+  try {
+    const id = evidenceJob(b, 'Proven by `test/split.test.js` ("splits evenly (#1 AC1)").');
+    assert.match(b.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(b, id, 'gate-1.md');
+    assert.ok(gate.includes('- Services (not ready): db did not become ready within 2000 ms, so no check ran. The last '), gate);
+    assert.ok(gate.includes('    still starting'), gate);
+    assert.ok(gate.includes('- db: not ready: it did not become ready within 2000 ms; no stop command, its process tree was ended.'), gate);
+    assert.equal(existsSync(join(never.dir, 'check-ran')), false, 'no check ran');
+    assert.equal(b.state(id).stage, 'build');
+    assert.ok(never.gone(never.pid()), 'the service is gone after the gate');
+  } finally { b.cleanup(); never.cleanup(); }
+});
+
 // ---------------------------------------------------------------- the mutation check (#487)
 
 const MU_HEAD = "const assert = require('node:assert');\nconst test = require('node:test');\nconst ok = require('../lib/ok.js');\n";

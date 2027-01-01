@@ -9,6 +9,7 @@ import {
   DUPLICATION_LIMITS,
   attributionExemptHead,
   attributionListFailed,
+  branchServicesIgnored,
   changedPaths,
   checkBuildNote,
   checkSpecCriteria,
@@ -31,6 +32,7 @@ import {
   gateLogUnwritten,
   rateCheck,
   recordsAttribution,
+  servicesVerdict,
   withCheckRating,
 } from '../../lib/core.mts';
 import {
@@ -44,6 +46,7 @@ import {
 } from '../../lib/env.mts';
 import { fileStat, jobFileExists, readJobFile, readTextFile } from '../../lib/job-files.mts';
 import { readCheckRun, resolveChecks, runChecks, tail } from '../../lib/checks.mts';
+import { withServices } from '../../lib/services.mts';
 import { dig } from '../../lib/core/values.mts';
 import { cfg, tracker } from './session.mts';
 import { worktreeOf } from './jobs.mts';
@@ -175,6 +178,8 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
  * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
+ * When it reaches its checks it starts the services main's config declares (withServices, #713) and keeps them up through the
+ * mutation check; one that is not ready fails the gate before any check runs. "Services" lists them, and names a branch's own  as ignored.
  */
 export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[] } {
   const wt = worktreeOf(job);
@@ -204,49 +209,59 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     first, dirty, dirtyTail: tail(dirty, 30), ahead, mergeTreeCode: mt.code, view, specText, manifests, branch, mainChecks, pr, dir, note,
     contractSources, contractTests, strictFiles, duplication, cfg,
   });
-  let draft = scans.draft;
-  let ran: GateChecksRan | null = null;
-  let regression: ReturnType<typeof regressionCheck> | null = null;
-  let newTests: ReturnType<typeof newTestsCheck> | null = null;
-  let testLayers: ReturnType<typeof decideCitedLayers> | null = null;
-  let dataChange: ReturnType<typeof decideRealServices> | null = null;
   // The builder's own checks.mjs record: reused for a check it passed on this commit, and an earlier run for the flaky check (#649).
   const builderRun = readCheckRun(wt);
-  if (scans.next === 'checks') {
-    const results: GateCheckRun[] = [];
-    const input = { mainChecks, ownChecks: scans.own.checks, results, builderRun, gated };
-    for (let step = decideGateCheckNext(input); step.kind === 'run'; step = decideGateCheckNext(input)) {
-      // A check the builder's own run already passed on this commit is taken from that record instead of run again.
-      const result = step.reused ?? runChecks(wt, cfg, { set: step.set, checks: [step.check] }).results[0];
-      if (result === undefined) throw new Error(gateCheckNoResult(step.check.cmd));
-      results.push(result);
+  // Everything that runs the project's commands: the checks, the regression and new-tests checks, the acceptance tests and
+  // the mutation check. `runs` false skips the checks (and so the rest), as when the scans stopped the gate.
+  const phase = (runs: boolean) => {
+    let draft = scans.draft;
+    let ran: GateChecksRan | null = null;
+    let regression: ReturnType<typeof regressionCheck> | null = null;
+    let newTests: ReturnType<typeof newTestsCheck> | null = null;
+    let testLayers: ReturnType<typeof decideCitedLayers> | null = null;
+    let dataChange: ReturnType<typeof decideRealServices> | null = null;
+    if (runs) {
+      const results: GateCheckRun[] = [];
+      const input = { mainChecks, ownChecks: scans.own.checks, results, builderRun, gated };
+      for (let step = decideGateCheckNext(input); step.kind === 'run'; step = decideGateCheckNext(input)) {
+        // A check the builder's own run already passed on this commit is taken from that record instead of run again.
+        const result = step.reused ?? runChecks(wt, cfg, { set: step.set, checks: [step.check] }).results[0];
+        if (result === undefined) throw new Error(gateCheckNoResult(step.check.cmd));
+        results.push(result);
+      }
+      ran = decideGateChecks(draft, { ...input, stem: file.replace(/\.md$/, '') });
+      // Every failed check's full output goes to a log in the job folder before the gate file names it.
+      for (const log of ran.logs) writeGateFile(job, log.name, log.content);
+      draft = decideGateCheckSections(ran, ran.logs.map((log) => join(dir, log.name)));
+      // Information only, beside the check timing: a slow check or an unreadable failure (#658).
+      draft = withCheckRating(draft, [...ran.listed, ...ran.ownListed]);
+      // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
+      regression = regressionCheck(job, { gated, baseSha, nameStatus: view.nameStatus, stem: file.replace(/\.md$/, '') });
+      draft = decideGateRegression(draft, regression);
+      // A feature job's new tests run on the base code beside it (#695); its verdict adds to the gate file as the mutation check's does.
+      newTests = newTestsCheck(job, { gated, baseSha, nameStatus: view.nameStatus, merging });
+      draft = decideGateMutation(draft, newTests);
+      // The cited tests' layers against the spec's Test plan (#709), read from their paths in main's config.
+      testLayers = decideCitedLayers({ record: job.testPlan, note: note.noteText, merging }, cfg);
+      draft = decideGateMutation(draft, testLayers);
+      // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
+      dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
+      draft = decideGateMutation(draft, dataChange);
     }
-    ran = decideGateChecks(draft, { ...input, stem: file.replace(/\.md$/, '') });
-    // Every failed check's full output goes to a log in the job folder before the gate file names it.
-    for (const log of ran.logs) writeGateFile(job, log.name, log.content);
-    draft = decideGateCheckSections(ran, ran.logs.map((log) => join(dir, log.name)));
-    // Information only, beside the check timing: a slow check or an unreadable failure (#658).
-    draft = withCheckRating(draft, [...ran.listed, ...ran.ownListed]);
-    // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
-    regression = regressionCheck(job, { gated, baseSha, nameStatus: view.nameStatus, stem: file.replace(/\.md$/, '') });
-    draft = decideGateRegression(draft, regression);
-    // A feature job's new tests run on the base code beside it (#695); its verdict adds to the gate file as the mutation check's does.
-    newTests = newTestsCheck(job, { gated, baseSha, nameStatus: view.nameStatus, merging });
-    draft = decideGateMutation(draft, newTests);
-    // The cited tests' layers against the spec's Test plan (#709), read from their paths in main's config.
-    testLayers = decideCitedLayers({ record: job.testPlan, note: note.noteText, merging }, cfg);
-    draft = decideGateMutation(draft, testLayers);
-    // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
-    dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
-    draft = decideGateMutation(draft, dataChange);
-  }
-  const rules = decideGateRules(draft, { scans, ran, note, cfg });
-  // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
-  const acceptance = rules.next === 'acceptance' ? acceptanceCheck(job, { noteText: note.noteText, stem: file.replace(/\.md$/, '') }) : null;
-  const afterAcceptance = decideGateAcceptance(rules.draft, { ran: ran !== null, acceptance });
-  // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
-  const mutation = afterAcceptance.next === 'mutation' ? mutationCheck(job, { diff: view.diff, nameStatus: view.nameStatus }) : null;
-  draft = decideGateMutation(afterAcceptance.draft, mutation);
+    const rules = decideGateRules(draft, { scans, ran, note, cfg });
+    // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
+    const acceptance = rules.next === 'acceptance' ? acceptanceCheck(job, { noteText: note.noteText, stem: file.replace(/\.md$/, '') }) : null;
+    const afterAcceptance = decideGateAcceptance(rules.draft, { ran: ran !== null, acceptance });
+    // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
+    const mutation = afterAcceptance.next === 'mutation' ? mutationCheck(job, { diff: view.diff, nameStatus: view.nameStatus }) : null;
+    return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, rules, acceptance, mutation };
+  };
+  // The services main's config declares are up around it, as around checks.mjs (#713); one not ready fails the gate before any check.
+  const services = scans.next === 'checks' ? withServices(cfg, { cwd: wt, logDir: dir }, () => phase(true)) : null;
+  const done = services?.ran ? services.value : phase(false);
+  const { ran, regression, newTests, testLayers, dataChange, rules, acceptance, mutation } = done;
+  const servicesCheck = services && servicesVerdict(services.run, { branchIgnored: branchServicesIgnored(cfg, branch.cfg), where: 'the job folder' });
+  const draft = decideGateMutation(done.draft, servicesCheck);
   const attribution = readAttribution(job, gated);
   // The job's earlier gate record, read before this run replaces it: a check that failed there and passes here on the same commit is flaky (#649).
   const earlier = { gates: job.lastGate ? [job.lastGate] : [], builderRun };
