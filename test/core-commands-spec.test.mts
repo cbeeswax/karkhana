@@ -153,7 +153,7 @@ const pick = (d: SpecDoneAccept) => ({ testPlanFlags: d.testPlanFlags, testPlanL
 
 test('decideSpecDoneChecks and the Test plan table under each testPlan.mode (#704)', () => {
   const withPlan = (...rows: string[]): string => `${SPEC}\n## Test plan\n\n| Criterion | Layer | Why |\n|---|---|---|\n${rows.join('\n')}\n`;
-  const mode = (m: 'off' | 'flag' | 'block'): Config => ({ ...DEFAULT_CONFIG, testPlan: { mode: m } });
+  const mode = (m: 'off' | 'flag' | 'block'): Config => ({ ...DEFAULT_CONFIG, testPlan: { ...DEFAULT_CONFIG.testPlan, mode: m } });
   // A clean table: accepted in every mode, nothing printed or recorded as sloppy work, the layers kept with the spec round.
   for (const m of ['flag', 'block'] as const) {
     const d = accepted(job(), { spec: withPlan('| AC1 | integration | it reads the real file |'), cfg: mode(m) });

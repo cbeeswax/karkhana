@@ -399,13 +399,18 @@ export {
   validatePrDescription,
 } from './core/text/index.mts';
 export {
+  CITED_LAYERS_HEAD,
   LENS_QUESTIONS,
+  PATH_LAYERS,
   RUNNER_WORDS,
   RUN_EVIDENCE,
   TEST_LAYERS,
   callerSourcePaths,
   citationBlobPaths,
+  citedLayerOf,
+  citedLayersMode,
   contradictedCitations,
+  decideCitedLayers,
   decideReworkScope,
   exportedNames,
   ioTraceSteps,

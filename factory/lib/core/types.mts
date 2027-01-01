@@ -89,6 +89,8 @@ export interface LastGate {
   acceptance?: unknown;
   /** The new-tests check's record (#695): how many new tests passed on the base code without the change. */
   newTests?: unknown;
+  /** The cited tests' layers record (#709): the gate mode, the counts and each criterion's verdict. */
+  testLayers?: unknown;
   criterionTests?: unknown;
   /** The checks that both failed and passed on `head` (#649): `[{ cmd, set, failing }]`, there only when one did. */
   flaky?: unknown;

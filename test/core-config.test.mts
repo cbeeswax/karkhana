@@ -491,6 +491,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-spec-anchors.test.mts ../factory/lib/core.mts',
     'test/core-spec-boundary-probes.test.mts ../factory/lib/core.mts',
     'test/core-spec-change-tables.test.mts ../factory/lib/core.mts',
+    'test/core-spec-cited-layers.test.mts ../factory/lib/core.mts',
     'test/core-spec-fixtures.mts ../factory/lib/core.mts',
     'test/core-spec-io-trace.test.mts ../factory/lib/core.mts',
     'test/core-spec-known-gaps.test.mts ../factory/lib/core.mts',
@@ -514,6 +515,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-spend-timeline.test.mts ../factory/lib/core.mts',
     'test/core-spend-usage.test.mts ../factory/lib/core.mts',
     'bench/adapter/brief.mts ../../factory/lib/core.mts',
+    'bench/adapter/cited-layers.mts ../../factory/lib/core.mts',
     'bench/adapter/config.mts ../../factory/lib/core.mts',
     'bench/adapter/evaluate.mts ../../factory/lib/core.mts',
     'bench/adapter/lessons.mts ../../factory/lib/core.mts',
@@ -936,6 +938,7 @@ const SLOPPY_TABLE = [
   ['rework-repeated', 'build', 'review finding marked not fixed'],
   ['rework-unchanged', 'build', 'review saw the same commit as the last failed round'],
   ['gate-stall', 'build', 'gate failed the same way twice'],
+  ['gate-test-layer-below-plan', 'build', 'a cited test is below the layer the plan names'],
   ['build-note-missing', 'build', 'build note missing'],
   ['criteria-section-missing', 'build', 'build note has no acceptance criteria section'],
   ['criterion-unaccounted', 'build', 'criterion has no item in the build note'],
@@ -957,7 +960,7 @@ const SLOPPY_TABLE = [
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
 ];
 
-test('SLOPPY_WORK_KINDS: twenty-nine frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: thirty frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);
@@ -972,6 +975,13 @@ test('SLOPPY_WORK_KINDS: twenty-nine frozen kinds, each charged to a stage a tra
   assert.ok(Object.isFrozen(BUILD_NOTE_SLOPPY_KINDS));
   for (const kind of BUILD_NOTE_SLOPPY_KINDS) assert.equal(Object.hasOwn(SLOPPY_WORK_KINDS, kind) && SLOPPY_WORK_KINDS[kind].stage, 'build', kind);
 });
+test('testPlan: the gate check flags by default and declares no test paths; a project that sets one key keeps the others (#709)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.testPlan, { mode: 'flag', gate: 'flag', paths: {} });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { testPlan: { gate: 'block' } }), { ...DEFAULT_CONFIG, testPlan: { mode: 'flag', gate: 'block', paths: {} } });
+  const paths = { integration: ['test/integration/**'] };
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { testPlan: { mode: 'off', paths } }), { ...DEFAULT_CONFIG, testPlan: { mode: 'off', gate: 'flag', paths } });
+});
+
 const NEW_EVERYWHERE = SCOPE_PREV.split('\n').map((l) => (l.trim() ? `${l} (new)` : l)).join('\n');
 const FILLER = Array.from({ length: 100_000 }, (_, i) => `Filler ${i}.\n`).join('');
 

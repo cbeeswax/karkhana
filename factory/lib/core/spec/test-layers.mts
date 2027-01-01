@@ -22,7 +22,7 @@ import { planIdsIn } from './test-plan.mts';
 export const TEST_LAYERS = Object.freeze(['unit', 'property', 'integration', 'model', 'journey', 'manual'] as const);
 export type TestLayer = typeof TEST_LAYERS[number];
 export const TEST_PLAN_MODES: readonly CheckMode[] = Object.freeze(['off', 'flag', 'block']);
-const TEST_PLAN_KEYS: readonly string[] = ['mode'];
+const TEST_PLAN_KEYS: readonly string[] = ['mode', 'gate', 'paths'];
 const TEST_PLAN_HEADER = '| Criterion | Layer | Why |';
 const FORMAT = 'See "Test plan" in .claude/agents/factory-spec.md.';
 // Words a Layer cell may hold beside layer names: `unit and integration`, `unit tests`. A browser test is a journey.
@@ -139,9 +139,22 @@ export function testPlanLayers(spec: unknown): TestPlanLayers {
   return { criteria, form: 'table', layers, problems };
 }
 
+/** What is wrong with `testPlan.paths` (#709): it maps a layer a test file can be (not manual) to a list of non-empty path patterns. */
+function pathsProblems(paths: unknown): string[] {
+  if (!isPlain(paths)) return ['testPlan.paths must be an object: a layer name to a list of path patterns.'];
+  const layers = TEST_LAYERS.filter((l) => l !== 'manual');
+  const problems: string[] = [];
+  for (const [key, globs] of Object.entries(paths)) {
+    if (!isOneOf(layers, key)) problems.push(`testPlan.paths.${quote(key)} is not a layer a test file can be: use ${layers.join(', ')}.`);
+    else if (!Array.isArray(globs) || !globs.every((g) => typeof g === 'string' && g !== '')) problems.push(`testPlan.paths.${key} must be a list of path patterns, each a non-empty string.`);
+  }
+  return problems;
+}
+
 /**
- * What is wrong with the `testPlan` key, as sentences.
- * Ensures: [] when the key is missing or well formed; never throws.
+ * What is wrong with the `testPlan` key, as sentences: an unknown setting, a mode or gate mode that is not off, flag or
+ * block, and a `paths` that is not a layer name to a list of non-empty path patterns.
+ * Ensures: [] when the key is missing or well formed (gate and paths may be left out); never throws.
  */
 export function testPlanConfigProblems(cfg: unknown): string[] {
   try {
@@ -150,6 +163,8 @@ export function testPlanConfigProblems(cfg: unknown): string[] {
     if (!isPlain(t)) return ['testPlan must be an object with mode.'];
     const problems = Object.keys(t).filter((k) => !TEST_PLAN_KEYS.includes(k)).map((k) => `testPlan.${quote(k)} is not a setting: use ${TEST_PLAN_KEYS.join(', ')}.`);
     if (!isOneOf(TEST_PLAN_MODES, t.mode)) problems.push(`testPlan.mode must be one of: ${TEST_PLAN_MODES.join(', ')}.`);
+    if (t.gate !== undefined && !isOneOf(TEST_PLAN_MODES, t.gate)) problems.push(`testPlan.gate must be one of: ${TEST_PLAN_MODES.join(', ')}.`);
+    if (t.paths !== undefined) problems.push(...pathsProblems(t.paths));
     return problems;
   } catch {
     return ['testPlan could not be read.'];

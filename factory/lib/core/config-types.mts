@@ -182,7 +182,8 @@ export interface Config {
   maxAutoAnswers: number;
   grill: { fullReadAbove: number };
   specSize: { budget: number; ceiling: number };
-  testPlan: { mode: CheckMode };
+  /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
+  testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
   resume: { enabled: boolean; maxIdleMinutes: number; maxContextTokens: number };
   contextPack: { maxBytes: number };
   atlas: { maxBytes: number };

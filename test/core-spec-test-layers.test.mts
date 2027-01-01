@@ -89,12 +89,12 @@ test('twoPartsTogether: a verb of reading, writing or calling with something out
 });
 
 test('testPlanConfigProblems and testPlanMode: flag by default, a wrong setting named and read as the default', () => {
-  assert.deepEqual(DEFAULT_CONFIG.testPlan, { mode: 'flag' });
+  assert.deepEqual(DEFAULT_CONFIG.testPlan, { mode: 'flag', gate: 'flag', paths: {} });
   assert.deepEqual(testPlanConfigProblems({}), []);
   assert.deepEqual(testPlanConfigProblems(DEFAULT_CONFIG), []);
   assert.deepEqual(testPlanConfigProblems({ testPlan: { mode: 'block' } }), []);
   assert.deepEqual(testPlanConfigProblems({ testPlan: 'block' }), ['testPlan must be an object with mode.']);
-  assert.deepEqual(testPlanConfigProblems({ testPlan: { mode: 'loud', layers: [] } }), ['testPlan.layers is not a setting: use mode.', 'testPlan.mode must be one of: off, flag, block.']);
+  assert.deepEqual(testPlanConfigProblems({ testPlan: { mode: 'loud', layers: [] } }), ['testPlan.layers is not a setting: use mode, gate, paths.', 'testPlan.mode must be one of: off, flag, block.']);
   const throwing = { get testPlan(): unknown { throw new Error('boom'); } };
   assert.deepEqual(testPlanConfigProblems(throwing), ['testPlan could not be read.']);
   assert.equal(testPlanMode(throwing), 'flag');

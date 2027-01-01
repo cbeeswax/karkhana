@@ -39,7 +39,9 @@ export const DEFAULT_CONFIG: Config = {
   specSize: { budget: 32000, ceiling: 64000 },
   // The spec's Test plan table (#704): the layer that proves each criterion and why. 'flag' accepts the spec and prints
   // and records its problems, 'block' refuses it on them, 'off' reads no layers. A free-text Test plan is read as before.
-  testPlan: { mode: 'flag' },
+  // The gate (#709) compares each cited test's layer, read from its path (testPlan.paths, a layer name to path patterns,
+  // and journeyTests), with the plan: 'flag' lists a criterion proven only below its plan, 'block' fails the gate on it.
+  testPlan: { mode: 'flag', gate: 'flag', paths: {} },
   // When a job comes back to the spec writer or the builder, NEXT: names the earlier run to continue (resumeDecision).
   resume: { enabled: true, maxIdleMinutes: 4, maxContextTokens: 120000 },
   // The context pack spec-done writes for the spec check, the builder, the reviewers and the approver: its size cap in UTF-8 bytes; 0 turns it off.
