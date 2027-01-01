@@ -470,6 +470,46 @@ test('test layers: a cited unit test for an integration criterion is a warning u
   } finally { b.cleanup(); }
 });
 
+// A data change proven only by unit tests (#712): main's config declares src/db/ as code that talks to a service and
+// every file under test/ a unit test, and the job changes src/db/users.js citing only its unit test.
+const servicesConfig = (mode: string) => ({ ...EV_CHECKS, evidence: 'block', testPlan: { mode: 'flag', gate: 'flag', paths: { unit: ['test/**'] } }, services: { mode, paths: ['src/db/**'] } });
+const DB_USERS = 'module.exports = (rows) => rows.map((row) => row.username);\n';
+function dataJob(r: Repo) {
+  const id = toBuild(r, 'Split evenly');
+  specDone(r, id);
+  const wt = worktreeOf(r.state(id));
+  writeAt(wt, 'src/db/users.js', DB_USERS);
+  writeAt(wt, 'test/split.test.js', EV_TEST);
+  r.commit(id, 'test/split.test.js', EV_TEST);
+  r.jobFile(id, 'build-1.md', '# Build, round 1\n\n## Acceptance criteria\n- AC1: met. Proven by `test/split.test.js` ("splits evenly (#1 AC1)").\n');
+  return id;
+}
+
+test('data changes: a changed services path with only a unit test cited is a warning under flag, recorded once, and fails the gate under block (#712)', () => {
+  const r = makeRepo(servicesConfig('flag'));
+  try {
+    const id = dataJob(r);
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('\n## Data changes\n\nThe diff changes data paths (src/db/users.js), and every test the build note cites is in a path declared as another layer: test/split.test.js (unit).'), gate);
+    assert.ok(gate.includes('Warning, not blocking (services.mode: flag).'), gate);
+    assert.deepEqual(present(r.state(id).lastGate).dataChange, { mode: 'flag', verdict: 'unit-only', paths: ['src/db/users.js'] });
+    const flagged = (r.state(id).sloppyWork ?? []).filter((e) => e.kind === 'gate-data-change-unit-only');
+    assert.deepEqual(flagged.map((e) => [e.stage, e.round, e.detail]), [['build', 1, 'src/db/users.js']]);
+  } finally { r.cleanup(); }
+  const b = makeRepo(servicesConfig('block'));
+  try {
+    const id = dataJob(b);
+    assert.match(b.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(b, id, 'gate-1.md');
+    assert.ok(gate.includes('- Data changes (unit-only): src/db/users.js changed, and no cited test is in a path declared as integration, journey or model'), gate);
+    assert.ok(gate.includes('This blocks the gate (services.mode: block).'), gate);
+    assert.equal(b.state(id).stage, 'build');
+    assert.equal((b.state(id).sloppyWork ?? []).some((e) => e.kind === 'gate-data-change-unit-only'), false, 'a blocked gate records no sloppy work for it');
+  } finally { b.cleanup(); }
+});
+
 // ---------------------------------------------------------------- the mutation check (#487)
 
 const MU_HEAD = "const assert = require('node:assert');\nconst test = require('node:test');\nconst ok = require('../lib/ok.js');\n";

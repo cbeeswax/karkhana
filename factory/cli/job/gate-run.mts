@@ -9,6 +9,7 @@ import {
   DUPLICATION_LIMITS,
   attributionExemptHead,
   attributionListFailed,
+  changedPaths,
   checkBuildNote,
   checkSpecCriteria,
   commitRecords,
@@ -25,6 +26,7 @@ import {
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
+  decideRealServices,
   gateCheckNoResult,
   gateLogUnwritten,
   rateCheck,
@@ -168,11 +170,13 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * `merging` (the base check at merge time) runs it only in block mode.
  * Beside it, it compares the layers of the tests the build note cites with job.testPlan (decideCitedLayers, #709), returns
  * record.testLayers, and gives in `layerSloppy` the sloppy work a flagged criterion records; `merging` runs it only under block.
+ * When the diff touches a data path it reads whether a cited test is of a layer that runs against the real service
+ * (decideRealServices, #712), returns record.dataChange, and gives in `dataSloppy` the sloppy work a flagged job records.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
  * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
  */
-export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[] } {
+export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[] } {
   const wt = worktreeOf(job);
   const dir = jobDir(job.id);
   const dirty = git(['status', '--porcelain'], wt);
@@ -205,6 +209,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   let regression: ReturnType<typeof regressionCheck> | null = null;
   let newTests: ReturnType<typeof newTestsCheck> | null = null;
   let testLayers: ReturnType<typeof decideCitedLayers> | null = null;
+  let dataChange: ReturnType<typeof decideRealServices> | null = null;
   // The builder's own checks.mjs record: reused for a check it passed on this commit, and an earlier run for the flaky check (#649).
   const builderRun = readCheckRun(wt);
   if (scans.next === 'checks') {
@@ -231,6 +236,9 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     // The cited tests' layers against the spec's Test plan (#709), read from their paths in main's config.
     testLayers = decideCitedLayers({ record: job.testPlan, note: note.noteText, merging }, cfg);
     draft = decideGateMutation(draft, testLayers);
+    // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
+    dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
+    draft = decideGateMutation(draft, dataChange);
   }
   const rules = decideGateRules(draft, { scans, ran, note, cfg });
   // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
@@ -243,7 +251,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   // The job's earlier gate record, read before this run replaces it: a check that failed there and passes here on the same commit is flaky (#649).
   const earlier = { gates: job.lastGate ? [job.lastGate] : [], builderRun };
   // The rating and the tracker are given to the gate file as facts, so neither enters the kernel (#658).
-  const facts = { title, intro, baseSha, gated, scans, ran, regression, newTests, testLayers, rules, acceptance, mutation, attribution, note, view, earlier, rate: rateCheck, trackerOff: !tracker.enabled };
+  const facts = { title, intro, baseSha, gated, scans, ran, regression, newTests, testLayers, dataChange, rules, acceptance, mutation, attribution, note, view, earlier, rate: rateCheck, trackerOff: !tracker.enabled };
   const gate = decideGateFile(job, draft, facts);
   writeJobFile(job, file, gate.file);
   // A flaky check this gate found, and no earlier record on this commit named, is filed once; that never changes the result.
@@ -251,7 +259,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   writeGateFile(job, gate.evidence.name, gate.evidence.content);
   const blobs = gate.citationPaths && citedBlobs(gated, gate.citationPaths, wt);
   const result = decideGateRunResult({ ...facts, gate, roots: [wt, ROOT, tmpdir()], dirtyLines: dirty ? dirty.split(/\r?\n/) : [], ahead, mergeTreeCode: mt.code, pr, blobs });
-  return { ...result, layerSloppy: testLayers?.sloppy ?? [] };
+  return { ...result, layerSloppy: testLayers?.sloppy ?? [], dataSloppy: dataChange?.sloppy ?? [] };
 }
 
 /** What runGate gives: whether the gate passed, its problems and record, and what the gate command and the base check read of it. */
