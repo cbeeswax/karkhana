@@ -400,6 +400,7 @@ export {
 } from './core/text/index.mts';
 export {
   CITED_LAYERS_HEAD,
+  DATA_CHANGE_HEAD,
   LENS_QUESTIONS,
   PATH_LAYERS,
   RUNNER_WORDS,
@@ -411,6 +412,7 @@ export {
   citedLayersMode,
   contradictedCitations,
   decideCitedLayers,
+  decideRealServices,
   decideReworkScope,
   exportedNames,
   ioTraceSteps,
@@ -438,6 +440,8 @@ export {
   parseBoundaryProbes,
   planCallers,
   ruleAnchors,
+  servicesConfigProblems,
+  servicesMode,
   specLenses,
   specSectionDiff,
   specSize,

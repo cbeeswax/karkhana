@@ -15,6 +15,7 @@ import {
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
+  decideRealServices,
   rateCheck,
   readTestResults,
   unbackedRunClaims,
@@ -125,6 +126,25 @@ test('decideGateFile writes the Test layers section and keeps its verdicts in th
   assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run())).record, 'testLayers'), false);
   const off = decideCitedLayers(facts, layersCfg('off'));
   assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run(), { testLayers: off })).record, 'testLayers'), false);
+});
+
+test('decideGateFile writes the Data changes section and keeps its record; under block a data change proven only by unit tests fails the gate (#712)', () => {
+  const servicesCfg = (mode: string) => ({ ...cfg, testPlan: { ...cfg.testPlan, paths: { unit: ['test/unit/**'] } }, services: { mode, paths: [] } });
+  const facts = { changed: ['db/migrations/004_rename.sql', 'src/users.js'], note: '# Build\n\n## Acceptance criteria\n- AC1: met. Proven by `test/unit/users.test.js` ("renames").\n' };
+  const flagged = decideRealServices(facts, servicesCfg('flag'));
+  const g = gateFile(decideGateMutation({ problems: [], sections: [] }, flagged), fileInput(run(), { dataChange: flagged }));
+  assert.equal(g.pass, true);
+  assert.ok(g.file.includes('\n\n## Data changes\n\nThe diff changes data paths (db/migrations/004_rename.sql), and every test the build note cites is in a path declared as another layer: test/unit/users.test.js (unit).'), g.file);
+  assert.ok(g.file.includes('\nWarning, not blocking (services.mode: flag).'), g.file);
+  assert.deepEqual(g.record.dataChange, { mode: 'flag', verdict: 'unit-only', paths: ['db/migrations/004_rename.sql'] });
+  const blocked = decideRealServices(facts, servicesCfg('block'));
+  const b = gateFile(decideGateMutation({ problems: [], sections: [] }, blocked), fileInput(run(), { dataChange: blocked }));
+  assert.equal(b.pass, false);
+  assert.ok(b.file.includes('## Must fix\n\n- Data changes (unit-only): db/migrations/004_rename.sql changed, and no cited test is in a path declared as integration, journey or model'), b.file);
+  assert.equal(dig(b.record, 'dataChange', 'mode'), 'block');
+  assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run())).record, 'dataChange'), false);
+  const untouched = decideRealServices({ ...facts, changed: ['src/users.js'] }, servicesCfg('block'));
+  assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run(), { dataChange: untouched })).record, 'dataChange'), false);
 });
 
 test('decideGateFile keeps the regression, mutation, acceptance and criterion records only when there is one, in that order (#588)', () => {

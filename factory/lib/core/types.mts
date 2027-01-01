@@ -91,6 +91,8 @@ export interface LastGate {
   newTests?: unknown;
   /** The cited tests' layers record (#709): the gate mode, the counts and each criterion's verdict. */
   testLayers?: unknown;
+  /** The data change record (#712): the mode, the verdict and the data paths the diff touched. */
+  dataChange?: unknown;
   criterionTests?: unknown;
   /** The checks that both failed and passed on `head` (#649): `[{ cmd, set, failing }]`, there only when one did. */
   flaky?: unknown;

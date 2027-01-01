@@ -184,6 +184,8 @@ export interface Config {
   specSize: { budget: number; ceiling: number };
   /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
   testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
+  /** The gate's check of a data change proven only by unit tests (#712), and the path patterns it adds to surfacePaths.data. */
+  services: { mode: CheckMode; paths: string[] };
   resume: { enabled: boolean; maxIdleMinutes: number; maxContextTokens: number };
   contextPack: { maxBytes: number };
   atlas: { maxBytes: number };
