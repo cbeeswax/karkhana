@@ -282,9 +282,12 @@ export function ghTry(args: readonly string[], opts?: GhOptions): GhResult {
   try { return { ok: true, out: gh(args, opts), err: '' }; } catch (e) { return { ok: false, out: '', err: String(dig(e, 'stderr') || dig(e, 'message')).trim() }; }
 }
 
+/** The environment every configured check runs in, and the services around the checks (#713): this process's own, with CI=1. */
+export const checkEnv = (): NodeJS.ProcessEnv => ({ ...process.env, CI: '1' });
+
 export function sh(cmd: string, cwd?: string): ShResult {
   const started = Date.now();
-  const r = spawnSync(cmd, { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: '1' } });
+  const r = spawnSync(cmd, { cwd, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: checkEnv() });
   return { code: r.status === null ? 1 : r.status, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - started };
 }
 
@@ -316,7 +319,7 @@ const WITHIN = [
  */
 export function shWithin(cmd: string, cwd: string | undefined, timeoutMs: number): ShWithinResult {
   const started = Date.now();
-  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd], { cwd, stdio: 'ignore', timeout: timeoutMs + 60000, env: { ...process.env, CI: '1' } });
+  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd], { cwd, stdio: 'ignore', timeout: timeoutMs + 60000, env: checkEnv() });
   const code = r.status === null ? 1 : r.status;
   return { code, ms: Date.now() - started, timedOut: code === 124 };
 }

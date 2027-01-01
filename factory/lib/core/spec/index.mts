@@ -26,6 +26,8 @@ export { CITED_LAYERS_HEAD, PATH_LAYERS, citedLayerOf, citedLayersMode, decideCi
 export type { CitedLayerRow, CitedLayerTest, CitedLayerVerdict, CitedLayersCheck, CitedLayersRecord } from './cited-layers.mts';
 export { DATA_CHANGE_HEAD, decideRealServices, servicesConfigProblems, servicesMode } from './real-services.mts';
 export type { RealServicesCheck, RealServicesRecord, RealServicesVerdict } from './real-services.mts';
+export { SERVICES_HEAD, SERVICE_RUN_LIMITS, branchServicesIgnored, serviceFailureReason, serviceLogTail, serviceRunPlan, serviceRunProblems, servicesVerdict } from './service-run.mts';
+export type { ServiceNotReady, ServicePlan, ServiceReady, ServiceSpec, ServiceStopped, ServicesRun, ServicesVerdict } from './service-run.mts';
 export { missingTestImpact, missingDocImpact } from './change-tables.mts';
 export { missingNullSafety } from './null-safety.mts';
 export { missingDecisionTables } from './decision-tables.mts';

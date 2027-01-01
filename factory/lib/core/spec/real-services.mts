@@ -16,6 +16,7 @@ import { isOneOf, isPlain, stringList } from '../values.mts';
 import type { CheckMode } from '../config-types.mts';
 import type { DetectedSloppy } from '../spend/index.mts';
 import { citedLayerOf } from './cited-layers.mts';
+import { serviceRunProblems } from './service-run.mts';
 import { TEST_PLAN_MODES } from './test-layers.mts';
 import type { TestLayer } from './test-layers.mts';
 
@@ -23,7 +24,7 @@ import type { TestLayer } from './test-layers.mts';
 export const DATA_CHANGE_HEAD = '## Data changes';
 // The layers that count as run against the real service, as far as a path can say.
 const REAL_LAYERS: readonly TestLayer[] = ['integration', 'journey', 'model'];
-const SERVICES_KEYS: readonly string[] = ['mode', 'paths'];
+const SERVICES_KEYS: readonly string[] = ['mode', 'paths', 'run'];
 const MAX_SHOWN = 5;
 const MAX_RECORDED = 10;
 const KEY_MAX = 60;
@@ -142,21 +143,21 @@ export function decideRealServices(input: unknown, cfg: unknown): RealServicesCh
 }
 
 /**
- * What is wrong with the `services` key, as sentences: an unknown setting (only mode and paths are), a mode that is not
- * off, flag or block, and paths that are not a list of non-empty path patterns.
+ * What is wrong with the `services` key, as sentences: an unknown setting (only mode, paths and run are), a mode that is
+ * not off, flag or block, paths that are not a list of non-empty path patterns, and what serviceRunProblems finds in run.
  * Requires: nothing; any value is read.
- * Ensures: [] when the key is missing or well formed (mode and paths may be left out); never throws.
+ * Ensures: [] when the key is missing or well formed (mode, paths and run may be left out); never throws.
  */
 export function servicesConfigProblems(cfg: unknown): string[] {
   try {
     const s = isPlain(cfg) ? cfg.services : undefined;
     if (s === undefined) return [];
-    if (!isPlain(s)) return ['services must be an object with mode and paths.'];
+    if (!isPlain(s)) return ['services must be an object with mode, paths and run.'];
     const problems = Object.keys(s).filter((k) => !SERVICES_KEYS.includes(k)).map((k) => `services.${keyName(k)} is not a setting: use ${SERVICES_KEYS.join(', ')}.`);
     if (s.mode !== undefined && !isOneOf(TEST_PLAN_MODES, s.mode)) problems.push(`services.mode must be one of: ${TEST_PLAN_MODES.join(', ')}.`);
     const paths: unknown = s.paths;
     if (paths !== undefined && !(Array.isArray(paths) && paths.every((g) => typeof g === 'string' && g !== ''))) problems.push('services.paths must be a list of path patterns, each a non-empty string.');
-    return problems;
+    return [...problems, ...serviceRunProblems(s.run)];
   } catch {
     return ['services could not be read.'];
   }

@@ -44,7 +44,8 @@ export const DEFAULT_CONFIG: Config = {
   testPlan: { mode: 'flag', gate: 'flag', paths: {} },
   // A diff that touches a data path (surfacePaths.data and these path patterns) with every cited test of a declared layer
   // other than integration, journey or model (#712): 'flag' warns once per gate round, 'block' fails the gate.
-  services: { mode: 'flag', paths: [] },
+  // run: the services main's config starts before the checks and stops after them (#713); none by default.
+  services: { mode: 'flag', paths: [], run: [] },
   // When a job comes back to the spec writer or the builder, NEXT: names the earlier run to continue (resumeDecision).
   resume: { enabled: true, maxIdleMinutes: 4, maxContextTokens: 120000 },
   // The context pack spec-done writes for the spec check, the builder, the reviewers and the approver: its size cap in UTF-8 bytes; 0 turns it off.
