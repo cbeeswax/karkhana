@@ -6,7 +6,7 @@
 // process's pipes, and writes the command's exit code to a file when it ends. Outside Windows the wrapper is its own
 // process group, so the whole group can be ended. Readiness is the ready command, run with a time limit every half
 // second. A pid file per place (services.json) names what is running, so the next run can end what a killed run left.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -57,6 +57,26 @@ const WRAPPER = [
 
 const sleep = (ms: number): void => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 const logName = (name: string): string => `service-${name}.log`;
+const statusName = (name: string): string => `service-${name}.exit`;
+
+/**
+ * The command line of process `pid` as the system reports it, or '' when it cannot be read (the process is gone, the
+ * tool is missing, or it took too long). Windows asks CIM through PowerShell; elsewhere `ps`.
+ */
+function commandLineOf(pid: number): string {
+  try {
+    const r = process.platform === 'win32'
+      ? spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+      : spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 30000 });
+    return r.status === 0 && typeof r.stdout === 'string' ? r.stdout : '';
+  } catch { return ''; }
+}
+
+/**
+ * Whether process `pid` is the wrapper this module started for service `name`: its command line names that service's
+ * status file, which is an argument of every wrapper. A pid the system gave to another process since does not.
+ */
+const isOurWrapper = (pid: number, name: string): boolean => commandLineOf(pid).includes(statusName(name));
 
 /** The start command's exit code from its status file, or null while it runs (or when the file cannot be read). */
 function exitCode(statusFile: string): number | null {
@@ -85,15 +105,15 @@ function writePidFile(logDir: string, started: readonly Started[]): void {
 }
 
 /**
- * Ends what an earlier run left in the place's pid file: for each entry whose process is still alive, the stop command
- * of the declared service of that name when it has one, then its process tree. Removes the pid file. Returns the names
- * of the services it ended. A pid the system has given to another process since would be ended too; the file lives
- * only between a run's start and its end, so that needs a killed run and a reused pid.
+ * Ends what an earlier run left in the place's pid file: for each entry whose process is still alive and is the wrapper
+ * this module started for that service (isOurWrapper), the stop command of the declared service of that name when it
+ * has one, then its process tree. Removes the pid file. Returns the names of the services it ended. A live pid that is
+ * not that wrapper (the system gave the number to another process, or its command line cannot be read) is left alone.
  */
 function endLeftovers(place: ServicesPlace, specs: readonly ServiceSpec[]): string[] {
   const ended: string[] = [];
   for (const { name, pid } of readPidFile(place.logDir)) {
-    if (!alive(pid)) continue;
+    if (!alive(pid) || !isOurWrapper(pid, name)) continue;
     const stop = specs.find((s) => s.name === name)?.stop;
     if (stop) shWithin(stop, place.cwd, SERVICE_RUN_LIMITS.stopMs);
     killTree(pid);
@@ -105,7 +125,7 @@ function endLeftovers(place: ServicesPlace, specs: readonly ServiceSpec[]): stri
 
 /** Starts one service: the wrapper, detached outside Windows, its output to a fresh log file. Never waits on it. */
 function startOne(spec: ServiceSpec, place: ServicesPlace): Started {
-  const statusFile = join(place.logDir, `service-${spec.name}.exit`);
+  const statusFile = join(place.logDir, statusName(spec.name));
   rmSync(statusFile, { force: true });
   const fd = openSync(join(place.logDir, logName(spec.name)), 'w');
   const startedAt = Date.now();

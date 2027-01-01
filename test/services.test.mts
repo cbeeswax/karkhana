@@ -155,25 +155,32 @@ test('a service that ignores its stop command is ended anyway', () => {
   } finally { f.cleanup(); }
 });
 
-test('a service left alive in an earlier run\'s pid file is ended at the next start, and named', () => {
+test('a service left alive in an earlier run\'s pid file is ended at the next start, and named; another process with a listed pid is left alone', () => {
   const f = fixture();
   try {
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: process.platform !== 'win32', stdio: 'ignore', windowsHide: true });
-    child.unref();
-    const pid = child.pid;
-    assert.ok(pid !== undefined && isAlive(pid));
-    f.pids.push(pid);
+    // A stand-in for the wrapper an earlier run started: its command line names the service's status file, as every wrapper's does.
+    const sleeper = (...args: string[]): number => {
+      const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...args], { detached: process.platform !== 'win32', stdio: 'ignore', windowsHide: true });
+      c.unref();
+      assert.ok(c.pid !== undefined && isAlive(c.pid));
+      f.pids.push(c.pid);
+      return c.pid;
+    };
+    const pid = sleeper(join(f.root, 'leftover-logs', 'service-db.exit'));
+    // A process that is not a wrapper, as when the system gave a leftover's pid to another program.
+    const other = sleeper();
     const logDir = join(f.root, 'leftover-logs');
     const place = { cwd: f.root, logDir };
     const out0 = withServices(cfgOf(), place, () => 0);
     assert.deepEqual(out0.run.leftovers, [], 'no pid file, nothing left over');
     // The pid file an earlier, killed run left.
     mkdirSync(logDir, { recursive: true });
-    writeFileSync(join(logDir, SERVICES_FILE), JSON.stringify([{ name: 'db', pid, startedAt: new Date().toISOString() }]));
+    writeFileSync(join(logDir, SERVICES_FILE), JSON.stringify([{ name: 'db', pid, startedAt: new Date().toISOString() }, { name: 'cache', pid: other, startedAt: new Date().toISOString() }]));
     const out = withServices(cfgOf(), place, () => 'done');
     assert.ok(out.ran && out.value === 'done');
     assert.deepEqual(out.run.leftovers, ['db']);
     assert.ok(gone(pid), 'the leftover process is gone');
+    assert.ok(isAlive(other), 'a live pid that is not the service wrapper is left alone');
     assert.equal(existsSync(join(logDir, SERVICES_FILE)), false);
   } finally { f.cleanup(); }
 });
