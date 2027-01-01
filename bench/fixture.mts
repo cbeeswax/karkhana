@@ -147,6 +147,8 @@ export interface FixtureExtra {
   /** The gate's check of the cited tests' layers (#709): main's testPlan.gate, testPlan.paths and journeyTests, the job's testPlan record (read as the job keeps it) and the build note. */
   citedLayers?: { gate?: CheckMode; paths?: Readonly<Record<string, string[]>>; journeyTests?: string[]; record: unknown; note: string };
   /** The gate's check of a data change proven only by unit tests (#712): main's services.mode and services.paths, testPlan.paths and journeyTests, the paths the job's diff changes and the build note. */
+  /** The gate's check that a criterion planned as property cites a file importing a property-testing library (#714): main's testPlan.gate, the job's testPlan record, the build note and each cited file's text (null when unreadable). */
+  propertySeen?: { gate?: CheckMode; record: unknown; note: string; texts: Readonly<Record<string, string | null>> };
   realServices?: { mode?: CheckMode; paths?: string[]; testPaths?: Readonly<Record<string, string[]>>; journeyTests?: string[]; changed: string[]; note: string };
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };

@@ -25,6 +25,7 @@ export const SLOPPY_WORK_KINDS = Object.freeze({
   'gate-stall': Object.freeze({ stage: 'build', label: 'gate failed the same way twice' }),
   'gate-test-layer-below-plan': Object.freeze({ stage: 'build', label: 'a cited test is below the layer the plan names' }),
   'gate-data-change-unit-only': Object.freeze({ stage: 'build', label: 'a data change is proven only by unit tests' }),
+  'gate-property-not-seen': Object.freeze({ stage: 'build', label: 'a planned property test imports no property-testing library' }),
   'build-note-missing': Object.freeze({ stage: 'build', label: 'build note missing' }),
   'criteria-section-missing': Object.freeze({ stage: 'build', label: 'build note has no acceptance criteria section' }),
   'criterion-unaccounted': Object.freeze({ stage: 'build', label: 'criterion has no item in the build note' }),

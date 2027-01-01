@@ -470,6 +470,44 @@ test('test layers: a cited unit test for an integration criterion is a warning u
   } finally { b.cleanup(); }
 });
 
+// A planned property test (#714): the spec plans AC1 as a property test, and the gate reads the cited file's text for a
+// property-testing library. The plain test imports none; the other tries to load fast-check, so its text names it.
+const PROPERTY_PLAN = '\n## Test plan\n\n| Criterion | Layer | Why |\n|---|---|---|\n| AC1 | property | the split must hold for every list length |\n';
+const PROPERTY_LINE = 'AC1 is planned as a property test; none of its cited test files imports a property-testing library the factory knows for its language.';
+function propertyJob(r: Repo, text: string) {
+  const id = toBuild(r, 'Split evenly');
+  r.jobFile(id, 'spec.md', `${jobText(r, id, 'spec.md')}${PROPERTY_PLAN}`);
+  specDone(r, id);
+  writeAt(worktreeOf(r.state(id)), 'test/split.test.js', text);
+  r.commit(id, 'test/split.test.js', text);
+  r.jobFile(id, 'build-1.md', '# Build, round 1\n\n## Acceptance criteria\n- AC1: met. Proven by `test/split.test.js` ("splits evenly (#1 AC1)").\n');
+  return id;
+}
+
+test('property tests: a planned property test whose cited file imports no library is flagged even under block, never failing the gate (#714)', () => {
+  const r = makeRepo(layerConfig('block'));
+  try {
+    const id = propertyJob(r, EV_TEST);
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('\n## Test layers\n\n'), gate);
+    assert.ok(gate.includes(PROPERTY_LINE), gate);
+    assert.deepEqual(dig(r.state(id).lastGate, 'testLayers', 'property'), { seen: [], notSeen: ['AC1'], cannotTell: [] });
+    const flagged = (r.state(id).sloppyWork ?? []).filter((e) => e.kind === 'gate-property-not-seen');
+    assert.deepEqual(flagged.map((e) => [e.stage, e.round, e.detail]), [['build', 1, 'AC1']]);
+  } finally { r.cleanup(); }
+  const s = makeRepo(layerConfig('flag'));
+  try {
+    const id = propertyJob(s, `${EV_TEST}try { require('fast-check'); } catch {}\n`);
+    assert.match(s.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(s, id, 'gate-1.md');
+    assert.equal(gate.includes(PROPERTY_LINE), false, gate);
+    assert.deepEqual(dig(s.state(id).lastGate, 'testLayers', 'property'), { seen: ['AC1'], notSeen: [], cannotTell: [] });
+    assert.equal((s.state(id).sloppyWork ?? []).some((e) => e.kind === 'gate-property-not-seen'), false);
+  } finally { s.cleanup(); }
+});
+
 // A data change proven only by unit tests (#712): main's config declares src/db/ as code that talks to a service and
 // every file under test/ a unit test, and the job changes src/db/users.js citing only its unit test.
 const servicesConfig = (mode: string) => ({ ...EV_CHECKS, evidence: 'block', testPlan: { mode: 'flag', gate: 'flag', paths: { unit: ['test/**'] } }, services: { mode, paths: ['src/db/**'] } });

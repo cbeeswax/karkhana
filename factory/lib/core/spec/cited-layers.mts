@@ -63,6 +63,8 @@ export interface CitedLayersRecord {
   below: number;
   cannotTell: number;
   verdicts: Record<string, CitedLayerVerdict>;
+  /** The criteria planned as `property`, by whether their cited files import a known property-testing library (withPropertySeen, #714). */
+  property?: { seen: string[]; notSeen: string[]; cannotTell: string[] };
 }
 
 /** The check's verdict, in the shape the gate run adds to the gate file (decideGateMutation), with the sloppy work it records. */
