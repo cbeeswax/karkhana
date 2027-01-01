@@ -177,12 +177,37 @@ export function withNotesLock<T>(fn: () => T): T {
   return withFileLock(NOTES_FILE, 'note', fn);
 }
 
+const RENAME_RETRY_CODES = ['EPERM', 'EBUSY', 'EACCES'];
+const RENAME_WAITS_MS = [10, 25, 50, 100, 200, 400, 800];
+const renameIo = {
+  rename: (from: string, to: string): void => { renameSync(from, to); },
+  pause: (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); },
+};
+
+/**
+ * Renames `from` over `to`. On Windows a program that holds `to` open for a moment (a virus scanner, an indexer,
+ * another reader) makes the rename fail with EPERM, EBUSY or EACCES (#706): those are tried again after each wait in
+ * RENAME_WAITS_MS, about 1.6 seconds in all, and then the last error is thrown. Any other error is thrown at once.
+ */
+export function renameOver(from: string, to: string, io: { rename: (from: string, to: string) => void; pause: (ms: number) => void } = renameIo): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      io.rename(from, to);
+      return;
+    } catch (e) {
+      const wait = RENAME_WAITS_MS[attempt];
+      if (wait === undefined || !RENAME_RETRY_CODES.includes(String(dig(e, 'code')))) throw e;
+      io.pause(wait);
+    }
+  }
+}
+
 /** Replaces `file` with text through a temp file named for this process; on a failure the temp file is removed and the error thrown. */
 function replaceFile(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, text);
-    renameSync(tmp, file);
+    renameOver(tmp, file);
   } catch (e) {
     try { unlinkSync(tmp); } catch { /* never written */ }
     throw e;
@@ -358,7 +383,7 @@ export function saveAtlas(text: string): 'unchanged' | 'written' {
   try {
     mkdirSync(dirname(ATLAS_FILE), { recursive: true });
     writeFileSync(tmp, bytes);
-    renameSync(tmp, ATLAS_FILE);
+    renameOver(tmp, ATLAS_FILE);
   } catch (e) {
     try { unlinkSync(tmp); } catch { /* never written */ }
     throw e;
@@ -409,7 +434,7 @@ export function saveJob<J extends JobFile>(job: J): J {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, 'job.json.tmp');
   writeFileSync(tmp, `${JSON.stringify(job, null, 2)}\n`);
-  renameSync(tmp, join(dir, 'job.json'));
+  renameOver(tmp, join(dir, 'job.json'));
   return job;
 }
 

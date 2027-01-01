@@ -270,13 +270,13 @@ test('host: a human-approved wait keeps its start, goes to a human on a red or s
     r.job('approve-human', id);
     assert.notEqual(present(r.state(id).checksWait).since, since, 'a new wait');
     editJob(r, id, (j) => { present(j.checksWait).since = iso(Date.now() - 30 * 60000 + 5000); });
-    h.host({ view: RUNNING, checks: { hangMs: 60000 } });
+    h.host({ view: RUNNING, checks: { hangMs: 180000 } });
     before = h.log().length;
     const started = Date.now();
     r.job('merge', id);
-    // The wait has 5 seconds left and the checks hang for 60: the merge must stop at its own limit, not wait out the hang.
-    // 45 seconds leaves room for a busy machine (#677) and is still well under the hang.
-    assert.ok(Date.now() - started < 45000, `merge took ${Date.now() - started} ms`);
+    // The wait has 5 seconds left and the checks hang for 180: the merge must stop at its own limit, not wait out the hang.
+    // 150 seconds leaves room for a busy machine, where starting the processes alone took over 60 (#677, #707), and is still under the hang.
+    assert.ok(Date.now() - started < 150000, `merge took ${Date.now() - started} ms`);
     assert.match(h.log().slice(before), /pr checks 7 --required --watch --fail-fast --interval 15\n/);
     assert.equal(present(r.state(id).hostCheck).rule, 'host-slow-checks');
     h.host({ view: {} });

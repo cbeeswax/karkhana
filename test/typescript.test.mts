@@ -566,6 +566,7 @@ const CONVERTED = [
   'test/core-spec-self-check.test.mts',
   'test/core-spec-small-rules.test.mts',
   'test/core-spec-test-layers.test.mts',
+  'test/env-rename.test.mts',
   'test/core-spend-fixtures.mts',
   'test/core-spend-growth.test.mts',
   'test/core-spend-input-tokens.test.mts',
