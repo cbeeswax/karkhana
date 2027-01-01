@@ -496,7 +496,7 @@ test('data changes: a changed services path with only a unit test cited is a war
     assert.ok(gate.includes('Warning, not blocking (services.mode: flag).'), gate);
     assert.deepEqual(present(r.state(id).lastGate).dataChange, { mode: 'flag', verdict: 'unit-only', paths: ['src/db/users.js'] });
     const flagged = (r.state(id).sloppyWork ?? []).filter((e) => e.kind === 'gate-data-change-unit-only');
-    assert.deepEqual(flagged.map((e) => [e.stage, e.round, e.detail]), [['build', 1, 'src/db/users.js']]);
+    assert.deepEqual(flagged.map((e) => [e.stage, e.round, e.detail]), [['build', 1, '1 data path']]);
   } finally { r.cleanup(); }
   const b = makeRepo(servicesConfig('block'));
   try {

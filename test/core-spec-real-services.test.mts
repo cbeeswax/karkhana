@@ -54,7 +54,7 @@ test('decideRealServices under flag: unit-only is a warning, recorded once as sl
   const d = decide([MIGRATION, 'src/users.js'], note(item('AC1', 'test/unit/users.test.js'), item('AC2', 'test/unit/users.test.js')));
   assert.deepEqual([d.pass, d.mode, d.verdict, d.reason], [true, 'flag', 'unit-only', null]);
   assert.deepEqual(d.record, { mode: 'flag', verdict: 'unit-only', paths: [MIGRATION] });
-  assert.deepEqual(d.sloppy, [{ kind: 'gate-data-change-unit-only', detail: MIGRATION }]);
+  assert.deepEqual(d.sloppy, [{ kind: 'gate-data-change-unit-only', detail: '1 data path' }]);
   assert.equal(d.section, [
     DATA_CHANGE_HEAD,
     '',
@@ -103,7 +103,7 @@ test('decideRealServices names at most five data paths in text and keeps at most
   assert.ok(!d.reason?.includes('m5.sql'), d.reason ?? '');
   assert.deepEqual(d.record?.paths, seven);
   assert.equal(d.paths.length, 7);
-  assert.deepEqual(decide(seven, note(item('AC1', 'test/unit/a.test.js'))).sloppy, [{ kind: 'gate-data-change-unit-only', detail: shown }]);
+  assert.deepEqual(decide(seven, note(item('AC1', 'test/unit/a.test.js'))).sloppy, [{ kind: 'gate-data-change-unit-only', detail: '7 data paths' }]);
   const twelve = Array.from({ length: 12 }, (_, i) => `db/migrations/m${i}.sql`);
   const big = decide(twelve, note(item('AC1', 'test/unit/a.test.js')));
   assert.deepEqual(big.record?.paths, twelve.slice(0, 10));

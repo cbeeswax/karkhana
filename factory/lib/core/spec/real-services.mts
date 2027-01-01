@@ -48,7 +48,7 @@ export interface RealServicesCheck {
   record: RealServicesRecord | null;
   /** Every data path the diff touched, in diff order. */
   paths: string[];
-  /** `gate-data-change-unit-only` once, under flag, for a unit-only verdict; else []. */
+  /** `gate-data-change-unit-only` once, under flag, for a unit-only verdict, its detail the count of data paths; else []. */
   sloppy: DetectedSloppy[];
 }
 
@@ -133,7 +133,8 @@ export function decideRealServices(input: unknown, cfg: unknown): RealServicesCh
       reason: blocking ? `Data changes (unit-only): ${shownPaths} changed, and no cited test is in a path declared as integration, journey or model (listed under "Data changes"). ${advice}` : null,
       section: [DATA_CHANGE_HEAD, '', lead, '', verdictLine, advice].join('\n'),
       record: record('unit-only'),
-      sloppy: blocking ? [] : [{ kind: 'gate-data-change-unit-only', detail: shownPaths }],
+      // A stored detail cannot hold a path (sloppy-work.mts), so it counts them; the gate file names them.
+      sloppy: blocking ? [] : [{ kind: 'gate-data-change-unit-only', detail: `${paths.length} data ${paths.length === 1 ? 'path' : 'paths'}` }],
     };
   } catch {
     return none;
