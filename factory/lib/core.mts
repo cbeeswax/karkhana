@@ -403,6 +403,8 @@ export {
   DATA_CHANGE_HEAD,
   LENS_QUESTIONS,
   PATH_LAYERS,
+  PROPERTY_LIBRARIES,
+  PROPERTY_LIMITS,
   RUNNER_WORDS,
   RUN_EVIDENCE,
   SERVICES_HEAD,
@@ -415,6 +417,7 @@ export {
   citedLayersMode,
   contradictedCitations,
   decideCitedLayers,
+  decidePropertySeen,
   decideRealServices,
   decideReworkScope,
   exportedNames,
@@ -442,6 +445,8 @@ export {
   missingToolProbes,
   parseBoundaryProbes,
   planCallers,
+  propertyCitedFiles,
+  propertyFileVerdict,
   ruleAnchors,
   serviceFailureReason,
   serviceLogTail,
@@ -466,6 +471,7 @@ export {
   twoPartsTogether,
   unansweredToolProbes,
   unbackedRunClaims,
+  withPropertySeen,
 } from './core/spec/index.mts';
 export {
   NOTES_VERSION,

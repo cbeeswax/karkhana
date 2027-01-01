@@ -2,11 +2,12 @@
 // What the run decides is a set of pure functions in factory/lib/core/commands/gate-run.mts, gate-checks.mts and gate-file.mts
 // (#588): runGate reads git and the job folder, runs the checks, and applies each phase's decision in the order it gives.
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   CITATION_LIMITS,
   COMMIT_LOG_FORMAT,
   DUPLICATION_LIMITS,
+  PROPERTY_LIMITS,
   attributionExemptHead,
   attributionListFailed,
   branchServicesIgnored,
@@ -27,13 +28,16 @@ import {
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
+  decidePropertySeen,
   decideRealServices,
   gateCheckNoResult,
   gateLogUnwritten,
+  propertyCitedFiles,
   rateCheck,
   recordsAttribution,
   servicesVerdict,
   withCheckRating,
+  withPropertySeen,
 } from '../../lib/core.mts';
 import {
   ROOT,
@@ -44,7 +48,7 @@ import {
   readConfigAt,
   writeJobFile,
 } from '../../lib/env.mts';
-import { fileStat, jobFileExists, readJobFile, readTextFile } from '../../lib/job-files.mts';
+import { fileStat, jobFileExists, readJobFile, readTextFile, realPath, regularFileHead } from '../../lib/job-files.mts';
 import { readCheckRun, resolveChecks, runChecks, tail } from '../../lib/checks.mts';
 import { withServices } from '../../lib/services.mts';
 import { dig } from '../../lib/core/values.mts';
@@ -71,6 +75,30 @@ function duplicationTexts(wt: string, paths: readonly string[]): Record<string, 
     if (!st.ok || !(st.size <= DUPLICATION_LIMITS.bytes)) continue;
     const r = readTextFile(full);
     if (r.ok) out[path] = r.text;
+  }
+  return out;
+}
+
+/** Is `path` inside the folder `root` (not the folder itself)? A name starting with `..` is refused too. */
+const inside = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+};
+
+/**
+ * The property check's input (#714): the first PROPERTY_LIMITS.bytes of each of `paths` (the test files the build note
+ * cites for a criterion planned as property), read from the worktree, or null for a path that is missing, is not a
+ * regular file, or leads outside the worktree, directly or through a link. Writes nothing.
+ */
+function propertyTexts(wt: string, paths: readonly string[]): Record<string, string | null> {
+  const out: Record<string, string | null> = Object.create(null);
+  const root = realPath(wt);
+  for (const path of paths) {
+    out[path] = null;
+    if (root === null) continue;
+    const full = resolve(root, path);
+    const real = inside(root, full) ? realPath(full) : null;
+    if (real !== null && inside(root, real)) out[path] = regularFileHead(real, PROPERTY_LIMITS.bytes);
   }
   return out;
 }
@@ -173,6 +201,9 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * `merging` (the base check at merge time) runs it only in block mode.
  * Beside it, it compares the layers of the tests the build note cites with job.testPlan (decideCitedLayers, #709), returns
  * record.testLayers, and gives in `layerSloppy` the sloppy work a flagged criterion records; `merging` runs it only under block.
+ * With it, for a criterion planned as property, it reads the cited test files' text in the worktree and flags one whose
+ * files import no property-testing library known for their language (decidePropertySeen, #714): a line under "Test
+ * layers", record.testLayers.property and a `gate-property-not-seen` item in `layerSloppy`; it never fails the gate.
  * When the diff touches a data path it reads whether a cited test is of a layer that runs against the real service
  * (decideRealServices, #712), returns record.dataChange, and gives in `dataSloppy` the sloppy work a flagged job records.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
@@ -243,6 +274,10 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
       draft = decideGateMutation(draft, newTests);
       // The cited tests' layers against the spec's Test plan (#709), read from their paths in main's config.
       testLayers = decideCitedLayers({ record: job.testPlan, note: note.noteText, merging }, cfg);
+      // A criterion planned as property whose cited files import no property-testing library (#714): flagged beside it, never blocking.
+      const planned = { record: job.testPlan, note: note.noteText, merging };
+      const property = decidePropertySeen({ ...planned, texts: propertyTexts(wt, propertyCitedFiles(planned, cfg)) }, cfg);
+      testLayers = withPropertySeen(testLayers, property);
       draft = decideGateMutation(draft, testLayers);
       // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
       dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);

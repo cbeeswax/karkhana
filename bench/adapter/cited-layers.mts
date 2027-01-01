@@ -6,6 +6,7 @@ import type { Fixture } from '../fixture.mts';
 import type { Signal } from './evaluate.mts';
 import {
   decideCitedLayers,
+  decidePropertySeen,
   mergeConfig,
 } from '../../factory/lib/core.mts';
 import { realServicesSignals } from './real-services.mts';
@@ -26,11 +27,26 @@ export function citedLayerSignals(fixture: Fixture, cfg: Config): Signal[] {
 }
 
 /**
- * The signals of the two checks that read a cited test's layer from its path: the cited layers against the plan
- * (citedLayerSignals), then a data change proven only by unit tests (realServicesSignals, #712).
+ * The signal the gate gives for a fixture's `propertySeen`, as decidePropertySeen decides it under the fixture's
+ * testPlan.gate laid over `cfg`: one `property-not-seen` flag when a criterion planned as property is not seen. It never
+ * blocks, under any mode.
  * Requires: cfg is the bench's config for the fixture.
- * Ensures: the first's signals, then the second's; [] for a fixture with neither key; never changes the fixture.
+ * Ensures: [] for a fixture without `propertySeen`, and when no criterion is not seen; never changes the fixture.
+ */
+export function propertySignals(fixture: Fixture, cfg: Config): Signal[] {
+  const p = fixture.propertySeen;
+  if (!p) return [];
+  const decision = decidePropertySeen({ record: p.record, note: p.note, texts: p.texts }, mergeConfig(cfg, { testPlan: { gate: p.gate ?? 'flag' } }));
+  return decision.rows.some((r) => r.verdict === 'not-seen') ? [{ probe: 'gate', outcome: 'flag', rule: 'property-not-seen' }] : [];
+}
+
+/**
+ * The signals of the checks that read the tests a build cites: the cited layers against the plan (citedLayerSignals), a
+ * data change proven only by unit tests (realServicesSignals, #712), and a planned property test that imports no
+ * property-testing library (propertySignals, #714).
+ * Requires: cfg is the bench's config for the fixture.
+ * Ensures: their signals in that order; [] for a fixture with none of their keys; never changes the fixture.
  */
 export function layerSignals(fixture: Fixture, cfg: Config): Signal[] {
-  return [...citedLayerSignals(fixture, cfg), ...realServicesSignals(fixture, cfg)];
+  return [...citedLayerSignals(fixture, cfg), ...realServicesSignals(fixture, cfg), ...propertySignals(fixture, cfg)];
 }

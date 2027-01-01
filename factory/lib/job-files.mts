@@ -1,6 +1,6 @@
 // The files of a job folder and the few plain file calls the job program needs, so that no command file imports
 // node:fs itself (#588). Each function is the one call the command used to make. Imports env.mts, never the reverse.
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobDir } from './env.mts';
 import { dig } from './core/values.mts';
@@ -122,6 +122,24 @@ export function regularFileBytes(file: string, max = Infinity): Buffer | null {
     const st = lstatSync(file);
     return st.isFile() && st.size <= max ? readFileSync(file) : null;
   } catch { return null; }
+}
+
+/**
+ * The first `max` bytes of `file` as UTF-8 when it is a regular file (lstat: a link is not one), else null; one that
+ * cannot be read gives null. Never throws. A multi-byte character cut at the limit reads as a replacement character.
+ */
+export function regularFileHead(file: string, max: number): string | null {
+  try {
+    if (!lstatSync(file).isFile()) return null;
+    const fd = openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(Math.max(0, Math.floor(max)));
+      const n = readSync(fd, buf, 0, buf.length, 0);
+      return buf.subarray(0, n).toString('utf8');
+    } finally { closeSync(fd); }
+  } catch {
+    return null;
+  }
 }
 
 /** The text of `file` as UTF-8 when it is a regular file (lstat: a link is not one), else null; one that cannot be read gives null. Never throws. */

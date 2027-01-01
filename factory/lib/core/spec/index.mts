@@ -24,6 +24,8 @@ export { TEST_LAYERS, testPlanLayers, testPlanConfigProblems, testPlanMode, test
 export type { TestLayer, TestPlanForm, TestPlanLayers, TestPlanRecord, TestPlanVerdict } from './test-layers.mts';
 export { CITED_LAYERS_HEAD, PATH_LAYERS, citedLayerOf, citedLayersMode, decideCitedLayers } from './cited-layers.mts';
 export type { CitedLayerRow, CitedLayerTest, CitedLayerVerdict, CitedLayersCheck, CitedLayersRecord } from './cited-layers.mts';
+export { PROPERTY_LIBRARIES, PROPERTY_LIMITS, decidePropertySeen, propertyCitedFiles, propertyFileVerdict, withPropertySeen } from './property-libs.mts';
+export type { PropertyLibrary, PropertySeenCheck, PropertySeenRecord, PropertySeenRow, PropertySeenVerdict } from './property-libs.mts';
 export { DATA_CHANGE_HEAD, decideRealServices, servicesConfigProblems, servicesMode } from './real-services.mts';
 export type { RealServicesCheck, RealServicesRecord, RealServicesVerdict } from './real-services.mts';
 export { SERVICES_HEAD, SERVICE_RUN_LIMITS, branchServicesIgnored, serviceFailureReason, serviceLogTail, serviceRunPlan, serviceRunProblems, servicesVerdict } from './service-run.mts';
