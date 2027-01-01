@@ -12,6 +12,9 @@ export const DEFAULT_CONFIG: Config = {
   worktreeDir: '.factory/worktrees',
   comments: true,
   setup: null,
+  // How long a check marked `"fast": true` may take (#718): the builder runs that set after each task with
+  // `node factory/bin/checks.mjs --fast`; one that takes longer is named by checks.mjs and in the gate file, never failed.
+  fastCheckMs: 60000,
   checks: [],
   // For bug jobs (the regression check): a shell command that runs only the test files put in place of `{files}`, and the
   // globs that pick those files from the paths the branch adds or changes (null: slop.testPaths). null cmd: the check does not run.

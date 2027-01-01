@@ -16,8 +16,8 @@ export type ContractsMode = 'off' | 'public' | 'all';
 /** A gate check that can be switched off, report to the reviewers, or fail the gate. */
 export type CheckMode = 'off' | 'flag' | 'block';
 
-/** One command the gate runs. A bare string is a command with no name. */
-export type CheckEntry = string | { name?: string; cmd: string; baselineMs?: number | null; [key: string]: unknown };
+/** One command the gate runs. A bare string is a command with no name. `fast` marks it for `checks.mjs --fast` (#718). */
+export type CheckEntry = string | { name?: string; cmd: string; baselineMs?: number | null; fast?: boolean; [key: string]: unknown };
 /** One service `services.run` declares (#713): its start command, the ready command polled until it exits 0, and an optional stop command. */
 export interface ServiceRunEntry { name: string; start: string; ready: string; stop?: string; readyTimeoutMs?: number }
 
@@ -173,6 +173,8 @@ export interface Config {
   comments: boolean;
   /** Commands that prepare a fresh worktree; null detects them. */
   setup: string[] | null;
+  /** How long a check marked fast may take, in milliseconds (#718). */
+  fastCheckMs: number;
   checks: CheckEntry[];
   regression: { cmd: string | null; paths: string[] | null };
   mutation: { mode: CheckMode; minRisk: Risk; max: number };

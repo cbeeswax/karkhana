@@ -30,6 +30,7 @@ import {
   decideGateScans,
   decidePropertySeen,
   decideRealServices,
+  decideSlowFastChecks,
   gateCheckNoResult,
   gateLogUnwritten,
   propertyCitedFiles,
@@ -38,6 +39,7 @@ import {
   servicesVerdict,
   withCheckRating,
   withPropertySeen,
+  withSlowFastChecks,
 } from '../../lib/core.mts';
 import {
   ROOT,
@@ -209,6 +211,7 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
  * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
+ * After it, "Fast checks" names each of main's checks marked fast that took more than main's fastCheckMs (#718); only a flag.
  * When it reaches its checks it starts the services main's config declares (withServices, #713) and keeps them up through the
  * mutation check; one that is not ready fails the gate before any check runs. "Services" lists them, and names a branch's own  as ignored.
  */
@@ -266,6 +269,8 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
       draft = decideGateCheckSections(ran, ran.logs.map((log) => join(dir, log.name)));
       // Information only, beside the check timing: a slow check or an unreadable failure (#658).
       draft = withCheckRating(draft, [...ran.listed, ...ran.ownListed]);
+      // Beside it, a check main's config marks fast that took more than main's fastCheckMs (#718): a flag, never a failure.
+      draft = withSlowFastChecks(draft, decideSlowFastChecks(ran.listed, cfg));
       // The regression check runs whether or not a check failed, so the builder sees every failure in one round.
       regression = regressionCheck(job, { gated, baseSha, nameStatus: view.nameStatus, stem: file.replace(/\.md$/, '') });
       draft = decideGateRegression(draft, regression);

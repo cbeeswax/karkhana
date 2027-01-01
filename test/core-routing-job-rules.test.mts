@@ -76,7 +76,7 @@ test('jobRules: the Boundary probes rows for baselineMs (#390)', () => {
     const base = r.checks.map((c) => (Object.hasOwn(c, 'baselineMs') ? c.baselineMs : '-')).join('+') || '-';
     return `checks ${r.checks.map((c) => c.cmd).join('+') || '-'} base ${base}`;
   };
-  const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs and results';
+  const KEYS = 'error checks[0] must have the keys name and cmd, and may have baselineMs, results and fast';
   const BAD = (i: number) => `error checks[${i}].baselineMs must be a whole number of milliseconds above 0`;
   for (const [probe, raw, want] of [
     ['cname any, cmd any', '{"checks":[{"name":"lint","cmd":"node lint.js"}]}', 'checks node lint.js base -'],
@@ -383,4 +383,13 @@ test('jobRules takes any slop.rules list, and the Boundary probes rows of job 22
   ];
   for (const [probe, raw, opts] of pass) assert.equal(jobFails(raw, opts), false, probe);
   for (const [probe, raw, opts] of hold) assert.equal(jobFails(raw, opts), true, probe);
+});
+
+test('jobRules: a branch check may carry fast as true or false, which the gate does not keep; any other value fails (#718)', () => {
+  const MAIN = [{ name: 'test', cmd: 'npm test' }];
+  assert.deepEqual(jobRules(cfg, { checks: [{ name: 'own', cmd: 'node own.js', fast: true }] }, MAIN), { checks: [{ name: 'own', cmd: 'node own.js' }], slop: null, error: null });
+  assert.deepEqual(jobRules(cfg, { checks: [{ name: 'own', cmd: 'node own.js', fast: false }] }, MAIN).checks, [{ name: 'own', cmd: 'node own.js' }]);
+  // Main's check marked fast in the branch's copy before main has the mark: the same command, so nothing is added.
+  assert.deepEqual(jobRules(cfg, { checks: [{ name: 'test', cmd: 'npm test', fast: true }] }, MAIN), { checks: [], slop: null, error: null });
+  for (const fast of ['yes', 1, null]) assert.equal(jobRules(cfg, { checks: [{ name: 'own', cmd: 'node own.js', fast }] }, MAIN).error, 'checks[0].fast must be true or false', String(fast));
 });

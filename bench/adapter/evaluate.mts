@@ -109,6 +109,7 @@ import {
 import { BENCH_CONFIG, isPlainObject, merged, stackConfig } from './config.mts';
 import { correctionTestFiled, lessonsIn } from './lessons.mts';
 import { layerSignals } from './cited-layers.mts';
+import { fastCheckSignals } from './fast-checks.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
 export interface Signal {
@@ -300,6 +301,7 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     for (const line of renderCheckPace(fixture.checkPace).split('\n').filter((l) => l.startsWith('- '))) {
       signals.push({ probe: 'gate', outcome: 'flag', rule: line.includes(': baseline ignored,') ? 'baseline-ignored' : 'slow-check' });
     }
+    signals.push(...fastCheckSignals(fixture));
     // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
     if (fixture.evidenceRecord) {
       for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });
