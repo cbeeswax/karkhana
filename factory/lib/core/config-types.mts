@@ -218,6 +218,8 @@ export interface Config {
   slop: SlopConfig;
   /** Journey tests (#642): path patterns of end-to-end tests the builder must make pass and may not change. */
   journeyTests: string[];
+  /** The gate's check of each journey test a job adds (#719): 'flag' lists a fixed wait, structural selectors only or fewer than two assertions; 'off' reads nothing. */
+  journeyTrust: { mode: 'off' | 'flag' };
   probes: ProbesConfig;
   /** `sources` entries are read by the collector, which checks each as it was written. */
   collect: { label: string; autoQueue: boolean; maxPerRun: number; sources: unknown[] };

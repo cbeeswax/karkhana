@@ -204,3 +204,38 @@ test('journey tests: an invalid journeyTests value stops every job.mjs command (
     assert.deepEqual([out.code, out.out.trim()], [1, 'ERROR: journeyTests must be a list of path patterns, each a non-empty string (it is "e2e/**").']);
   } finally { r.cleanup(); }
 });
+
+// Journey trust (#719): a journey test the job adds is read at the gate and flagged, never failing it.
+const PW_IMPORT = "import { test, expect } from '@playwright/test';";
+const WAITING_JOURNEY = [PW_IMPORT, "test('pay', async ({ page }) => {", "  await page.getByRole('button', { name: 'Pay' }).click();", '  await page.waitForTimeout(1000);', "  await expect(page.getByText('Paid')).toBeVisible();", '});', ''].join('\n');
+const CLEAN_JOURNEY = [PW_IMPORT, "test('pay', async ({ page }) => {", "  await page.getByRole('button', { name: 'Pay' }).click();", "  await expect(page.getByText('Paid')).toBeVisible();", '  await expect(page).toHaveURL(/receipt/);', '});', ''].join('\n');
+
+/** A job in repo `r` that adds `text` as e2e/pay.journey.js, at its gate. */
+function journeyJob(r: Repo, text: string): string {
+  const id = toBuild(r, 'Add the pay journey');
+  specDone(r, id);
+  mkdirSync(join(worktreeOf(r.state(id)), 'e2e'), { recursive: true });
+  r.commit(id, 'e2e/pay.journey.js', text);
+  return id;
+}
+
+test('journey trust: an added journey test with a fixed wait and one assertion is flagged, the gate passes; a clean one adds no section (#719)', () => {
+  const r = makeRepo({ journeyTests: ['e2e/**'] });
+  try {
+    const id = journeyJob(r, WAITING_JOURNEY);
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('\n## Journey tests\n\n- `e2e/pay.journey.js` (Playwright): 1 fixed wait (line 4). Wait on a condition instead: an element, a response or a web-first assertion.\n- `e2e/pay.journey.js` (Playwright): 1 assertion call seen in this file. A journey should check the outcome at more than one point.\n'), gate);
+    assert.ok(gate.includes('Whether each journey creates its own data is not checked.'), gate);
+    const kinds = (r.state(id).sloppyWork ?? []).filter((e) => String(e.kind).startsWith('gate-journey-')).map((e) => [e.kind, e.stage, e.round, e.detail]);
+    assert.deepEqual(kinds, [['gate-journey-fixed-wait', 'build', 1, '1 file'], ['gate-journey-single-assertion', 'build', 1, '1 file']]);
+  } finally { r.cleanup(); }
+  const s = makeRepo({ journeyTests: ['e2e/**'] });
+  try {
+    const id = journeyJob(s, CLEAN_JOURNEY);
+    assert.match(s.job('gate', id).out, /Gate PASSED/);
+    assert.ok(!jobText(s, id, 'gate-1.md').includes('## Journey tests'));
+    assert.equal((s.state(id).sloppyWork ?? []).some((e) => String(e.kind).startsWith('gate-journey-')), false);
+  } finally { s.cleanup(); }
+});
