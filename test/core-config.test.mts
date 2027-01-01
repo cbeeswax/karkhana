@@ -502,6 +502,7 @@ test('import lists and probes arrays have one name per line (AC10)', () => {
     'test/core-spec-section-diff.test.mts ../factory/lib/core.mts',
     'test/core-spec-self-check.test.mts ../factory/lib/core.mts',
     'test/core-spec-small-rules.test.mts ../factory/lib/core.mts',
+    'test/core-spec-test-layers.test.mts ../factory/lib/core.mts',
     'test/core-spend-growth.test.mts ../factory/lib/core.mts',
     'test/core-spend-input-tokens.test.mts ../factory/lib/core.mts',
     'test/core-spend-overspend.test.mts ../factory/lib/core.mts',
@@ -931,6 +932,7 @@ const SLOPPY_TABLE = [
   ['spec-reworded', 'spec', 'spec.md only reworded after a failed spec check'],
   ['spec-checks-refused', 'spec', 'spec-done refused the spec for a check it failed'],
   ['spec-over-budget', 'spec', 'spec.md is over the size budget'],
+  ['spec-test-plan-flagged', 'spec', 'the Test plan table has problems, accepted under flag'],
   ['rework-repeated', 'build', 'review finding marked not fixed'],
   ['rework-unchanged', 'build', 'review saw the same commit as the last failed round'],
   ['gate-stall', 'build', 'gate failed the same way twice'],
@@ -955,7 +957,7 @@ const SLOPPY_TABLE = [
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
 ];
 
-test('SLOPPY_WORK_KINDS: twenty-eight frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: twenty-nine frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);

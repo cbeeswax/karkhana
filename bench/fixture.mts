@@ -142,6 +142,8 @@ export interface FixtureExtra {
   mutation?: { mode?: CheckMode; minRisk?: Risk; outcomes?: ('killed' | 'survived')[]; baseline?: number };
   /** The new-tests check (#695): per test file, the output of its base copy's run (a modified file) and of the branch's copy laid over the base. */
   newTests?: { mode?: CheckMode; cmd?: string; runs?: Readonly<Record<string, { base?: string; laid?: string }>> };
+  /** The Test plan table check (#704) at spec-done, run on `spec` under this mode; a fixture without it is not checked for layers. */
+  testPlan?: { mode?: CheckMode };
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };
   checkPace?: CheckRun[];

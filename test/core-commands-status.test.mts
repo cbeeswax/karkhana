@@ -143,6 +143,20 @@ test('decideStatus: a new tests line when the last gate found new tests passing 
   assert.equal(lineOf({ newTests: { rule: 'passes-on-base', mode: 'block', listed: 3 } }), 'new tests: 3 pass on the base code without the change, blocking');
 });
 
+test('decideStatus: a test plan line naming the layer that proves each criterion, as the accepted spec\'s Test plan says (#704)', () => {
+  const lineOf = (testPlan: unknown): string | undefined => {
+    const j = job('build', { testPlan });
+    return (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n').find((l) => l.startsWith('test plan:'));
+  };
+  assert.equal(lineOf(undefined), undefined);
+  assert.equal(lineOf('unit'), undefined, 'a record that is not an object: no line');
+  assert.equal(lineOf({ mode: 'flag', form: 'table', layers: { AC1: ['unit'], AC2: ['unit', 'integration'] }, problems: [], specRound: 1 }), 'test plan: AC1 unit, AC2 unit+integration');
+  assert.equal(lineOf({ mode: 'flag', form: 'table', layers: { AC1: ['manual'] }, problems: ['test-plan-manual-only'], specRound: 1 }), 'test plan: AC1 manual (1 problem, flagged)');
+  assert.equal(lineOf({ mode: 'flag', form: 'none', layers: {}, problems: ['test-plan-missing'], specRound: 1 }), 'test plan: no ## Test plan section (1 problem, flagged)');
+  assert.equal(lineOf({ mode: 'block', form: 'free-text', layers: {}, problems: [], specRound: 2 }), 'test plan: free text, no layers named');
+  assert.equal(lineOf({ mode: 'flag', form: 'table', layers: { 'AC1\nx': ['unit', 7], AC2: 'unit' }, problems: [] }), 'test plan: AC1 x unit+?', 'line breaks cleaned, a non-list left out');
+});
+
 test('decideStatus: the flaky line, after time, naming each check the last gate found flaky and its failing tests (#649)', () => {
   const flakyOf = (lastGate: unknown): string | undefined => {
     const j = job('review', { lastGate });

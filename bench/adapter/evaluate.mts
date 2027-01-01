@@ -99,6 +99,7 @@ import {
   strictnessFindings,
   summarizeTestOutput,
   testImpactFiles,
+  testPlanVerdict,
   unansweredGateFlags,
   unansweredToolProbes,
   unbackedRunClaims,
@@ -222,6 +223,9 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
     const evidence: { rule: string }[] = [...noteProblems];
     if (fixture.spec !== undefined) {
       for (const p of [...missingBoundaryProbes(fixture.spec, cfg, callerSources(fixture.blobs, cfg)).problems, ...missingIoTrace(fixture.spec, cfg).problems, ...missingSelfCheck(fixture.spec).problems, ...missingTestImpact(fixture.spec, cfg).problems, ...missingTestPlan(fixture.spec).problems, ...missingNullSafety(fixture.spec, cfg).problems, ...missingDocImpact(fixture.spec, cfg).problems, ...missingDecisionTables(fixture.spec).problems, ...missingKnownGaps({ spec: fixture.spec, design: knownGapsBlob(fixture.blobs, cfg) }, cfg).problems, ...missingRootCause(fixture.spec, fixture.job.type).problems, ...missingLensAnswers(fixture.spec, fixture.job.reviewers).problems, ...missingBudgetBasis(fixture.spec).problems, ...missingClosedSpans(fixture.spec).problems, ...missingFixtures(fixture.spec).problems, ...missingRiskCriteria(fixture.spec).problems, ...missingHostileValues(fixture.spec, cfg).problems, ...missingSpecPins(fixture.spec).problems, ...missingToolProbes(fixture.spec, cfg).problems, ...specSize(fixture.spec, cfg).problems]) signals.push({ probe: 'spec', outcome: 'block', rule: p.rule });
+      // The Test plan table (#704), only for a fixture that opts in: most fixtures' specs predate it, and flag would fire on each.
+      const plan = fixture.testPlan ? testPlanVerdict(fixture.spec, mergeConfig(cfg, { testPlan: { mode: fixture.testPlan.mode ?? 'flag' } })) : null;
+      for (const p of plan?.problems ?? []) signals.push({ probe: 'spec', outcome: plan?.mode === 'block' ? 'block' : 'flag', rule: p.rule });
     }
     // The pull request description, as the gate and pr-preview check pr.md: every problem blocks.
     if (fixture.pr !== undefined) signals.push(...validatePrDescription(fixture.pr).map((): Signal => ({ probe: 'pr', outcome: 'block', rule: 'pr-description' })));

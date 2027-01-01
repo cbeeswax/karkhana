@@ -118,6 +118,19 @@ function newTestsLine(job: StatusJob): string | null {
   return `new tests: ${n.listed} pass${n.listed === 1 ? 'es' : ''} on the base code without the change${mode}`;
 }
 
+/**
+ * One job's `test plan:` line for status (#704): the layer that proves each criterion, as its accepted spec's Test plan
+ * table names them, or the form when there is no table, then how many problems were found. Null without a record.
+ */
+function testPlanLine(job: StatusJob): string | null {
+  const t = job.testPlan;
+  if (!isPlain(t) || !isPlain(t.layers)) return null;
+  const layers = Object.entries(t.layers).filter(([, list]) => listOf(list).length).map(([id, list]) => `${cleanText(id)} ${listOf(list).map(cleanText).join('+')}`);
+  const shown = layers.length ? layers.join(', ') : t.form === 'none' ? 'no ## Test plan section' : t.form === 'free-text' ? 'free text, no layers named' : 'no layers read';
+  const problems = listOf(t.problems).length;
+  return `test plan: ${shown}${problems ? ` (${problems} problem${problems === 1 ? '' : 's'}${t.mode === 'block' ? '' : ', flagged'})` : ''}`;
+}
+
 /** The `test strength:` line of status (#674): the level, then its reasons after a colon; null without a rating. */
 function strengthLine(strength: TestStrength | null | undefined): string | null {
   if (!strength) return null;
@@ -127,7 +140,7 @@ function strengthLine(strength: TestStrength | null | undefined): string | null 
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
  * the checks its gate found flaky, how many new tests it found passing without the change, the checks whose rating is a problem (ratingLine), growth, the project's test strength,
- * budget, usage and overspend verdict, its files and its next step; a line with nothing to show is left out.
+ * budget, usage and overspend verdict, the layers its Test plan names, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
   const { cfg, report } = input;
@@ -146,6 +159,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     budgetLine(job, cfg),
     ...usageReportLines(job, cfg.pricing),
     ...spendVerdictLines(Object.hasOwn(report.byJob, job.id) ? report.byJob[job.id] : null, report.rules),
+    testPlanLine(job),
     `files: ${input.files.join(', ')}`,
     renderNextStep(input.step, input.ctx),
   ].filter(Boolean).join('\n');

@@ -182,6 +182,7 @@ export interface Config {
   maxAutoAnswers: number;
   grill: { fullReadAbove: number };
   specSize: { budget: number; ceiling: number };
+  testPlan: { mode: CheckMode };
   resume: { enabled: boolean; maxIdleMinutes: number; maxContextTokens: number };
   contextPack: { maxBytes: number };
   atlas: { maxBytes: number };

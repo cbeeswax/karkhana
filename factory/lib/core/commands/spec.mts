@@ -31,12 +31,13 @@ import {
   missingToolProbes,
   specSize,
   specTestPaths,
+  testPlanVerdict,
 } from '../spec/index.mts';
 import { planReviewAhead } from '../plan-review.mts';
 import { planReviewReason } from '../text/index.mts';
 import { acceptanceFileProblems } from '../acceptance.mts';
 import type { Config } from '../config-types.mts';
-import type { PlanCaller, Probe } from '../spec/index.mts';
+import type { PlanCaller, Probe, TestPlanRecord } from '../spec/index.mts';
 import type { DetectedSloppy } from '../spend/index.mts';
 import type { CommandJob, JobFileWrite, Refusal } from './feedback.mts';
 import type { SloppyRefusal } from './review.mts';
@@ -159,14 +160,23 @@ export interface SpecChecksRefusal {
   readonly message: string;
 }
 
+/** The Test plan's layers as the job keeps them (#704): the test plan check's record and the spec round it came from. */
+export type SpecTestPlan = TestPlanRecord & { readonly specRound: number };
+
 /**
- * An accepted spec, applied in this order: job.estimate set to `estimate`, `overBudget` recorded as sloppy work (null:
- * nothing), context.md written or removed, then decideSpecDoneFollowUp with `route` and `sizeLine`.
+ * An accepted spec, applied in this order: job.estimate set to `estimate`, `overBudget` and then `testPlanFlags`
+ * recorded as sloppy work (null: nothing), job.testPlan set to `testPlan` (null: removed), context.md written or
+ * removed, then decideSpecDoneFollowUp with `route` and `sizeLine`, `testPlanLine` (when not empty) on the line after it.
  */
 export interface SpecDoneAccept {
   readonly kind: 'accept';
   readonly estimate: SpecEstimate | null;
   readonly overBudget: readonly DetectedSloppy[] | null;
+  /** The Test plan table's problems that testPlan.mode flag accepted, once per spec round; null when there are none (a missing section is printed only). */
+  readonly testPlanFlags: readonly DetectedSloppy[] | null;
+  readonly testPlan: SpecTestPlan | null;
+  /** What spec-done prints of the Test plan's flagged problems: '' when none. */
+  readonly testPlanLine: string;
   readonly context: ContextStep;
   /** 'grill' when the plan (or, without one, the config) sends the spec to the spec check; 'accept' otherwise. */
   readonly route: 'grill' | 'accept';
@@ -181,12 +191,14 @@ export interface SpecDoneAccept {
 export function decideSpecDoneChecks(job: CommandJob, input: SpecDoneChecksInput): SpecChecksRefusal | SpecDoneAccept {
   const { spec, cfg } = input;
   const size = specSize(spec, cfg);
+  const plan = testPlanVerdict(spec, cfg);
   const checks: readonly SpecCheckRow[] = [
     { title: 'Boundary probes', lesson: 'L10', ...missingBoundaryProbes(spec, cfg, input.sources) },
     { title: 'I/O trace', lesson: 'L14', ...missingIoTrace(spec, cfg) },
     { title: 'Self-check', lesson: 'L39', scope: 'every spec with acceptance criteria', ...missingSelfCheck(spec) },
     { title: 'Tests that change', lesson: 'L91', ...missingTestImpact(spec, cfg) },
     { title: 'Test plan', lesson: 'L88', scope: 'every spec with acceptance criteria and a ## Test plan section', ...missingTestPlan(spec) },
+    { title: 'Test plan layers', key: 'test-plan-layers', scope: 'every spec with acceptance criteria, when testPlan.mode is block', problems: plan.mode === 'block' ? plan.problems : [] },
     { title: 'Never throws', lesson: 'L78', ...missingNullSafety(spec, cfg) },
     { title: 'Hostile values', key: 'hostile-values', scope: 'every spec claiming a function never throws for any value, or falls back when a field read throws, when probes.throwClaims is set', ...missingHostileValues(spec, cfg) },
     { title: 'Docs that change', lesson: 'L51', ...missingDocImpact(spec, cfg) },
@@ -216,12 +228,22 @@ export function decideSpecDoneChecks(job: CommandJob, input: SpecDoneChecksInput
   const sizeLine = (estimate ? `Size estimate: +${estimate.added} -${estimate.removed}.` : `No size estimate read: ${problem}.`)
     + (size.over ? `\nspec.md is ${size.bytes} bytes, over the ${size.budget}-byte budget (specSize.budget), recorded as sloppy work. Largest sections: ${size.sections.slice(0, 3).map((s) => `${s.title} ${s.bytes}`).join(', ')}.` : '');
   const pack = contextPack({ spec, files: input.files, sources: input.sources }, cfg);
+  // Under flag the problems are printed; those of a table are recorded as sloppy work too. A spec with no Test plan
+  // section is only printed, so a project whose specs predate the table does not owe a retro for each of them (#704).
+  const flagged = plan.mode === 'flag' ? plan.problems : [];
+  const tableRules = [...new Set(flagged.filter((p) => p.rule !== 'test-plan-missing').map((p) => p.rule))];
+  const testPlanLine = flagged.length
+    ? `Test plan: ${flagged.length} problem${flagged.length === 1 ? '' : 's'} (testPlan.mode flag)${tableRules.length ? ', recorded as sloppy work' : ''}:\n${flagged.map((p) => `- ${p.message}`).join('\n')}`
+    : '';
   return {
     kind: 'accept',
     // Recorded on every accepted spec, never refused on: a later round's estimate replaces the earlier one.
     estimate: estimate ? { ...estimate, specRound: job.specRound } : null,
     // Over budget but under the ceiling: accepted, and recorded once per spec round, so the retro and stats see it (#471).
     overBudget: size.over ? [{ kind: 'spec-over-budget', detail: `${size.bytes} bytes, spec round ${job.specRound}` }] : null,
+    testPlanFlags: tableRules.length ? [{ kind: 'spec-test-plan-flagged', detail: `${tableRules.join(', ')}, spec round ${job.specRound}` }] : null,
+    testPlan: plan.record ? { ...plan.record, specRound: job.specRound } : null,
+    testPlanLine,
     context: typeof pack.text === 'string' ? { kind: 'write', file: { name: 'context.md', content: pack.text } } : { kind: 'remove', note: contextPackNote(pack) },
     route: (job.plan ? dig(job.plan, 'specCheck') : cfg.specReview) ? 'grill' : 'accept',
     sizeLine,

@@ -148,6 +148,41 @@ test('decideSpecDoneChecks refuses a spec over the ceiling by its spec-size key 
   assert.ok(d.kind === 'refuse-probes' && d.found[0]?.detail === 'spec-size' && d.message.startsWith('spec.md does not pass the Spec size check. '));
 });
 
+/** The Test plan fields of an accepted spec. */
+const pick = (d: SpecDoneAccept) => ({ testPlanFlags: d.testPlanFlags, testPlanLine: d.testPlanLine, testPlan: d.testPlan });
+
+test('decideSpecDoneChecks and the Test plan table under each testPlan.mode (#704)', () => {
+  const withPlan = (...rows: string[]): string => `${SPEC}\n## Test plan\n\n| Criterion | Layer | Why |\n|---|---|---|\n${rows.join('\n')}\n`;
+  const mode = (m: 'off' | 'flag' | 'block'): Config => ({ ...DEFAULT_CONFIG, testPlan: { mode: m } });
+  // A clean table: accepted in every mode, nothing printed or recorded as sloppy work, the layers kept with the spec round.
+  for (const m of ['flag', 'block'] as const) {
+    const d = accepted(job(), { spec: withPlan('| AC1 | integration | it reads the real file |'), cfg: mode(m) });
+    assert.deepEqual([d.testPlanFlags, d.testPlanLine, d.testPlan], [null, '', { mode: m, form: 'table', layers: { AC1: ['integration'] }, problems: [], specRound: 2 }], m);
+  }
+  // No Test plan section under flag (the default): printed, kept on the job, never sloppy work, so no retro is owed for it.
+  const none = accepted(job());
+  assert.equal(none.testPlanFlags, null);
+  assert.match(none.testPlanLine, /^Test plan: 1 problem \(testPlan\.mode flag\):\n- Add a "## Test plan" section: /);
+  assert.deepEqual(none.testPlan, { mode: 'flag', form: 'none', layers: {}, problems: ['test-plan-missing'], specRound: 2 });
+  assert.equal(none.sizeLine, 'No size estimate read: no ## Size estimate section.', 'the size line is unchanged');
+  // A table problem under flag: accepted, printed, and recorded once as sloppy work.
+  const manual = accepted(job(), { spec: withPlan('| AC1 | manual | by eye |') });
+  assert.deepEqual(manual.testPlanFlags, [{ kind: 'spec-test-plan-flagged', detail: 'test-plan-manual-only, spec round 2' }]);
+  assert.match(manual.testPlanLine, /^Test plan: 1 problem \(testPlan\.mode flag\), recorded as sloppy work:\n- AC1 is proven only by a manual check\./);
+  // Under block the same problems refuse the spec, as a check named by its key.
+  for (const spec of [SPEC, withPlan('| AC1 | manual | by eye |')]) {
+    const d = decideSpecDoneChecks(job(), checksInput({ spec, cfg: mode('block') }));
+    assert.ok(d.kind === 'refuse-probes' && d.found[0]?.detail === 'test-plan-layers' && d.message.startsWith('spec.md does not pass the Test plan layers check. '), d.kind);
+    assert.ok(d.kind === 'refuse-probes' && d.probes.content.startsWith('# Test plan layers, spec round 2: FAIL\n\nApplies to: every spec with acceptance criteria, when testPlan.mode is block.'));
+  }
+  // Off reads nothing; lesson L88's refusal for a criterion the plan leaves out stands in every mode.
+  assert.deepEqual(Object.values(pick(accepted(job(), { cfg: mode('off') }))), [null, '', null]);
+  for (const m of ['off', 'flag', 'block'] as const) {
+    const d = decideSpecDoneChecks(job(), checksInput({ spec: `${SPEC}\n## Test plan\n\nNothing yet.\n`, cfg: mode(m) }));
+    assert.ok(d.kind === 'refuse-probes' && d.found[0]?.detail === 'L88', `${m}: ${d.kind === 'refuse-probes' ? d.message : 'accepted'}`);
+  }
+});
+
 test('specProbesFile names the anchors that fired and the helper that reached one, or what a check applies to (#588)', () => {
   const probe = { rule: 'r', message: 'm' };
   const via = [{ anchor: 'afterGrill', calls: ['routeGrill'], path: 'src/a.mts' }];

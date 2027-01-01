@@ -66,6 +66,29 @@ When the spec names a step of the `job.mjs` merge and gate flow (the names in `p
 - Code checks only the shape: each name that fired is in a numbered step whose text starts with words, not a code block, outside any comment. The section ends at the next level 1 or 2 heading, or at a `---` line. Whether the steps are right is for the spec check to judge.
 - Every name outside `## Self-check` fires, under Out of scope and Assumptions too. To say the job leaves a step alone, describe the step in words without its name, or trace it. A name in a Self-check row does not fire.
 
+## Test plan
+
+Write the `## Test plan` as a table, one row per acceptance criterion, naming the layer whose tests prove it and, in one line, why that layer (#704):
+
+| Criterion | Layer | Why |
+|---|---|---|
+| AC1 | unit | a pure rule: its inputs and outputs are values |
+| AC2 to AC4 | property | the price must hold for every quantity and discount, not three picked ones |
+| AC5 | integration | it writes the row to the database and reads it back |
+
+Choose the lowest layer that proves the behaviour:
+- `unit`: one function or module on values, with the parts it talks to left out.
+- `property`: a rule that must hold for every input (pricing, permissions, parsing, dates); name at least two properties per rule, such as a round trip and an order that never changes.
+- `integration`: two parts working together for real: a database, a queue, a file, another service or command.
+- `model`: several actors changing shared state (jobs, locks, queues), checked against a small model of it.
+- `journey`: what a user must be able to do, end to end, through the real interface (a browser test is a journey).
+- `manual`: a person checks it by hand. Only beside another layer, or when no test can reach it, and then say why.
+
+- The Criterion cell holds an id (`AC3`) or a range (`AC1 to AC4`), which counts for each criterion in it. Several rows for one criterion add up. The Layer cell names one or more layers (`unit and integration`).
+- `testPlan.mode` decides what `spec-done` does with the table's problems: under `flag` (the default) it accepts the spec, prints them and records them as sloppy work; under `block` it refuses the spec and lists them in `probes-<spec round>.md` under "Test plan layers"; under `off` it reads no layers. Problems: no `## Test plan` section (printed only, under `flag`); a header other than the one above; a row without exactly three cells, or naming no criterion of the spec; a criterion in no row; a Layer cell with a word that is no layer, or no layer; a row with no reason; a criterion proven only by `manual`; and a criterion whose own text says two parts work together (it reads or writes a database, queue, file, service or command, or runs end to end) proven only by `unit`. The last is a word-list heuristic: prove such a criterion by `integration` or `journey` too.
+- A Test plan in free text, with no table holding a Layer column, is read as before: only the check that names every criterion applies.
+- `spec-done` keeps the layers on the job, and `status` shows them.
+
 ## Self-check
 
 Before you hand off, run every acceptance criterion's setup and expected values through the code and through the spec's own rules (lesson L39): the function that produces an order, the guard that skips a member, the command a test calls first. Then record each in a `## Self-check` section, after `## Test plan`:
@@ -296,10 +319,12 @@ Ordered, small tasks. Each names the files it touches and the test that proves i
 - Removed: <lines>
 
 ## Test plan
-Which criteria are proven by unit tests, which by integration tests, and which need a browser or a
-manual check. Prefer the lowest level that proves the behaviour. Name every criterion by its id
-(a range such as AC1 to AC4 counts for each one in it): `spec-done` refuses a spec whose Test plan
-leaves a criterion out.
+(One row per criterion or range: the layer that proves it and why; see "Test plan" above. Prefer
+the lowest layer that proves the behaviour. `spec-done` refuses a spec whose Test plan leaves a
+criterion out.)
+| Criterion | Layer | Why |
+|---|---|---|
+| AC1 | unit | why this layer proves it |
 
 ## Self-check
 (One row per acceptance criterion; see "Self-check" above.)

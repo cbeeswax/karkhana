@@ -9,19 +9,26 @@ import type { CriteriaCheck } from './probe.mts';
 // A criterion id, or a range of them (`AC1 to AC9`, `AC1-AC9`, `AC1–9`), as a Test plan line names it.
 const PLAN_ID = /(?<![A-Za-z0-9])AC(\d+)([a-z]?)(?:\s*(?:-|–|—|to|through)\s*(?:AC)?(\d+)[a-z]?)?(?![A-Za-z0-9])/gi;
 
+/**
+ * The criterion ids `text` names, alone or inside a range, upper-cased as specCriteria keys them, added to `named`.
+ * A range names each of `criteria` whose number lies in it. Pure; never throws.
+ */
+export function planIdsIn(text: string, criteria: readonly string[], named: Set<string> = new Set()): Set<string> {
+  for (const [, from, suffix, to] of text.matchAll(PLAN_ID)) {
+    if (to === undefined) { named.add(`AC${from}${suffix}`.toUpperCase()); continue; }
+    // A range names every criterion whose number lies in it, AC3a included in AC1 to AC9.
+    for (const id of criteria) {
+      const n = Number(/^AC(\d+)/i.exec(id)?.[1]);
+      if (n >= Number(from) && n <= Number(to)) named.add(id);
+    }
+  }
+  return named;
+}
+
 /** The criterion ids a `## Test plan` section names, alone or inside a range, upper-cased as specCriteria keys them. */
 function testPlanIds(lines: readonly FencedLine[], criteria: readonly string[]): Set<string> {
   const named = new Set<string>();
-  for (const { line } of lines) {
-    for (const [, from, suffix, to] of line.matchAll(PLAN_ID)) {
-      if (to === undefined) { named.add(`AC${from}${suffix}`.toUpperCase()); continue; }
-      // A range names every criterion whose number lies in it, AC3a included in AC1 to AC9.
-      for (const id of criteria) {
-        const n = Number(/^AC(\d+)/i.exec(id)?.[1]);
-        if (n >= Number(from) && n <= Number(to)) named.add(id);
-      }
-    }
-  }
+  for (const { line } of lines) planIdsIn(line, criteria, named);
   return named;
 }
 

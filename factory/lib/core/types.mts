@@ -157,6 +157,8 @@ export interface Job {
   checksWait?: { by?: string; since?: string };
   /** The size of the merged commit's tree (repoSizeFrom). */
   repoSize?: { commit: string; files: number; lines: number; binary: number; at: string };
+  /** The accepted spec's Test plan (#704): `{ mode, form, layers, problems, specRound }`, each criterion's layers under `layers`. */
+  testPlan?: unknown;
   [field: string]: unknown;
 }
 

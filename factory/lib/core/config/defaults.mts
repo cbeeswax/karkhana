@@ -37,6 +37,9 @@ export const DEFAULT_CONFIG: Config = {
   // The size of spec.md in bytes, which every later stage reads whole (#471): over budget, spec-done records sloppy work
   // and lists the largest sections; over ceiling, it refuses the spec (specSize).
   specSize: { budget: 32000, ceiling: 64000 },
+  // The spec's Test plan table (#704): the layer that proves each criterion and why. 'flag' accepts the spec and prints
+  // and records its problems, 'block' refuses it on them, 'off' reads no layers. A free-text Test plan is read as before.
+  testPlan: { mode: 'flag' },
   // When a job comes back to the spec writer or the builder, NEXT: names the earlier run to continue (resumeDecision).
   resume: { enabled: true, maxIdleMinutes: 4, maxContextTokens: 120000 },
   // The context pack spec-done writes for the spec check, the builder, the reviewers and the approver: its size cap in UTF-8 bytes; 0 turns it off.
