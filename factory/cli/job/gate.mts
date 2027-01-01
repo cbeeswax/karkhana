@@ -71,6 +71,8 @@ export const gateCommand: (args: Args) => void = ({ _ }) => {
   job.lastGate = outcome.lastGate;
   recordSloppy(job, outcome.runClaims);
   recordSloppy(job, outcome.citations);
+  // A criterion cited only below its planned layer, under testPlan.gate flag (#709): once per gate round.
+  recordSloppy(job, run.layerSloppy, { oncePerRound: true });
   const then = outcome.then;
   if (then.kind === 'pass') {
     const passed = decideGatePassed(job, merged, applyReroute(job, file, run.files));

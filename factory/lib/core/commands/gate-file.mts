@@ -34,7 +34,7 @@ export interface GateNewTests {
   readonly files: readonly string[];
 }
 
-/** The gate record a gate run saves as job.lastGate. The last five are there only when their check ran or had rows. */
+/** The gate record a gate run saves as job.lastGate. The optional fields are there only when their check ran or had rows. */
 export interface GateRunRecord {
   round: number;
   stats: ScanResult['stats'];
@@ -48,6 +48,8 @@ export interface GateRunRecord {
   mutation?: unknown;
   acceptance?: unknown;
   newTests?: unknown;
+  /** The cited tests' layers against the spec's Test plan (#709), when it had criteria to show. */
+  testLayers?: unknown;
   criterionTests?: unknown;
   /** The checks that both failed and passed on `head` (flakyChecks, #649). */
   flaky?: FlakyCheck[];
@@ -65,6 +67,8 @@ export interface GateFileInput {
   readonly regression: GateRegression | null;
   /** The new-tests check (#695); null or left out when it did not run. */
   readonly newTests?: GateNewTests | null;
+  /** The cited tests' layers check (decideCitedLayers, #709); null or left out when it did not run. */
+  readonly testLayers?: GateTestVerdict | null;
   readonly rules: GateRules;
   readonly acceptance: GateTestVerdict | null;
   readonly mutation: GateTestVerdict | null;
@@ -138,6 +142,7 @@ export function decideGateFile(job: GateCommandJob, draft: GateDraft, input: Gat
     ...(input.mutation?.record ? { mutation: input.mutation.record } : {}),
     ...(input.acceptance?.record ? { acceptance: input.acceptance.record } : {}),
     ...(input.newTests?.record ? { newTests: input.newTests.record } : {}),
+    ...(input.testLayers?.record ? { testLayers: input.testLayers.record } : {}),
     ...(criteria?.rows.length ? { criterionTests: { mode: criteria.mode, readable: criteria.readable, statuses: Object.fromEntries(criteria.rows.map((r) => [r.id, r.status])) } } : {}),
     ...(flaky.length ? { flaky } : {}),
   };

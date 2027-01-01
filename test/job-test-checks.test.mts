@@ -429,6 +429,47 @@ test('criterion tests: under evidence: flag a test file cited with no name is a 
   } finally { r.cleanup(); }
 });
 
+// The cited tests' layers (#709): the spec plans AC1 as an integration test, and main's config declares every file under
+// test/ a unit test, so the note's quoted test is below the plan.
+const LAYER_PLAN = '\n## Test plan\n\n| Criterion | Layer | Why |\n|---|---|---|\n| AC1 | integration | it reads the committed file back from disk |\n';
+const layerConfig = (gate: string) => ({ ...EV_CHECKS, evidence: 'block', testPlan: { mode: 'flag', gate, paths: { unit: ['test/**'] } } });
+function layerJob(r: Repo) {
+  const id = toBuild(r, 'Split evenly');
+  r.jobFile(id, 'spec.md', `${jobText(r, id, 'spec.md')}${LAYER_PLAN}`);
+  specDone(r, id);
+  assert.deepEqual(dig(r.state(id), 'testPlan', 'layers'), { AC1: ['integration'] }, 'spec-done kept the plan');
+  writeAt(worktreeOf(r.state(id)), 'test/split.test.js', EV_TEST);
+  r.commit(id, 'test/split.test.js', EV_TEST);
+  r.jobFile(id, 'build-1.md', '# Build, round 1\n\n## Acceptance criteria\n- AC1: met. Proven by `test/split.test.js` ("splits evenly (#1 AC1)").\n');
+  return id;
+}
+
+test('test layers: a cited unit test for an integration criterion is a warning under flag, recorded once, and fails the gate under block (#709)', () => {
+  const r = makeRepo(layerConfig('flag'));
+  try {
+    const id = layerJob(r);
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes('\n## Test layers\n\n'), gate);
+    assert.ok(gate.includes('| AC1 | integration | "splits evenly (#1 AC1)" in test/split.test.js (unit) | below-plan |'), gate);
+    assert.ok(gate.includes('Warnings, not blocking (testPlan.gate: flag).'), gate);
+    assert.deepEqual(present(r.state(id).lastGate).testLayers, { mode: 'flag', rule: 'judged', matches: 0, below: 1, cannotTell: 0, verdicts: { AC1: 'below-plan' } });
+    const layered = (r.state(id).sloppyWork ?? []).filter((e) => e.kind === 'gate-test-layer-below-plan');
+    assert.deepEqual(layered.map((e) => [e.stage, e.round, e.detail]), [['build', 1, 'AC1']]);
+  } finally { r.cleanup(); }
+  const b = makeRepo(layerConfig('block'));
+  try {
+    const id = layerJob(b);
+    assert.match(b.job('gate', id).out, /Gate FAILED/);
+    const gate = jobText(b, id, 'gate-1.md');
+    assert.ok(gate.includes('- Test layers (below-plan): AC1 is proven only by tests of a layer the spec\'s Test plan does not name for it'), gate);
+    assert.ok(gate.includes('These block the gate (testPlan.gate: block):'), gate);
+    assert.equal(b.state(id).stage, 'build');
+    assert.equal((b.state(id).sloppyWork ?? []).some((e) => e.kind === 'gate-test-layer-below-plan'), false, 'a blocked gate records no sloppy work for it');
+  } finally { b.cleanup(); }
+});
+
 // ---------------------------------------------------------------- the mutation check (#487)
 
 const MU_HEAD = "const assert = require('node:assert');\nconst test = require('node:test');\nconst ok = require('../lib/ok.js');\n";

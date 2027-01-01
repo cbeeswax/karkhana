@@ -8,8 +8,10 @@ import {
   checkBuildNote,
   contradictedCitations,
   decideAttribution,
+  decideCitedLayers,
   decideGateChecks,
   decideGateFile,
+  decideGateMutation,
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
@@ -104,6 +106,25 @@ test('decideGateFile keeps the new-tests record apart from the checks, and a blo
   const flagged = fileInput(run(), { newTests: { ...newTests, pass: true } });
   assert.equal(decideGateRunResult({ ...flagged, gate: gateFile({ problems: [], sections: [] }, flagged), roots: [], dirtyLines: [], ahead: 1, mergeTreeCode: 0, pr: null, blobs: null }).failure.newTests, null);
   assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run())).record, 'newTests'), false);
+});
+
+test('decideGateFile writes the Test layers section and keeps its verdicts in the record; under block a criterion below its plan fails the gate (#709)', () => {
+  const layersCfg = (gate: string) => ({ ...cfg, testPlan: { mode: 'flag', gate, paths: { unit: ['test/unit/**'] } } });
+  const facts = { record: { mode: 'flag', form: 'table', layers: { AC1: ['integration'] }, problems: [], specRound: 1 }, note: '# Build\n\n## Acceptance criteria\n- AC1: met. Proven by `test/unit/a.test.js` ("adds").\n' };
+  const flagged = decideCitedLayers(facts, layersCfg('flag'));
+  const g = gateFile(decideGateMutation({ problems: [], sections: [] }, flagged), fileInput(run(), { testLayers: flagged }));
+  assert.equal(g.pass, true);
+  assert.ok(g.file.includes('\n\n## Test layers\n\nEach cited test\'s layer is read from its path'), g.file);
+  assert.ok(g.file.includes('\n| AC1 | integration | "adds" in test/unit/a.test.js (unit) | below-plan |\n'), g.file);
+  assert.deepEqual(g.record.testLayers, { mode: 'flag', rule: 'judged', matches: 0, below: 1, cannotTell: 0, verdicts: { AC1: 'below-plan' } });
+  const blocked = decideCitedLayers(facts, layersCfg('block'));
+  const b = gateFile(decideGateMutation({ problems: [], sections: [] }, blocked), fileInput(run(), { testLayers: blocked }));
+  assert.equal(b.pass, false);
+  assert.ok(b.file.includes('## Must fix\n\n- Test layers (below-plan): AC1 is proven only by tests of a layer'), b.file);
+  assert.equal(dig(b.record, 'testLayers', 'mode'), 'block');
+  assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run())).record, 'testLayers'), false);
+  const off = decideCitedLayers(facts, layersCfg('off'));
+  assert.equal(Object.hasOwn(gateFile({ problems: [], sections: [] }, fileInput(run(), { testLayers: off })).record, 'testLayers'), false);
 });
 
 test('decideGateFile keeps the regression, mutation, acceptance and criterion records only when there is one, in that order (#588)', () => {

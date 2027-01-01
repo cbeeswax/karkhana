@@ -144,6 +144,8 @@ export interface FixtureExtra {
   newTests?: { mode?: CheckMode; cmd?: string; runs?: Readonly<Record<string, { base?: string; laid?: string }>> };
   /** The Test plan table check (#704) at spec-done, run on `spec` under this mode; a fixture without it is not checked for layers. */
   testPlan?: { mode?: CheckMode };
+  /** The gate's check of the cited tests' layers (#709): main's testPlan.gate, testPlan.paths and journeyTests, the job's testPlan record (read as the job keeps it) and the build note. */
+  citedLayers?: { gate?: CheckMode; paths?: Readonly<Record<string, string[]>>; journeyTests?: string[]; record: unknown; note: string };
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };
   checkPace?: CheckRun[];

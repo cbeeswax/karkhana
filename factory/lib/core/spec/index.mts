@@ -22,6 +22,8 @@ export { TABLE_REASONS, namesSomething } from './table-rows.mts';
 export { missingTestPlan } from './test-plan.mts';
 export { TEST_LAYERS, testPlanLayers, testPlanConfigProblems, testPlanMode, testPlanVerdict, twoPartsTogether } from './test-layers.mts';
 export type { TestLayer, TestPlanForm, TestPlanLayers, TestPlanRecord, TestPlanVerdict } from './test-layers.mts';
+export { CITED_LAYERS_HEAD, PATH_LAYERS, citedLayerOf, citedLayersMode, decideCitedLayers } from './cited-layers.mts';
+export type { CitedLayerRow, CitedLayerTest, CitedLayerVerdict, CitedLayersCheck, CitedLayersRecord } from './cited-layers.mts';
 export { missingTestImpact, missingDocImpact } from './change-tables.mts';
 export { missingNullSafety } from './null-safety.mts';
 export { missingDecisionTables } from './decision-tables.mts';

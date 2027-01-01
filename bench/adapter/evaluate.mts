@@ -108,6 +108,7 @@ import {
 } from '../../factory/lib/core.mts';
 import { BENCH_CONFIG, isPlainObject, merged, stackConfig } from './config.mts';
 import { correctionTestFiled, lessonsIn } from './lessons.mts';
+import { citedLayerSignals } from './cited-layers.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
 export interface Signal {
@@ -273,6 +274,7 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const decision = decideNewTests({ plan, runs: results, baseRef: 'main', baseSha: null });
       if (decision.listed.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'new-test-passes-on-base' });
     }
+    signals.push(...citedLayerSignals(fixture, cfg));
     // Acceptance tests (#488), as the plan and the gate decide them: the job gets the stage only when acceptanceWanted
     // says so; the fixture carries each file's run as an exit code, the files the build note disputes, and the files
     // whose bytes changed after they were accepted. An undisputed failure or a change flags, or blocks in block mode.
