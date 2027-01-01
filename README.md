@@ -85,10 +85,11 @@ The full table of commands, how to keep the factory running unattended, and how 
 ## Documentation
 
 - [How it works](docs/how-it-works.md): the stages, the kinds of job, the reviewers, splitting big work, talking to the factory on the ticket, every command, running it as a service or a team, and releases and deploys.
-- [How it learns](docs/learning.md): how mistakes become lessons in later briefs, how to teach it one yourself, and research notes kept with their source and date, and module prose kept with its file's hash.
+- [How it learns](docs/learning.md): how mistakes become lessons in later briefs, teaching it one yourself, research notes with their source and date, and module prose with its file's hash.
 - [Claude Code, GitHub Copilot and agent skills](docs/copilot.md): installing and upgrading, what each harness reads, and which skills each stage uses.
 - [Configuration](docs/configuration.md): every setting with its default, checks, project slop rules, the product charter and sources of work.
 - [Before you trust it with production](docs/production.md): what to leave off at first, costs, known gaps, where it stops for a human, and the benchmark.
+- [Testing article map](docs/testing-article-map.md)
 - [Where the design comes from](docs/design-sources.md): the talks and skills behind each idea, and where each lives here.
 - [Deployment research](docs/deployment-research.md)
 - [factory/DESIGN.md](factory/DESIGN.md): the design in the vocabulary of the `software-factory` skill; read it before changing how the factory works.
