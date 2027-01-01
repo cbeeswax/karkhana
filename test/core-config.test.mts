@@ -945,6 +945,9 @@ const SLOPPY_TABLE = [
   ['gate-test-layer-below-plan', 'build', 'a cited test is below the layer the plan names'],
   ['gate-data-change-unit-only', 'build', 'a data change is proven only by unit tests'],
   ['gate-property-not-seen', 'build', 'a planned property test imports no property-testing library'],
+  ['gate-journey-fixed-wait', 'build', 'a new journey test sleeps for a fixed time'],
+  ['gate-journey-structural-selector', 'build', 'a new journey test finds elements by CSS or XPath only'],
+  ['gate-journey-single-assertion', 'build', 'a new journey test asserts at fewer than two points'],
   ['build-note-missing', 'build', 'build note missing'],
   ['criteria-section-missing', 'build', 'build note has no acceptance criteria section'],
   ['criterion-unaccounted', 'build', 'criterion has no item in the build note'],
@@ -966,7 +969,7 @@ const SLOPPY_TABLE = [
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
 ];
 
-test('SLOPPY_WORK_KINDS: thirty-one frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: thirty-four frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);

@@ -2,12 +2,14 @@
 // What the run decides is a set of pure functions in factory/lib/core/commands/gate-run.mts, gate-checks.mts and gate-file.mts
 // (#588): runGate reads git and the job folder, runs the checks, and applies each phase's decision in the order it gives.
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { join } from 'node:path';
 import {
   CITATION_LIMITS,
   COMMIT_LOG_FORMAT,
   DUPLICATION_LIMITS,
+  JOURNEY_TRUST_LIMITS,
   PROPERTY_LIMITS,
+  addedJourneyFiles,
   attributionExemptHead,
   attributionListFailed,
   branchServicesIgnored,
@@ -28,6 +30,7 @@ import {
   decideGateRules,
   decideGateRunResult,
   decideGateScans,
+  decideJourneyTrust,
   decidePropertySeen,
   decideRealServices,
   decideSlowFastChecks,
@@ -38,6 +41,7 @@ import {
   recordsAttribution,
   servicesVerdict,
   withCheckRating,
+  withJourneyTrust,
   withPropertySeen,
   withSlowFastChecks,
 } from '../../lib/core.mts';
@@ -50,7 +54,7 @@ import {
   readConfigAt,
   writeJobFile,
 } from '../../lib/env.mts';
-import { fileStat, jobFileExists, readJobFile, readTextFile, realPath, regularFileHead } from '../../lib/job-files.mts';
+import { fileStat, jobFileExists, readJobFile, readTextFile } from '../../lib/job-files.mts';
 import { readCheckRun, resolveChecks, runChecks, tail } from '../../lib/checks.mts';
 import { withServices } from '../../lib/services.mts';
 import { dig } from '../../lib/core/values.mts';
@@ -59,6 +63,7 @@ import { worktreeOf } from './jobs.mts';
 import { hasOrigin } from './git.mts';
 import { acceptanceCheck, mutationCheck, newTestsCheck, regressionCheck } from './test-checks.mts';
 import { fileFlakyTickets } from './flaky-tickets.mts';
+import { worktreeHeads } from './worktree-heads.mts';
 import type { CommitRecord } from '../../lib/core/gate/index.mts';
 import type { DetectedSloppy } from '../../lib/core/spend/index.mts';
 import type { GateCheckRun, GateChecksRan, GateRunResult } from '../../lib/core/commands/index.mts';
@@ -77,30 +82,6 @@ function duplicationTexts(wt: string, paths: readonly string[]): Record<string, 
     if (!st.ok || !(st.size <= DUPLICATION_LIMITS.bytes)) continue;
     const r = readTextFile(full);
     if (r.ok) out[path] = r.text;
-  }
-  return out;
-}
-
-/** Is `path` inside the folder `root` (not the folder itself)? A name starting with `..` is refused too. */
-const inside = (root: string, path: string): boolean => {
-  const rel = relative(root, path);
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-};
-
-/**
- * The property check's input (#714): the first PROPERTY_LIMITS.bytes of each of `paths` (the test files the build note
- * cites for a criterion planned as property), read from the worktree, or null for a path that is missing, is not a
- * regular file, or leads outside the worktree, directly or through a link. Writes nothing.
- */
-function propertyTexts(wt: string, paths: readonly string[]): Record<string, string | null> {
-  const out: Record<string, string | null> = Object.create(null);
-  const root = realPath(wt);
-  for (const path of paths) {
-    out[path] = null;
-    if (root === null) continue;
-    const full = resolve(root, path);
-    const real = inside(root, full) ? realPath(full) : null;
-    if (real !== null && inside(root, real)) out[path] = regularFileHead(real, PROPERTY_LIMITS.bytes);
   }
   return out;
 }
@@ -208,6 +189,9 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * layers", record.testLayers.property and a `gate-property-not-seen` item in `layerSloppy`; it never fails the gate.
  * When the diff touches a data path it reads whether a cited test is of a layer that runs against the real service
  * (decideRealServices, #712), returns record.dataChange, and gives in `dataSloppy` the sloppy work a flagged job records.
+ * For each journey test file the job adds (an A row matching main's journeyTests) it reads the file's first 200 KB in the
+ * worktree and flags a fixed wait, structural selectors only, or fewer than two assertion calls (decideJourneyTrust, #719):
+ * a "Journey tests" section and the sloppy work in `journeySloppy`; it never fails the gate, and `merging` skips it.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
  * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
@@ -215,7 +199,7 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * When it reaches its checks it starts the services main's config declares (withServices, #713) and keeps them up through the
  * mutation check; one that is not ready fails the gate before any check runs. "Services" lists them, and names a branch's own  as ignored.
  */
-export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[] } {
+export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[]; readonly journeySloppy: readonly DetectedSloppy[] } {
   const wt = worktreeOf(job);
   const dir = jobDir(job.id);
   const dirty = git(['status', '--porcelain'], wt);
@@ -254,6 +238,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     let newTests: ReturnType<typeof newTestsCheck> | null = null;
     let testLayers: ReturnType<typeof decideCitedLayers> | null = null;
     let dataChange: ReturnType<typeof decideRealServices> | null = null;
+    let journey: ReturnType<typeof decideJourneyTrust> | null = null;
     if (runs) {
       const results: GateCheckRun[] = [];
       const input = { mainChecks, ownChecks: scans.own.checks, results, builderRun, gated };
@@ -281,12 +266,15 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
       testLayers = decideCitedLayers({ record: job.testPlan, note: note.noteText, merging }, cfg);
       // A criterion planned as property whose cited files import no property-testing library (#714): flagged beside it, never blocking.
       const planned = { record: job.testPlan, note: note.noteText, merging };
-      const property = decidePropertySeen({ ...planned, texts: propertyTexts(wt, propertyCitedFiles(planned, cfg)) }, cfg);
+      const property = decidePropertySeen({ ...planned, texts: worktreeHeads(wt, propertyCitedFiles(planned, cfg), PROPERTY_LIMITS.bytes) }, cfg);
       testLayers = withPropertySeen(testLayers, property);
       draft = decideGateMutation(draft, testLayers);
       // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
       dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
       draft = decideGateMutation(draft, dataChange);
+      // A journey test the job adds that sleeps for a fixed time, finds elements by structure or asserts once (#719): a flag, never a failure.
+      journey = decideJourneyTrust({ texts: worktreeHeads(wt, addedJourneyFiles(view.nameStatus, cfg, merging), JOURNEY_TRUST_LIMITS.bytes), merging }, cfg);
+      draft = withJourneyTrust(draft, journey);
     }
     const rules = decideGateRules(draft, { scans, ran, note, cfg });
     // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
@@ -294,12 +282,12 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     const afterAcceptance = decideGateAcceptance(rules.draft, { ran: ran !== null, acceptance });
     // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
     const mutation = afterAcceptance.next === 'mutation' ? mutationCheck(job, { diff: view.diff, nameStatus: view.nameStatus }) : null;
-    return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, rules, acceptance, mutation };
+    return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation };
   };
   // The services main's config declares are up around it, as around checks.mjs (#713); one not ready fails the gate before any check.
   const services = scans.next === 'checks' ? withServices(cfg, { cwd: wt, logDir: dir }, () => phase(true)) : null;
   const done = services?.ran ? services.value : phase(false);
-  const { ran, regression, newTests, testLayers, dataChange, rules, acceptance, mutation } = done;
+  const { ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation } = done;
   const servicesCheck = services && servicesVerdict(services.run, { branchIgnored: branchServicesIgnored(cfg, branch.cfg), where: 'the job folder' });
   const draft = decideGateMutation(done.draft, servicesCheck);
   const attribution = readAttribution(job, gated);
@@ -314,7 +302,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   writeGateFile(job, gate.evidence.name, gate.evidence.content);
   const blobs = gate.citationPaths && citedBlobs(gated, gate.citationPaths, wt);
   const result = decideGateRunResult({ ...facts, gate, roots: [wt, ROOT, tmpdir()], dirtyLines: dirty ? dirty.split(/\r?\n/) : [], ahead, mergeTreeCode: mt.code, pr, blobs });
-  return { ...result, layerSloppy: testLayers?.sloppy ?? [], dataSloppy: dataChange?.sloppy ?? [] };
+  return { ...result, layerSloppy: testLayers?.sloppy ?? [], dataSloppy: dataChange?.sloppy ?? [], journeySloppy: journey?.sloppy ?? [] };
 }
 
 /** What runGate gives: whether the gate passed, its problems and record, and what the gate command and the base check read of it. */

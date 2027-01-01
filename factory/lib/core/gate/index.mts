@@ -31,6 +31,8 @@ export { checkStats, FAST_CHECK_MS, rateCheck, ratingLine, readRating, renderChe
 export type { CheckStat } from './rating.mts';
 export { decideSlowFastChecks, fastCheckLimit, fastChecks, fastChecksConfigProblems, MAX_FAST_CHECK_MS, renderSlowFastChecks, withSlowFastChecks } from './fast-checks.mts';
 export type { SlowFastCheck, SlowFastChecks } from './fast-checks.mts';
+export { addedJourneyFiles, decideJourneyTrust, JOURNEY_PATTERNS, JOURNEY_TRUST_HEAD, JOURNEY_TRUST_LIMITS, JOURNEY_TRUST_MODES, journeyFileVerdict, journeyFramework, journeyTrustConfigProblems, journeyTrustMode, withJourneyTrust } from './journey-trust.mts';
+export type { JourneyFileVerdict, JourneyFramework, JourneyPattern, JourneyPatternKind, JourneyTrustCheck, JourneyTrustMode, JourneyTrustRecord } from './journey-trust.mts';
 export { rateTestStrength, RECENT_GATE_JOBS, recentGateJobs, STRENGTH_REASONS } from './test-strength.mts';
 export { decideGateFailure, failureSignature, renderStall } from './failure.mts';
 export type { FailureSignature, GateFailureDecision } from './failure.mts';

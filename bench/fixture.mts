@@ -155,6 +155,8 @@ export interface FixtureExtra {
   checkPace?: CheckRun[];
   /** A check marked fast that took more than fastCheckMs (#718): main's `checks` (which marks the fast ones), its fastCheckMs when set, and the runs. */
   slowFastCheck?: { checks: unknown[]; fastCheckMs?: number; results: CheckRun[] };
+  /** The journey trust check (#719): main's journeyTrust.mode and the text of each journey file the diff adds (with the fixture's journeyTests). */
+  journeyTrust?: { mode?: 'off' | 'flag'; texts: Readonly<Record<string, string>> };
   /** The flaky check's input (#649): the gated commit, this run's results, the earlier gate records and the builder's checks.mjs record. */
   flaky?: { head: string; results: unknown; gates?: unknown; builderRun?: unknown };
   evidenceRecord?: unknown;
