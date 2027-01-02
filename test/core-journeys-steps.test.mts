@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  JOURNEYS_USAGE,
   decideJourneysAnswer,
   decideJourneysCheck,
   decideJourneysDispute,
@@ -113,6 +114,7 @@ test('next in each state: no list, unchecked, first before the rest, building ag
   assert.deepEqual(decideJourneysNext(checkedList(journey('a'), journey('b', { first: true, status: 'passing', test: 'e2e/b.ts' })), SELF), { kind: 'build', id: 'a', message: `Build journey a now: Journey a. Run: ${SELF} journeys start a.` });
   const building = decideJourneysNext(checkedList(journey('a', { status: 'building' }), journey('b', { first: true })), SELF);
   assert.deepEqual([building.kind, 'id' in building && building.id], ['building', 'a']);
+  assert.equal(building.message, `Journey a is building; finish it first: its ticket is ${SELF} journeys brief; then ${SELF} journeys pass a --test <path>, or ${SELF} journeys dispute a --reason "<one line>".`);
   const wait = decideJourneysNext(checkedList(journey('a', { status: 'disputed', question: 'Is the test wrong or the app? x' }), journey('b')), SELF);
   assert.deepEqual(wait, { kind: 'wait', id: 'a', message: `No journey to build now: journey a's new test fails, and the question, is the test wrong or the app, waits for a person: ${SELF} journeys answer a --wrong test|app [--note "<one line>"].` });
   assert.deepEqual(decideJourneysNext(checkedList(journey('a', { status: 'passing', test: 'e2e/a.ts' }), journey('b', { status: 'dropped' })), SELF), { kind: 'done', message: 'Every accepted journey passes (1 journey); nothing is left to build.' });
@@ -122,7 +124,7 @@ test('start marks only the journey next names building; a second one, one out of
   const list = checkedList(journey('a'), journey('b', { first: true }));
   const d = decideJourneysStart(list, 'b', SELF);
   assert.deepEqual(statuses(saved(d)), [['a', 'accepted'], ['b', 'building']]);
-  assert.equal(d.message, `Journey b is building. When its test passes: ${SELF} journeys pass b --test <path>.`);
+  assert.equal(d.message, `Journey b is building. Next, its ticket: ${SELF} journeys brief; when the job built from it merges: ${SELF} journeys pass b --test <path>.`);
   assert.equal(ruleOf(decideJourneysStart(list, 'a', SELF)), 'out-of-order');
   const second = decideJourneysStart(saved(d), 'a', SELF);
   assert.equal(ruleOf(second), 'second-building');
@@ -176,7 +178,7 @@ test('answer, a person\'s step: records which was wrong and puts the journey bac
   const list = checkedList(journey('b', { status: 'disputed', question: 'Is the test wrong or the app? x' }));
   const d = decideJourneysAnswer(list, { id: 'b', wrong: 'app', note: 'the total is computed before tax', now: NOW, self: SELF });
   assert.deepEqual(saved(d).journeys[0], journey('b', { status: 'building', question: 'Is the test wrong or the app? x', answer: { wrong: 'app', note: 'the total is computed before tax', at: NOW } }));
-  assert.equal(d.message, `A person answered for journey b: the app is wrong. It is building again: fix the app, not the test, then ${SELF} journeys pass b --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)`);
+  assert.equal(d.message, `A person answered for journey b: the app is wrong. It is building again: fix the app, not the test, from the ticket ${SELF} journeys brief, which now holds the answer; then ${SELF} journeys pass b --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)`);
   assert.deepEqual(saved(decideJourneysAnswer(list, { id: 'b', wrong: 'test', note: undefined, now: NOW, self: SELF })).journeys[0]?.answer, { wrong: 'test', note: null, at: NOW });
   assert.equal(ruleOf(decideJourneysAnswer(list, { id: 'b', wrong: 'both', note: undefined, now: NOW, self: SELF })), 'usage');
   assert.equal(ruleOf(decideJourneysAnswer(list, { id: 'b', wrong: 'app', note: 'x'.repeat(201), now: NOW, self: SELF })), 'invalid-text');
@@ -214,6 +216,7 @@ test('the command line: each step and its flags, and a usage refusal for anythin
   assert.deepEqual(line('propose', '--again', '--file', 'p.json'), { kind: 'propose', file: 'p.json', again: true });
   assert.deepEqual(line('show'), { kind: 'show' });
   assert.deepEqual(line('next'), { kind: 'next' });
+  assert.deepEqual(line('brief'), { kind: 'brief' });
   assert.deepEqual(line('check', '--drop', 'a', '--drop', 'b', '--first', 'c'), { kind: 'check', drops: ['a', 'b'], first: 'c' });
   assert.deepEqual(line('check'), { kind: 'check', drops: [], first: undefined });
   assert.deepEqual(line('start', 'a'), { kind: 'start', id: 'a' });
@@ -221,7 +224,7 @@ test('the command line: each step and its flags, and a usage refusal for anythin
   assert.deepEqual(line('dispute', 'a', '--reason', 'r'), { kind: 'dispute', id: 'a', reason: 'r' });
   assert.deepEqual(line('answer', 'a', '--wrong', 'app', '--note', 'n'), { kind: 'answer', id: 'a', wrong: 'app', note: 'n' });
   const message = (...argv: string[]) => { const d = line(...argv); return d.kind === 'refuse' ? [d.rule, d.message] : d.kind; };
-  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
+  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
   assert.deepEqual(message('secretword')[0], 'usage');
   assert.ok(!String(message('secretword')[1]).includes('secretword'));
   assert.equal(message('start')[1]?.startsWith('journeys start needs one journey id.'), true);
@@ -234,6 +237,8 @@ test('the command line: each step and its flags, and a usage refusal for anythin
   assert.deepEqual(message('check', '--first', 'a', '--first', 'b'), ['usage', '--first may be given once.']);
   assert.deepEqual(message('propose'), ['usage', 'journeys propose needs --file.']);
   assert.deepEqual(message('answer', 'a'), ['usage', 'journeys answer needs --wrong.']);
+  assert.deepEqual(message('brief', 'a'), ['usage', `journeys brief takes no journey id. ${JOURNEYS_USAGE}`]);
+  assert.deepEqual(message('brief', '--id', 'a'), ['usage', 'journeys brief takes no option.']);
   assert.deepEqual(message('constructor'), message('x'));
 });
 

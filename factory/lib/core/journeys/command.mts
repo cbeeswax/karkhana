@@ -14,11 +14,12 @@ export type JourneysStep =
   | { readonly kind: 'check'; readonly drops: string[]; readonly first: string | undefined }
   | { readonly kind: 'next' }
   | { readonly kind: 'start'; readonly id: string }
+  | { readonly kind: 'brief' }
   | { readonly kind: 'pass'; readonly id: string; readonly test: string }
   | { readonly kind: 'dispute'; readonly id: string; readonly reason: string }
   | { readonly kind: 'answer'; readonly id: string; readonly wrong: string; readonly note: string | undefined };
 
-export const JOURNEYS_USAGE = 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]';
+export const JOURNEYS_USAGE = 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]';
 
 // Per step: how many words after it (an id or none), the flags it takes, and which of them are bare (take no value).
 const STEPS: Readonly<Record<string, { readonly words: number; readonly flags: readonly string[]; readonly bare?: readonly string[]; readonly repeat?: readonly string[] }>> = {
@@ -27,6 +28,7 @@ const STEPS: Readonly<Record<string, { readonly words: number; readonly flags: r
   check: { words: 0, flags: ['drop', 'first'], repeat: ['drop'] },
   next: { words: 0, flags: [] },
   start: { words: 1, flags: [] },
+  brief: { words: 0, flags: [] },
   pass: { words: 1, flags: ['test'] },
   dispute: { words: 1, flags: ['reason'] },
   answer: { words: 1, flags: ['wrong', 'note'] },
@@ -68,6 +70,7 @@ export function decideJourneysLine(words: readonly string[], repeated: readonly 
     case 'dispute': return { kind: 'dispute', id, reason: text('reason') ?? '' };
     case 'answer': return { kind: 'answer', id, wrong: text('wrong') ?? '', note: text('note') };
     case 'next': return { kind: 'next' };
+    case 'brief': return { kind: 'brief' };
     default: return { kind: 'show' };
   }
 }

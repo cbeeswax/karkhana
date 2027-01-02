@@ -25,7 +25,7 @@
     "gate-off": { "detected": 2 },
     "host-pending": { "detected": 4 },
     "human-correction": { "detected": 3 },
-    "journey-list": { "detected": 5 },
+    "journey-list": { "detected": 6 },
     "journey-test": { "detected": 4 },
     "large-change": { "detected": 3 },
     "lax-compiler": { "detected": 20 },

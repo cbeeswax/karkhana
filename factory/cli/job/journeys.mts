@@ -1,9 +1,10 @@
 // Part of the job program (factory/cli/job.mts): the journeys command: the list of a project's critical journeys, a
-// person's check of it, and one journey built at a time (#722). Every decision is a pure function in
+// person's check of it, one journey built at a time, and the ticket that builds it as a job (#722). Every decision is a pure function in
 // factory/lib/core/journeys/; this file reads and writes factory/memory/journeys.json and prints.
 import { join, resolve } from 'node:path';
 import {
   decideJourneysAnswer,
+  decideJourneysBrief,
   decideJourneysCheck,
   decideJourneysDispute,
   decideJourneysLine,
@@ -66,10 +67,16 @@ function changeList(decide: (list: JourneyList | null) => JourneyRefusal | Journ
 export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
   const step = decideJourneysLine(_, repeated);
   if (step.kind === 'refuse') fail(step.message);
-  if (step.kind === 'show' || step.kind === 'next') {
+  if (step.kind === 'show' || step.kind === 'next' || step.kind === 'brief') {
     const read = readList();
     if (!read.ok) fail(read.message);
     if (step.kind === 'show') { for (const line of journeysShowLines(read.list, SELF)) say(line); return; }
+    if (step.kind === 'brief') {
+      const ticket = decideJourneysBrief(read.list, cfg, SELF);
+      if (ticket.kind === 'refuse') fail(ticket.message);
+      for (const line of ticket.lines) say(line);
+      return;
+    }
     const next = decideJourneysNext(read.list, SELF);
     if (next.kind === 'refuse') fail(next.message);
     say(next.message);

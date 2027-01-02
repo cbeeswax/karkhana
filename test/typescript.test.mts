@@ -227,6 +227,7 @@ const CONVERTED = [
   'factory/lib/core/journeys/index.mts',
   'factory/lib/core/journeys/list.mts',
   'factory/lib/core/journeys/steps.mts',
+  'factory/lib/core/journeys/ticket.mts',
   'factory/lib/core/evals/case-check.mts',
   'factory/lib/core/evals/case-format.mts',
   'factory/lib/core/evals/index.mts',
@@ -768,6 +769,7 @@ const CONVERTED = [
   'test/job-effects.test.mts',
   'test/core-journeys-list.test.mts',
   'test/core-journeys-steps.test.mts',
+  'test/core-journeys-ticket.test.mts',
   'test/job-journeys.test.mts',
 ];
 

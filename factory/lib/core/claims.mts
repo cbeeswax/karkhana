@@ -114,6 +114,7 @@ export const CLAIMS: readonly Claim[] = Object.freeze([
   row('retro-removed', 'retro', 'removed', 'RESULT', 'these lessons should go', 'trusted', [], 'For a person.'),
 
   row('scout-candidates', 'scout', 'candidates', 'RESULT, factory/inbox', 'these are worth doing', 'trusted', [], 'The collector files them as tickets for a person to triage.'),
+  row('journeys-proposed', 'journeys', 'proposed', 'RESULT, job.mjs journeys propose', 'these are the critical journeys and the ways each can fail', 'shape', ['checkProposal', 'decideJourneysPropose'], 'The command stores only a well-formed list with no secret or personal data; a person checks it before any journey is built, and a journey left out is not noticed.'),
   row('planner-ranking', 'planner', 'ranked', 'RESULT, ranking.json', 'this is the order to do the backlog in', 'overridden', ['decidePick', 'decidePlanApplyPick'], 'Code picks among the tickets it finds eligible, and the pick waits for a person unless autoPick is on.'),
 
   row('research-note', 'any', null, 'job.mjs note', 'this fact comes from this source and was verified on this date', 'trusted', ['noteFreshness'], 'A note ages by its date; the source is not fetched.'),

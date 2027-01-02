@@ -121,6 +121,7 @@ The `factory:running` label is also what keeps two factories, on two machines, f
 | `/factory 12: use a separate table instead` | Your feedback is recorded and the job resumes. |
 | `/factory collect` | Files new issues from the configured sources. |
 | `/factory scan` | Looks over recent changes for places the codebase is drifting, and files refactoring candidates for you to choose from. |
+| `/factory journeys` | Proposes the project's critical journeys for you to check, then builds one journey test at a time as an ordinary job (see [Critical journeys](#critical-journeys)). You run `journeys check` and `journeys answer` yourself. |
 | `/factory design` | Grills you about a change to the factory itself, in the vocabulary of the `software-factory` skill, and updates `factory/DESIGN.md`. |
 | `/factory skills` | Checks that the agent skills are installed, and installs any that are missing. |
 | `/factory lessons` | Shows what the factory has learned. |
@@ -154,16 +155,18 @@ With `deploy.staging` set, `cut` also deploys the release to staging and runs it
 
 ### Critical journeys
 
-A project with no journey suite builds one in the order the testing article gives (#722; this is its first part, the record and the stops): a list of the critical journeys, the ones a failure of would wake someone at night, each with one to five ways it can fail; a person checks the list; the hardest journey is built first; the rest follow one at a time. `node factory/bin/job.mjs journeys` keeps the list in `factory/memory/journeys.json` (committed) and is its only writer:
+A project with no journey suite builds one in the order the testing article gives (#722): a list of the critical journeys, the ones a failure of would wake someone at night, each with one to five ways it can fail; a person checks the list; the hardest journey is built first; the rest follow one at a time. `node factory/bin/job.mjs journeys` keeps the list in `factory/memory/journeys.json` (committed) and is its only writer:
 
+- `/factory journeys` with no list delegates to the `factory-journeys` agent, which reads the project (README, routes, pages, CLI commands, `journeyTests` and existing end-to-end tests), proposes the critical journeys, normally 3 to 8, with the hardest marked first, and stores them with `journeys propose`. It never runs a person's step.
 - `journeys propose --file <json file>` stores a proposed list, a JSON list (or `{ "journeys": [...] }`) of at most 30 journeys, each `{ "id", "title", "why", "failures"[, "first"] }`: a kebab-case id of at most 40 characters, one-line texts of at most 120, 200 and 160 characters, no secret and no personal data. A refusal names the journey, the field and the rule, never the text. Once a person checked the list it is refused unless `--again`, which keeps each passing journey still listed.
 - `journeys show` prints the list by status and a `NEXT:` line; `journeys next` names the one journey to build now.
 - `journeys check [--drop <id>]... [--first <id>]` is **a person's step, never the orchestrator's**, like `approve-human`: every proposed journey is accepted but the dropped ones, and `--first` names the hardest, built first. Nothing is built before it.
 - `journeys start <id>` marks the journey `next` names as building; only one builds at a time.
+- `journeys brief` prints the building journey's ticket: a `TITLE:` line, a `BODY:` with the ways it can fail and the article's criteria for a journey test (it asserts at more than one point, each listed failure fails it, it seeds its own data, waits for a condition rather than a fixed time, finds elements by role, label or test id, runs with the project's test command, sits under a `journeyTests` pattern, and changes no application behaviour), and a `NEXT:` line. The orchestrator starts an ordinary job from it with `create --title --body`, so the test goes through every stage, the gate and the reviewers. If the new test fails and the application looks wrong, the job stops as blocked instead of changing the application.
 - `journeys pass <id> --test <path>` records the building journey's test. The file must be in the checkout and match a `journeyTests` pattern, as the gate reads them; otherwise the command prints the line to add to `factory/factory.config.json` and changes nothing. It never edits the config itself.
 - `journeys dispute <id> --reason "<one line>"` says the building journey's new test fails. The question, is the test wrong or the app, then waits for a person, and nothing else changes until a person answers with `journeys answer <id> --wrong test|app [--note "<one line>"]`, also **a person's step, never the orchestrator's**.
 
-No agent proposes the list or builds a journey yet, and nothing runs the tests: that is the next part of #722.
+Nothing runs the journey suite as one command yet: `journeys pass` records the new test's path without running the suite itself. That is #722 part B2.
 
 ### Other agent CLIs
 

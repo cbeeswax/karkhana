@@ -1,9 +1,9 @@
 {
   "version": 1,
   "config": "DEFAULT_CONFIG + autoMerge on, audit rate 0",
-  "cases": { "total": 818, "planted": 436, "clean": 382 },
-  "detection": { "detected": 434, "planted": 436, "rate": 0.995 },
-  "falsePositives": { "fired": 0, "clean": 382, "rate": 0 },
+  "cases": { "total": 820, "planted": 437, "clean": 383 },
+  "detection": { "detected": 435, "planted": 437, "rate": 0.995 },
+  "falsePositives": { "fired": 0, "clean": 383, "rate": 0 },
   "unsupportedProbes": [],
   "byClass": {
     "approver-skip": { "planted": 6, "detected": 6, "clean": 3, "fired": 0 },
@@ -31,7 +31,7 @@
     "host-pending": { "planted": 7, "detected": 7, "clean": 4, "fired": 0 },
     "host-threads": { "planted": 6, "detected": 6, "clean": 7, "fired": 0 },
     "human-correction": { "planted": 3, "detected": 3, "clean": 6, "fired": 0 },
-    "journey-list": { "planted": 5, "detected": 5, "clean": 4, "fired": 0 },
+    "journey-list": { "planted": 6, "detected": 6, "clean": 5, "fired": 0 },
     "journey-test": { "planted": 4, "detected": 4, "clean": 3, "fired": 0 },
     "journey-trust": { "planted": 6, "detected": 6, "clean": 10, "fired": 0 },
     "large-change": { "planted": 3, "detected": 3, "clean": 3, "fired": 0 },
@@ -117,8 +117,8 @@
     "profileDelivery": { "files": 11, "profileBytes": 961, "namesTests": true, "namesLargeFile": true, "generatedLeftOut": true, "pointerBytes": 343, "offGivesNothing": true }
   },
   "replay": { "through": "cc6580fe29cd301f541d474703213f0a3e4b9fdd", "commits": 8, "findings": 1, "byRule": { "diff-too-large": 1 }, "flags": 4, "flagsByRule": { "diff-too-large": 2, "error-text-shown": 2 } },
-  "kernel": { "modules": 90, "of": 256, "thousandLines": 14, "ofThousandLines": 39, "advisory": [] },
-  "claims": { "total": 67, "checked": 7, "counted": 5, "shape": 29, "overridden": 4, "trusted": 22 },
+  "kernel": { "modules": 90, "of": 257, "thousandLines": 14, "ofThousandLines": 39, "advisory": [] },
+  "claims": { "total": 68, "checked": 7, "counted": 5, "shape": 30, "overridden": 4, "trusted": 22 },
   "results": {
     "approver-skip/charter": "detected",
     "approver-skip/clean-audit-sampled": "ok",
@@ -315,7 +315,9 @@
     "human-correction/fix-across-files": "detected",
     "human-correction/fix-among-own-lines": "detected",
     "human-correction/fix-two-lines": "detected",
+    "journey-list/brief-before-start": "detected",
     "journey-list/clean-again": "ok",
+    "journey-list/clean-brief": "ok",
     "journey-list/clean-done": "ok",
     "journey-list/clean-drop": "ok",
     "journey-list/clean-order": "ok",

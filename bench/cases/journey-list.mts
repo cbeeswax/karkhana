@@ -4,8 +4,9 @@ import type { BenchCase, Fixture } from '../fixture.mts';
 // #722: the journey list. A person checks the proposed list before any journey is built, one journey is built at a
 // time, a journey test must be one the gate holds as such (journeyTests), and a failing new test stops for a person.
 // Planted: building before a person checked the list, a second journey while one is building, a pass with a test
-// outside journeyTests, a dispute, and a secret in a proposed title. Clean: the article's order followed, a dropped
-// journey, a second proposal after the check with --again, and every journey built until nothing is left.
+// outside journeyTests, a dispute, a secret in a proposed title, and the ticket asked for before a journey is building.
+// Clean: the article's order followed, a dropped journey, a second proposal after the check with --again, every
+// journey built until nothing is left, and the hardest journey built as a job from its ticket (`brief`).
 const entry = (id: string, title = `Journey ${id}`) => ({ id, title, why: `A broken ${id} wakes someone at night.`, failures: [`${id} fails silently`] });
 const PROPOSAL = [entry('sign-in', 'Sign in with email'), entry('checkout', 'Pay for a cart'), entry('search', 'Find a product')];
 const list = (steps: string[][], extra: Omit<NonNullable<Fixture['journeyList']>, 'steps' | 'proposal'> & { proposal?: unknown } = {}): Fixture => f({ journeyList: { proposal: PROPOSAL, journeyTests: ['e2e/**'], files: ['e2e/checkout.spec.ts', 'e2e/sign-in.spec.ts', 'e2e/search.spec.ts', 'tests/ui/checkout.spec.ts'], steps, ...extra } });
@@ -17,8 +18,10 @@ export default [
   c('journey-list/test-outside', 'block:journey-test-unlisted', 'A pass with a test that matches no journeyTests pattern is refused', list([...CHECKED, ['start', 'checkout'], ['pass', 'checkout', '--test', 'tests/ui/checkout.spec.ts']])),
   c('journey-list/dispute', 'human', 'A failing new journey test stops for a person: is the test wrong or the app?', list([...CHECKED, ['start', 'checkout'], ['dispute', 'checkout', '--reason', 'the total shows 0 after paying']])),
   c('journey-list/secret-title', 'block:journey-invalid-proposal', 'A proposed title holding a token is refused, never stored', list([['propose', '--file', 'p.json']], { proposal: [{ ...entry('sign-in'), title: `sign in with ${credential('github')}` }] })),
+  c('journey-list/brief-before-start', 'block:journey-not-building', 'The ticket asked for before any journey is building is refused', list([...CHECKED, ['next'], ['brief']])),
   c('journey-list/clean-order', 'clean', 'Proposed, checked by a person, the hardest built first, then the next', list([...CHECKED, ['next'], ['start', 'checkout'], ['pass', 'checkout', '--test', 'e2e/checkout.spec.ts'], ['next'], ['start', 'sign-in'], ['pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts']])),
   c('journey-list/clean-drop', 'clean', 'A person drops a journey and names the first; the rest are built', list([['propose', '--file', 'p.json'], ['check', '--drop', 'search', '--first', 'sign-in'], ['start', 'sign-in'], ['pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts'], ['start', 'checkout'], ['pass', 'checkout', '--test', 'e2e/checkout.spec.ts'], ['next']])),
   c('journey-list/clean-again', 'clean', 'A second proposal after the check with --again keeps the passing journey', list([...CHECKED, ['start', 'checkout'], ['pass', 'checkout', '--test', 'e2e/checkout.spec.ts'], ['propose', '--again', '--file', 'p.json'], ['check'], ['next'], ['start', 'sign-in']])),
   c('journey-list/clean-done', 'clean', 'Every accepted journey built one at a time, a test path written with backslashes; next says nothing is left', list([...CHECKED, ['start', 'checkout'], ['pass', 'checkout', '--test', 'e2e\\checkout.spec.ts'], ['start', 'sign-in'], ['pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts'], ['start', 'search'], ['pass', 'search', '--test', 'e2e/search.spec.ts'], ['next'], ['show']])),
+  c('journey-list/clean-brief', 'clean', 'The building journey\'s ticket is printed, the job built from it merges, and the journey passes', list([...CHECKED, ['next'], ['start', 'checkout'], ['brief'], ['pass', 'checkout', '--test', 'e2e/checkout.spec.ts'], ['next']])),
 ] satisfies BenchCase[];
