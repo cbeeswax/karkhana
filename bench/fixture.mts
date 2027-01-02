@@ -157,6 +157,8 @@ export interface FixtureExtra {
   slowFastCheck?: { checks: unknown[]; fastCheckMs?: number; results: CheckRun[] };
   /** The journey trust check (#719): main's journeyTrust.mode and the text of each journey file the diff adds (with the fixture's journeyTests). */
   journeyTrust?: { mode?: 'off' | 'flag'; texts: Readonly<Record<string, string>> };
+  /** A trace entry on the job's ticket (#726): the stage that ended and the one it moved to, the move's note, the job's other fields, the local folders to blank and the job folder's files. */
+  traceEntry?: { from: string; to: string; note?: string; job?: Partial<Job>; roots?: string[]; files?: string[] };
   /** The flaky check's input (#649): the gated commit, this run's results, the earlier gate records and the builder's checks.mjs record. */
   flaky?: { head: string; results: unknown; gates?: unknown; builderRun?: unknown };
   evidenceRecord?: unknown;

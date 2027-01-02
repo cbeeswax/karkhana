@@ -28,6 +28,7 @@ import { nextHint } from './next.mts';
 import { blockJob } from './transition.mts';
 import { RECORDS, publishRecord } from './records.mts';
 import { briefLessons, lessonsForJob } from './lesson-sets.mts';
+import { traceStep } from './trace.mts';
 import { guidelineRoles, hasAtlasFile, hasNotesFile, hasProfileFile, writeAtlasFile, writeNotesFile, writeProfileFile } from './context-files.mts';
 import { earlierFor, scopeFor } from './spec-rounds.mts';
 import { join, sep } from 'node:path';
@@ -123,13 +124,22 @@ export function writeBrief(job: JobRecord): { problem: string | null; atlas: str
   return { problem: null, atlas, notes };
 }
 
+/**
+ * Ends every stage command but learned: holds a job over its spending cap for a human, saves the job, publishes its
+ * record at a new decision, posts the stage's trace entry on its ticket (traceStep, #726), rewrites its briefs and says
+ * what is next.
+ */
 export function report(job: JobRecord, headline: string): void {
   // A job over its spending cap is not handed its next agent stage: it waits for a human (budgetHold).
   const hold = budgetHold(job, cfg);
   if (hold) { blockJob(job, hold.reason, 'budget'); headline += `\n${hold.reason}`; }
+  // Whether this command ended a stage event is decided before the save, which keeps the mark; the entry is posted after.
+  const trace = traceStep(job);
   saveJob(job);
   // A decision is saved before its record is published, so a failed publication can never undo or half-write it.
   const published = RECORDS.enabled && isNewDecision(job) ? `\n${publishRecord(job)}` : '';
+  // After the record, so an entry at a decision can link the record just published.
+  trace();
   const { problem, atlas, notes } = writeBrief(job);
   say(`${headline}${published}\n${problem ? `Briefs not rewritten. ${problem}\n` : ''}${atlas ? `${atlas}\n` : ''}${notes ? `${notes}\n` : ''}[${job.id}] stage=${job.stage} round=${job.round}\n${nextHint(job)}`);
 }

@@ -121,7 +121,7 @@ test('re-route: a diff of routing.simplification.minLines changed lines brings t
   const sizeLine = 'Reviewer added: simplification, because the diff has 6 changed lines (at least routing.simplification.minLines, 5).';
   const sixLines = (line: (i: number) => string) => Array.from({ length: 6 }, (_, i) => `${line(i)}\n`).join('');
   // Builds a job (from issue `issue`, or a title without one), commits `file` and gates it; returns its gate output, its
-  // gate-1.md, its state and the issue comments the gate posted.
+  // gate-1.md, its state and the issue comments the gate posted, the trace entry (#726) left out.
   const gated = (issue: string | number, file: string, text: string) => {
     if (typeof issue === 'number') h.host({ issue: { number: issue, title: `Add ${issue}` } });
     const id = toBuild(r, issue);
@@ -129,7 +129,7 @@ test('re-route: a diff of routing.simplification.minLines changed lines brings t
     r.commit(id, file, text);
     const before = h.log().length;
     const out = r.job('gate', id).out;
-    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith(`issue comment ${issue} --body `));
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith(`issue comment ${issue} --body `)).filter((l) => !l.includes('): **Trace: '));
     return { out, gate: jobText(r, id, 'gate-1.md'), s: r.state(id), comments };
   };
   const reroute = (lines: string[]) => `\n## Re-route\n\n${lines.join('\n')}\n\n## Review panel\n`;
@@ -239,7 +239,7 @@ test('re-route: a migration the plan lacked sends the job back to design, and th
       round: 1, gated: present(s.lastGate).head, surfaces: [{ name: 'data', paths: ['0001_init.sql'] }],
       reviewers: [{ name: 'security', model: 'sonnet', because: ['data'] }, { name: 'privacy', model: 'sonnet', because: ['data'] }], redesign: ['data'], lessons: ['L1'],
     });
-    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 7 --body '));
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 7 --body ')).filter((l) => !l.includes('): **Trace: '));
     assert.equal(comments.length, 1, comments.join('\n'));
     assert.ok(present(comments[0]).includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, '
       + 'and the build touches data (0001_init.sql), so security, privacy now review it, from round 1. Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);
@@ -341,7 +341,7 @@ test('re-route: a return that adds no reviewer still reports and comments it (#1
     assert.ok(!out.includes('Re-routed'), out);
     const s = r.state(id);
     assert.deepEqual([s.stage, present(present(s.reroutes)[0]).reviewers, present(present(s.reroutes)[0]).redesign], ['design', [], ['data']]);
-    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 8 --body '));
+    const comments = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 8 --body ')).filter((l) => !l.includes('): **Trace: '));
     assert.equal(comments.length, 1, comments.join('\n'));
     assert.ok(present(comments[0]).includes('the plan did not cover data (0001_init.sql), so the job goes back to design and spec, and a human reviews the plan before it builds again, from round 1. '
       + 'Pipeline: intake → design → spec → spec check → human plan review → build → gate → review (code, qa, security, privacy) → approve.'), comments[0]);

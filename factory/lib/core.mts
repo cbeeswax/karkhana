@@ -399,6 +399,9 @@ export {
   PROJECT_GUIDES_MAX,
   PROJECT_SKILL_FOLDERS,
   PR_SECTIONS,
+  TRACE_ENTRY_MAX,
+  TRACE_MODES,
+  TRACE_QUOTE_MAX,
   archivedDay,
   buildRound,
   customGuidelinePath,
@@ -414,6 +417,11 @@ export {
   renderBriefs,
   renderLessons,
   skillsNamedInAgent,
+  traceConfigProblems,
+  traceEntry,
+  traceEvent,
+  traceMode,
+  traceQuote,
   validatePrDescription,
 } from './core/text/index.mts';
 export {

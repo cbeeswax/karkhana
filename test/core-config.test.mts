@@ -1223,7 +1223,7 @@ test('design triggers: the default lists, the key order and the comment (AC1)', 
 test('the tracker and code host types and their defaults (#129 AC1)', () => {
   assert.deepEqual(TRACKER_TYPES, ['github', 'fake', 'jira', 'gitlab', 'azure']);
   assert.deepEqual(CODE_HOST_TYPES, ['github', 'gitlab', 'azure']);
-  assert.deepEqual(DEFAULT_CONFIG.tracker, { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' });
+  assert.deepEqual(DEFAULT_CONFIG.tracker, { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github', trace: 'stages' });
   assert.deepEqual(DEFAULT_CONFIG.codeHost, { type: 'github' });
   const keys = Object.keys(DEFAULT_CONFIG);
   assert.equal(keys[keys.indexOf('tracker') + 1], 'codeHost');
