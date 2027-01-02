@@ -40,6 +40,9 @@ export const DEFAULT_CONFIG: Config = {
   // The size of spec.md in bytes, which every later stage reads whole (#471): over budget, spec-done records sloppy work
   // and lists the largest sections; over ceiling, it refuses the spec (specSize).
   specSize: { budget: 32000, ceiling: 64000 },
+  // A source the spec cites by a bare phrase ("the article", "the RFC") with no title, link, issue number or path in
+  // the same paragraph (#728): 'flag' prints the citations and records sloppy work once per spec round; 'off' reads nothing.
+  specSources: { mode: 'flag' },
   // The spec's Test plan table (#704): the layer that proves each criterion and why. 'flag' accepts the spec and prints
   // and records its problems, 'block' refuses it on them, 'off' reads no layers. A free-text Test plan is read as before.
   // The gate (#709) compares each cited test's layer, read from its path (testPlan.paths, a layer name to path patterns,

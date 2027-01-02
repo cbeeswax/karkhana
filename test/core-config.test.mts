@@ -939,6 +939,7 @@ const SLOPPY_TABLE = [
   ['spec-checks-refused', 'spec', 'spec-done refused the spec for a check it failed'],
   ['spec-over-budget', 'spec', 'spec.md is over the size budget'],
   ['spec-test-plan-flagged', 'spec', 'the Test plan table has problems, accepted under flag'],
+  ['spec-unnamed-source', 'spec', 'the spec cites a source without naming it'],
   ['rework-repeated', 'build', 'review finding marked not fixed'],
   ['rework-unchanged', 'build', 'review saw the same commit as the last failed round'],
   ['gate-stall', 'build', 'gate failed the same way twice'],
@@ -969,7 +970,7 @@ const SLOPPY_TABLE = [
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
 ];
 
-test('SLOPPY_WORK_KINDS: thirty-four frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: thirty-five frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);

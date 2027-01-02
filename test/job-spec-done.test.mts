@@ -93,6 +93,30 @@ test('spec size (#471): a spec under budget is accepted with no size line and no
   } finally { r.cleanup(); }
 });
 
+test('unnamed sources (#728): spec-done prints a source cited by a bare phrase, still accepts the spec, and records it once; off prints nothing', () => {
+  const spec = `# Spec\n\n## Goal\n\nDo what the article says.\n\nThe RFC 9110 rules apply.\n\n## Plan\n\nDo it as the paper and the study suggest.\n\nEdit \`src/a.js\` as the paper says.\n${CRITERIA}`;
+  const r = makeRepo();
+  try {
+    const id = toBuild(r, 'Cite a source', undefined, 'feature');
+    r.jobFile(id, 'spec.md', spec);
+    const out = r.job('spec-done', id);
+    assert.equal(out.code, 0, out.out);
+    assert.ok(out.out.includes('Sources: 3 citations name no source (specSources.mode flag), recorded as sloppy work. Name each source with its title and a link, issue number or file path in the same paragraph:\n- line 5: "the article"\n- line 11: "the paper"\n- line 11: "the study"'), out.out);
+    assert.notEqual(r.state(id).stage, 'spec', 'a flag, never a refusal');
+    const found = (r.state(id).sloppyWork ?? []).filter((e) => e.kind === 'spec-unnamed-source');
+    assert.deepEqual(found.map((e) => e.detail), ['3 citations, spec round 1']);
+  } finally { r.cleanup(); }
+  const off = makeRepo({ specSources: { mode: 'off' } });
+  try {
+    const id = toBuild(off, 'Cite a source quietly', undefined, 'feature');
+    off.jobFile(id, 'spec.md', spec);
+    const out = off.job('spec-done', id);
+    assert.equal(out.code, 0, out.out);
+    assert.doesNotMatch(out.out, /Sources:/);
+    assert.equal((off.state(id).sloppyWork ?? []).some((e) => e.kind === 'spec-unnamed-source'), false);
+  } finally { off.cleanup(); }
+});
+
 test('Boundary probes: spec-done refuses until the probes pass, grill needs a new probe, and a clear spec that broke goes back', () => {
   const r = makeRepo();
   try {

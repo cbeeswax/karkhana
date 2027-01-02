@@ -148,6 +148,16 @@ test('decideSpecDoneChecks refuses a spec over the ceiling by its spec-size key 
   assert.ok(d.kind === 'refuse-probes' && d.found[0]?.detail === 'spec-size' && d.message.startsWith('spec.md does not pass the Spec size check. '));
 });
 
+test('decideSpecDoneChecks prints and records a source cited without a name, never refusing; off reads nothing (#728)', () => {
+  const spec = `${SPEC}\nDo it as the article says.\n`;
+  const d = accepted(job(), { spec });
+  assert.deepEqual(d.sourceFlags, [{ kind: 'spec-unnamed-source', detail: '1 citation, spec round 2' }]);
+  assert.match(d.sourcesLine, /^Sources: 1 citation names no source \(specSources\.mode flag\), recorded as sloppy work\. .*\n- line \d+: "the article"$/);
+  assert.deepEqual([accepted(job()).sourceFlags, accepted(job()).sourcesLine], [null, '']);
+  const off = accepted(job(), { spec, cfg: { ...DEFAULT_CONFIG, specSources: { mode: 'off' } } });
+  assert.deepEqual([off.sourceFlags, off.sourcesLine], [null, '']);
+});
+
 /** The Test plan fields of an accepted spec. */
 const pick = (d: SpecDoneAccept) => ({ testPlanFlags: d.testPlanFlags, testPlanLine: d.testPlanLine, testPlan: d.testPlan });
 

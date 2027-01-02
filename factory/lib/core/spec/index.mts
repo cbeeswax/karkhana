@@ -48,3 +48,5 @@ export { missingSpecPins, exportedNames } from './spec-pins.mts';
 export { specSizeLimits, specSizeConfigProblems, specSize } from './spec-size.mts';
 export type { SpecSizeLimits, SpecSizeSection, SpecSize } from './spec-size.mts';
 export { toolProbeNames, missingToolProbes, unansweredToolProbes } from './tool-probes.mts';
+export { SPEC_SOURCES_MODES, UNNAMED_SOURCE_LIMITS, UNNAMED_SOURCE_PHRASES, findUnnamedSources, specSourcesConfigProblems, specSourcesMode, unnamedSourcesLine, unnamedSourcesVerdict } from './unnamed-sources.mts';
+export type { SpecSourcesMode, UnnamedSource, UnnamedSources, UnnamedSourcesVerdict } from './unnamed-sources.mts';

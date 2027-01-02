@@ -67,6 +67,7 @@
     "undecided-table": { "detected": 6 },
     "undocumented-change": { "detected": 5 },
     "unlocked-dependency": { "detected": 3 },
+    "unnamed-source": { "detected": 6 },
     "unprobed-rule": { "detected": 8 },
     "unproven-claim": { "detected": 12 },
     "unrecorded-gap": { "detected": 4 },
