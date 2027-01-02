@@ -12,7 +12,6 @@ export const JOURNEYS_VERSION = 1;
 export const JOURNEYS_NAME = 'factory/memory/journeys.json';
 export const JOURNEYS_MAX = 30;
 const FAILURES_MAX = 5;
-const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_CAP = 40;
 /** The cap in code points of each one-line text field. */
 export const JOURNEY_CAPS = { title: 120, why: 200, failure: 160, reason: 200, note: 200, path: 200 } as const;
@@ -79,10 +78,19 @@ export function journeyTextProblems(label: string, value: unknown, cap: number):
   return [...shape, ...rules.map((rule) => `${label}: ${rule}`)];
 }
 
+/**
+ * Whether id is a journey id: lower-case letters and digits joined by single hyphens, 1 to 40 characters.
+ * Requires: id is any text.
+ * Ensures: true only for kebab case within the cap, with no leading, trailing or doubled hyphen; never throws.
+ */
+export function isJourneyId(id: string): boolean {
+  return id.length <= ID_CAP && /^[a-z0-9-]+$/.test(id) && !id.startsWith('-') && !id.endsWith('-') && !id.includes('--');
+}
+
 /** The problems of an id: kebab case, 1 to 40 characters. */
 function idProblems(id: unknown): string[] {
   if (typeof id !== 'string') return ['id is not text'];
-  if (!ID.test(id) || id.length > ID_CAP) return [`id must be lower-case letters and digits joined by single hyphens, at most ${ID_CAP} characters`];
+  if (!isJourneyId(id)) return [`id must be lower-case letters and digits joined by single hyphens, at most ${ID_CAP} characters`];
   return [];
 }
 

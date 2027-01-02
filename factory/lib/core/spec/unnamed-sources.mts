@@ -58,13 +58,14 @@ const NAMES: readonly RegExp[] = [
 ];
 // A quoted or italic title: the text between the marks, which must hold two or more words.
 const TITLES: readonly RegExp[] = [/"([^"\n]+)"/g, /\u201c([^\u201d\n]+)\u201d/g, /(?<![*\w])\*([^*\n]+)\*(?![*\w])/g, /(?<![_\w])_([^_\n]+)_(?![_\w])/g];
-const TWO_WORDS = /^\S+(?:\s+\S+)+$/;
+// Two or more words: no space at either end and one inside. Three simple tests, not one nested pattern (lesson L30).
+const twoWords = (s: string): boolean => /^\S/.test(s) && /\S$/.test(s) && /\s/.test(s);
 
 /** Whether a block's text names a source in one of the ways NAMES and TITLES list, or in a code span that holds a slash. */
 function namesASource(lines: readonly string[]): boolean {
   const text = lines.join('\n');
   return NAMES.some((re) => re.test(text))
-    || TITLES.some((re) => [...text.matchAll(re)].some((m) => TWO_WORDS.test(m[1] ?? '')))
+    || TITLES.some((re) => [...text.matchAll(re)].some((m) => twoWords(m[1] ?? '')))
     || lines.some((l) => spanBodies(l).some((b) => b.includes('/')));
 }
 

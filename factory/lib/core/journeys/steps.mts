@@ -1,7 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { journeyGlobs, matchesAny } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
-import { JOURNEYS_NAME, JOURNEY_CAPS, checkProposal, journeyTextProblems } from './list.mts';
+import { JOURNEYS_NAME, JOURNEY_CAPS, checkProposal, isJourneyId, journeyTextProblems } from './list.mts';
 import type { Journey, JourneyAnswer, JourneyList, JourneyStatus } from './list.mts';
 
 // ---------------------------------------------------------------- the journey list's steps (#722)
@@ -121,7 +121,7 @@ export function decideJourneysCheck(list: JourneyList | null, input: { readonly 
 
 /** How a refusal names an id given on the command line: the id when it is well formed, else "the id given". */
 function shownId(id: string): string {
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) && id.length <= 40 && !scanSecrets(id).length ? id : 'the id given';
+  return isJourneyId(id) && !scanSecrets(id).length ? id : 'the id given';
 }
 
 /**
