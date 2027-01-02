@@ -41,6 +41,8 @@ test('records: blankHomes blanks home roots, not relative paths that contain hom
     ['C:\\Users\\ann\\x', '<home>\\x'],
     ['C:/Users/ann/x', '<home>/x'],
     ['D:/home/ann/x', '<home>/x'],
+    ['/mnt/c/Users/ann/x', '<home>/x'],
+    ['cd /mnt/d/Users/ann && ls', 'cd <home> && ls'],
     ['see ("/Users/bob/y")', 'see ("<home>/y")'],
   ] as const) assert.equal(blankHomes(input), expected);
   for (const relative of ['src/home/page.ts', 'src/users/x', 'repo/Users/avatar.png', './home/alice', '~/home/bob', 'https://example.com/home/page', '/usr/lib/home/x', '/mnt/Users/bob', '//server/Users/bob']) {
