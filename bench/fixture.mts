@@ -160,6 +160,8 @@ export interface FixtureExtra {
   realServices?: { mode?: CheckMode; paths?: string[]; testPaths?: Readonly<Record<string, string[]>>; journeyTests?: string[]; changed: string[]; note: string };
   /** A data change proven only by tests that mock the service (#721): main's services.mode and services.mocks, testPlan.paths, the paths the diff changes, the build note and each cited file's text (null when unreadable). */
   mockOnlyData?: { mode?: CheckMode; mocks?: string[]; testPaths?: Readonly<Record<string, string[]>>; changed: string[]; note: string; texts: Readonly<Record<string, string | null>> };
+  /** The state model of a job intake marked shared-state (#724): main's stateModel.mode, the job's surfaces, design.md's text, and at the gate whether the model test is in the worktree, the paths the diff changes, the build note and whether it is the merge-time check. */
+  stateModel?: { mode?: CheckMode; surfaces: string[]; design: string; gate?: { exists: boolean; changed: string[]; note?: string; merging?: boolean } };
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };
   checkPace?: CheckRun[];

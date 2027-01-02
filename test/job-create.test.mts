@@ -536,3 +536,60 @@ test("project skills and agents: create lists the project's own, with absolute p
     }
   } finally { r.cleanup(); }
 });
+
+// A state model for a design with shared state (#724): intake names the shared-state surface, which is a design
+// trigger, and design-done reads design.md's `## State model`: flag accepts, prints and records once; block refuses;
+// a complete section is silent and recorded for the gate; a job intake did not mark is never checked.
+const STATE_MODEL = ['## State model', '', 'Actors: the webhook and the retry job.', 'Shared state: the order status.', 'Rules:', '- R1: An order is charged at most once.',
+  'Model test: `test/order.model.test.js`', 'Broken on purpose:', '- R1: drop the status check; the search finds two charges.', 'In the code:', '- R1: an assertion before the charge.', ''].join('\n');
+test('state model (#724): intake names shared-state, the design stage runs, and design-done checks the State model by mode', () => {
+  const toDesign = (r: Repo, title: string, surfaces = 'logic,shared-state') => {
+    const id = createJob(r, '--title', title, '--no-setup').id;
+    r.jobFile(id, 'intake.md', '# Intake\n');
+    const out = r.job('intake', id, '--decision', 'accept', '--type', 'feature', '--risk', 'low', '--surfaces', surfaces, '--reason', 'fine');
+    assert.equal(out.code, 0, out.out);
+    return id;
+  };
+  const r = makeRepo();
+  try {
+    const id = toDesign(r, 'Charge orders once');
+    const s = r.state(id);
+    assert.deepEqual([s.stage, s.surfaces, present(s.plan).designTriggers], ['design', ['logic', 'shared-state'], [{ kind: 'surface', match: 'shared-state', by: 'classification' }]]);
+    r.jobFile(id, 'design.md', `# Design\n\n${STATE_MODEL.replace('Broken on purpose:\n- R1: drop the status check; the search finds two charges.\n', '')}`);
+    const out = r.job('design-done', id);
+    assert.equal(out.code, 0, out.out);
+    assert.ok(out.out.includes('Design written.\nState model: 1 problem (stateModel.mode flag), recorded as sloppy work. Intake named the shared-state surface, so the design needs a complete `## State model` section:\n- Broken on purpose is missing or empty.\n'), out.out);
+    const after = r.state(id);
+    assert.equal(after.stage, 'spec');
+    assert.deepEqual(after.stateModel, { test: 'test/order.model.test.js', rules: 1 });
+    assert.deepEqual((after.sloppyWork ?? []).filter((e) => e.kind === 'design-state-model-missing').map((e) => [e.stage, e.detail]), [['design', '1 problem']]);
+
+    const done = toDesign(r, 'Lease the lock');
+    r.jobFile(done, 'design.md', `# Design\n\n${STATE_MODEL}`);
+    const quiet = r.job('design-done', done);
+    assert.equal(quiet.code, 0, quiet.out);
+    assert.doesNotMatch(quiet.out, /State model:/);
+    assert.deepEqual([r.state(done).stateModel, (r.state(done).sloppyWork ?? []).length], [{ test: 'test/order.model.test.js', rules: 1 }, 0]);
+    assert.ok(r.job('status', done).out.includes('\nstate model: test/order.model.test.js, 1 rule\n'));
+
+    // Not marked: no section is fine, nothing is recorded.
+    const plain = toDesign(r, 'Rename the page', 'data');
+    r.jobFile(plain, 'design.md', '# Design\n');
+    const unmarked = r.job('design-done', plain);
+    assert.equal(unmarked.code, 0, unmarked.out);
+    assert.doesNotMatch(unmarked.out, /State model:/);
+    assert.equal(Object.hasOwn(r.state(plain), 'stateModel'), false);
+  } finally { r.cleanup(); }
+  const b = makeRepo({ stateModel: { mode: 'block' } });
+  try {
+    const id = toDesign(b, 'Retry the sync');
+    b.jobFile(id, 'design.md', '# Design\n\n## The design\n\nA queue.\n');
+    const out = b.job('design-done', id);
+    assert.notEqual(out.code, 0, out.out);
+    assert.ok(out.out.includes('design.md does not pass the State model check (stateModel.mode block).') && out.out.includes('- design.md has no `## State model` section.'), out.out);
+    assert.equal(b.state(id).stage, 'design');
+    b.jobFile(id, 'design.md', `# Design\n\n${STATE_MODEL}`);
+    assert.equal(b.job('design-done', id).code, 0);
+    assert.equal(b.state(id).stage, 'spec');
+  } finally { b.cleanup(); }
+});

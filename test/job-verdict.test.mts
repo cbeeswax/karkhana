@@ -79,7 +79,7 @@ test('a verdict its review contradicts, or a review that checked nothing, is ref
     assert.deepEqual(unrecorded(jobText(r, id, 'job.json')), unrecorded(before));
     assert.deepEqual(sloppyOf(r, id), [['review-refused', 'review', 1, 'code: verdict-contradicts-heading, nothing-checked']]);
     const { sloppyWork } = JSON.parse(r.job('stats').out);
-    assert.deepEqual(Object.keys(sloppyWork.byStage), ['spec', 'build', 'grill', 'review']);
+    assert.deepEqual(Object.keys(sloppyWork.byStage), ['spec', 'build', 'grill', 'review', 'design']);
     assert.deepEqual([sloppyWork.byStage.review, sloppyWork.byKind], [{ occurrences: 1, visits: 1, rate: 1 }, { 'review-refused': 1 }]);
   } finally { r.cleanup(); }
 });

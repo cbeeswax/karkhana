@@ -10,6 +10,7 @@ import {
   JOURNEY_TRUST_LIMITS,
   PROPERTY_LIMITS,
   SERVICES_PROOF_LIMITS,
+  STATE_MODEL_LIMITS,
   addedJourneyFiles,
   attributionExemptHead,
   attributionListFailed,
@@ -36,6 +37,7 @@ import {
   decideRealServices,
   decideServicesProof,
   decideSlowFastChecks,
+  decideStateModelGate,
   gateCheckNoResult,
   gateLogUnwritten,
   propertyCitedFiles,
@@ -43,6 +45,7 @@ import {
   recordsAttribution,
   servicesProofFiles,
   servicesVerdict,
+  stateModelGateFiles,
   withCheckRating,
   withJourneyTrust,
   withPropertySeen,
@@ -71,7 +74,7 @@ import { worktreeHeads } from './worktree-heads.mts';
 import type { CommitRecord } from '../../lib/core/gate/index.mts';
 import type { DetectedSloppy } from '../../lib/core/spend/index.mts';
 import type { GateCheckRun, GateChecksRan, GateRunResult } from '../../lib/core/commands/index.mts';
-import type { ServicesRun } from '../../lib/core/spec/index.mts';
+import type { ServicesRun, StateModelGateRecord } from '../../lib/core/spec/index.mts';
 import type { JobRecord } from './jobs.mts';
 
 /**
@@ -200,6 +203,9 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * For each journey test file the job adds (an A row matching main's journeyTests) it reads the file's first 200 KB in the
  * worktree and flags a fixed wait, structural selectors only, or fewer than two assertion calls (decideJourneyTrust, #719):
  * a "Journey tests" section and the sloppy work in `journeySloppy`; it never fails the gate, and `merging` skips it.
+ * For a job whose design-done recorded a state model (job.stateModel, #724) it reads whether the model test is in the
+ * worktree and whether the diff changes it or the build note cites it (decideStateModelGate): a "State model" section,
+ * `stateModel` (the record) and `stateModelSloppy`; under stateModel.mode block a missing or untouched test fails the gate; `merging` skips it.
  * After the build note check it runs the function-contract check (contractFindings) under main's config; its findings block and count in failure.findings.
  * It names each check that both failed and passed on the gated commit (flakyChecks, over this run, job.lastGate before it and the builder's checks.mjs record) under "Flaky checks" and in record.flaky, and files a ticket for each new one (fileFlakyTickets, #658); that never changes the result.
  * It rates each check (rateCheck) in record.checks and lists a slow check or an unreadable failure under "Check rating" (#658).
@@ -207,7 +213,7 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * When it reaches its checks it starts the services main's config declares (withServices, #713) and keeps them up through the
  * mutation check; one that is not ready fails the gate before any check runs. "Services" lists them, and names a branch's own  as ignored.
  */
-export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[]; readonly journeySloppy: readonly DetectedSloppy[] } {
+export function runGate(job: JobRecord, file: string, title: string, { intro = '', base, sections: first = [], merging = false }: { intro?: string; base?: string; sections?: readonly string[]; merging?: boolean } = {}): GateRunResult & { readonly layerSloppy: readonly DetectedSloppy[]; readonly dataSloppy: readonly DetectedSloppy[]; readonly journeySloppy: readonly DetectedSloppy[]; readonly stateModel: StateModelGateRecord | null; readonly stateModelSloppy: readonly DetectedSloppy[] } {
   const wt = worktreeOf(job);
   const dir = jobDir(job.id);
   const dirty = git(['status', '--porcelain'], wt);
@@ -247,6 +253,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     let testLayers: ReturnType<typeof decideCitedLayers> | null = null;
     let dataChange: ReturnType<typeof decideRealServices> | null = null;
     let journey: ReturnType<typeof decideJourneyTrust> | null = null;
+    let stateModel: ReturnType<typeof decideStateModelGate> | null = null;
     if (runs) {
       const results: GateCheckRun[] = [];
       const input = { mainChecks, ownChecks: scans.own.checks, results, builderRun, gated };
@@ -286,6 +293,10 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
       // A journey test the job adds that sleeps for a fixed time, finds elements by structure or asserts once (#719): a flag, never a failure.
       journey = decideJourneyTrust({ texts: worktreeHeads(wt, addedJourneyFiles(view.nameStatus, cfg, merging), JOURNEY_TRUST_LIMITS.bytes), merging }, cfg);
       draft = withJourneyTrust(draft, journey);
+      // The model test a shared-state job's design names (#724): in the worktree and part of the job; flag warns, block fails.
+      const modelFiles = worktreeHeads(wt, stateModelGateFiles(job.stateModel, cfg, merging), STATE_MODEL_LIMITS.bytes);
+      stateModel = decideStateModelGate({ record: job.stateModel, texts: modelFiles, changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
+      draft = decideGateMutation(draft, stateModel);
     }
     const rules = decideGateRules(draft, { scans, ran, note, cfg });
     // The acceptance tests (#488) run whenever the checks ran, so the builder sees every failure in one round.
@@ -293,12 +304,12 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     const afterAcceptance = decideGateAcceptance(rules.draft, { ran: ran !== null, acceptance });
     // The mutation check (#487) runs only when everything above passed: a mutant of code that already fails proves nothing.
     const mutation = afterAcceptance.next === 'mutation' ? mutationCheck(job, { diff: view.diff, nameStatus: view.nameStatus }) : null;
-    return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation };
+    return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, journey, stateModel, rules, acceptance, mutation };
   };
   // The services main's config declares are up around it, as around checks.mjs (#713); one not ready fails the gate before any check.
   const services = scans.next === 'checks' ? withServices(cfg, { cwd: wt, logDir: dir }, (run) => phase(true, run)) : null;
   const done = services?.ran ? services.value : phase(false);
-  const { ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation } = done;
+  const { ran, regression, newTests, testLayers, dataChange, journey, stateModel, rules, acceptance, mutation } = done;
   const servicesCheck = services && servicesVerdict(services.run, { branchIgnored: branchServicesIgnored(cfg, branch.cfg), where: 'the job folder' });
   const draft = decideGateMutation(done.draft, servicesCheck);
   const attribution = readAttribution(job, gated);
@@ -313,7 +324,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   writeGateFile(job, gate.evidence.name, gate.evidence.content);
   const blobs = gate.citationPaths && citedBlobs(gated, gate.citationPaths, wt);
   const result = decideGateRunResult({ ...facts, gate, roots: [wt, ROOT, tmpdir()], dirtyLines: dirty ? dirty.split(/\r?\n/) : [], ahead, mergeTreeCode: mt.code, pr, blobs });
-  return { ...result, layerSloppy: testLayers?.sloppy ?? [], dataSloppy: dataChange?.sloppy ?? [], journeySloppy: journey?.sloppy ?? [] };
+  return { ...result, layerSloppy: testLayers?.sloppy ?? [], dataSloppy: dataChange?.sloppy ?? [], journeySloppy: journey?.sloppy ?? [], stateModel: stateModel?.record ?? null, stateModelSloppy: stateModel?.sloppy ?? [] };
 }
 
 /** What runGate gives: whether the gate passed, its problems and record, and what the gate command and the base check read of it. */

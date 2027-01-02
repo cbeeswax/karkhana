@@ -204,13 +204,13 @@ test('detectedSloppy: every refusal item round-trips through sloppyEntry and cou
 });
 // A SloppyRates whose kind keys may be any string, as the core's own result type has them.
 const isSloppyKind = (kind: string): kind is keyof typeof SLOPPY_WORK_KINDS => Object.hasOwn(SLOPPY_WORK_KINDS, kind);
-const rates = (spec: SloppyRate, build: SloppyRate, byKind: Record<string, number> = {}, grill: SloppyRate = counts(), review: SloppyRate = counts()): SloppyRates => ({ byStage: { spec, build, grill, review }, byKind });
+const rates = (spec: SloppyRate, build: SloppyRate, byKind: Record<string, number> = {}, grill: SloppyRate = counts(), review: SloppyRate = counts(), design: SloppyRate = counts()): SloppyRates => ({ byStage: { spec, build, grill, review, design }, byKind });
 
 test('sloppyRates: occurrences over visits per stage, pooled across jobs, never throwing (AC5, AC20)', () => {
   const none = rates(counts(), counts());
   for (const jobs of [null, undefined, [null], 'x', [], [7, 'x', []], {}]) assert.deepEqual(rated(jobs), none, JSON.stringify(jobs));
-  assert.deepEqual(Object.keys(rated([]).byStage), ['spec', 'build', 'grill', 'review']);
-  for (const jobs of [null, [null]]) assert.deepEqual(Object.keys(rated(jobs).byStage), ['spec', 'build', 'grill', 'review'], JSON.stringify(jobs));
+  assert.deepEqual(Object.keys(rated([]).byStage), ['spec', 'build', 'grill', 'review', 'design']);
+  for (const jobs of [null, [null]]) assert.deepEqual(Object.keys(rated(jobs).byStage), ['spec', 'build', 'grill', 'review', 'design'], JSON.stringify(jobs));
   const twice = [{ history: [{ stage: 'review' }], sloppyWork: [untyped(sloppyEntry, 'review-refused'), untyped(sloppyEntry, 'review-refused')] }];
   assert.deepEqual(rated(twice).byStage.review, { occurrences: 2, visits: 1, rate: 2 }, 'a review rate may pass 1 (#241 AC7)');
   for (const sloppyWork of [undefined, null, {}, 'x']) {

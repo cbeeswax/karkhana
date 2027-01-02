@@ -68,7 +68,8 @@ export const gateCommand: (args: Args) => void = ({ _ }) => {
   const merged = { merged: base.kind === 'merge', target, resolved, regenerated };
   const run = runGate(job, file, 'Gate', decideGateRunOptions(job, merged));
   const outcome = decideGateOutcome(job, merged, run);
-  job.lastGate = outcome.lastGate;
+  // The state model check's record (#724) joins the gate record here, so no kernel module reads it.
+  job.lastGate = run.stateModel ? { ...outcome.lastGate, stateModel: run.stateModel } : outcome.lastGate;
   recordSloppy(job, outcome.runClaims);
   recordSloppy(job, outcome.citations);
   // A criterion cited only below its planned layer, under testPlan.gate flag (#709), and a planned property test whose
@@ -78,6 +79,8 @@ export const gateCommand: (args: Args) => void = ({ _ }) => {
   recordSloppy(job, run.dataSloppy, { oncePerRound: true });
   // A new journey test that sleeps for a fixed time, finds elements by structure or asserts once (#719): once per gate round.
   recordSloppy(job, run.journeySloppy, { oncePerRound: true });
+  // A shared-state job's model test missing or not part of the job, under stateModel.mode flag (#724): once per gate round.
+  recordSloppy(job, run.stateModelSloppy, { oncePerRound: true });
   const then = outcome.then;
   if (then.kind === 'pass') {
     const passed = decideGatePassed(job, merged, applyReroute(job, file, run.files));

@@ -9,6 +9,7 @@ import {
   decideAcceptanceDoneStart,
   decideAcceptanceRecord,
   decideDesignDone,
+  decideDesignStateModel,
   decideSpecAccepted,
   decideSpecDoneChecks,
   decideSpecDoneFollowUp,
@@ -51,8 +52,13 @@ export const designDoneCommand: (args: Args) => void = ({ _ }) => {
   const job = loadJob(_[0]);
   const decision = decideDesignDone({ stageRefusal: stageRefusal(job, 'design'), exists: jobFileSize(job.id, 'design.md') !== null, dir: jobDir(job.id) });
   if (decision.kind === 'refuse') fail(decision.message);
+  // A job intake marked shared-state needs a State model in its design (#724): flag prints and records, block refuses.
+  const model = decideDesignStateModel({ surfaces: job.surfaces, design: readJobFile(job.id, 'design.md') }, cfg);
+  if (model.kind === 'refuse') fail(model.message);
+  if (model.kind === 'accept') recordSloppy(job, model.sloppy, { oncePerRound: true });
+  if (model.kind === 'accept' && model.record) job.stateModel = model.record; else delete job.stateModel;
   transition(job, decision.to);
-  report(job, decision.message);
+  report(job, model.kind === 'accept' && model.line ? `${decision.message}\n${model.line}` : decision.message);
 };
 
 export const specDoneCommand: (args: Args) => void = ({ _ }) => {

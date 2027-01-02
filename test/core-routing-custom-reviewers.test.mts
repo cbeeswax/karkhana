@@ -49,7 +49,7 @@ test('customReviewerProblems: none for no custom reviewers or good ones; each fa
     'routing.custom.x.paths is not a trigger: use always, minRisk, surfaces or types.',
     'routing.custom.x.always must be true or false.',
     'routing.custom.x.minRisk must be one of: low, medium, high.',
-    'routing.custom.x.surfaces must be a list of: ui, api, data, pii, auth, infra, deps, perf, docs, logic.',
+    'routing.custom.x.surfaces must be a list of: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state.',
     'routing.custom.x.types must be a list of: feature, bug, refactor, docs, chore, spike.',
   ]);
   assert.deepEqual(customReviewerProblems({ get routing() { throw new Error('r'); } }), ['routing.custom could not be read.']);

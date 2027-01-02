@@ -27,7 +27,7 @@ export const fallback = (reason: ResumeFallback): ResumeDecision => ({ resume: f
 
 export const CLS: Classification = { type: 'feature', risk: 'medium', pain: 'low', surfaces: ['logic', 'api'] };
 export const TKT: SplitTicket & { body: string; classification: Classification } = { key: 'api', title: 'Billing API', body: 'Build this piece; it is done when its acceptance checks pass.', dependsOn: [], classification: CLS };
-export const ALLOWED_SURFACES = 'ui, api, data, pii, auth, infra, deps, perf, docs, logic';
+export const ALLOWED_SURFACES = 'ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state';
 export const CLS_MSG: { notObject: string; unknownKeys: (names: string) => string; missing: (key: string) => string; type: string; risk: string; pain: string; notList: string; unknownSurfaces: (names: string) => string; twice: (s: string) => string } = {
   notObject: '"classification" must be an object with type, risk, pain and surfaces, or be left out.',
   unknownKeys: (names) => `"classification" has unknown key(s): ${names}. It takes only type, risk, pain and surfaces.`,

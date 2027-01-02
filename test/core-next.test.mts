@@ -60,7 +60,7 @@ const doneOf = (s: NextStep): DoneStep => {
 };
 
 const NXTEXT = nxSwap([
-"NEXT: delegate to agent \"factory-intake\" (model fable). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2\n      then: node factory/bin/job.mjs intake L7-demo --decision <accept|reject|needs-info|split> --risk <low|medium|high> --type <feature|bug|refactor|docs|chore|spike> --pain <low|high> --surfaces <csv of ui,api,data,pii,auth,infra,deps,perf,docs,logic> --reason \"<one line>\"",
+"NEXT: delegate to agent \"factory-intake\" (model fable). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2\n      then: node factory/bin/job.mjs intake L7-demo --decision <accept|reject|needs-info|split> --risk <low|medium|high> --type <feature|bug|refactor|docs|chore|spike> --pain <low|high> --surfaces <csv of ui,api,data,pii,auth,infra,deps,perf,docs,logic,shared-state> --reason \"<one line>\"",
 "NEXT: delegate to agent \"factory-decompose\" (model opus). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2\n      then: node factory/bin/job.mjs split L7-demo",
 "NEXT: delegate to agent \"factory-design\" (model opus). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2\n      then: node factory/bin/job.mjs design-done L7-demo",
 "NEXT: delegate to agent \"factory-spec\" (model opus). Job dir: /j/L7-demo | Worktree: /w/L7-demo | Round: 2 | Spec round: 1\n      then: node factory/bin/job.mjs spec-done L7-demo",
@@ -165,7 +165,7 @@ test('followUpArgs turns a parsed result into the follow-up argv (#120 AC9)', ()
     ['intake', p(null, { decision: 'accept', type: 'chore', risk: 'low', pain: 'low', surfaces: 'docs,logic', reason: 'small' }), { argv: ['intake', id, '--decision=accept', '--risk=low', '--type=chore', '--pain=low', '--surfaces=docs,logic', '--reason=small'] }],
     ['intake', p(null, { decision: 'reject', reason: 'duplicate' }), { argv: ['intake', id, '--decision=reject', '--reason=duplicate'] }],
     ['intake', p(null, { decision: 'accept', type: 'chore', pain: 'low', surfaces: 'docs', reason: 'x' }), { problem: 'intake: risk is required for accept' }],
-    ['intake', p(null, { decision: 'accept', type: 'chore', risk: 'low', pain: 'low', surfaces: 'docs,web', reason: 'x' }), { problem: 'intake: surfaces must be a comma-separated list of ui, api, data, pii, auth, infra, deps, perf, docs, logic' }],
+    ['intake', p(null, { decision: 'accept', type: 'chore', risk: 'low', pain: 'low', surfaces: 'docs,web', reason: 'x' }), { problem: 'intake: surfaces must be a comma-separated list of ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state' }],
     ['intake', p(null, { decision: 'maybe', reason: 'x' }), { problem: 'intake: decision must be one of accept, reject, needs-info, split' }],
     ['decompose', p(null, { tickets: '3' }), { argv: ['split', id] }],
     ['decompose', p(null, { tickets: 'three' }), { problem: 'decompose: tickets must be a whole number' }],

@@ -67,6 +67,8 @@ test('decideIntake: an accept checks risk, type, pain, surfaces and intake.md in
   assert.deepEqual(refuse({}), { kind: 'accept', classification: { type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic', 'api'] } });
   assert.deepEqual(refuse({ pain: 'high', surfaces: undefined }), { kind: 'accept', classification: { type: 'feature', risk: 'low', pain: 'high', surfaces: [] } });
   assert.deepEqual(refuse({ surfaces: true }), { kind: 'refuse', message: `Unknown surfaces: true. Allowed: ${SURFACES.join(', ')}` });
+  // The shared-state surface (#724) is accepted like any other.
+  assert.deepEqual(refuse({ surfaces: 'logic,shared-state' }), { kind: 'accept', classification: { type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic', 'shared-state'] } });
 });
 
 const planInput = (more: Partial<IntakePlanInput> = {}): IntakePlanInput => ({

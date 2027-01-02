@@ -79,7 +79,7 @@ Choose the lowest layer that proves the behaviour:
 - `unit`: one function or module on values, with the parts it talks to left out.
 - `property`: a rule that must hold for every input (pricing, permissions, parsing, dates); name at least two properties per rule, such as a round trip and an order that never changes.
 - `integration`: two parts working together for real: a database, a queue, a file, another service or command.
-- `model`: several actors changing shared state (jobs, locks, queues), checked against a small model of it.
+- `model`: several actors changing shared state (jobs, locks, queues), checked against a small model of it. When `design.md` has a `## State model`, give each of its rules (`R1`, `R2`) a criterion whose layer is `model`, proven by the model test the design names, and say in it that the test asserts each broken-on-purpose variant is caught.
 - `journey`: what a user must be able to do, end to end, through the real interface (a browser test is a journey).
 - `manual`: a person checks it by hand. Only beside another layer, or when no test can reach it, and then say why.
 

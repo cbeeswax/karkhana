@@ -5,7 +5,7 @@
 // it is checked, or reads one a job's own branch carries, takes `unknown` and narrows it.
 
 export type Risk = 'low' | 'medium' | 'high';
-export type Surface = 'ui' | 'api' | 'data' | 'pii' | 'auth' | 'infra' | 'deps' | 'perf' | 'docs' | 'logic';
+export type Surface = 'ui' | 'api' | 'data' | 'pii' | 'auth' | 'infra' | 'deps' | 'perf' | 'docs' | 'logic' | 'shared-state';
 export type JobType = 'feature' | 'bug' | 'refactor' | 'docs' | 'chore' | 'spike';
 export type Stage = 'intake' | 'decompose' | 'design' | 'spec' | 'grill' | 'acceptance' | 'build' | 'gate' | 'review' | 'approve' | 'needs-human' | 'merged' | 'rejected' | 'split';
 export type TrackerType = 'github' | 'fake' | 'jira' | 'gitlab' | 'azure';
@@ -190,6 +190,8 @@ export interface Config {
   specSize: { budget: number; ceiling: number };
   /** spec-done's check that every source a spec cites is named (#728): 'flag' prints and records a bare "the article"; 'off' reads nothing. */
   specSources: { mode: 'off' | 'flag' };
+  /** The state model of a job intake marked `shared-state` (#724): design-done reads design.md's `## State model` section and the gate looks for its model test; 'flag' prints and records, 'block' refuses or fails, 'off' reads nothing. */
+  stateModel: { mode: CheckMode };
   /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
   testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
   /** The gate's check of a data change proven only by unit tests (#712), the path patterns it adds to surfacePaths.data, the services started around the checks (#713), and the plain strings that mark a mock of a service (#721). */

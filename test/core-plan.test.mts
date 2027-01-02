@@ -769,3 +769,14 @@ test('planJob and acceptedPlan: the acceptance tests stage sits between the acce
   assert.equal(accepted.fields.plan.acceptance, true);
   assert.equal(Object.hasOwn(acceptedPlan({ type: 'feature', risk: 'low', pain: 'low', surfaces: [] }, AC_CFG).fields.plan, 'acceptance'), false);
 });
+
+test('design triggers: the shared-state surface gives a low-risk job the design stage by default, and a project list without it does not (#724)', () => {
+  const cls: Classification = { type: 'feature', risk: 'low', pain: 'low', surfaces: ['logic', 'shared-state'] };
+  const accepted = acceptedPlan(cls, DEFAULT_CONFIG);
+  assert.equal(accepted.stage, 'design');
+  assert.deepEqual(accepted.fields.plan.designTriggers, [{ kind: 'surface', match: 'shared-state', by: 'classification' }]);
+  assert.equal(accepted.fields.planReview, true);
+  const without: Config = { ...DEFAULT_CONFIG, designTriggers: { ...DEFAULT_CONFIG.designTriggers, surfaces: ['data'] } };
+  assert.equal(acceptedPlan(cls, without).stage, 'spec');
+  assert.deepEqual(acceptedPlan({ ...cls, surfaces: ['logic'] }, DEFAULT_CONFIG).stage, 'spec');
+});

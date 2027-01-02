@@ -31,6 +31,7 @@ export const SLOPPY_WORK_KINDS = Object.freeze({
   'gate-journey-fixed-wait': Object.freeze({ stage: 'build', label: 'a new journey test sleeps for a fixed time' }),
   'gate-journey-structural-selector': Object.freeze({ stage: 'build', label: 'a new journey test finds elements by CSS or XPath only' }),
   'gate-journey-single-assertion': Object.freeze({ stage: 'build', label: 'a new journey test asserts at fewer than two points' }),
+  'gate-state-model-missing': Object.freeze({ stage: 'build', label: 'the state model test is missing or not in the job' }),
   'build-note-missing': Object.freeze({ stage: 'build', label: 'build note missing' }),
   'criteria-section-missing': Object.freeze({ stage: 'build', label: 'build note has no acceptance criteria section' }),
   'criterion-unaccounted': Object.freeze({ stage: 'build', label: 'criterion has no item in the build note' }),
@@ -50,6 +51,7 @@ export const SLOPPY_WORK_KINDS = Object.freeze({
   'review-citation-contradicted': Object.freeze({ stage: 'review', label: 'review cites a file or line the gated commit does not have' }),
   'rework-untouched': Object.freeze({ stage: 'build', label: 'rework touched no file the failed findings cited' }),
   'grill-reasked': Object.freeze({ stage: 'grill', label: 'spec check raised again an item an earlier round settled' }),
+  'design-state-model-missing': Object.freeze({ stage: 'design', label: 'the design has no complete State model' }),
 });
 
 /** A kind of sloppy work: a key of SLOPPY_WORK_KINDS. */
