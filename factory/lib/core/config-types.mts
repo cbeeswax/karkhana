@@ -224,8 +224,8 @@ export interface Config {
   journeyTests: string[];
   /** The gate's check of each journey test a job adds (#719): 'flag' lists a fixed wait, structural selectors only or fewer than two assertions; 'off' reads nothing. */
   journeyTrust: { mode: 'off' | 'flag' };
-  /** The one shell command that runs the journey suite (#722), '' for none, run by `journeys run` in the main checkout with the services up and stopped after timeoutMs; `journeys pass` rests on its last run. */
-  journeys: { command: string; timeoutMs: number };
+  /** The one shell command that runs the journey suite (#722), '' for none, run by `journeys run` in the main checkout with the services up and stopped after timeoutMs; `journeys pass` rests on its last run. `breaks` says how `journeys break` disables a journey's feature (#723): 'off', 'env' (the suite reads FACTORY_BREAK_JOURNEY) or 'commands' (`break` before the suite, `restore` after). */
+  journeys: { command: string; timeoutMs: number; breaks: 'off' | 'env' | 'commands'; break: string; restore: string };
   probes: ProbesConfig;
   /** `sources` entries are read by the collector, which checks each as it was written. */
   collect: { label: string; autoQueue: boolean; maxPerRun: number; sources: unknown[] };

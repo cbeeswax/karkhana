@@ -24,7 +24,7 @@ const SELF = 'node factory/bin/job.mjs';
 const NOW = '2027-01-01T00:00:00.000Z';
 const CFG = { journeyTests: ['e2e/**'] };
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Journey ${id}`, why: 'It wakes someone at night.', failures: ['it breaks'], ...extra });
-const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ ...entry(id), status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
+const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ ...entry(id), status: 'accepted', first: false, test: null, question: null, answer: null, broke: null, ...extra });
 const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys, run: null });
 
 /** The saved list of a decision the test expects to save. */
@@ -224,7 +224,7 @@ test('the command line: each step and its flags, and a usage refusal for anythin
   assert.deepEqual(line('dispute', 'a', '--reason', 'r'), { kind: 'dispute', id: 'a', reason: 'r' });
   assert.deepEqual(line('answer', 'a', '--wrong', 'app', '--note', 'n'), { kind: 'answer', id: 'a', wrong: 'app', note: 'n' });
   const message = (...argv: string[]) => { const d = line(...argv); return d.kind === 'refuse' ? [d.rule, d.message] : d.kind; };
-  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
+  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | break [<id>] | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
   assert.deepEqual(message('secretword')[0], 'usage');
   assert.ok(!String(message('secretword')[1]).includes('secretword'));
   assert.equal(message('start')[1]?.startsWith('journeys start needs one journey id.'), true);

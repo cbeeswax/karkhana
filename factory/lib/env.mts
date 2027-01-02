@@ -346,12 +346,13 @@ export function shWithin(cmd: string, cwd: string | undefined, timeoutMs: number
 
 /**
  * shWithin that keeps the output, as sh does (#722): the user-configured command runs through the shell with the
- * checks' environment (checkEnv), stdout and stderr joined; when `timeoutMs` passes, the command and every process it
- * started are ended and `timedOut` says so (its code is then 124).
+ * checks' environment (checkEnv), with `env` set over it (#723: the journey a break disables), stdout and stderr
+ * joined; when `timeoutMs` passes, the command and every process it started are ended and `timedOut` says so (its code
+ * is then 124).
  */
-export function shWithinKept(cmd: string, cwd: string | undefined, timeoutMs: number): ShKeptResult {
+export function shWithinKept(cmd: string, cwd: string | undefined, timeoutMs: number, env: Readonly<Record<string, string>> = {}): ShKeptResult {
   const started = Date.now();
-  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd, 'keep'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs + 60000, env: checkEnv(), windowsHide: true });
+  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd, 'keep'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs + 60000, env: { ...checkEnv(), ...env }, windowsHide: true });
   const code = r.status === null ? 1 : r.status;
   return { code, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - started, timedOut: code === 124 };
 }

@@ -26,14 +26,14 @@ const HEAD = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 const COMMAND = 'npx playwright test';
 const CFG = { journeyTests: ['e2e/**'], journeys: { command: COMMAND } };
-const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ id, title: `Journey ${id}`, why: 'It wakes someone at night.', failures: ['it breaks'], status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
+const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ id, title: `Journey ${id}`, why: 'It wakes someone at night.', failures: ['it breaks'], status: 'accepted', first: false, test: null, question: null, answer: null, broke: null, ...extra });
 const run = (extra: Partial<JourneyRun> = {}): JourneyRun => ({ at: NOW, commit: HEAD, passed: true, ms: 4200, dirty: false, ...extra });
 const building = (r: JourneyRun | null = null): JourneyList => ({ checked: { at: NOW }, journeys: [journey('pay', { status: 'building', first: true }), journey('cart')], run: r });
 const pass = (list: JourneyList, cfg: unknown = CFG, head: string | null = HEAD) => decideJourneysPass(list, { id: 'pay', test: 'e2e/pay.spec.ts', cfg, self: SELF }, { present: true, head });
 const refused = (d: { kind: string }): [string, string] => ('rule' in d && 'message' in d && typeof d.rule === 'string' && typeof d.message === 'string' ? [d.rule, d.message] : ['', '']);
 
 test('journeys config: no command by default, 30 minutes; one line of at most 300 characters; a bad block is named without quoting it', () => {
-  assert.deepEqual(DEFAULT_CONFIG.journeys, { command: '', timeoutMs: 1800000 });
+  assert.deepEqual(DEFAULT_CONFIG.journeys, { command: '', timeoutMs: 1800000, breaks: 'off', break: '', restore: '' });
   assert.deepEqual(journeysConfigProblems(DEFAULT_CONFIG), []);
   assert.deepEqual(journeysConfigProblems({}), []);
   assert.equal(journeysCommand(DEFAULT_CONFIG), '');
@@ -47,7 +47,7 @@ test('journeys config: no command by default, 30 minutes; one line of at most 30
   assert.deepEqual(journeysConfigProblems({ journeys: { command: 'npm test\nrm -rf x' } }), ['journeys.command must be one line with no control character.']);
   assert.deepEqual(journeysConfigProblems({ journeys: { command: 'npm\ttest' } }), ['journeys.command must be one line with no control character.']);
   assert.deepEqual(journeysConfigProblems({ journeys: { timeoutMs: 10 } }), ['journeys.timeoutMs must be a whole number of milliseconds from 1000 to 86400000.']);
-  assert.deepEqual(journeysConfigProblems({ journeys: { cmd: 'x' } }), ['journeys takes only command and timeoutMs.']);
+  assert.deepEqual(journeysConfigProblems({ journeys: { cmd: 'x' } }), ['journeys takes only command, timeoutMs, breaks, break and restore.']);
   // A command the check refuses is never run.
   assert.equal(journeysCommand({ journeys: { command: 'npm test\nx' } }), '');
 });
@@ -61,7 +61,7 @@ test('run: refused with no list, before a person checked it and with no command;
   const disputed: JourneyList = { ...building(), journeys: [journey('pay', { status: 'disputed', question: 'Is the test wrong or the app? x' })] };
   assert.deepEqual(decideJourneysRun(disputed, CFG, SELF), { kind: 'run', command: COMMAND });
   assert.deepEqual(decideJourneysLine(['run'], []), { kind: 'run' });
-  assert.deepEqual(refused(decideJourneysLine(['run', 'pay'], [])), ['usage', `journeys run takes no journey id. ${'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]'}`]);
+  assert.deepEqual(refused(decideJourneysLine(['run', 'pay'], [])), ['usage', `journeys run takes no journey id. ${'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | break [<id>] | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]'}`]);
 });
 
 test('recordJourneysRun keeps only the last run and changes nothing else; its lines say what passed and what to do next', () => {
@@ -79,13 +79,14 @@ test('recordJourneysRun keeps only the last run and changes nothing else; its li
   assert.deepEqual(journeysRunLines(done, run({ passed: false }), SELF)[1], 'NEXT: a journey test fails; find it in the output above, and fix the application or open a job for it.');
 });
 
-test('journeys.json version 2 keeps the run; a version 1 file reads with none; a run is checked strictly', () => {
+test('journeys.json version 3 keeps the run; a version 1 file reads with none; a run is checked strictly', () => {
   const list = building(run());
   const text = journeysText(list);
   assert.deepEqual(Object.keys(JSON.parse(text)), ['version', 'checked', 'journeys', 'run']);
-  assert.equal(JSON.parse(text).version, 2);
+  assert.equal(JSON.parse(text).version, 3);
   assert.deepEqual(readJourneys(text), { ok: true, list });
-  const v1 = { version: 1, checked: list.checked, journeys: list.journeys };
+  // Versions 1 and 2 were written before breaks were kept: no broke key on a journey.
+  const v1 = { version: 1, checked: list.checked, journeys: list.journeys.map(({ broke: _, ...j }) => j) };
   assert.deepEqual(readJourneys(JSON.stringify(v1)), { ok: true, list: { ...list, run: null } });
   assert.deepEqual(readJourneys(JSON.stringify({ ...v1, run: null })), { ok: false, problem: 'a version 1 file holds no run' });
   const v2 = (r: unknown) => readJourneys(JSON.stringify({ ...v1, version: 2, run: r }));

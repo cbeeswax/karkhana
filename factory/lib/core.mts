@@ -555,6 +555,7 @@ export {
   updateNote,
 } from './core/context/index.mts';
 export {
+  BREAK_ENV,
   JOURNEYS_MAX,
   JOURNEYS_NAME,
   JOURNEYS_USAGE,
@@ -562,8 +563,10 @@ export {
   JOURNEY_CAPS,
   JOURNEY_COMMAND_CAP,
   JOURNEY_TIMEOUT,
+  breakOutcome,
   checkProposal,
   decideJourneysAnswer,
+  decideJourneysBreak,
   decideJourneysBrief,
   decideJourneysCheck,
   decideJourneysDispute,
@@ -578,6 +581,8 @@ export {
   journeyTestPath,
   journeyTextProblems,
   journeyTicket,
+  journeysBreakConfig,
+  journeysBreakLines,
   journeysCommand,
   journeysConfigProblems,
   journeysRunLines,
@@ -588,6 +593,7 @@ export {
   journeysWriteFailure,
   proposalUnreadable,
   readJourneys,
+  recordJourneyBreaks,
   recordJourneysRun,
 } from './core/journeys/index.mts';
 export {

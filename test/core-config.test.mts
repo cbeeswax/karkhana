@@ -1001,11 +1001,11 @@ test('services: the data change check flags by default, adds no path, starts no 
   assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'], run: [], mocks: [] } });
 });
 
-test('journeys: no journey command by default and 30 minutes to run one, just after journeyTrust; a project that sets the command keeps the time limit (#722)', () => {
-  assert.deepEqual(DEFAULT_CONFIG.journeys, { command: '', timeoutMs: 1800000 });
+test('journeys: no journey command by default, 30 minutes to run one and no break on purpose, just after journeyTrust; a project that sets the command keeps the rest (#722, #723)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.journeys, { command: '', timeoutMs: 1800000, breaks: 'off', break: '', restore: '' });
   const keys = Object.keys(DEFAULT_CONFIG);
   assert.equal(keys[keys.indexOf('journeyTrust') + 1], 'journeys');
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { journeys: { command: 'npx playwright test' } }), { ...DEFAULT_CONFIG, journeys: { command: 'npx playwright test', timeoutMs: 1800000 } });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { journeys: { command: 'npx playwright test' } }), { ...DEFAULT_CONFIG, journeys: { command: 'npx playwright test', timeoutMs: 1800000, breaks: 'off', break: '', restore: '' } });
 });
 
 test('fast checks: fastCheckMs is 60000 by default, just before checks, and a checks entry may carry fast (#718)', () => {

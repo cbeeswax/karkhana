@@ -11,7 +11,7 @@ import type { Journey, JourneyList, JourneyRefusal, JourneyTicket } from '../fac
 const SELF = 'node factory/bin/job.mjs';
 const NOW = '2027-01-01T00:00:00.000Z';
 const CFG = { journeyTests: ['e2e/**', 'tests/journeys/**'] };
-const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ id, title: `Journey ${id}`, why: 'A broken one wakes someone at night.', failures: ['the total shows 0', 'the receipt is never sent'], status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
+const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ id, title: `Journey ${id}`, why: 'A broken one wakes someone at night.', failures: ['the total shows 0', 'the receipt is never sent'], status: 'accepted', first: false, test: null, question: null, answer: null, broke: null, ...extra });
 const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys, run: null });
 const SOURCE = 'Addy Osmani, "Testing for coding agents", 2026-12-20, https://addyo.substack.com/p/testing-for-coding-agents';
 

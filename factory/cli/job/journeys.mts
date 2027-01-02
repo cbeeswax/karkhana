@@ -1,11 +1,14 @@
 // Part of the job program (factory/cli/job.mts): the journeys command: the list of a project's critical journeys, a
 // person's check of it, one journey built at a time, the ticket that builds it as a job, and the one command that runs
-// the journey suite (#722). Every decision is a pure function in factory/lib/core/journeys/; this file reads and writes
+// the journey suite (#722), and each passing journey broken on purpose once (#723). Every decision is a pure function in factory/lib/core/journeys/; this file reads and writes
 // factory/memory/journeys.json, runs the configured journey command, and prints.
 import { join, resolve } from 'node:path';
 import {
+  BREAK_ENV,
   JOURNEYS_NAME,
+  breakOutcome,
   decideJourneysAnswer,
+  decideJourneysBreak,
   decideJourneysBrief,
   decideJourneysCheck,
   decideJourneysDispute,
@@ -23,6 +26,7 @@ import {
   journeysWriteFailure,
   proposalUnreadable,
   readJourneys,
+  recordJourneyBreaks,
   recordJourneysRun,
   servicesVerdict,
 } from '../../lib/core.mts';
@@ -41,7 +45,7 @@ import { isRegularFile, readTextFile } from '../../lib/job-files.mts';
 import { servicesDirAt, withServices } from '../../lib/services.mts';
 import { dig } from '../../lib/core/values.mts';
 import { SELF, cfg, fail, say } from './session.mts';
-import type { JourneyList, JourneyRefusal, JourneySave } from '../../lib/core/journeys/index.mts';
+import type { BreakRunFacts, JourneyBreakResult, JourneyList, JourneyRefusal, JourneySave } from '../../lib/core/journeys/index.mts';
 import type { Args } from './args.mts';
 
 /** The stored list (null when there is none), or the sentence the command stops with when the file cannot be read. */
@@ -120,6 +124,52 @@ function runSuite(): void {
   if (passed) say(message); else fail(message);
 }
 
+/** The suite run under one break, with main's services up: its exit, `services` when a service was not ready, and its output. */
+function suiteUnderBreak(command: string, env: Readonly<Record<string, string>>): { suite: BreakRunFacts['suite']; out: string } {
+  const where = servicesDirAt(ROOT);
+  try {
+    const services = withServices(cfg, { cwd: ROOT, logDir: where }, () => shWithinKept(command, ROOT, journeysTimeoutMs(cfg), env));
+    if (services.ran) return { suite: { code: services.value.code, timedOut: services.value.timedOut }, out: services.value.out };
+    say(`A service was not ready, so the journey command did not run: ${servicesVerdict(services.run, { branchIgnored: false, where })?.reason ?? 'a service was not ready'}`);
+  } catch (e) {
+    say(String(dig(e, 'message')));
+  }
+  return { suite: 'services', out: '' };
+}
+
+/**
+ * `journeys break [<id>]` (#723): for each journey the plan names, in order, runs main's break command (commands mode),
+ * the journey suite with the journey's id and test path in the environment and the services up, and the restore command,
+ * then checks the tree is clean; a failed restore or a changed tree stops at once, leaving the tree as it is (nothing
+ * here resets it). Stores every break measured under the lock after all runs, then prints the result lines; exits 1
+ * after storing unless every journey broken was caught. Prints a command's last 80 lines only when it kept the break
+ * from telling: a failed break or restore.
+ */
+function breakSuite(id: string | undefined): void {
+  const read = readList();
+  if (!read.ok) fail(read.message);
+  const plan = decideJourneysBreak(read.list, { id, cfg, self: SELF }, { head: headOfMain(), dirty: dirtyMain() });
+  if (plan.kind === 'refuse') fail(plan.message);
+  const limit = journeysTimeoutMs(cfg);
+  const results: JourneyBreakResult[] = [];
+  let stopped = false;
+  for (const [k, j] of plan.journeys.entries()) {
+    say(`Breaking journey ${j.id} (${k + 1} of ${plan.journeys.length})...`);
+    const env = { [BREAK_ENV.id]: j.id, [BREAK_ENV.test]: j.test };
+    const at = new Date().toISOString();
+    const broke = plan.mode === 'commands' ? shWithinKept(plan.breakCommand, ROOT, limit, env) : null;
+    const run = broke === null || broke.code === 0 ? suiteUnderBreak(plan.command, env) : { suite: 'skipped' as const, out: '' };
+    const restore = plan.mode === 'commands' ? shWithinKept(plan.restoreCommand, ROOT, limit, env) : null;
+    const outcome = breakOutcome({ breakCode: broke?.code ?? null, suite: run.suite, restoreCode: restore?.code ?? null, clean: !dirtyMain() });
+    const shown = outcome.reason === 'break-failed' ? (broke?.out ?? '') : outcome.reason === 'restore-failed' ? (restore ? restore.out : run.out) : '';
+    if (shown.trim()) say(`${tail(shown, 80)}\n`);
+    results.push({ id: j.id, test: j.test, broke: { at, commit: plan.commit, outcome: outcome.outcome, reason: outcome.reason } });
+    if (outcome.stop) { stopped = true; break; }
+  }
+  const message = changeList((list) => recordJourneyBreaks(list, results, { stopped, self: SELF }));
+  if (!stopped && results.every((r) => r.broke.outcome === 'caught')) say(message); else fail(message);
+}
+
 /** `journeys`: the journey list (#722). `check` and `answer` are a person's steps, never the orchestrator's. Touches no job state. */
 export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
   const step = decideJourneysLine(_, repeated);
@@ -140,6 +190,7 @@ export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
     return;
   }
   if (step.kind === 'run') return runSuite();
+  if (step.kind === 'break') return breakSuite(step.id);
   const now = new Date().toISOString();
   if (step.kind === 'propose') {
     const proposal = readProposal(step.file);
