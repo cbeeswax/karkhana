@@ -127,17 +127,17 @@ test('decideRealServices shows nothing when off, under flag at merge time, with 
 });
 
 test('servicesMode: flag by default, services.mode when it is a mode, the default otherwise', () => {
-  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [], run: [] });
+  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [], run: [], mocks: [] });
   assert.deepEqual(['off', 'flag', 'block'].map((mode) => servicesMode({ services: { mode } })), ['off', 'flag', 'block']);
   for (const c of [null, {}, { services: { mode: 'loud' } }, { services: 'block' }, { get services(): unknown { throw new Error('boom'); } }]) assert.equal(servicesMode(c), 'flag');
 });
 
 test('servicesConfigProblems checks services.mode, services.paths and services.run and names an unknown setting', () => {
   for (const c of [{}, DEFAULT_CONFIG, { services: { mode: 'block', paths: ['src/db/**'] } }, { services: { paths: ['src/db/**'] } }, { services: {} }, { services: { run: [] } }]) assert.deepEqual(servicesConfigProblems(c), [], JSON.stringify(c));
-  assert.deepEqual(servicesConfigProblems({ services: 'flag' }), ['services must be an object with mode, paths and run.']);
-  assert.deepEqual(servicesConfigProblems({ services: null }), ['services must be an object with mode, paths and run.']);
+  assert.deepEqual(servicesConfigProblems({ services: 'flag' }), ['services must be an object with mode, paths, run and mocks.']);
+  assert.deepEqual(servicesConfigProblems({ services: null }), ['services must be an object with mode, paths, run and mocks.']);
   assert.deepEqual(servicesConfigProblems({ services: { mode: 'loud', env: [], paths: 'src/**' } }), [
-    'services.env is not a setting: use mode, paths, run.',
+    'services.env is not a setting: use mode, paths, run, mocks.',
     'services.mode must be one of: off, flag, block.',
     'services.paths must be a list of path patterns, each a non-empty string.',
   ]);

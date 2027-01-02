@@ -74,7 +74,7 @@ export const gateCommand: (args: Args) => void = ({ _ }) => {
   // A criterion cited only below its planned layer, under testPlan.gate flag (#709), and a planned property test whose
   // cited files import no property-testing library, under flag or block (#714): once per gate round each.
   recordSloppy(job, run.layerSloppy, { oncePerRound: true });
-  // A data change proven only by unit tests, under services.mode flag (#712): once per gate round.
+  // A data change proven only by unit tests, under services.mode flag (#712), or only by tests holding a declared mock (#721): once per gate round each.
   recordSloppy(job, run.dataSloppy, { oncePerRound: true });
   // A new journey test that sleeps for a fixed time, finds elements by structure or asserts once (#719): once per gate round.
   recordSloppy(job, run.journeySloppy, { oncePerRound: true });

@@ -9,6 +9,7 @@ import {
   DUPLICATION_LIMITS,
   JOURNEY_TRUST_LIMITS,
   PROPERTY_LIMITS,
+  SERVICES_PROOF_LIMITS,
   addedJourneyFiles,
   attributionExemptHead,
   attributionListFailed,
@@ -33,16 +34,19 @@ import {
   decideJourneyTrust,
   decidePropertySeen,
   decideRealServices,
+  decideServicesProof,
   decideSlowFastChecks,
   gateCheckNoResult,
   gateLogUnwritten,
   propertyCitedFiles,
   rateCheck,
   recordsAttribution,
+  servicesProofFiles,
   servicesVerdict,
   withCheckRating,
   withJourneyTrust,
   withPropertySeen,
+  withServicesProof,
   withSlowFastChecks,
 } from '../../lib/core.mts';
 import {
@@ -67,6 +71,7 @@ import { worktreeHeads } from './worktree-heads.mts';
 import type { CommitRecord } from '../../lib/core/gate/index.mts';
 import type { DetectedSloppy } from '../../lib/core/spend/index.mts';
 import type { GateCheckRun, GateChecksRan, GateRunResult } from '../../lib/core/commands/index.mts';
+import type { ServicesRun } from '../../lib/core/spec/index.mts';
 import type { JobRecord } from './jobs.mts';
 
 /**
@@ -189,6 +194,9 @@ function writeGateFile(job: JobRecord, name: string, content: string): void {
  * layers", record.testLayers.property and a `gate-property-not-seen` item in `layerSloppy`; it never fails the gate.
  * When the diff touches a data path it reads whether a cited test is of a layer that runs against the real service
  * (decideRealServices, #712), returns record.dataChange, and gives in `dataSloppy` the sloppy work a flagged job records.
+ * Beside it, whether the cited integration tests ran with main's declared services up and the checks passed, and whether
+ * every cited integration test file holds a `services.mocks` pattern (decideServicesProof, #721): record.dataChange.services
+ * and lines under "Data changes"; a mock-only proof adds to `dataSloppy`; it never fails the gate, and `merging` skips it.
  * For each journey test file the job adds (an A row matching main's journeyTests) it reads the file's first 200 KB in the
  * worktree and flags a fixed wait, structural selectors only, or fewer than two assertion calls (decideJourneyTrust, #719):
  * a "Journey tests" section and the sloppy work in `journeySloppy`; it never fails the gate, and `merging` skips it.
@@ -231,7 +239,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
   const builderRun = readCheckRun(wt);
   // Everything that runs the project's commands: the checks, the regression and new-tests checks, the acceptance tests and
   // the mutation check. `runs` false skips the checks (and so the rest), as when the scans stopped the gate.
-  const phase = (runs: boolean) => {
+  const phase = (runs: boolean, up: Readonly<ServicesRun> | null = null) => {
     let draft = scans.draft;
     let ran: GateChecksRan | null = null;
     let regression: ReturnType<typeof regressionCheck> | null = null;
@@ -271,6 +279,9 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
       draft = decideGateMutation(draft, testLayers);
       // A data path changed with only unit-layer tests cited (#712), read from the paths in main's config.
       dataChange = decideRealServices({ changed: changedPaths(view.nameStatus), note: note.noteText, merging }, cfg);
+      // Whether the cited integration tests ran with main's services up, and a proof through mocks only (#721): a flag, never a failure.
+      const proof = { dataChange, note: note.noteText, run: up, checksPassed: ran.checks.pass && !ran.checks.none, merging };
+      dataChange = withServicesProof(dataChange, decideServicesProof({ ...proof, texts: worktreeHeads(wt, servicesProofFiles(proof, cfg), SERVICES_PROOF_LIMITS.bytes) }, cfg));
       draft = decideGateMutation(draft, dataChange);
       // A journey test the job adds that sleeps for a fixed time, finds elements by structure or asserts once (#719): a flag, never a failure.
       journey = decideJourneyTrust({ texts: worktreeHeads(wt, addedJourneyFiles(view.nameStatus, cfg, merging), JOURNEY_TRUST_LIMITS.bytes), merging }, cfg);
@@ -285,7 +296,7 @@ export function runGate(job: JobRecord, file: string, title: string, { intro = '
     return { draft: decideGateMutation(afterAcceptance.draft, mutation), ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation };
   };
   // The services main's config declares are up around it, as around checks.mjs (#713); one not ready fails the gate before any check.
-  const services = scans.next === 'checks' ? withServices(cfg, { cwd: wt, logDir: dir }, () => phase(true)) : null;
+  const services = scans.next === 'checks' ? withServices(cfg, { cwd: wt, logDir: dir }, (run) => phase(true, run)) : null;
   const done = services?.ran ? services.value : phase(false);
   const { ran, regression, newTests, testLayers, dataChange, journey, rules, acceptance, mutation } = done;
   const servicesCheck = services && servicesVerdict(services.run, { branchIgnored: branchServicesIgnored(cfg, branch.cfg), where: 'the job folder' });

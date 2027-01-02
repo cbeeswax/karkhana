@@ -73,7 +73,7 @@ test('the plan starts in list order and stops in reverse, with the defaults fill
 });
 
 test("a branch's own services key is ignored when it differs from main's, and only then", () => {
-  const main = { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: [], run: [DB] } };
+  const main = { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: [], run: [DB], mocks: [] } };
   assert.equal(branchServicesIgnored(main, null), false);
   assert.equal(branchServicesIgnored(main, { checks: [] }), false);
   assert.equal(branchServicesIgnored(main, { services: { run: [DB] } }), false, "the branch's copy of main's value");

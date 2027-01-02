@@ -30,6 +30,7 @@
     "lax-compiler": { "detected": 20 },
     "low-yield-reviewer": { "detected": 3 },
     "lowered-bar": { "detected": 8 },
+    "mock-only-data": { "detected": 4 },
     "null-unsafe-claim": { "detected": 5 },
     "oversized-diff": { "detected": 3 },
     "pr-diagram": { "detected": 7 },

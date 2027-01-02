@@ -110,6 +110,7 @@ import { correctionTestFiled, lessonsIn } from './lessons.mts';
 import { layerSignals } from './cited-layers.mts';
 import { fastCheckSignals } from './fast-checks.mts';
 import { journeyTrustSignals } from './journey-trust.mts';
+import { mockOnlyDataSignals } from './mock-only-data.mts';
 import { checkPaceSignals } from './check-pace.mts';
 import { traceEntrySignals } from './trace-entry.mts';
 import { unnamedSourceSignals } from './unnamed-source.mts';
@@ -300,8 +301,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const result = reusableCheckRun({ record, head, check }) ?? run;
       if (result?.pass !== true) signals.push({ probe: 'gate', outcome: 'block', rule: 'check-failed' });
     }
-    // Check timing (#390), the fast set (#718), journey tests (#719) and the trace on the ticket (#726).
-    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...unnamedSourceSignals(fixture, cfg));
+    // Check timing (#390), the fast set (#718), journey tests (#719), the trace on the ticket (#726) and mock-only data proofs (#721).
+    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...unnamedSourceSignals(fixture, cfg), ...mockOnlyDataSignals(fixture, cfg));
     // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
     if (fixture.evidenceRecord) {
       for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });

@@ -150,6 +150,8 @@ export interface FixtureExtra {
   /** The gate's check that a criterion planned as property cites a file importing a property-testing library (#714): main's testPlan.gate, the job's testPlan record, the build note and each cited file's text (null when unreadable). */
   propertySeen?: { gate?: CheckMode; record: unknown; note: string; texts: Readonly<Record<string, string | null>> };
   realServices?: { mode?: CheckMode; paths?: string[]; testPaths?: Readonly<Record<string, string[]>>; journeyTests?: string[]; changed: string[]; note: string };
+  /** A data change proven only by tests that mock the service (#721): main's services.mode and services.mocks, testPlan.paths, the paths the diff changes, the build note and each cited file's text (null when unreadable). */
+  mockOnlyData?: { mode?: CheckMode; mocks?: string[]; testPaths?: Readonly<Record<string, string[]>>; changed: string[]; note: string; texts: Readonly<Record<string, string | null>> };
   acceptance?: { mode?: CheckMode; minRisk?: Risk; files?: string[]; codes?: number[]; disputed?: string[]; changed?: string[] };
   checkReuse?: { record: unknown; head: string; check: { name: string; cmd: string }; run: CheckRun | null };
   checkPace?: CheckRun[];
