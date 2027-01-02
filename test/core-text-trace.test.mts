@@ -93,6 +93,11 @@ test('traceEntry: capped at TRACE_ENTRY_MAX, home folders and local roots blanke
   assert.equal(leaked.text, ['**Trace: intake**', 'Who: not recorded.', 'Files: `intake.md`.', 'Some details were withheld: the secrets scan flagged them.'].join('\n'));
 });
 
+test('traceEntry: blankHomes keeps relative home and users folders visible (#730)', () => {
+  const relative = entryFor('intake', 'spec', {}, 'edited src/home/page.ts and src/users/a.ts and repo/Users/b.ts, saw /home/dev/x');
+  assert.match(relative.text, /edited src\/home\/page\.ts and src\/users\/a\.ts and repo\/Users\/b\.ts, saw <home>\/x/);
+});
+
 test('tracker.trace: off or stages, stages by default, anything else a config problem (#726)', () => {
   assert.deepEqual(TRACE_MODES, ['off', 'stages']);
   assert.equal(DEFAULT_CONFIG.tracker.trace, 'stages');

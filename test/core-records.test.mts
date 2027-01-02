@@ -28,8 +28,22 @@ test('records: which files and fields a job record publishes, where it links, an
   assert.equal(untyped(isNewDecision, job), true);
   assert.equal(untyped(isNewDecision, { ...job, record: { decisionAt: 't2' } }), false);
   assert.equal(untyped(isNewDecision, { ...job, history: [{ at: 't1', stage: 'spec' }] }), false);
-  assert.equal(blankHomes('at C:\\Users\\ann\\x and /home/bob/y and /usr/lib'), 'at <home>\\x and <home>/y and /usr/lib');
   assert.deepEqual(recordsConfigProblems({ records: { enabled: 'yes', branch: 'a/b', x: 1 } }).length, 3);
   assert.deepEqual(recordsConfigProblems({ records: { enabled: true, branch: 'factory-records' } }), []);
   assert.ok(String(untyped(recordSummary, { ...job, history: Array.from({ length: 70 }, (_, i) => ({ at: `t${i}`, stage: 'build', note: 'n'.repeat(500) })) }, 'here')).includes('(10 earlier entries)'));
+});
+
+test('records: blankHomes blanks home roots, not relative paths that contain home or users (#730)', () => {
+  assert.equal(blankHomes('at C:\\Users\\ann\\x and /home/bob/y and /usr/lib'), 'at <home>\\x and <home>/y and /usr/lib');
+  for (const [input, expected] of [
+    ['/home/bob/y', '<home>/y'],
+    ['/Users/bob/y', '<home>/y'],
+    ['C:\\Users\\ann\\x', '<home>\\x'],
+    ['C:/Users/ann/x', '<home>/x'],
+    ['D:/home/ann/x', '<home>/x'],
+    ['see ("/Users/bob/y")', 'see ("<home>/y")'],
+  ] as const) assert.equal(blankHomes(input), expected);
+  for (const relative of ['src/home/page.ts', 'src/users/x', 'repo/Users/avatar.png', './home/alice', '~/home/bob', 'https://example.com/home/page', '/usr/lib/home/x', '/mnt/Users/bob', '//server/Users/bob']) {
+    assert.equal(blankHomes(relative), relative);
+  }
 });
