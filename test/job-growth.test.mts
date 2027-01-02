@@ -155,7 +155,7 @@ test('stats reports growth after gapsPerSpecRound, with the growth rules of the 
     const stats = JSON.parse(r.job('stats').out);
     const keys = Object.keys(stats);
     assert.deepEqual(keys.slice(keys.indexOf('gapsPerSpecRound'), keys.indexOf('gapsPerSpecRound') + 3), ['gapsPerSpecRound', 'growth', 'lessons']);
-    assert.deepEqual(keys.slice(-8), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks']);
+    assert.deepEqual(keys.slice(-9), ['overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks', 'testLayers']);
     assert.deepEqual(stats.growth, growthStats(records, growthRules(undefined)));
     assert.deepEqual(stats.growth.over.map((o: Rec) => o.id), ['gd', 'ga']);
     const file = join(r.root, 'factory', 'factory.config.json');

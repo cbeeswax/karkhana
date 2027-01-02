@@ -31,6 +31,8 @@ export type { RealServicesCheck, RealServicesRecord, RealServicesVerdict } from 
 export { SERVICES_HEAD, SERVICE_RUN_LIMITS, branchServicesIgnored, serviceFailureReason, serviceLogTail, serviceRunPlan, serviceRunProblems, servicesVerdict } from './service-run.mts';
 export { SERVICES_PROOF_LIMITS, decideServicesProof, serviceMocksProblems, servicesProofFiles, servicesProofLine, withServicesProof } from './services-proof.mts';
 export type { ServicesProofCheck, ServicesProofRecord, ServicesProofVerdict } from './services-proof.mts';
+export { LAYER_SUMMARY_IDS, jobLayerSummary, layerSummaryLine, layerTotals } from './layer-summary.mts';
+export type { CappedIds, DataChangeSummary, JobLayerSummary, LayerTotals } from './layer-summary.mts';
 export type { ServiceNotReady, ServicePlan, ServiceReady, ServiceSpec, ServiceStopped, ServicesRun, ServicesVerdict } from './service-run.mts';
 export { missingTestImpact, missingDocImpact } from './change-tables.mts';
 export { missingNullSafety } from './null-safety.mts';

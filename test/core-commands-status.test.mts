@@ -157,6 +157,31 @@ test('decideStatus: a test plan line naming the layer that proves each criterion
   assert.equal(lineOf({ mode: 'flag', form: 'table', layers: { 'AC1\nx': ['unit', 7], AC2: 'unit' }, problems: [] }), 'test plan: AC1 x unit+?', 'line breaks cleaned, a non-list left out');
 });
 
+test('decideStatus: a test layers line after the data services line, from what the last gate recorded (#725)', () => {
+  const linesOf = (extra: Record<string, unknown>): string[] => {
+    const j = job('build', extra);
+    return (decideStatus(j, statusInput(j)).lines[0] ?? '').split('\n');
+  };
+  assert.equal(linesOf({}).find((l) => l.startsWith('test layers:')), undefined, 'no record: no line');
+  const lines = linesOf({
+    testPlan: { mode: 'flag', form: 'table', layers: { AC1: ['integration'], AC2: ['unit'] }, problems: [] },
+    lastGate: { testLayers: { verdicts: { AC1: 'below-plan' } }, dataChange: { verdict: 'unit-only', services: { verdict: 'no-services', mocked: 0, files: 0 } } },
+  });
+  const at = lines.findIndex((l) => l.startsWith('test layers:'));
+  assert.equal(lines[at], 'test layers: proven none; below plan AC1; no cited test AC2; data change unit-only');
+  assert.equal(lines[at - 1], 'data services: no-services, 0 cited integration test files');
+});
+
+test('decideStats: testLayers totals what the gate records say of each gated job\'s tests by layer (#725)', () => {
+  const jobs = [job('merged', { lastGate: { dataChange: { verdict: 'unit-only' } } }), job('build', { id: 'j-2' })];
+  const input: StatsInput = { lessons: [], jobs, report: explainSpend(jobs, cfg.pricing, { briefBytes: {} }), lessonSets: [], split: null, cfg };
+  const out: unknown = JSON.parse(decideStats(input).lines[0] ?? '');
+  const t: unknown = Reflect.get(Object(out), 'testLayers');
+  assert.equal(Reflect.get(Object(t), 'jobs'), 1);
+  assert.equal(Reflect.get(Object(t), 'noRecord'), 1);
+  assert.deepEqual(Reflect.get(Object(t), 'unitOnlyJobs'), { ids: ['j-1'], more: 0 });
+});
+
 test('decideStatus: the flaky line, after time, naming each check the last gate found flaky and its failing tests (#649)', () => {
   const flakyOf = (lastGate: unknown): string | undefined => {
     const j = job('review', { lastGate });
@@ -257,7 +282,7 @@ test('decideStats: one JSON object, its keys in order, the overspend report with
   const out: unknown = JSON.parse(d.lines[0] ?? '');
   assert.ok(out !== null && typeof out === 'object');
   const keys = Object.keys(out);
-  assert.deepEqual(keys.slice(-11), ['lessons', 'lessonsToPromote', 'lessonsLanded', 'overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks']);
+  assert.deepEqual(keys.slice(-12), ['lessons', 'lessonsToPromote', 'lessonsLanded', 'overspend', 'inputTokens', 'context', 'corrections', 'reviewerYield', 'lessonCarry', 'reviewComments', 'checks', 'testLayers']);
   assert.equal(Reflect.get(out, 'lessons'), 2);
   assert.equal(Reflect.get(out, 'lessonsLanded'), 0);
   assert.equal(Object.hasOwn(Reflect.get(out, 'overspend'), 'byJob'), false);
