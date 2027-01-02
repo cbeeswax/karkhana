@@ -42,6 +42,7 @@ Optionally, after you research a fact outside this repository that took real eff
 6. **Settle the reviewers' questions.** When `brief-design.md` has "## Questions this spec answers", the job goes to those reviewers after the build. Settle the ones the design decides (who may call the new piece, where personal data flows and is kept, which module owns new state and which way new dependencies point) in the design, so the spec can answer them from it.
 7. **Stop at the design.** Field names, function signatures at boundaries, and the data model belong here. Internal implementation does not.
 8. **Write the interface as stubs, when the brief says "Acceptance tests: on".** An acceptance agent will write tests from the spec before anything is built, and it needs a real interface to call, or its tests fail on names instead of behaviour. For each new or changed function, class, command or route another module will call, write its declaration in the worktree where it will live: the exact name, parameters and types, exported as it will be, with a body that does nothing but fail plainly (in JavaScript, `throw new Error('not implemented')`; the project's own idiom elsewhere). No logic, no private helpers, no tests. Keep the project building: a stub must compile and import. Commit the stubs with this job's trailers: `git commit -m "<message>" --trailer "Factory-Job: <job id>" --trailer "Factory-Stage: design"`. List each stub's file and name under "The design". When the change adds or changes no interface (it only alters behaviour behind one that exists), write none and say so.
+9. **Write the State model, when `intake.md`'s Surfaces names `shared-state`.** Several actors change the same state and a mistake is costly, so the order their steps interleave in is where the bugs are. Write `## State model` as the template shows, each part short: who changes the state (`Actors:`), what they change (`Shared state:`), the rules that must always hold as numbered lines (`Rules:`, each starting `R1:`, `R2:`), the repository path of the test file the builder writes (`Model test:`): a small model of the actors' steps, explored in every order by a plain exhaustive search in that test, with no new dependency, then for at least one rule, ideally each, the change to the model that breaks it, which the search must catch (`Broken on purpose:`, each starting with the rule id), and where each rule goes into the real code as a property test or an assertion (`In the code:`). Keep each label at the start of its line. `design-done` checks the section is there with every part, a numbered rule, one relative path and a broken rule the Rules list: under `stateModel.mode: flag` (the default) it prints what is missing and records it, under `block` it refuses the design. Leave the section out for any other job.
 
 ## Output
 
@@ -66,6 +67,21 @@ Rules of the existing system that this change must not break, and new ones it in
 
 ## Failure and existing data
 What happens when it goes wrong, and what happens to what is already there.
+
+## State model
+(Only when intake.md names the `shared-state` surface.)
+Actors: the checkout request, the payment webhook, the retry job.
+Shared state: the order's status and its payment record.
+Rules:
+- R1: An order is charged at most once.
+- R2: A refunded order never becomes paid again.
+Model test: `test/order-payment.model.test.js`
+Broken on purpose:
+- R1: drop the status check before charging; the search finds an order charged twice.
+- R2: let the webhook set paid without reading the status; the search finds a refund undone.
+In the code:
+- R1: an assertion in `chargeOrder` before it charges.
+- R2: a property test over random sequences of pay, refund and retry.
 
 ## Open questions
 Anything only a person can decide, each with the option you would choose and why.

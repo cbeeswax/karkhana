@@ -29,8 +29,6 @@ import {
   decideGateFailure,
   decideHeadPin,
   decideHostMerge,
-  decideMutants,
-  decideNewTests,
   decidePanel,
   decideRegressionTest,
   decideReplacement,
@@ -74,8 +72,6 @@ import {
   missingTestImpact,
   missingTestPlan,
   missingToolProbes,
-  mutationPlan,
-  newTestsPlan,
   parseGrill,
   rateTestStrength,
   readLessonSet,
@@ -115,6 +111,8 @@ import { checkPaceSignals } from './check-pace.mts';
 import { traceEntrySignals } from './trace-entry.mts';
 import { journeyListSignals } from './journey-list.mts';
 import { unnamedSourceSignals } from './unnamed-source.mts';
+import { testRunSignals } from './test-runs.mts';
+import { stateModelSignals } from './state-model.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
 export interface Signal {
@@ -260,26 +258,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       if (!decision.pass) signals.push({ probe: 'regression', outcome: 'block', rule: decision.rule });
       if (decision.rule === 'not-reproduced-by-test') signals.push({ probe: 'gate', outcome: 'flag', rule: decision.rule });
     }
-    // The mutation check (#487), as the gate decides it: the fixture carries each mutant's test run as data ('killed' or
-    // 'survived', in mutantsOf's order), and the unmutated run's exit code. A survivor flags, or blocks in block mode.
-    if (fixture.mutation) {
-      const { mode = 'flag', minRisk = 'low', outcomes = [], baseline = 0 } = fixture.mutation;
-      const mcfg = mergeConfig(cfg, { regression: { cmd: 'node --test {files}' }, mutation: { mode, minRisk, max: 5 } });
-      const plan = mutationPlan({ risk: fixture.job.risk, diff: fixture.diff, nameStatus: fixture.nameStatus }, mcfg);
-      const decision = decideMutants({ plan, baseline, results: outcomes.map((outcome) => ({ outcome })) });
-      if (decision.survived.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'mutant-survived' });
-    }
-    // New tests that pass without the change (#695), as the gate decides it: the fixture carries, per test file, the
-    // output of the base's own copy run on the base code (`base`, for a modified file) and of the branch's copy laid
-    // over it (`laid`), read for per-test results as the gate reads them. A listed test flags, or blocks in block mode.
-    if (fixture.newTests) {
-      const { mode = 'flag', cmd = 'node --test {files}', runs = {} } = fixture.newTests;
-      const plan = newTestsPlan({ type: fixture.job.type, nameStatus: fixture.nameStatus }, mergeConfig(cfg, { regression: { cmd }, newTests: { mode } }));
-      const read = (out: string | undefined) => (out === undefined ? null : readTestResults({ out }));
-      const results = plan.files.map((f) => ({ file: f.file, base: read(runs[f.file]?.base), laid: read(runs[f.file]?.laid) }));
-      const decision = decideNewTests({ plan, runs: results, baseRef: 'main', baseSha: null });
-      if (decision.listed.length) signals.push({ probe: 'gate', outcome: decision.pass ? 'flag' : 'block', rule: 'new-test-passes-on-base' });
-    }
+    // The mutation check (#487) and new tests that pass without the change (#695), from runs the fixture carries.
+    signals.push(...testRunSignals(fixture, cfg));
     signals.push(...layerSignals(fixture, cfg));
     // Acceptance tests (#488), as the plan and the gate decide them: the job gets the stage only when acceptanceWanted
     // says so; the fixture carries each file's run as an exit code, the files the build note disputes, and the files
@@ -302,8 +282,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const result = reusableCheckRun({ record, head, check }) ?? run;
       if (result?.pass !== true) signals.push({ probe: 'gate', outcome: 'block', rule: 'check-failed' });
     }
-    // Check timing (#390), the fast set (#718), journey tests (#719), the trace on the ticket (#726) and mock-only data proofs (#721).
-    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...journeyListSignals(fixture), ...unnamedSourceSignals(fixture, cfg), ...mockOnlyDataSignals(fixture, cfg));
+    // Check timing (#390), the fast set (#718), journey tests (#719), the trace on the ticket (#726), mock-only data proofs (#721) and the state model (#724).
+    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...journeyListSignals(fixture), ...unnamedSourceSignals(fixture, cfg), ...mockOnlyDataSignals(fixture, cfg), ...stateModelSignals(fixture, cfg));
     // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
     if (fixture.evidenceRecord) {
       for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });

@@ -382,7 +382,7 @@ test('boundary probes: decideTicketIntake skips intake only for a complete, vali
     ['listed inherited name', call({ ...CLS, surfaces: ['constructor'] }), invalid(CLS_MSG.unknownSurfaces('"constructor"'))],
     ['listed=0', call({ ...CLS, surfaces: [] }), prescoped({ ...CLS, surfaces: [] }, 'design')],
     ['listed=max', call({ ...CLS, surfaces: [...SURFACES] }), prescoped({ ...CLS, surfaces: [...SURFACES] }, 'design')],
-    ['listed null', call({ ...CLS, surfaces: [null] }), invalid('"classification.surfaces" has unknown surface(s): null. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic.')],
+    ['listed null', call({ ...CLS, surfaces: [null] }), invalid('"classification.surfaces" has unknown surface(s): null. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state.')],
     ['listed nested', call({ ...CLS, surfaces: [['logic']] }), invalid(CLS_MSG.unknownSurfaces('["logic"]'))],
     ['listed twin objects', call({ ...CLS, surfaces: [{}, {}] }), invalid(CLS_MSG.unknownSurfaces('{}'))],
     ['risk undefined', call({ ...CLS, risk: undefined }), invalid('"classification" is missing "risk".')],
@@ -950,6 +950,7 @@ const SLOPPY_TABLE = [
   ['gate-journey-fixed-wait', 'build', 'a new journey test sleeps for a fixed time'],
   ['gate-journey-structural-selector', 'build', 'a new journey test finds elements by CSS or XPath only'],
   ['gate-journey-single-assertion', 'build', 'a new journey test asserts at fewer than two points'],
+  ['gate-state-model-missing', 'build', 'the state model test is missing or not in the job'],
   ['build-note-missing', 'build', 'build note missing'],
   ['criteria-section-missing', 'build', 'build note has no acceptance criteria section'],
   ['criterion-unaccounted', 'build', 'criterion has no item in the build note'],
@@ -969,9 +970,10 @@ const SLOPPY_TABLE = [
   ['review-citation-contradicted', 'review', 'review cites a file or line the gated commit does not have'],
   ['rework-untouched', 'build', 'rework touched no file the failed findings cited'],
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
+  ['design-state-model-missing', 'design', 'the design has no complete State model'],
 ];
 
-test('SLOPPY_WORK_KINDS: thirty-six frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: thirty-eight frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);
@@ -1218,7 +1220,7 @@ test('recurring bugs: every brief lists the earlier fixes after the atlas and no
 test('design triggers: the default lists, the key order and the comment (AC1)', () => {
   assert.deepEqual(DEFAULT_CONFIG.designTriggers, {
     paths: [],
-    surfaces: ['data', 'auth'],
+    surfaces: ['data', 'auth', 'shared-state'],
     keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
       'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
   });

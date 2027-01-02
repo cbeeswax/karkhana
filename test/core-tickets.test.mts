@@ -121,7 +121,7 @@ test('validateTickets names each invalid classification with the ticket number (
       'Ticket 2: "classification.type" must be one of: feature, bug, refactor, docs, chore, spike.',
       'Ticket 2: "classification.risk" must be one of: low, medium, high.',
       'Ticket 2: "classification.pain" must be one of: low, high.',
-      'Ticket 2: "classification.surfaces" must be a list (empty if none) drawn from: ui, api, data, pii, auth, infra, deps, perf, docs, logic.',
+      'Ticket 2: "classification.surfaces" must be a list (empty if none) drawn from: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state.',
     ],
     order: [],
   });
@@ -132,7 +132,7 @@ test('validateTickets: a classification that is not an object, lists unknown or 
   assert.deepEqual(problems(null), ['Ticket 1: "classification" must be an object with type, risk, pain and surfaces, or be left out.']);
   assert.deepEqual(problems([CLS]), ['Ticket 1: "classification" must be an object with type, risk, pain and surfaces, or be left out.']);
   assert.deepEqual(problems({ ...CLS, surfaces: ['Logic', 7, 'logic', 'logic', 'Logic'] }), [
-    'Ticket 1: "classification.surfaces" has unknown surface(s): "Logic", 7. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic.',
+    'Ticket 1: "classification.surfaces" has unknown surface(s): "Logic", 7. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state.',
     'Ticket 1: "classification.surfaces" lists "logic" more than once.',
   ]);
   assert.deepEqual(problems({ ...CLS, surfaces: ['x'.repeat(60)] }), [`Ticket 1: ${CLS_MSG.unknownSurfaces(`"${'x'.repeat(39)}...`)}`]);
@@ -143,7 +143,7 @@ test('long and repeated written texts are cut to 40 characters and named once (A
   const cases: [unknown, string[]][] = [
     [{ ...CLS, ['k'.repeat(60)]: 1 }, [CLS_MSG.unknownKeys(LONG_K)]],
     [{ ...CLS, ['k'.repeat(60)]: 1, ['k'.repeat(61)]: 2 }, [CLS_MSG.unknownKeys(LONG_K)]],
-    [{ ...CLS, surfaces: [{}, {}] }, ['"classification.surfaces" has unknown surface(s): {}. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic.']],
+    [{ ...CLS, surfaces: [{}, {}] }, ['"classification.surfaces" has unknown surface(s): {}. Allowed: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state.']],
     [{ ...CLS, surfaces: ['y'.repeat(60), 'y'.repeat(61)] }, [CLS_MSG.unknownSurfaces(`"${'y'.repeat(39)}...`)]],
   ];
   for (const [classification, expected] of cases) {

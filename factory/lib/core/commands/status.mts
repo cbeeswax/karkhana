@@ -13,7 +13,7 @@ import { renderEvidence } from '../grill/index.mts';
 import { lessonCarry, lessonsToPromote, promotionOf } from '../memory/index.mts';
 import { renderNextStep } from '../next/index.mts';
 import { reviewerYield } from '../routing/index.mts';
-import { jobLayerSummary, layerSummaryLine, layerTotals, servicesProofLine } from '../spec/index.mts';
+import { jobLayerSummary, layerSummaryLine, layerTotals, servicesProofLine, stateModelLine } from '../spec/index.mts';
 import { computeStats, contextReport, growthRules, growthStatus, inputTokenStats, splitTime, stageDurations, stalledJobs } from '../spend/index.mts';
 import { listOf } from '../spend/shared.mts';
 import { cleanText } from '../markdown.mts';
@@ -142,7 +142,7 @@ function strengthLine(strength: TestStrength | null | undefined): string | null 
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
  * the checks its gate found flaky, how many new tests it found passing without the change, whether a data change's cited
  * integration tests ran with the declared services up (servicesProofLine, #721), what its records say of its tests by layer (layerSummaryLine, #725), the checks whose rating is a problem (ratingLine), growth, the project's test strength,
- * budget, usage and overspend verdict, the layers its Test plan names, its files and its next step; a line with nothing to show is left out.
+ * budget, usage and overspend verdict, the layers its Test plan names, the state model test design-done recorded and the gate's verdict on it (stateModelLine, #724), its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
   const { cfg, report } = input;
@@ -164,6 +164,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     ...usageReportLines(job, cfg.pricing),
     ...spendVerdictLines(Object.hasOwn(report.byJob, job.id) ? report.byJob[job.id] : null, report.rules),
     testPlanLine(job),
+    stateModelLine(job),
     `files: ${input.files.join(', ')}`,
     renderNextStep(input.step, input.ctx),
   ].filter(Boolean).join('\n');

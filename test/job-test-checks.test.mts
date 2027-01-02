@@ -15,6 +15,7 @@ import {
   ROOT_CAUSE,
 } from './job-fixtures.mts';
 import {
+  createJob,
   jobText,
   makeRepo,
   onMain,
@@ -679,6 +680,55 @@ test('data changes: a cited integration test holding a declared mock pattern is 
     assert.equal((c.state(id).sloppyWork ?? []).some((e) => e.kind === 'gate-data-mock-only'), false);
     assert.ok(c.job('status', id).out.includes('\ndata services: no-services, 1 cited integration test file\n'));
   } finally { c.cleanup(); }
+});
+
+// A shared-state job's model test at the gate (#724): intake names shared-state, design-done records the model test
+// the design's State model names, and the gate looks for it in the worktree and in the job. Present: a PASS section;
+// missing under flag: a warning recorded once; missing under block: the gate fails.
+const smDesign = (path: string) => ['# Design', '', '## State model', '', 'Actors: two workers.', 'Shared state: the split count.', 'Rules:', '- R1: Each item is split once.',
+  `Model test: \`${path}\``, 'Broken on purpose:', '- R1: let both workers take an item; the search finds it split twice.', 'In the code:', '- R1: an assertion in split.', ''].join('\n');
+function stateModelJob(r: Repo, modelPath: string) {
+  const { id } = createJob(r, '--title', 'Split once', '--no-setup');
+  r.jobFile(id, 'intake.md', '# Intake\n');
+  assert.equal(r.job('intake', id, '--decision', 'accept', '--type', 'chore', '--risk', 'low', '--surfaces', 'logic,shared-state', '--reason', 'fine').code, 0);
+  r.jobFile(id, 'design.md', smDesign(modelPath));
+  const designed = r.job('design-done', id);
+  assert.equal(designed.code, 0, designed.out);
+  r.jobFile(id, 'spec.md', `# Spec\n${CRITERIA}`);
+  specDone(r, id);
+  writeAt(worktreeOf(r.state(id)), 'test/split.test.js', EV_TEST);
+  r.commit(id, 'test/split.test.js', EV_TEST);
+  r.jobFile(id, 'build-1.md', '# Build, round 1\n\n## Acceptance criteria\n- AC1: met. Proven by `test/split.test.js` ("splits evenly (#1 AC1)").\n');
+  return id;
+}
+
+test('state model: the model test the design names is looked for at the gate; present passes, missing flags once, and block fails (#724)', () => {
+  const cfg = { ...EV_CHECKS, evidence: 'block', planReview: 'never' };
+  const r = makeRepo(cfg);
+  try {
+    const id = stateModelJob(r, 'test/split.test.js');
+    assert.match(r.job('gate', id).out, /Gate PASSED/);
+    const gate = jobText(r, id, 'gate-1.md');
+    assert.ok(gate.includes("\n## State model\n\nPASS: the model test `test/split.test.js` the design's State model names is in the worktree, and the diff changes it."), gate);
+    assert.deepEqual(present(r.state(id).lastGate).stateModel, { mode: 'flag', test: 'test/split.test.js', verdict: 'present' });
+    assert.ok(r.job('status', id).out.includes('\nstate model: test/split.test.js, 1 rule, gate: present\n'));
+
+    const gone = stateModelJob(r, 'test/split.model.test.js');
+    assert.match(r.job('gate', gone).out, /Gate PASSED/);
+    const text = jobText(r, gone, 'gate-1.md');
+    assert.ok(text.includes("The model test `test/split.model.test.js` the design's State model names is not in the job's worktree at the gated commit.") && text.includes('Warning, not blocking (stateModel.mode: flag).'), text);
+    const flagged = (r.state(gone).sloppyWork ?? []).filter((e) => e.kind === 'gate-state-model-missing');
+    assert.deepEqual(flagged.map((e) => [e.stage, e.round, e.detail]), [['build', 1, 'model test missing']]);
+    assert.ok(r.job('status', gone).out.includes('\nstate model: test/split.model.test.js, 1 rule, gate: missing\n'));
+  } finally { r.cleanup(); }
+  const b = makeRepo({ ...cfg, stateModel: { mode: 'block' } });
+  try {
+    const id = stateModelJob(b, 'test/split.model.test.js');
+    assert.match(b.job('gate', id).out, /Gate FAILED/);
+    assert.ok(jobText(b, id, 'gate-1.md').includes('Blocking (stateModel.mode: block).'));
+    assert.equal(b.state(id).stage, 'build');
+    assert.equal((b.state(id).sloppyWork ?? []).some((e) => e.kind === 'gate-state-model-missing'), false);
+  } finally { b.cleanup(); }
 });
 
 // ---------------------------------------------------------------- the mutation check (#487)

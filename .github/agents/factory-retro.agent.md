@@ -45,7 +45,7 @@ node factory/bin/job.mjs lesson add --job <job> \
   --text "<what to do differently, with the path or name that makes it actionable>" \
   --agents <who must read it: all, intake, design, spec, grill, builder, reviewers, approver> \
   --types <optional: feature, bug, refactor, docs, chore, spike> \
-  --surfaces <optional: ui, api, data, pii, auth, infra, deps, perf, docs, logic>
+  --surfaces <optional: ui, api, data, pii, auth, infra, deps, perf, docs, logic, shared-state>
 ```
 
 - Say what to do, not what went wrong. "Dates are formatted with `formatDate` in `src/lib/format.ts`; do not add another formatter" is a lesson. "The builder duplicated a helper" is a complaint.

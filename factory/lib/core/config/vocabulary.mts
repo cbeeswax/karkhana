@@ -6,7 +6,7 @@ import type { JobType, Risk, Stage, Surface } from '../config-types.mts';
 export const STAGES: readonly Stage[] = ['intake', 'decompose', 'design', 'spec', 'grill', 'acceptance', 'build', 'gate', 'review', 'approve', 'needs-human', 'merged', 'rejected', 'split'];
 export const TERMINAL: readonly Stage[] = ['merged', 'rejected', 'split'];
 export const RISKS: readonly Risk[] = ['low', 'medium', 'high'];
-export const SURFACES: readonly Surface[] = ['ui', 'api', 'data', 'pii', 'auth', 'infra', 'deps', 'perf', 'docs', 'logic'];
+export const SURFACES: readonly Surface[] = ['ui', 'api', 'data', 'pii', 'auth', 'infra', 'deps', 'perf', 'docs', 'logic', 'shared-state'];
 export const TYPES: readonly JobType[] = ['feature', 'bug', 'refactor', 'docs', 'chore', 'spike'];
 export const LESSON_AGENTS: readonly string[] = ['all', 'intake', 'design', 'spec', 'grill', 'builder', 'reviewers', 'approver'];
 /** Readers that get a brief cut down to their own stage. Any other reader (approver, decompose) reads the full brief.md. */

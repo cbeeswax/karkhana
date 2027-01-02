@@ -93,6 +93,8 @@ export interface LastGate {
   testLayers?: unknown;
   /** The data change record (#712): the mode, the verdict and the data paths the diff touched. */
   dataChange?: unknown;
+  /** The state model record (#724): `{ mode, test, verdict }`, whether the model test design-done recorded is present, missing or untouched. */
+  stateModel?: unknown;
   criterionTests?: unknown;
   /** The checks that both failed and passed on `head` (#649): `[{ cmd, set, failing }]`, there only when one did. */
   flaky?: unknown;
@@ -163,6 +165,8 @@ export interface Job {
   repoSize?: { commit: string; files: number; lines: number; binary: number; at: string };
   /** The accepted spec's Test plan (#704): `{ mode, form, layers, problems, specRound }`, each criterion's layers under `layers`. */
   testPlan?: unknown;
+  /** The state model design-done recorded for a job intake marked shared-state (#724): `{ test, rules }`, the model test's path and the rule count. */
+  stateModel?: unknown;
   /** The history length when the ticket last got a trace entry (#726); a command that adds history after it ended a stage event. */
   traced?: number;
   [field: string]: unknown;

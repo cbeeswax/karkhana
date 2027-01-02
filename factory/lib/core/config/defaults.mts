@@ -43,6 +43,11 @@ export const DEFAULT_CONFIG: Config = {
   // A source the spec cites by a bare phrase ("the article", "the RFC") with no title, link, issue number or path in
   // the same paragraph (#728): 'flag' prints the citations and records sloppy work once per spec round; 'off' reads nothing.
   specSources: { mode: 'flag' },
+  // The state model of a job intake marked shared-state (#724): design-done reads design.md's ## State model section
+  // (actors, shared state, numbered rules, the model test's path, a rule broken on purpose, where each rule goes in the
+  // code) and the gate looks for the model test. 'flag' prints and records sloppy work, 'block' refuses design-done and
+  // fails the gate, 'off' reads nothing. A job intake did not mark is never checked.
+  stateModel: { mode: 'flag' },
   // The spec's Test plan table (#704): the layer that proves each criterion and why. 'flag' accepts the spec and prints
   // and records its problems, 'block' refuses it on them, 'off' reads no layers. A free-text Test plan is read as before.
   // The gate (#709) compares each cited test's layer, read from its path (testPlan.paths, a layer name to path patterns,
@@ -199,7 +204,7 @@ export const DEFAULT_CONFIG: Config = {
   // falls back to its default.
   designTriggers: {
     paths: [],
-    surfaces: ['data', 'auth'],
+    surfaces: ['data', 'auth', 'shared-state'],
     keywords: ['schema change', 'schema changes', 'schema migration', 'schema migrations', 'database schema', 'database migration',
       'database migrations', 'alter table', 'drop table', 'drop column', 'add column', 'rename column'],
   },

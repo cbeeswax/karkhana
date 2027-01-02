@@ -54,3 +54,5 @@ export type { SpecSizeLimits, SpecSizeSection, SpecSize } from './spec-size.mts'
 export { toolProbeNames, missingToolProbes, unansweredToolProbes } from './tool-probes.mts';
 export { SPEC_SOURCES_MODES, UNNAMED_SOURCE_LIMITS, UNNAMED_SOURCE_PHRASES, findUnnamedSources, specSourcesConfigProblems, specSourcesMode, unnamedSourcesLine, unnamedSourcesVerdict } from './unnamed-sources.mts';
 export type { SpecSourcesMode, UnnamedSource, UnnamedSources, UnnamedSourcesVerdict } from './unnamed-sources.mts';
+export { STATE_MODEL_HEAD, STATE_MODEL_LIMITS, STATE_MODEL_MODES, STATE_MODEL_PARTS, STATE_MODEL_SURFACE, decideDesignStateModel, decideStateModelGate, isModelTestPath, namesSharedState, readStateModel, stateModelConfigProblems, stateModelGateFiles, stateModelLine, stateModelMode, stateModelProblems, stateModelRecordOf } from './state-model.mts';
+export type { DesignStateModel, StateModelGate, StateModelGateRecord, StateModelGateVerdict, StateModelPart, StateModelProblem, StateModelRead, StateModelRecord, StateModelRule } from './state-model.mts';
