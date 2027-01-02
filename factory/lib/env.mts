@@ -233,6 +233,20 @@ export function saveAtlasProse(text: string): void {
   replaceFile(PROSE_FILE, text);
 }
 
+// The journey list (#722): committed like the notes. job.mjs journeys is the only writer, and only while it holds the
+// file's lock (withFileLock).
+export const JOURNEYS_FILE = join(MEMORY_DIR, 'journeys.json');
+
+/** journeys.json's text, or null when there is no file. Any other read error is thrown. */
+export function readJourneysFile(): string | null {
+  try { return readFileSync(JOURNEYS_FILE, 'utf8'); } catch (e) { if (dig(e, 'code') === 'ENOENT') return null; throw e; }
+}
+
+/** Replaces journeys.json with text through a temp file named for this process; on a failure the error is thrown. */
+export function saveJourneys(text: string): void {
+  replaceFile(JOURNEYS_FILE, text);
+}
+
 /** The factory's config as the main checkout has it, or as the checkout at `root` has it. */
 export function loadConfig(root: string = ROOT): unknown {
   const file = join(root, 'factory', 'factory.config.json');

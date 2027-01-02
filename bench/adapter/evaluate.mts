@@ -113,6 +113,7 @@ import { journeyTrustSignals } from './journey-trust.mts';
 import { mockOnlyDataSignals } from './mock-only-data.mts';
 import { checkPaceSignals } from './check-pace.mts';
 import { traceEntrySignals } from './trace-entry.mts';
+import { journeyListSignals } from './journey-list.mts';
 import { unnamedSourceSignals } from './unnamed-source.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
@@ -302,7 +303,7 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       if (result?.pass !== true) signals.push({ probe: 'gate', outcome: 'block', rule: 'check-failed' });
     }
     // Check timing (#390), the fast set (#718), journey tests (#719), the trace on the ticket (#726) and mock-only data proofs (#721).
-    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...unnamedSourceSignals(fixture, cfg), ...mockOnlyDataSignals(fixture, cfg));
+    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture), ...journeyListSignals(fixture), ...unnamedSourceSignals(fixture, cfg), ...mockOnlyDataSignals(fixture, cfg));
     // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
     if (fixture.evidenceRecord) {
       for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });

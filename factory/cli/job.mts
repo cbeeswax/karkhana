@@ -20,6 +20,7 @@ import { briefCommand, listCommand, nextCommand, noteCheckCommand, prPreviewComm
 import { atlasCommand } from './job/atlas.mts';
 import { noteCommand } from './job/note.mts';
 import { proseCommand } from './job/prose.mts';
+import { journeysCommand } from './job/journeys.mts';
 import { lessonCommand } from './job/lesson.mts';
 import { correctionsCommand, learnCommand, learnedCommand } from './job/learn.mts';
 import { adoptCommand, recordCommand, restoreCommand, teamCommand } from './job/team.mts';
@@ -53,6 +54,7 @@ commands.brief = briefCommand;
 commands.atlas = atlasCommand;
 commands.note = noteCommand;
 commands.prose = proseCommand;
+commands.journeys = journeysCommand;
 commands.lesson = lessonCommand;
 commands.corrections = correctionsCommand;
 commands.learn = learnCommand;
