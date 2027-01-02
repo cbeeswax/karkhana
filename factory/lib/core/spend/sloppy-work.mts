@@ -26,6 +26,7 @@ export const SLOPPY_WORK_KINDS = Object.freeze({
   'gate-stall': Object.freeze({ stage: 'build', label: 'gate failed the same way twice' }),
   'gate-test-layer-below-plan': Object.freeze({ stage: 'build', label: 'a cited test is below the layer the plan names' }),
   'gate-data-change-unit-only': Object.freeze({ stage: 'build', label: 'a data change is proven only by unit tests' }),
+  'gate-data-mock-only': Object.freeze({ stage: 'build', label: 'a data change is proven only by tests that mock the service' }),
   'gate-property-not-seen': Object.freeze({ stage: 'build', label: 'a planned property test imports no property-testing library' }),
   'gate-journey-fixed-wait': Object.freeze({ stage: 'build', label: 'a new journey test sleeps for a fixed time' }),
   'gate-journey-structural-selector': Object.freeze({ stage: 'build', label: 'a new journey test finds elements by CSS or XPath only' }),

@@ -945,6 +945,7 @@ const SLOPPY_TABLE = [
   ['gate-stall', 'build', 'gate failed the same way twice'],
   ['gate-test-layer-below-plan', 'build', 'a cited test is below the layer the plan names'],
   ['gate-data-change-unit-only', 'build', 'a data change is proven only by unit tests'],
+  ['gate-data-mock-only', 'build', 'a data change is proven only by tests that mock the service'],
   ['gate-property-not-seen', 'build', 'a planned property test imports no property-testing library'],
   ['gate-journey-fixed-wait', 'build', 'a new journey test sleeps for a fixed time'],
   ['gate-journey-structural-selector', 'build', 'a new journey test finds elements by CSS or XPath only'],
@@ -970,7 +971,7 @@ const SLOPPY_TABLE = [
   ['grill-reasked', 'grill', 'spec check raised again an item an earlier round settled'],
 ];
 
-test('SLOPPY_WORK_KINDS: thirty-five frozen kinds, each charged to a stage a transition can write (AC1)', () => {
+test('SLOPPY_WORK_KINDS: thirty-six frozen kinds, each charged to a stage a transition can write (AC1)', () => {
   assert.deepEqual(Object.entries(SLOPPY_WORK_KINDS).map(([kind, row]) => [kind, row.stage, row.label]), SLOPPY_TABLE);
   assert.ok(Object.isFrozen(SLOPPY_WORK_KINDS));
   const breaker = new RegExp(LINE_BREAKERS.source);
@@ -992,12 +993,12 @@ test('testPlan: the gate check flags by default and declares no test paths; a pr
   assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { testPlan: { mode: 'off', paths } }), { ...DEFAULT_CONFIG, testPlan: { mode: 'off', gate: 'flag', paths } });
 });
 
-test('services: the data change check flags by default, adds no path and starts no service; a project that sets one key keeps the others (#712, #713)', () => {
-  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [], run: [] });
+test('services: the data change check flags by default, adds no path, starts no service and declares no mock pattern; a project that sets one key keeps the others (#712, #713, #721)', () => {
+  assert.deepEqual(DEFAULT_CONFIG.services, { mode: 'flag', paths: [], run: [], mocks: [] });
   const keys = Object.keys(DEFAULT_CONFIG);
   assert.equal(keys[keys.indexOf('testPlan') + 1], 'services');
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { mode: 'block' } }), { ...DEFAULT_CONFIG, services: { mode: 'block', paths: [], run: [] } });
-  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'], run: [] } });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { mode: 'block' } }), { ...DEFAULT_CONFIG, services: { mode: 'block', paths: [], run: [], mocks: [] } });
+  assert.deepEqual(mergeConfig(DEFAULT_CONFIG, { services: { paths: ['src/db/**'] } }), { ...DEFAULT_CONFIG, services: { mode: 'flag', paths: ['src/db/**'], run: [], mocks: [] } });
 });
 
 test('fast checks: fastCheckMs is 60000 by default, just before checks, and a checks entry may carry fast (#718)', () => {

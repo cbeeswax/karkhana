@@ -13,6 +13,7 @@ import { renderEvidence } from '../grill/index.mts';
 import { lessonCarry, lessonsToPromote, promotionOf } from '../memory/index.mts';
 import { renderNextStep } from '../next/index.mts';
 import { reviewerYield } from '../routing/index.mts';
+import { servicesProofLine } from '../spec/index.mts';
 import { computeStats, contextReport, growthRules, growthStatus, inputTokenStats, splitTime, stageDurations, stalledJobs } from '../spend/index.mts';
 import { listOf } from '../spend/shared.mts';
 import { cleanText } from '../markdown.mts';
@@ -139,7 +140,8 @@ function strengthLine(strength: TestStrength | null | undefined): string | null 
 
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
- * the checks its gate found flaky, how many new tests it found passing without the change, the checks whose rating is a problem (ratingLine), growth, the project's test strength,
+ * the checks its gate found flaky, how many new tests it found passing without the change, whether a data change's cited
+ * integration tests ran with the declared services up (servicesProofLine, #721), the checks whose rating is a problem (ratingLine), growth, the project's test strength,
  * budget, usage and overspend verdict, the layers its Test plan names, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
@@ -153,6 +155,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     `time:  ${Object.entries(d).map(([s, ms]) => `${s} ${formatDuration(ms)}`).join(', ')}`,
     flakyLine(job),
     newTestsLine(job),
+    servicesProofLine(job.lastGate),
     ratingLine(job.lastGate?.checks),
     growthStatus(job, growthRules(cfg.growth)),
     strengthLine(input.strength),

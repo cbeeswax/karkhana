@@ -192,8 +192,8 @@ export interface Config {
   specSources: { mode: 'off' | 'flag' };
   /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
   testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
-  /** The gate's check of a data change proven only by unit tests (#712), the path patterns it adds to surfacePaths.data, and the services started around the checks (#713). */
-  services: { mode: CheckMode; paths: string[]; run: ServiceRunEntry[] };
+  /** The gate's check of a data change proven only by unit tests (#712), the path patterns it adds to surfacePaths.data, the services started around the checks (#713), and the plain strings that mark a mock of a service (#721). */
+  services: { mode: CheckMode; paths: string[]; run: ServiceRunEntry[]; mocks: string[] };
   resume: { enabled: boolean; maxIdleMinutes: number; maxContextTokens: number };
   contextPack: { maxBytes: number };
   atlas: { maxBytes: number };

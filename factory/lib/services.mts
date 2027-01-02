@@ -181,6 +181,7 @@ function stopOne(s: Started, place: ServicesPlace): ServiceStopped {
 /**
  * Runs `work` with the services main's config declares up: ends what an earlier run left in the place's pid file,
  * starts each service in list order and waits until its ready command passes, runs `work`, and stops them in reverse.
+ * `work` is given the run as it stands then: every declared service is in `run.ready` (#721).
  * Requires: cfg is main's config (the services come from it only); place.logDir is a folder outside the worktree (the
  * job folder, or the checkout's git folder), created when missing; place.cwd is where the commands run.
  * Ensures: with no service declared, only the leftover check runs and `work` runs. A service that is not ready in its
@@ -191,11 +192,11 @@ function stopOne(s: Started, place: ServicesPlace): ServiceStopped {
  * same environment as the checks (checkEnv), and their output goes to `service-<name>.log` in logDir.
  * Throws: when cfg's `services.run` has a problem (serviceRunProblems), before anything starts, and whatever `work` throws.
  */
-export function withServices<T>(cfg: unknown, place: ServicesPlace, work: () => T): ServicesOutcome<T> {
+export function withServices<T>(cfg: unknown, place: ServicesPlace, work: (run: Readonly<ServicesRun>) => T): ServicesOutcome<T> {
   const plan = serviceRunPlan(cfg);
   if (plan.problems.length) throw new Error(plan.problems.join(' '));
   const run: ServicesRun = { leftovers: endLeftovers(place, plan.start), ready: [], failed: null, skipped: [], stopped: [] };
-  if (!plan.start.length) return { run, ran: true, value: work() };
+  if (!plan.start.length) return { run, ran: true, value: work(run) };
   mkdirSync(place.logDir, { recursive: true });
   const started: Started[] = [];
   // The finally block fills run.stopped before the caller receives `run`.
@@ -212,7 +213,7 @@ export function withServices<T>(cfg: unknown, place: ServicesPlace, work: () => 
       }
       run.ready.push({ name: spec.name, readyMs: r.ms });
     }
-    return { run, ran: true, value: work() };
+    return { run, ran: true, value: work(run) };
   } finally {
     for (const s of [...started].reverse()) run.stopped.push(stopOne(s, place));
     rmSync(join(place.logDir, SERVICES_FILE), { force: true });
