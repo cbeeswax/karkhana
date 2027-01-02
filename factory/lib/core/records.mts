@@ -52,9 +52,9 @@ export function recordsConfigProblems(cfg: unknown): string[] {
   return problems;
 }
 
-/** A home folder outside the blanked roots (Users/<name> or home/<name>, either slash, any drive) becomes <home>. */
+/** A home folder outside the blanked roots (/home/<name>, /Users/<name> or <drive>:\Users\<name>) becomes <home>; a relative path that merely contains home or Users is left alone. */
 export function blankHomes(text: unknown): string {
-  return String(text).replace(/(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'`<>|]+/gi, '<home>');
+  return String(text).replace(/(?<![A-Za-z0-9_.~\\/-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'`<>|]+/gi, '<home>');
 }
 
 /** The last history entry at a record stage, or null. */
