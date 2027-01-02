@@ -30,6 +30,9 @@ import {
 } from './job-harness.mts';
 import type { Rec, Repo, RepoConfig } from './job-harness.mts';
 
+/** Is a ticket comment one the factory posted, other than a stage's trace entry (#726)? */
+const notTrace = (c: { body: string }) => !c.body.includes('): **Trace: ');
+
 test('team: two instances on one tracker never build the same ticket, a finished job releases it, and assignedOnly offers only your tickets (#135)', () => {
   const team = { tracker: { type: 'fake' }, team: { claim: true } };
   const a = makeRepo(team);
@@ -124,7 +127,7 @@ test('fake tracker: a trusted ticket comment answers a waiting job, an untrusted
     const id = createFrom7(r);
     assert.equal(r.job('block', id, '--reason', 'Need a decision').code, 0);
     assert.ok(fakeTicket(r, 7).labels.includes('factory:needs-human'));
-    assert.ok(present(fakeTicket(r, 7).comments.at(-1)).body.startsWith('**Factory** (job `7-add-a`): needs a human. Need a decision'));
+    assert.ok(present(fakeTicket(r, 7).comments.filter(notTrace).at(-1)).body.startsWith('**Factory** (job `7-add-a`): needs a human. Need a decision'));
 
     const say = (cid: string, author: string, role: string) => changeTicket(r, 7, (t) => t.comments.push({ id: cid, body: '/factory reject not wanted', createdAt: new Date().toISOString(), author, role }));
     say('u1', 'mallory', 'NONE');
@@ -136,7 +139,7 @@ test('fake tracker: a trusted ticket comment answers a waiting job, an untrusted
     assert.deepEqual([r.state(id).stage, r.state(id).trackerSeen], ['rejected', 't1']);
     const seven = fakeTicket(r, 7);
     assert.deepEqual([seven.labels, seven.open], [[], true]);
-    assert.ok(present(seven.comments.at(-1)).body.startsWith('**Factory** (job `7-add-a`): rejected. not wanted'), present(seven.comments.at(-1)).body);
+    assert.ok(present(seven.comments.filter(notTrace).at(-1)).body.startsWith('**Factory** (job `7-add-a`): rejected. not wanted'), present(seven.comments.filter(notTrace).at(-1)).body);
 
     changeTicket(r, 7, (t) => { t.labels = ['factory', 'factory:running']; });
     const before = fakeState(r).calls.length;
@@ -157,7 +160,8 @@ test('fake tracker: an intake reject removes the labels and says why (#129 AC22)
     r.jobFile(id, 'intake.md', '# Intake\n');
     const before = fakeState(r).calls.length;
     assert.equal(r.job('intake', id, '--decision', 'reject', '--reason', 'out of scope').code, 0);
-    const added = fakeState(r).calls.slice(before);
+    // The calls in order, with the rejection's trace entry (#726), which comes last, left out.
+    const added = fakeState(r).calls.slice(before).filter((c) => !(c.method === 'comment' && str(c.args[1]).includes('): **Trace: ')));
     assert.deepEqual(added.map((c) => [c.method, c.args[0], c.method === 'comment' ? '' : c.args[1]]), [
       ['removeLabel', 7, 'factory:running'],
       ['removeLabel', 7, 'factory:needs-human'],
@@ -186,7 +190,7 @@ test('fake tracker: a split files its children on the tracker in dependency orde
     assert.equal(state.next, 102);
     assert.deepEqual([r.state(id).children, r.state(id).stage], [{ api: 101, ui: 102 }, 'split']);
     assert.deepEqual(fakeTicket(r, 7).labels, []);
-    assert.ok(present(fakeTicket(r, 7).comments.at(-1)).body.startsWith('**Factory** (job `7-add-a`): too big for one job, so it was split into #101, #102.'));
+    assert.ok(present(fakeTicket(r, 7).comments.filter(notTrace).at(-1)).body.startsWith('**Factory** (job `7-add-a`): too big for one job, so it was split into #101, #102.'));
   } finally { r.cleanup(); }
 });
 
@@ -238,7 +242,7 @@ test('fake tracker: a ticket with a key runs through the lifecycle as a numbered
     assert.ok(ui.body.endsWith('Part of PROJ-7.\nDepends on PROJ-101'), ui.body);
     assert.deepEqual(state.tickets.filter((t) => t.parent !== undefined).map((t) => [t.id, t.parent]), [['PROJ-101', 'PROJ-7'], ['PROJ-102', 'PROJ-7']], 'each child is filed under its parent');
     assert.deepEqual(r.state(id).children, { api: 'PROJ-101', ui: 'PROJ-102' });
-    assert.ok(present(present(state.tickets.find((t) => t.id === 'PROJ-7')).comments.at(-1)).body.includes('split into PROJ-101, PROJ-102.'));
+    assert.ok(present(present(state.tickets.find((t) => t.id === 'PROJ-7')).comments.filter(notTrace).at(-1)).body.includes('split into PROJ-101, PROJ-102.'));
 
     // A numbered ticket still stores a number.
     const old = r.job('create', '#3', '--no-setup');

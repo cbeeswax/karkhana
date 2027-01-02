@@ -10,3 +10,4 @@ export * from './lessons.mts';
 export { PR_SECTIONS, validatePrDescription, finishPrDescription } from './pr-description.mts';
 export { lintMermaid } from './mermaid.mts';
 export * from './links.mts';
+export { TRACE_ENTRY_MAX, TRACE_MODES, TRACE_QUOTE_MAX, traceConfigProblems, traceEntry, traceEvent, traceMode, traceQuote } from './trace.mts';

@@ -163,6 +163,8 @@ export interface Job {
   repoSize?: { commit: string; files: number; lines: number; binary: number; at: string };
   /** The accepted spec's Test plan (#704): `{ mode, form, layers, problems, specRound }`, each criterion's layers under `layers`. */
   testPlan?: unknown;
+  /** The history length when the ticket last got a trace entry (#726); a command that adds history after it ended a stage event. */
+  traced?: number;
   [field: string]: unknown;
 }
 

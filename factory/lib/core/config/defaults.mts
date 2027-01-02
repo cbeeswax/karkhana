@@ -169,7 +169,7 @@ export const DEFAULT_CONFIG: Config = {
   recurrence: { escalateAt: 2, commonFileJobs: 5 },
   memory: { maxLessonsInBrief: 12, promoteAfter: 3, sampleCleanJobs: 0.1, retroBatch: 10, retireAfterJobs: 30 },
   // The ticket tracker is the human interface: a trusted person can answer a waiting job in a ticket comment.
-  tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github' },
+  tracker: { commandPrefix: '/factory', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], type: 'github', trace: 'stages' },
   // Where pull requests are opened, read and merged; hostChoice checks both types.
   codeHost: { type: 'github' },
   approval: {

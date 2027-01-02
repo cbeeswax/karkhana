@@ -169,7 +169,8 @@ test('planner: with autoPick off a pick waits for a person, who approves it on t
     const ok = cmd.job('approve-human', '21-epic-b');
     assert.equal(ok.code, 0, ok.out);
     assert.equal(cmd.state('21-epic-b').stage, 'intake');
-    assert.ok(present(fakeTicket(cmd, 21).comments.at(-1)).body.endsWith('pick approved by a human. Starting intake.'));
+    // The last comment but the stage's trace entry (#726).
+    assert.ok(present(fakeTicket(cmd, 21).comments.filter((c) => !c.body.includes('): **Trace: ')).at(-1)).body.endsWith('pick approved by a human. Starting intake.'));
   } finally { cmd.cleanup(); }
   const fb = plannerRepo({ enabled: true, autoPick: false });
   try {

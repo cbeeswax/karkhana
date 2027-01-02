@@ -154,6 +154,8 @@ export interface TrackerConfig {
   commandPrefix: string;
   trusted: string[];
   type: TrackerType;
+  /** A short trace entry on the job's ticket at each stage event (#726): 'stages', or 'off' for none. */
+  trace: 'off' | 'stages';
   jira?: unknown;
 }
 

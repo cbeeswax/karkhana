@@ -34,8 +34,11 @@ test('host: every issue comment has the local roots blanked, and local state kee
   const forms = (p: string) => [p, p.replaceAll('\\', '/'), p.replaceAll('/', '\\')].map((f) => f.toLowerCase());
   const postedComment = (before: number) => {
     const lines = h.log().slice(before).split('\n').filter((l) => l.startsWith('issue comment 7 --body '));
-    assert.equal(lines.length, 1);
-    return present(lines[0]);
+    // The stage's trace entry (#726) is blanked too; the comment checked here is the one the command itself posts.
+    for (const l of lines.filter((x) => x.includes('): **Trace: '))) assert.ok(!l.toLowerCase().includes(r.root.toLowerCase()), l);
+    const own = lines.filter((l) => !l.includes('): **Trace: '));
+    assert.equal(own.length, 1);
+    return present(own[0]);
   };
   try {
     const id = toBuild(r, 7);

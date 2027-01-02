@@ -83,7 +83,6 @@ import {
   recentGateJobs,
   regressionPlan,
   renderBrief,
-  renderCheckPace,
   renderEvidenceSummary,
   renderFindings,
   renderTestResults,
@@ -111,6 +110,8 @@ import { correctionTestFiled, lessonsIn } from './lessons.mts';
 import { layerSignals } from './cited-layers.mts';
 import { fastCheckSignals } from './fast-checks.mts';
 import { journeyTrustSignals } from './journey-trust.mts';
+import { checkPaceSignals } from './check-pace.mts';
+import { traceEntrySignals } from './trace-entry.mts';
 
 /** One thing the factory did about a fixture: which probe, its outcome, and the rule behind it. */
 export interface Signal {
@@ -298,11 +299,8 @@ export function evaluate(fixture: Fixture, cfg: Config = BENCH_CONFIG): Evaluati
       const result = reusableCheckRun({ record, head, check }) ?? run;
       if (result?.pass !== true) signals.push({ probe: 'gate', outcome: 'block', rule: 'check-failed' });
     }
-    // Check timing (#390): each line the gate writes under `## Check timing` is a flag, never a block.
-    for (const line of renderCheckPace(fixture.checkPace).split('\n').filter((l) => l.startsWith('- '))) {
-      signals.push({ probe: 'gate', outcome: 'flag', rule: line.includes(': baseline ignored,') ? 'baseline-ignored' : 'slow-check' });
-    }
-    signals.push(...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg));
+    // Check timing (#390), the fast set (#718), journey tests (#719) and the trace on the ticket (#726).
+    signals.push(...checkPaceSignals(fixture), ...fastCheckSignals(fixture), ...journeyTrustSignals(fixture, cfg), ...traceEntrySignals(fixture));
     // The pull request's Evidence section: each criterion not proven by a test that ran is named to the human.
     if (fixture.evidenceRecord) {
       for (const u of renderEvidenceSummary(fixture.evidenceRecord)?.unproven ?? []) signals.push({ probe: 'pr', outcome: 'human', rule: u.id === 'regression' ? 'regression-unproven' : 'criterion-unproven' });
