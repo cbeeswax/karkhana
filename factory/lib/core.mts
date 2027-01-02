@@ -427,6 +427,7 @@ export {
 export {
   CITED_LAYERS_HEAD,
   DATA_CHANGE_HEAD,
+  LAYER_SUMMARY_IDS,
   LENS_QUESTIONS,
   PATH_LAYERS,
   PROPERTY_LIBRARIES,
@@ -454,7 +455,10 @@ export {
   exportedNames,
   findUnnamedSources,
   ioTraceSteps,
+  jobLayerSummary,
   knownGapsPath,
+  layerSummaryLine,
+  layerTotals,
   missingBoundaryProbes,
   missingBudgetBasis,
   missingClosedSpans,

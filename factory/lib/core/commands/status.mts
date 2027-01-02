@@ -13,7 +13,7 @@ import { renderEvidence } from '../grill/index.mts';
 import { lessonCarry, lessonsToPromote, promotionOf } from '../memory/index.mts';
 import { renderNextStep } from '../next/index.mts';
 import { reviewerYield } from '../routing/index.mts';
-import { servicesProofLine } from '../spec/index.mts';
+import { jobLayerSummary, layerSummaryLine, layerTotals, servicesProofLine } from '../spec/index.mts';
 import { computeStats, contextReport, growthRules, growthStatus, inputTokenStats, splitTime, stageDurations, stalledJobs } from '../spend/index.mts';
 import { listOf } from '../spend/shared.mts';
 import { cleanText } from '../markdown.mts';
@@ -141,7 +141,7 @@ function strengthLine(strength: TestStrength | null | undefined): string | null 
 /**
  * Decides what status prints for a job, as one message: its title, stage line, issue and pull request, time per stage,
  * the checks its gate found flaky, how many new tests it found passing without the change, whether a data change's cited
- * integration tests ran with the declared services up (servicesProofLine, #721), the checks whose rating is a problem (ratingLine), growth, the project's test strength,
+ * integration tests ran with the declared services up (servicesProofLine, #721), what its records say of its tests by layer (layerSummaryLine, #725), the checks whose rating is a problem (ratingLine), growth, the project's test strength,
  * budget, usage and overspend verdict, the layers its Test plan names, its files and its next step; a line with nothing to show is left out.
  */
 export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
@@ -156,6 +156,7 @@ export function decideStatus(job: StatusJob, input: StatusInput): SayLines {
     flakyLine(job),
     newTestsLine(job),
     servicesProofLine(job.lastGate),
+    layerSummaryLine(jobLayerSummary(job, cfg)),
     ratingLine(job.lastGate?.checks),
     growthStatus(job, growthRules(cfg.growth)),
     strengthLine(input.strength),
@@ -219,7 +220,8 @@ const unrecordedField = (u: UnrecordedTotals | null | undefined): UnrecordedTota
  * Decides what stats prints: one JSON object of the job statistics, the lessons and those to promote or landed, the
  * overspend report without its per-job verdicts, input tokens around the split, context fill, corrections, reviewer
  * yield, lesson carry, review comments, and per check command its runs, median time, failures, unreadable failures
- * and flaky count over each job's last gate (checkStats).
+ * and flaky count over each job's last gate (checkStats), and the project's test strength by layer from the gate records
+ * (layerTotals, #725).
  */
 export function decideStats(input: StatsInput): SayLines {
   const { lessons, jobs, cfg } = input;
@@ -231,7 +233,7 @@ export function decideStats(input: StatsInput): SayLines {
   const lessonsLanded = lessons.filter((l) => promotionOf(l, cfg)?.state === 'landed').length;
   // byJob is left out: it would repeat every job, and status <job> prints one job's verdict.
   const { byJob, ...overspend } = input.report;
-  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs), checks: checkStats(jobs), unrecorded: unrecordedField(input.unrecorded) }, null, 2)] };
+  return { kind: 'say', lines: [JSON.stringify({ ...computeStats(jobs, cfg.pricing, growthRules(cfg.growth)), lessons: lessons.length, lessonsToPromote: promoted, lessonsLanded, overspend, inputTokens: inputTokenStats(jobs, input.split), context: contextReport(jobs), corrections: correctionStats(jobs), reviewerYield: reviewerYield(jobs), lessonCarry: lessonCarry(lessons, input.lessonSets), reviewComments: reviewCommentStats(jobs), checks: checkStats(jobs), testLayers: layerTotals(jobs, cfg), unrecorded: unrecordedField(input.unrecorded) }, null, 2)] };
 }
 
 // ---------------------------------------------------------------- pr-preview

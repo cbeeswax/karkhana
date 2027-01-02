@@ -549,6 +549,41 @@ test('data changes: a changed services path with only a unit test cited is a war
   } finally { b.cleanup(); }
 });
 
+// Test strength by layer (#725): a job whose spec plans AC1 as integration changes a services path and cites only its
+// unit test, with main's one check marked fast and a 1 ms limit. Status shows what its gate recorded, by layer, and
+// stats totals it with the job's id among the data-path jobs proven only by unit tests.
+test('test layers summary: status shows what the gate recorded of a job\'s tests by layer, and stats totals it (#725)', () => {
+  const r = makeRepo({ checks: [{ ...EV_CHECKS.checks[0], fast: true }], fastCheckMs: 1, evidence: 'block', testPlan: { mode: 'flag', gate: 'flag', paths: { unit: ['test/**'] } }, services: { mode: 'flag', paths: ['src/db/**'] } });
+  try {
+    const id = toBuild(r, 'Split evenly');
+    r.jobFile(id, 'spec.md', `${jobText(r, id, 'spec.md')}${LAYER_PLAN}`);
+    specDone(r, id);
+    const wt = worktreeOf(r.state(id));
+    writeAt(wt, 'src/db/users.js', DB_USERS);
+    writeAt(wt, 'test/split.test.js', EV_TEST);
+    r.commit(id, 'test/split.test.js', EV_TEST);
+    r.jobFile(id, 'build-1.md', '# Build, round 1\n\n## Acceptance criteria\n- AC1: met. Proven by `test/split.test.js` ("splits evenly (#1 AC1)").\n');
+    const out = r.job('gate', id).out;
+    assert.match(out, /Gate PASSED/, out);
+    const status = r.job('status', id).out;
+    assert.ok(status.includes('\ndata services: no-services, 0 cited integration test files\ntest layers: proven none; below plan AC1; data change unit-only; 1 slow fast check\n'), status);
+    assert.deepEqual(JSON.parse(r.job('stats').out).testLayers, {
+      jobs: 1,
+      noRecord: 0,
+      proven: { unit: 0, property: 0, integration: 0, model: 0, journey: 0 },
+      belowPlan: 1,
+      cannotTell: 0,
+      uncited: 0,
+      property: { seen: 0, notSeen: 0, cannotTell: 0 },
+      dataChange: { proven: 0, unitOnly: 1, cannotTell: 0, mockOnly: 0, services: { 'with-services': 0, 'no-services': 1, 'services-not-up': 0, 'cannot-tell': 0 } },
+      unitOnlyJobs: { ids: [id], more: 0 },
+      mockOnlyJobs: { ids: [], more: 0 },
+      journeyFlags: 0,
+      slowFastChecks: 1,
+    });
+  } finally { r.cleanup(); }
+});
+
 // Services around the checks (#713): main's config declares a fake node service that writes a ready file after a
 // delay. A check asserts the file exists, so it passes only while the service is up.
 const SV_SERVICE = "const fs = require('node:fs');\nconst path = require('node:path');\nconst [dir, mode] = process.argv.slice(2);\nfs.writeFileSync(path.join(dir, 'service.pid'), String(process.pid));\nif (mode === 'never') setInterval(() => console.log('still starting'), 200);\nelse setTimeout(() => fs.writeFileSync(path.join(dir, 'ready'), 'yes'), 300);\nsetInterval(() => {}, 1000);\n";
