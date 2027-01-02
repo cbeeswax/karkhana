@@ -39,6 +39,6 @@ export const helpCommand: (args: Args) => void = () => say(`Factory job control.
   adopt <job> [--force]                   Resume here a job another instance shared; --force takes over a live claim
   restore                                 Bring back every job this instance shared and this checkout lacks (a CI run's fresh clone)
   record <job> | record --pending         Publish a job's record (its stage files) on the records branch now, or retry every pending one (records.enabled)
-  journeys propose|show|check|next|start|brief|run|pass|dispute|answer  The critical journeys, one built at a time, and one command that runs their suite; check and answer are a person's steps, never the orchestrator's
+  journeys propose|show|check|next|start|brief|run|break|pass|dispute|answer  The critical journeys, one built at a time, and one command that runs their suite; check and answer are a person's steps, never the orchestrator's
   status <job>                            One job's state, time and spend, and whether it cost over 1.5x the median of merged jobs like it, with the causes
   next <job> [--json] | status [job] | list`);

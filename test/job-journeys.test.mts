@@ -88,7 +88,7 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     assert.ok(read.ok && read.list);
     assert.equal(text, journeysText(read.list));
     const file = stored(r);
-    assert.equal(file.version, 2);
+    assert.equal(file.version, 3);
     assert.equal(file.run, null);
     assert.deepEqual(file.journeys.map((j: { id: string; first: boolean; test: string | null }) => [j.id, j.first, j.test]), [['sign-in', false, 'e2e/sign-in.spec.ts'], ['checkout', true, 'e2e/checkout.spec.ts'], ['search', false, null], ['export', false, null]]);
     assert.deepEqual({ ...file.journeys[0].answer, at: 'x' }, { wrong: 'app', note: 'the session length is read in seconds, not minutes', at: 'x' });
@@ -145,6 +145,72 @@ test('journeys run: the configured command runs in the main checkout, the last r
     assert.equal(stored(r).run.dirty, false);
     assert.match(run(r, 0, ...pass), /^Journey checkout passes with e2e\/checkout\.spec\.ts\. Build journey sign-in now/);
     assert.deepEqual(statuses(r), ['sign-in:accepted', 'checkout:passing']);
+  } finally { r.cleanup(); }
+});
+
+test('journeys break in env mode: a fake suite that fails only when its journey is checkout; checkout is caught, sign-in still passes, both recorded (#723)', () => {
+  const r = makeRepo({ journeyTests: ['e2e/**'], journeys: { command: 'node suite.js', breaks: 'env' } });
+  try {
+    // The fake journey suite: the feature behind checkout is disabled when the variable names it, and its test notices.
+    writeFile(r, 'suite.js', 'process.exit(process.env.FACTORY_BREAK_JOURNEY === "checkout" ? 1 : 0);\n');
+    writeFile(r, 'e2e/checkout.spec.ts', 'test("pays", () => {});\n');
+    writeFile(r, 'e2e/sign-in.spec.ts', 'test("signs in", () => {});\n');
+    writeFile(r, 'proposal.json', JSON.stringify(PROPOSAL.slice(0, 2)));
+    run(r, 0, 'propose', '--file', 'proposal.json');
+    run(r, 0, 'check', '--first', 'checkout');
+    run(r, 0, 'start', 'checkout');
+    assert.match(run(r, 1, 'break'), /^ERROR: No journey passes with a test yet, so there is nothing to break\. Journey checkout is building; /);
+    run(r, 0, 'run');
+    run(r, 0, 'pass', 'checkout', '--test', 'e2e/checkout.spec.ts');
+    run(r, 0, 'start', 'sign-in');
+    run(r, 0, 'pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts');
+    const head = r.g('rev-parse', 'HEAD').trim();
+    assert.equal(run(r, 1, 'break'), [
+      'Breaking journey sign-in (1 of 2)...',
+      'Breaking journey checkout (2 of 2)...',
+      'ERROR: sign-in: STILL PASSES with its feature disabled; its test does not check the feature',
+      'checkout: caught (the suite failed with the feature disabled)',
+      'Journeys broken on purpose: 1 caught, 1 still pass, 0 cannot tell.',
+      `NEXT: journey sign-in still passes with the feature disabled; start a job that strengthens each one's test so it fails when its feature is disabled: ${SELF} create --title "Journey test: <its title> does not fail when its feature is disabled" --body "<the journey, its test path, and how the break disables the feature>".`,
+    ].join('\n'));
+    const broke = () => stored(r).journeys.map((j: { id: string; broke: { commit: string; outcome: string; reason: string | null } | null }) => [j.id, j.broke?.outcome, j.broke?.reason, j.broke?.commit === head]);
+    assert.deepEqual(broke(), [['sign-in', 'survived', null, true], ['checkout', 'caught', null, true]]);
+    assert.equal(stored(r).version, 3);
+    // One journey by id: caught, exit 0; only its break is replaced.
+    assert.equal(run(r, 0, 'break', 'checkout'), `Breaking journey checkout (1 of 1)...\ncheckout: caught (the suite failed with the feature disabled)\nJourneys broken on purpose: 1 caught, 0 still pass, 0 cannot tell.\nNEXT: Every accepted journey passes (2 journeys); nothing is left to build.`);
+    assert.deepEqual(broke(), [['sign-in', 'survived', null, true], ['checkout', 'caught', null, true]]);
+    assert.match(run(r, 0, 'show'), /- sign-in: Sign in with email \(test e2e\/sign-in\.spec\.ts; still passes when broken\)\n {2}- checkout: Pay for a cart \(first; test e2e\/checkout\.spec\.ts; broken on purpose: caught\)/);
+  } finally { r.cleanup(); }
+});
+
+test('journeys break in commands mode: the break command changes a tracked file, the suite catches it, the restore puts it back; a restore that leaves it changed stops (#723)', () => {
+  const r = makeRepo({ journeyTests: ['e2e/**'], journeys: { command: 'node suite.js', breaks: 'commands', break: 'node break.js', restore: 'node restore.js' } });
+  try {
+    // A tracked feature flag; the break turns it off, the suite fails while it is off, the restore turns it back on
+    // unless a marker file says to fail. The break logs the two variables it was given.
+    writeFile(r, 'feature.txt', 'on\n');
+    r.g('add', 'feature.txt');
+    r.g('commit', '-q', '-m', 'the feature flag');
+    writeFile(r, 'suite.js', 'const fs = require("fs"); process.exit(fs.readFileSync("feature.txt", "utf8").startsWith("off") ? 1 : 0);\n');
+    writeFile(r, 'break.js', 'const fs = require("fs"); fs.writeFileSync("feature.txt", "off\\n"); fs.appendFileSync("breaks.log", process.env.FACTORY_BREAK_JOURNEY + " " + process.env.FACTORY_BREAK_JOURNEY_TEST + "\\n");\n');
+    writeFile(r, 'restore.js', 'const fs = require("fs"); if (fs.existsSync("RESTORE_FAILS")) { console.log("restore refused"); process.exit(0); } fs.writeFileSync("feature.txt", "on\\n");\n');
+    writeFile(r, 'e2e/checkout.spec.ts', 'test("pays", () => {});\n');
+    writeFile(r, 'proposal.json', JSON.stringify(PROPOSAL.slice(1, 2)));
+    run(r, 0, 'propose', '--file', 'proposal.json');
+    run(r, 0, 'check', '--first', 'checkout');
+    run(r, 0, 'start', 'checkout');
+    run(r, 0, 'run');
+    run(r, 0, 'pass', 'checkout', '--test', 'e2e/checkout.spec.ts');
+    assert.equal(run(r, 0, 'break'), 'Breaking journey checkout (1 of 1)...\ncheckout: caught (the suite failed with the feature disabled)\nJourneys broken on purpose: 1 caught, 0 still pass, 0 cannot tell.\nNEXT: Every accepted journey passes (1 journey); nothing is left to build.');
+    assert.equal(readFileSync(join(r.root, 'breaks.log'), 'utf8'), 'checkout e2e/checkout.spec.ts\n');
+    assert.equal(readFileSync(join(r.root, 'feature.txt'), 'utf8'), 'on\n');
+    // The restore leaves the flag off: stop at once, store it, say so loudly, exit 1, and leave the tree as it is.
+    writeFile(r, 'RESTORE_FAILS', '');
+    const stopped = run(r, 1, 'break');
+    assert.match(stopped, /^Breaking journey checkout \(1 of 1\)\.\.\.\nrestore refused\s+ERROR: checkout: cannot tell \(tracked files were left changed, or the restore command failed; its output is above\)\nSTOPPED: the main checkout may still hold the break of journey checkout, because tracked files were left changed or the restore failed\. Look with git status and put it back by hand; no other journey was broken\.\nJourneys broken on purpose: 0 caught, 0 still pass, 1 cannot tell\.\nNEXT: put the main checkout back by hand/);
+    assert.deepEqual([stored(r).journeys[0].broke.outcome, stored(r).journeys[0].broke.reason], ['cannot-tell', 'restore-failed']);
+    assert.equal(readFileSync(join(r.root, 'feature.txt'), 'utf8'), 'off\n', 'nothing reset the tree');
+    assert.equal(run(r, 1, 'break'), 'ERROR: The main checkout has uncommitted changes to tracked files, perhaps a break that was never put back; commit or discard them first (git status lists them), then break again.');
   } finally { r.cleanup(); }
 });
 

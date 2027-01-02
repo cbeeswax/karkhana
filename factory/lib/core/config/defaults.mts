@@ -234,8 +234,10 @@ export const DEFAULT_CONFIG: Config = {
   journeyTrust: { mode: 'flag' },
   // The journey suite (#722): the one shell command that runs the journey tests ('' is none), which `journeys run` runs
   // in the main checkout as a check's command is run, with the services up, stopped after timeoutMs (30 minutes).
-  // With a command set, `journeys pass` needs a passing run on HEAD with a clean tree.
-  journeys: { command: '', timeoutMs: 1800000 },
+  // With a command set, `journeys pass` needs a passing run on HEAD with a clean tree. `journeys break` (#723) breaks
+  // each passing journey on purpose once: breaks 'env' sets FACTORY_BREAK_JOURNEY for the suite, 'commands' runs break
+  // before it and restore after; 'off' refuses.
+  journeys: { command: '', timeoutMs: 1800000, breaks: 'off', break: '', restore: '' },
   // Names that decide whether a job skips a human, a reviewer or a stage (lesson L10), and the Markdown readers
   // whose output those decisions read (this replaces lesson L8). A spec or diff naming one, or a spec whose Plan names a function and its file where one of them uses it (planCallers), needs Boundary probes.
   // Hand-maintained: a new function or config key that decides a skip, or a new reader of the factory's Markdown, must be added here.

@@ -223,6 +223,7 @@ const CONVERTED = [
   'factory/lib/core/context/prose.mts',
   'factory/lib/core/context/source-heads.mts',
   // #722: the journey list.
+  'factory/lib/core/journeys/breaks.mts',
   'factory/lib/core/journeys/command.mts',
   'factory/lib/core/journeys/config.mts',
   'factory/lib/core/journeys/index.mts',
@@ -769,6 +770,7 @@ const CONVERTED = [
   'test/core-commands-gate-route.test.mts',
   'test/core-commands-gate-run.test.mts',
   'test/job-effects.test.mts',
+  'test/core-journeys-breaks.test.mts',
   'test/core-journeys-list.test.mts',
   'test/core-journeys-run.test.mts',
   'test/core-journeys-steps.test.mts',

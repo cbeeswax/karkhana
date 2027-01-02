@@ -12,7 +12,10 @@ import { isPlain, wholeIn } from '../values.mts';
 export const JOURNEY_COMMAND_CAP = 300;
 /** The default and the bounds of `journeys.timeoutMs`: 30 minutes, from 1 second to 24 hours. */
 export const JOURNEY_TIMEOUT = { default: 1_800_000, min: 1000, max: 86_400_000 } as const;
-const KEYS: readonly string[] = ['command', 'timeoutMs'];
+const KEYS: readonly string[] = ['command', 'timeoutMs', 'breaks', 'break', 'restore'];
+/** How `journeys break` disables a journey's feature (#723): not at all (`off`), by the two variables the suite reads (`env`), or by main's break and restore commands around the suite (`commands`). */
+export type JourneyBreaks = 'off' | 'env' | 'commands';
+const BREAKS: readonly JourneyBreaks[] = ['off', 'env', 'commands'];
 
 /** The stored last run of the journey suite: when it started, on which commit, whether it passed, how long, and whether the tree had uncommitted changes to tracked files. */
 export interface JourneyRun {
@@ -28,8 +31,9 @@ export type JourneyRunRule = 'run-missing' | 'run-failed' | 'run-stale' | 'run-d
 
 /**
  * What is wrong with the `journeys` block of the config, for job.mjs's start-up check: it must be an object with only
- * `command` (text on one line, at most 300 characters, no control character; empty means none) and `timeoutMs` (a whole
- * number of milliseconds from 1,000 to 86,400,000). A problem never quotes the command.
+ * `command` (text on one line, at most 300 characters, no control character; empty means none), `timeoutMs` (a whole
+ * number of milliseconds from 1,000 to 86,400,000), `breaks` (off, env or commands), and `break` and `restore` (as
+ * `command`; both set exactly when `breaks` is commands). A break needs `command`. A problem never quotes a command.
  * Requires: nothing; any value is taken for cfg.
  * Ensures: [] for a config without `journeys` or with a valid block, else one plain sentence per problem; never throws.
  */
@@ -38,15 +42,44 @@ export function journeysConfigProblems(cfg: unknown): string[] {
   if (block === undefined) return [];
   if (!isPlain(block)) return ['journeys must be an object such as { "command": "npx playwright test" }.'];
   const problems: string[] = [];
-  if (Object.keys(block).some((k) => !KEYS.includes(k))) problems.push('journeys takes only command and timeoutMs.');
-  const { command, timeoutMs } = block;
-  if (command !== undefined) {
-    if (typeof command !== 'string') problems.push('journeys.command must be text: the one shell command that runs the journey tests, or "" for none.');
-    else if (codePoints(command) > JOURNEY_COMMAND_CAP) problems.push(`journeys.command is ${codePoints(command)} characters; the cap is ${JOURNEY_COMMAND_CAP}.`);
-    else if (NOTE_CONTROL.test(command)) problems.push('journeys.command must be one line with no control character.');
-  }
+  if (Object.keys(block).some((k) => !KEYS.includes(k))) problems.push('journeys takes only command, timeoutMs, breaks, break and restore.');
+  const { command, timeoutMs, breaks } = block;
+  problems.push(...commandProblems('command', command, 'the one shell command that runs the journey tests'));
+  problems.push(...commandProblems('break', block.break, 'the shell command that disables one journey\'s feature'));
+  problems.push(...commandProblems('restore', block.restore, 'the shell command that puts the feature back'));
+  const mode = BREAKS.find((b) => b === breaks);
+  if (breaks !== undefined && mode === undefined) problems.push('journeys.breaks must be off, env or commands.');
+  const set = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
+  if (mode === 'commands' && !(set(block.break) && set(block.restore))) problems.push('journeys.breaks is commands, so journeys.break and journeys.restore must both be set: the command that disables a journey\'s feature and the one that puts it back.');
+  if (mode !== 'commands' && (set(block.break) || set(block.restore))) problems.push('journeys.break and journeys.restore run only when journeys.breaks is commands; set breaks to commands, or remove them.');
+  if ((mode === 'env' || mode === 'commands') && !set(command)) problems.push('journeys.breaks needs journeys.command, the suite a break runs.');
   if (timeoutMs !== undefined && !wholeIn(timeoutMs, JOURNEY_TIMEOUT.min, JOURNEY_TIMEOUT.max)) problems.push(`journeys.timeoutMs must be a whole number of milliseconds from ${JOURNEY_TIMEOUT.min} to ${JOURNEY_TIMEOUT.max}.`);
   return problems;
+}
+
+/** The problems of one of the block's commands, `journeys.<key>`: text on one line, at most 300 characters, no control character; never quoted. */
+function commandProblems(key: string, value: unknown, what: string): string[] {
+  if (value === undefined) return [];
+  if (typeof value !== 'string') return [`journeys.${key} must be text: ${what}, or "" for none.`];
+  if (codePoints(value) > JOURNEY_COMMAND_CAP) return [`journeys.${key} is ${codePoints(value)} characters; the cap is ${JOURNEY_COMMAND_CAP}.`];
+  if (NOTE_CONTROL.test(value)) return [`journeys.${key} must be one line with no control character.`];
+  return [];
+}
+
+/**
+ * How main's config breaks a journey on purpose (#723): `journeys.breaks` with the break and restore commands trimmed;
+ * off, with no commands, when the block is not valid.
+ * Requires: nothing; any value is taken for cfg.
+ * Ensures: commands only in commands mode, and then both non-empty; never throws.
+ */
+export function journeysBreakConfig(cfg: unknown): { readonly mode: JourneyBreaks; readonly breakCommand: string; readonly restoreCommand: string } {
+  const off = { mode: 'off', breakCommand: '', restoreCommand: '' } as const;
+  if (journeysConfigProblems(cfg).length) return off;
+  const block = isPlain(cfg) ? cfg.journeys : undefined;
+  if (!isPlain(block)) return off;
+  const mode = BREAKS.find((b) => b === block.breaks) ?? 'off';
+  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+  return mode === 'commands' ? { mode, breakCommand: text(block.break), restoreCommand: text(block.restore) } : { mode, breakCommand: '', restoreCommand: '' };
 }
 
 /**

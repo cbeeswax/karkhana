@@ -12,7 +12,7 @@ import type { Journey, JourneyList } from '../factory/lib/core/journeys/index.mt
 const TOKEN = ['gh', 'p_', 'A'.repeat(36)].join('');
 const HOME = process.platform === 'win32' ? ['C:', 'Users', 'zqxjourney', 'x'].join('\\') : ['', 'home', 'zqxjourney', 'x'].join('/');
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Sign in as ${id}`, why: 'Nobody can work when sign-in breaks.', failures: ['the session cookie is not set'], ...extra });
-const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ ...entry(id), status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
+const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ ...entry(id), status: 'accepted', first: false, test: null, question: null, answer: null, broke: null, ...extra });
 const problems = (value: unknown): string[] => { const r = checkProposal(value); return r.ok ? [] : r.problems; };
 
 test('checkProposal: a list, or an object with a journeys list, of well-formed journeys is accepted, first defaulting to false', () => {
@@ -74,10 +74,10 @@ test('journeyTextProblems: a value that is not text, and a clean one', () => {
 test('journeysText and readJourneys: the file round-trips, version first, keys in a fixed order', () => {
   const list: JourneyList = { checked: { at: '2027-01-01T00:00:00.000Z' }, journeys: [journey('login', { first: true, status: 'passing', test: 'e2e/login.spec.ts' }), journey('checkout', { status: 'disputed', question: 'Is the test wrong or the app? The total is off.' }), journey('search', { status: 'dropped' })], run: null };
   const text = journeysText(list);
-  assert.ok(text.startsWith('{\n  "version": 2,\n  "checked": {\n'));
+  assert.ok(text.startsWith('{\n  "version": 3,\n  "checked": {\n'));
   assert.ok(text.endsWith('  "run": null\n}\n'));
   assert.ok(text.endsWith('}\n'));
-  assert.deepEqual(Object.keys(JSON.parse(text).journeys[0]), ['id', 'title', 'why', 'failures', 'status', 'first', 'test', 'question', 'answer']);
+  assert.deepEqual(Object.keys(JSON.parse(text).journeys[0]), ['id', 'title', 'why', 'failures', 'status', 'first', 'test', 'question', 'answer', 'broke']);
   assert.deepEqual(readJourneys(text), { ok: true, list });
   assert.deepEqual(readJourneys(null), { ok: true, list: null });
   const answered = { checked: list.checked, journeys: [journey('login', { status: 'building', answer: { wrong: 'app', note: null, at: '2027-01-01T00:00:00.000Z' } })], run: null };
@@ -85,14 +85,14 @@ test('journeysText and readJourneys: the file round-trips, version first, keys i
 });
 
 test('readJourneys: a damaged file is refused with its first problem, never quoted', () => {
-  const good = { version: 1, checked: null, journeys: [{ ...journey('login'), status: 'proposed' }] };
+  const good = { version: 3, checked: null, journeys: [{ ...journey('login'), status: 'proposed' }], run: null };
   const bad = (change: Record<string, unknown>) => readJourneys(JSON.stringify({ ...good, ...change }));
   const j = (extra: Record<string, unknown>) => bad({ journeys: [{ ...good.journeys[0], ...extra }] });
   assert.deepEqual(readJourneys('{'), { ok: false, problem: 'not valid JSON' });
   assert.deepEqual(readJourneys(7), { ok: false, problem: 'the file is not text' });
   assert.deepEqual(readJourneys('[]'), { ok: false, problem: 'the top level is not an object' });
-  assert.deepEqual(bad({ version: 3 }), { ok: false, problem: 'version 3 was written by a newer factory; this one reads versions 1 and 2' });
-  assert.deepEqual(bad({ version: '1' }), { ok: false, problem: 'version is neither 1 nor 2' });
+  assert.deepEqual(bad({ version: 4 }), { ok: false, problem: 'version 4 was written by a newer factory; this one reads versions 1 to 3' });
+  assert.deepEqual(bad({ version: '1' }), { ok: false, problem: 'version is not 1, 2 or 3' });
   assert.deepEqual(bad({ checked: { at: 'soon' } }), { ok: false, problem: 'checked is neither null nor { at } with a date' });
   assert.deepEqual(bad({ journeys: {} }), { ok: false, problem: 'journeys is not a list' });
   assert.deepEqual(j({ status: 'done' }), { ok: false, problem: 'journey 1 (login): status is not one of proposed, accepted, dropped, building, passing, disputed' });

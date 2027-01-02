@@ -51,6 +51,14 @@ export interface FixtureReview {
   text: string;
 }
 
+/** What one journey's break on purpose ran in a `journeyList` fixture (#723): the break and restore commands' exit codes (0 when left out; only in commands mode), the suite's exit code, a timeout or a service not ready, and whether tracked files were changed after it. */
+export interface JourneyBreakRun {
+  break?: number;
+  suite: number | 'timeout' | 'services';
+  restore?: number;
+  dirtyAfter?: boolean;
+}
+
 /** A check's result as a gate record or a run holds it. */
 export interface CheckRun {
   cmd?: string;
@@ -161,8 +169,8 @@ export interface FixtureExtra {
   journeyTrust?: { mode?: 'off' | 'flag'; texts: Readonly<Record<string, string>> };
   /** A trace entry on the job's ticket (#726): the stage that ended and the one it moved to, the move's note, the job's other fields, the local folders to blank and the job folder's files. */
   traceEntry?: { from: string; to: string; note?: string; job?: Partial<Job>; roots?: string[]; files?: string[] };
-  /** The journey list (#722): the proposal `propose` reads, main's journeyTests and journeys.command, the test files in the checkout, HEAD of the main checkout, the result of each `run` step in order (a passing run on head with a clean tree once they are used up), and the `journeys` command lines replayed in order. */
-  journeyList?: { proposal: unknown; journeyTests?: string[]; command?: string; files?: string[]; head?: string; runs?: { passed: boolean; commit: string; dirty?: boolean }[]; steps: string[][] };
+  /** The journey list (#722): the proposal `propose` reads, main's journeyTests and journeys.command, the test files in the checkout, HEAD of the main checkout, the result of each `run` step in order (a passing run on head with a clean tree once they are used up), and the `journeys` command lines replayed in order. For `break` (#723): main's journeys.breaks (commands mode sets a break and a restore command), and what each journey a break step breaks ran, in order: the break and restore commands' exit codes (0 when left out), the suite's exit code, a timeout or a service not ready, and whether tracked files were changed after it (a caught break once they are used up). */
+  journeyList?: { proposal: unknown; journeyTests?: string[]; command?: string; files?: string[]; head?: string; runs?: { passed: boolean; commit: string; dirty?: boolean }[]; breaks?: 'off' | 'env' | 'commands'; breakRuns?: JourneyBreakRun[]; steps: string[][] };
   /** spec-done's unnamed sources check (#728): a spec's text and the project's specSources.mode. */
   unnamedSource?: { spec: string; mode?: 'off' | 'flag' };
   /** The flaky check's input (#649): the gated commit, this run's results, the earlier gate records and the builder's checks.mjs record. */

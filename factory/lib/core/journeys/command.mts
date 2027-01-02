@@ -16,14 +16,16 @@ export type JourneysStep =
   | { readonly kind: 'start'; readonly id: string }
   | { readonly kind: 'brief' }
   | { readonly kind: 'run' }
+  | { readonly kind: 'break'; readonly id: string | undefined }
   | { readonly kind: 'pass'; readonly id: string; readonly test: string }
   | { readonly kind: 'dispute'; readonly id: string; readonly reason: string }
   | { readonly kind: 'answer'; readonly id: string; readonly wrong: string; readonly note: string | undefined };
 
-export const JOURNEYS_USAGE = 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]';
+export const JOURNEYS_USAGE = 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | break [<id>] | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]';
 
-// Per step: how many words after it (an id or none), the flags it takes, and which of them are bare (take no value).
-const STEPS: Readonly<Record<string, { readonly words: number; readonly flags: readonly string[]; readonly bare?: readonly string[]; readonly repeat?: readonly string[] }>> = {
+// Per step: how many words after it (an id, none, or an id that may be left out), the flags it takes, and which of them
+// are bare (take no value).
+const STEPS: Readonly<Record<string, { readonly words: 0 | 1 | 'optional'; readonly flags: readonly string[]; readonly bare?: readonly string[]; readonly repeat?: readonly string[] }>> = {
   propose: { words: 0, flags: ['file', 'again'], bare: ['again'] },
   show: { words: 0, flags: [] },
   check: { words: 0, flags: ['drop', 'first'], repeat: ['drop'] },
@@ -31,6 +33,7 @@ const STEPS: Readonly<Record<string, { readonly words: number; readonly flags: r
   start: { words: 1, flags: [] },
   brief: { words: 0, flags: [] },
   run: { words: 0, flags: [] },
+  break: { words: 'optional', flags: [] },
   pass: { words: 1, flags: ['test'] },
   dispute: { words: 1, flags: ['reason'] },
   answer: { words: 1, flags: ['wrong', 'note'] },
@@ -38,6 +41,9 @@ const STEPS: Readonly<Record<string, { readonly words: number; readonly flags: r
 const REQUIRED: Readonly<Record<string, string>> = { propose: 'file', pass: 'test', dispute: 'reason', answer: 'wrong' };
 
 const usage = (message: string): JourneyRefusal => ({ kind: 'refuse', rule: 'usage', message });
+/** The usage sentence for a step given the wrong number of words. */
+const wordsMessage = (step: string, words: 0 | 1 | 'optional'): string =>
+  `journeys ${step} ${words === 'optional' ? 'takes at most one journey id' : words ? 'needs one journey id' : 'takes no journey id'}. ${JOURNEYS_USAGE}`;
 
 /**
  * Reads a `journeys` command line: the step, its id and its flags, or a usage refusal for an unknown step, a wrong
@@ -50,7 +56,7 @@ export function decideJourneysLine(words: readonly string[], repeated: readonly 
   const [step = '', ...rest] = words;
   const rule = Object.hasOwn(STEPS, step) ? STEPS[step] : undefined;
   if (!rule) return usage(JOURNEYS_USAGE);
-  if (rest.length !== rule.words) return usage(rule.words ? `journeys ${step} needs one journey id. ${JOURNEYS_USAGE}` : `journeys ${step} takes no journey id. ${JOURNEYS_USAGE}`);
+  if (rule.words === 'optional' ? rest.length > 1 : rest.length !== rule.words) return usage(wordsMessage(step, rule.words));
   const stray = repeated.find(([flag]) => !rule.flags.includes(flag));
   if (stray) return usage(rule.flags.length ? `journeys ${step} takes only ${rule.flags.map((f) => `--${f}`).join(', ')}.` : `journeys ${step} takes no option.`);
   const bare = rule.bare ?? [];
@@ -74,6 +80,7 @@ export function decideJourneysLine(words: readonly string[], repeated: readonly 
     case 'next': return { kind: 'next' };
     case 'brief': return { kind: 'brief' };
     case 'run': return { kind: 'run' };
+    case 'break': return { kind: 'break', id: rest[0] };
     default: return { kind: 'show' };
   }
 }

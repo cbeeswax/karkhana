@@ -9,7 +9,7 @@ import type { JourneyRun } from './config.mts';
 // factory/memory/journeys.json: a project's critical journeys, the ones a failure of would wake someone at night, with
 // the ways each can fail; a person checks the list, then the journeys are built one at a time. `job.mjs journeys` is the
 // only writer; everything it decides is in this area.
-export const JOURNEYS_VERSION = 2;
+export const JOURNEYS_VERSION = 3;
 export const JOURNEYS_NAME = 'factory/memory/journeys.json';
 export const JOURNEYS_MAX = 30;
 const FAILURES_MAX = 5;
@@ -28,6 +28,21 @@ export interface JourneyAnswer {
   at: string;
 }
 
+/** What a break on purpose found (#723): the suite failed (`caught`), passed (`survived`), or the factory cannot tell. */
+export type JourneyBreakOutcome = 'caught' | 'survived' | 'cannot-tell';
+/** Why a break cannot tell: the break command failed, the suite ran out of time, a service was not ready, or the restore failed or left the tree changed. */
+export type JourneyBreakReason = 'break-failed' | 'timeout' | 'services' | 'restore-failed';
+const BREAK_OUTCOMES: readonly JourneyBreakOutcome[] = ['caught', 'survived', 'cannot-tell'];
+const BREAK_REASONS: readonly JourneyBreakReason[] = ['break-failed', 'timeout', 'services', 'restore-failed'];
+
+/** The last break of a passing journey (#723): when, on which commit, what it found, and why it cannot tell (null when it can). */
+export interface JourneyBreak {
+  at: string;
+  commit: string;
+  outcome: JourneyBreakOutcome;
+  reason: JourneyBreakReason | null;
+}
+
 /** One journey as journeys.json stores it. */
 export interface Journey {
   id: string;
@@ -39,6 +54,7 @@ export interface Journey {
   test: string | null;
   question: string | null;
   answer: JourneyAnswer | null;
+  broke: JourneyBreak | null;
 }
 
 /** The journey list: when a person checked it (null before), the journeys in the order proposed, and the last run of the journey suite (null before). */
@@ -60,7 +76,7 @@ export interface ProposedJourney {
 /** What readJourneys gives: the list (null when there is no file), or the first problem found. */
 export type JourneysRead = { ok: true; list: JourneyList | null } | { ok: false; problem: string };
 
-const JOURNEY_KEYS: readonly (keyof Journey)[] = ['id', 'title', 'why', 'failures', 'status', 'first', 'test', 'question', 'answer'];
+const JOURNEY_KEYS: readonly (keyof Journey)[] = ['id', 'title', 'why', 'failures', 'status', 'first', 'test', 'question', 'answer', 'broke'];
 const PROPOSAL_KEYS: readonly string[] = ['id', 'title', 'why', 'failures', 'first'];
 
 /**
@@ -156,9 +172,26 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && Number.isFi
 /** Which side a stored answer says was wrong, or null for anything else. */
 const wrongOf = (v: unknown): JourneyAnswer['wrong'] | null => (v === 'test' ? 'test' : v === 'app' ? 'app' : null);
 
+/** Whether v is a commit as git names one: 40 or 64 lower-case hex digits. */
+const isCommit = (v: unknown): v is string => typeof v === 'string' && (v.length === 40 || v.length === 64) && /^[0-9a-f]+$/.test(v);
+/** Whether v is a date as toISOString writes it. */
+const isIsoDate = (v: unknown): v is string => isDate(v) && new Date(v).toISOString() === v;
+const BREAK_KEYS: readonly (keyof JourneyBreak)[] = ['at', 'commit', 'outcome', 'reason'];
+
+/** The stored break when `value` is one: exactly its keys, an ISO date, a commit, an outcome, and a reason that is null exactly when the outcome is caught or survived; null otherwise. */
+function asBreak(value: unknown): JourneyBreak | null {
+  if (!isPlain(value) || Object.keys(value).length !== BREAK_KEYS.length || !BREAK_KEYS.every((k) => Object.hasOwn(value, k))) return null;
+  const { at, commit, outcome, reason } = value;
+  const o = BREAK_OUTCOMES.find((x) => x === outcome);
+  const r = reason === null ? null : BREAK_REASONS.find((x) => x === reason);
+  if (!isIsoDate(at) || !isCommit(commit) || o === undefined || r === undefined) return null;
+  if ((o === 'cannot-tell') !== (r !== null)) return null;
+  return { at, commit, outcome: o, reason: r };
+}
+
 /** The problems of one stored journey's own fields beyond those a proposal has. */
 function storedProblems(entry: Record<string, unknown>): string[] {
-  const { status, first, test, question, answer } = entry;
+  const { status, first, test, question, answer, broke } = entry;
   const problems = sharedProblems(entry);
   if (!STATUSES.some((s) => s === status)) problems.push('status is not one of proposed, accepted, dropped, building, passing, disputed');
   if (typeof first !== 'boolean') problems.push('first is neither true nor false');
@@ -167,6 +200,8 @@ function storedProblems(entry: Record<string, unknown>): string[] {
   if (question !== null) problems.push(...journeyTextProblems('question', question, JOURNEY_CAPS.reason + 60));
   if (status === 'disputed' && question === null) problems.push('a disputed journey holds no question');
   if (answer !== null && (!isPlain(answer) || wrongOf(answer.wrong) === null || !isDate(answer.at) || (answer.note !== null && journeyTextProblems('note', answer.note, JOURNEY_CAPS.note).length))) problems.push('answer is neither null nor a person\'s answer');
+  if (broke !== null && asBreak(broke) === null) problems.push('broke is neither null nor a break with at, commit, outcome and reason');
+  if (broke !== null && status !== 'passing') problems.push('a journey that is not passing holds a break');
   const unknown = Object.keys(entry).filter((k) => !JOURNEY_KEYS.some((j) => j === k));
   if (unknown.length) problems.push('a field the journey list does not have');
   return problems;
@@ -174,12 +209,12 @@ function storedProblems(entry: Record<string, unknown>): string[] {
 
 /** The stored journey when its fields pass storedProblems; null otherwise. */
 function asJourney(entry: Record<string, unknown>): Journey | null {
-  const { id, title, why, failures, status, first, test, question, answer } = entry;
+  const { id, title, why, failures, status, first, test, question, answer, broke } = entry;
   const s = STATUSES.find((x) => x === status);
   if (typeof id !== 'string' || typeof title !== 'string' || typeof why !== 'string' || !Array.isArray(failures) || s === undefined || typeof first !== 'boolean') return null;
   const wrong = isPlain(answer) ? wrongOf(answer.wrong) : null;
   const a = isPlain(answer) && wrong !== null && isDate(answer.at) ? { wrong, note: typeof answer.note === 'string' ? answer.note : null, at: answer.at } : null;
-  return { id, title, why, failures: failures.filter((f): f is string => typeof f === 'string'), status: s, first, test: typeof test === 'string' ? test : null, question: typeof question === 'string' ? question : null, answer: a };
+  return { id, title, why, failures: failures.filter((f): f is string => typeof f === 'string'), status: s, first, test: typeof test === 'string' ? test : null, question: typeof question === 'string' ? question : null, answer: a, broke: asBreak(broke) };
 }
 
 const RUN_KEYS: readonly (keyof JourneyRun)[] = ['at', 'commit', 'passed', 'ms', 'dirty'];
@@ -188,24 +223,24 @@ const RUN_KEYS: readonly (keyof JourneyRun)[] = ['at', 'commit', 'passed', 'ms',
 function asRun(value: unknown): JourneyRun | null {
   if (!isPlain(value) || Object.keys(value).length !== RUN_KEYS.length || !RUN_KEYS.every((k) => Object.hasOwn(value, k))) return null;
   const { at, commit, passed, ms, dirty } = value;
-  if (typeof at !== 'string' || !isDate(at) || new Date(at).toISOString() !== at) return null;
-  if (typeof commit !== 'string' || (commit.length !== 40 && commit.length !== 64) || !/^[0-9a-f]+$/.test(commit)) return null;
+  if (!isIsoDate(at) || !isCommit(commit)) return null;
   if (typeof passed !== 'boolean' || typeof dirty !== 'boolean' || typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms < 0) return null;
   return { at, commit, passed, ms, dirty };
 }
 
-/** The version problem of a stored list, or null for version 1 or 2. */
+/** The version problem of a stored list, or null for version 1, 2 or 3. */
 function versionProblem(version: unknown): string | null {
-  if (version === 1 || version === JOURNEYS_VERSION) return null;
-  if (typeof version === 'number' && Number.isSafeInteger(version) && version > JOURNEYS_VERSION) return `version ${version} was written by a newer factory; this one reads versions 1 and ${JOURNEYS_VERSION}`;
-  return `version is neither 1 nor ${JOURNEYS_VERSION}`;
+  if (version === 1 || version === 2 || version === JOURNEYS_VERSION) return null;
+  if (typeof version === 'number' && Number.isSafeInteger(version) && version > JOURNEYS_VERSION) return `version ${version} was written by a newer factory; this one reads versions 1 to ${JOURNEYS_VERSION}`;
+  return `version is not 1, 2 or ${JOURNEYS_VERSION}`;
 }
 
 /**
  * Reads journeys.json's text: the list, null (no file) when text is null, or the first problem found, the whole file
- * refused. A problem never quotes the file. A version 1 file, written before runs were kept, reads with no run.
+ * refused. A problem never quotes the file. A version 1 file, written before runs were kept, reads with no run; a
+ * version 1 or 2 file, written before breaks were kept, reads with no break on any journey.
  * Requires: text is the file's text, or null when there is no file.
- * Ensures: ok only for version 1 (no run key) or 2 (a run key, null or a valid run) with a valid checked stamp, at most 30 valid journeys, unique ids, at most one first and at most one building or disputed; never throws.
+ * Ensures: ok only for version 1 (no run key), 2 (a run key, null or a valid run) or 3 (as 2, and a broke key on each journey, null or a valid break on a passing journey) with a valid checked stamp, at most 30 valid journeys, unique ids, at most one first and at most one building or disputed; never throws.
  */
 export function readJourneys(text: unknown): JourneysRead {
   const refuse = (problem: string): JourneysRead => ({ ok: false, problem });
@@ -219,9 +254,9 @@ export function readJourneys(text: unknown): JourneysRead {
     const wrong = versionProblem(version);
     if (wrong !== null) return refuse(wrong);
     if (version === 1 && Object.hasOwn(store, 'run')) return refuse('a version 1 file holds no run');
-    if (version === JOURNEYS_VERSION && !Object.hasOwn(store, 'run')) return refuse('run is missing; it is null or the last run');
-    const run = version === JOURNEYS_VERSION && store.run !== null ? asRun(store.run) : null;
-    if (version === JOURNEYS_VERSION && store.run !== null && run === null) return refuse('run is neither null nor a run with at, commit, passed, ms and dirty');
+    if (version !== 1 && !Object.hasOwn(store, 'run')) return refuse('run is missing; it is null or the last run');
+    const run = version !== 1 && store.run !== null ? asRun(store.run) : null;
+    if (version !== 1 && store.run !== null && run === null) return refuse('run is neither null nor a run with at, commit, passed, ms and dirty');
     if (checked !== null && !(isPlain(checked) && isDate(checked.at))) return refuse('checked is neither null nor { at } with a date');
     if (!Array.isArray(journeys)) return refuse('journeys is not a list');
     const entries: readonly unknown[] = journeys;
@@ -230,9 +265,13 @@ export function readJourneys(text: unknown): JourneysRead {
     for (const [index, entry] of entries.entries()) {
       const name = entryName(entry, index);
       if (!isPlain(entry)) return refuse(`${name}: not an object`);
-      const [problem] = storedProblems(entry);
+      const hasBreak = Object.hasOwn(entry, 'broke');
+      if (version !== JOURNEYS_VERSION && hasBreak) return refuse(`${name}: a version 1 or 2 file holds no break`);
+      if (version === JOURNEYS_VERSION && !hasBreak) return refuse(`${name}: broke is missing; it is null or the last break`);
+      const full = hasBreak ? entry : { ...entry, broke: null };
+      const [problem] = storedProblems(full);
       if (problem !== undefined) return refuse(`${name}: ${problem}`);
-      const journey = asJourney(entry);
+      const journey = asJourney(full);
       if (journey === null) return refuse(`${name}: cannot be read`);
       if (list.some((j) => j.id === journey.id)) return refuse(`${name}: the id is listed twice`);
       list.push(journey);
@@ -248,13 +287,15 @@ export function readJourneys(text: unknown): JourneysRead {
 }
 
 /**
- * journeys.json's text for a list: 2-space JSON and a trailing newline, the version (2) first, each journey with only
- * the keys of the format in a fixed order, and the last run (null when there is none) at the end.
+ * journeys.json's text for a list: 2-space JSON and a trailing newline, the version (3) first, each journey with only
+ * the keys of the format in a fixed order (its last break, null when there is none, last), and the last run (null when
+ * there is none) at the end.
  * Requires: list is a JourneyList.
  * Ensures: readJourneys of the result gives the list back; never throws.
  */
 export function journeysText(list: JourneyList): string {
-  const journeys = list.journeys.map((j) => Object.fromEntries(JOURNEY_KEYS.map((k) => [k, j[k]])));
+  const breakOf = (b: JourneyBreak | null) => (b === null ? null : Object.fromEntries(BREAK_KEYS.map((k) => [k, b[k]])));
+  const journeys = list.journeys.map((j) => Object.fromEntries(JOURNEY_KEYS.map((k) => [k, k === 'broke' ? breakOf(j.broke) : j[k]])));
   const run = list.run === null ? null : Object.fromEntries(RUN_KEYS.map((k) => [k, list.run?.[k]]));
   return `${JSON.stringify({ version: JOURNEYS_VERSION, checked: list.checked, journeys, run }, null, 2)}\n`;
 }

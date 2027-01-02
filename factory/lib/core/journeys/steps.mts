@@ -3,7 +3,7 @@ import { journeyGlobs, matchesAny } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
 import { JOURNEYS_NAME, JOURNEY_CAPS, checkProposal, isJourneyId, journeyTextProblems } from './list.mts';
 import { journeyRunRefusal, journeysCommand, shortCommit } from './config.mts';
-import type { Journey, JourneyAnswer, JourneyList, JourneyStatus } from './list.mts';
+import type { Journey, JourneyAnswer, JourneyBreakOutcome, JourneyList, JourneyStatus } from './list.mts';
 
 // ---------------------------------------------------------------- the journey list's steps (#722)
 
@@ -35,7 +35,11 @@ export type JourneyRule =
   | 'run-missing'
   | 'run-failed'
   | 'run-stale'
-  | 'run-dirty';
+  | 'run-dirty'
+  | 'breaks-off'
+  | 'not-passing'
+  | 'nothing-passing'
+  | 'tree-dirty';
 
 /** A refused step: its rule and the one sentence the command stops with. */
 export interface JourneyRefusal {
@@ -75,7 +79,7 @@ function disputeWaits(list: JourneyList, self: string): JourneyRefusal | null {
 /**
  * `propose`: stores a proposed list, every journey `proposed`, and clears `checked`. Refused with every problem when the
  * proposal breaks a rule, while a dispute waits, and once a person checked the list unless `again`, which keeps each
- * `passing` journey whose id is still proposed (its test and first mark with it). The last run of the suite is kept.
+ * `passing` journey whose id is still proposed (its test, first mark and last break with it). The last run of the suite is kept.
  * Requires: list is the stored list or null; proposal is the parsed file; self names the job program.
  * Ensures: a save holds only proposed journeys and kept passing ones, checked null; never throws.
  */
@@ -92,7 +96,7 @@ export function decideJourneysPropose(list: JourneyList | null, proposal: unknow
   const marked = checked.journeys.some((p) => p.first);
   const journeys = checked.journeys.map((p): Journey => {
     const old = kept.get(p.id);
-    return { id: p.id, title: p.title, why: p.why, failures: p.failures, status: old ? 'passing' : 'proposed', first: marked ? p.first : (old?.first ?? false), test: old?.test ?? null, question: null, answer: null };
+    return { id: p.id, title: p.title, why: p.why, failures: p.failures, status: old ? 'passing' : 'proposed', first: marked ? p.first : (old?.first ?? false), test: old?.test ?? null, question: null, answer: null, broke: old?.broke ?? null };
   });
   const still = journeys.filter((j) => j.status === 'passing').length;
   const keptNote = still ? ` (${plural(still, 'passing journey')} kept)` : '';
@@ -125,8 +129,13 @@ export function decideJourneysCheck(list: JourneyList | null, input: { readonly 
   return { kind: 'save', list: { ...list, checked: { at: input.now }, journeys }, message: `A person checked the journey list: ${accepted} accepted, ${new Set(input.drops).size} dropped; ${first} is built first. (journeys check is a person's step; the orchestrator never runs it.) Next: ${input.self} journeys next.` };
 }
 
-/** How a refusal names an id given on the command line: the id when it is well formed, else "the id given". */
-function shownId(id: string): string {
+/**
+ * How a refusal names an id given on the command line: the id when it is well formed and holds no secret, else "the id
+ * given"; never the text typed otherwise.
+ * Requires: id is the text typed.
+ * Ensures: a journey id or "the id given"; never throws.
+ */
+export function shownId(id: string): string {
   return isJourneyId(id) && !scanSecrets(id).length ? id : 'the id given';
 }
 
@@ -215,9 +224,9 @@ function patternLine(path: string, globs: readonly string[]): string {
  * or not a file in the checkout, and for one that matches no `journeyTests` pattern (matchesAny, as the gate reads
  * them), with the line to add to factory/factory.config.json. With `journeys.command` set, refused unless the last run
  * of the suite passed, on HEAD, with a clean tree (journeyRunRefusal); with none, the message says no run was checked.
- * Records the test; the journey is `passing`.
+ * Records the test; the journey is `passing`, with no break recorded yet.
  * Requires: cfg is the factory config; facts say whether the path is a file in the checkout and name HEAD; self names the job program.
- * Ensures: a save changes only that journey, to passing with its test; never throws.
+ * Ensures: a save changes only that journey, to passing with its test and broke null; never throws.
  */
 export function decideJourneysPass(list: JourneyList | null, input: { readonly id: string; readonly test: string; readonly cfg: unknown; readonly self: string }, facts: TestFacts): JourneyRefusal | JourneySave {
   if (!list) return NO_LIST(input.self);
@@ -231,7 +240,7 @@ export function decideJourneysPass(list: JourneyList | null, input: { readonly i
   const command = journeysCommand(input.cfg);
   const stale = command ? journeyRunRefusal(list.run, facts.head, input.self) : null;
   if (stale) return refuse(stale.rule, stale.message);
-  const saved = with_(list, input.id, (j) => ({ ...j, status: 'passing', test: path }));
+  const saved = with_(list, input.id, (j) => ({ ...j, status: 'passing', test: path, broke: null }));
   const next = decideJourneysNext(saved, input.self);
   const unchecked = command ? '' : ' No journey command is configured, so no run of the suite was checked.';
   return { kind: 'save', list: saved, message: `Journey ${input.id} passes with ${path}.${unchecked} ${next.message}` };
@@ -273,10 +282,12 @@ export function decideJourneysAnswer(list: JourneyList | null, input: { readonly
   return { kind: 'save', list: with_(list, input.id, (j) => ({ ...j, status: 'building', answer })), message: `A person answered for journey ${input.id}: the ${wrong} is wrong. It is building again: ${fix}, from the ticket ${input.self} journeys brief, which now holds the answer; then ${input.self} journeys pass ${input.id} --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)` };
 }
 
+const BROKE_SHOWN: Readonly<Record<JourneyBreakOutcome, string>> = { caught: 'broken on purpose: caught', survived: 'still passes when broken', 'cannot-tell': 'break: cannot tell' };
 const SHOW_ORDER: readonly [JourneyStatus, string][] = [['disputed', 'Disputed'], ['building', 'Building'], ['accepted', 'Accepted'], ['proposed', 'Proposed'], ['passing', 'Passing'], ['dropped', 'Dropped']];
 
 /**
- * `show`: the list by status, then the next step on one `NEXT:` line. Read-only.
+ * `show`: the list by status (a passing journey's last break on purpose named when it has one), then the next step on
+ * one `NEXT:` line. Read-only.
  * Requires: self names the job program.
  * Ensures: the last line starts with `NEXT:`; never throws.
  */
@@ -288,7 +299,7 @@ export function journeysShowLines(list: JourneyList | null, self: string): strin
     if (!group.length) continue;
     lines.push(`${heading}:`);
     for (const j of group) {
-      const extra = [j.first ? 'first' : '', j.test ? `test ${j.test}` : '', j.status === 'disputed' && j.question ? j.question : '', j.answer && j.status !== 'disputed' ? `a person said the ${j.answer.wrong} was wrong` : ''].filter(Boolean);
+      const extra = [j.first ? 'first' : '', j.test ? `test ${j.test}` : '', j.status === 'disputed' && j.question ? j.question : '', j.answer && j.status !== 'disputed' ? `a person said the ${j.answer.wrong} was wrong` : '', j.status === 'passing' && j.broke ? BROKE_SHOWN[j.broke.outcome] : ''].filter(Boolean);
       lines.push(`  - ${j.id}: ${j.title}${extra.length ? ` (${extra.join('; ')})` : ''}`);
     }
   }
