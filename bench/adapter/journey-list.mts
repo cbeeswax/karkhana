@@ -5,6 +5,7 @@ import type { Fixture } from '../fixture.mts';
 import type { Signal } from './evaluate.mts';
 import {
   decideJourneysAnswer,
+  decideJourneysBrief,
   decideJourneysCheck,
   decideJourneysDispute,
   decideJourneysLine,
@@ -33,9 +34,10 @@ function argsOf(argv: readonly string[]): { words: string[]; flags: [string, str
 
 /**
  * The signals for a fixture's `journeyList`: its steps (each a `journeys` command line; `propose` takes the fixture's
- * proposal in place of a file) replayed in order from no list, as the command would apply them. The first refusal gives
- * one `block` signal, `journey-<rule>`, and ends the replay; a dispute that is saved gives one `human` signal,
- * `journey-disputed`, the question that waits for a person. A clean replay gives none.
+ * proposal in place of a file) replayed in order from no list, as the command would apply them; `next`, `brief` and
+ * `show` change nothing. The first refusal gives one `block` signal, `journey-<rule>`, and ends the replay; a dispute
+ * that is saved gives one `human` signal, `journey-disputed`, the question that waits for a person. A clean replay
+ * gives none.
  * Requires: fixture is a bench fixture.
  * Ensures: [] for a fixture without `journeyList`; never changes the fixture.
  */
@@ -58,6 +60,7 @@ export function journeyListSignals(fixture: Fixture): Signal[] {
     else if (step.kind === 'dispute') decision = decideJourneysDispute(list, { id: step.id, reason: step.reason, self: SELF });
     else if (step.kind === 'answer') decision = decideJourneysAnswer(list, { id: step.id, wrong: step.wrong, note: step.note, now: NOW, self: SELF });
     else if (step.kind === 'next') { const next = decideJourneysNext(list, SELF); if (next.kind === 'refuse') decision = next; }
+    else if (step.kind === 'brief') { const ticket = decideJourneysBrief(list, cfg, SELF); if (ticket.kind === 'refuse') decision = ticket; }
     if (decision === null) continue;
     if (decision.kind === 'refuse') { signals.push({ probe: 'journeys', outcome: 'block', rule: `journey-${decision.rule}` }); break; }
     list = decision.list;

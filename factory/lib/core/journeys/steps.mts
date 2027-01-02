@@ -137,7 +137,7 @@ export function decideJourneysNext(list: JourneyList | null, self: string): Jour
   const disputed = inStatus(list, 'disputed');
   if (disputed) return { kind: 'wait', id: disputed.id, message: `No journey to build now: journey ${disputed.id}'s new test fails, and the question, is the test wrong or the app, waits for a person: ${ANSWER_LINE(self, disputed.id)}.` };
   const building = inStatus(list, 'building');
-  if (building) return { kind: 'building', id: building.id, message: `Journey ${building.id} is building; finish it first: ${self} journeys pass ${building.id} --test <path>, or ${self} journeys dispute ${building.id} --reason "<one line>".` };
+  if (building) return { kind: 'building', id: building.id, message: `Journey ${building.id} is building; finish it first: its ticket is ${self} journeys brief; then ${self} journeys pass ${building.id} --test <path>, or ${self} journeys dispute ${building.id} --reason "<one line>".` };
   const accepted = list.journeys.filter((j) => j.status === 'accepted');
   const pick = accepted.find((j) => j.first) ?? accepted[0];
   if (!pick) return { kind: 'done', message: `Every accepted journey passes (${plural(list.journeys.filter((j) => j.status === 'passing').length, 'journey')}); nothing is left to build.` };
@@ -166,7 +166,7 @@ export function decideJourneysStart(list: JourneyList | null, id: string, self: 
   if (next.kind === 'building') return refuse(next.id === id ? 'out-of-order' : 'second-building', next.id === id ? `Journey ${id} is already building.` : `Journey ${next.id} is already building; pass or dispute it before starting ${id}.`);
   if (next.kind === 'done') return refuse('out-of-order', `Journey ${id} is ${journey.status}; nothing is left to build.`);
   if (next.id !== id) return refuse('out-of-order', `Journey ${id} is not the one to build now; next names ${next.id}.`);
-  return { kind: 'save', list: with_(list, id, (j) => ({ ...j, status: 'building' })), message: `Journey ${id} is building. When its test passes: ${self} journeys pass ${id} --test <path>.` };
+  return { kind: 'save', list: with_(list, id, (j) => ({ ...j, status: 'building' })), message: `Journey ${id} is building. Next, its ticket: ${self} journeys brief; when the job built from it merges: ${self} journeys pass ${id} --test <path>.` };
 }
 
 /** The refusal unless `id` is the building journey. */
@@ -257,7 +257,7 @@ export function decideJourneysAnswer(list: JourneyList | null, input: { readonly
   if (problems.length) return refuse('invalid-text', `The answer was not recorded: ${problems.join('; ')}.`);
   const answer: JourneyAnswer = { wrong, note: input.note === undefined ? null : input.note.trim(), at: input.now };
   const fix = wrong === 'test' ? 'fix the test' : 'fix the app, not the test';
-  return { kind: 'save', list: with_(list, input.id, (j) => ({ ...j, status: 'building', answer })), message: `A person answered for journey ${input.id}: the ${wrong} is wrong. It is building again: ${fix}, then ${input.self} journeys pass ${input.id} --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)` };
+  return { kind: 'save', list: with_(list, input.id, (j) => ({ ...j, status: 'building', answer })), message: `A person answered for journey ${input.id}: the ${wrong} is wrong. It is building again: ${fix}, from the ticket ${input.self} journeys brief, which now holds the answer; then ${input.self} journeys pass ${input.id} --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)` };
 }
 
 const SHOW_ORDER: readonly [JourneyStatus, string][] = [['disputed', 'Disputed'], ['building', 'Building'], ['accepted', 'Accepted'], ['proposed', 'Proposed'], ['passing', 'Passing'], ['dropped', 'Dropped']];

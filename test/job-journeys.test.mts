@@ -49,7 +49,17 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     // The hardest goes first, and only one at a time.
     assert.equal(run(r, 0, 'next'), `Build journey checkout now, the hardest, first: Pay for a cart. Run: ${SELF} journeys start checkout.`);
     assert.equal(run(r, 1, 'start', 'sign-in'), 'ERROR: Journey sign-in is not the one to build now; next names checkout.');
-    assert.equal(run(r, 0, 'start', 'checkout'), `Journey checkout is building. When its test passes: ${SELF} journeys pass checkout --test <path>.`);
+    assert.equal(run(r, 1, 'brief'), `ERROR: No journey is building, so there is no ticket; run ${SELF} journeys next, then ${SELF} journeys start <id> for the journey it names.`);
+    assert.equal(run(r, 0, 'start', 'checkout'), `Journey checkout is building. Next, its ticket: ${SELF} journeys brief; when the job built from it merges: ${SELF} journeys pass checkout --test <path>.`);
+    // The ticket that builds it as a job: read-only, the title, the body and what to run next.
+    const before = bytes(r);
+    const brief = run(r, 0, 'brief').split(/\r?\n/);
+    assert.equal(bytes(r), before, 'brief changes nothing');
+    assert.deepEqual(brief.slice(0, 4), ['TITLE: Journey test: Pay for a cart', 'BODY:', 'Write one end-to-end journey test for the critical journey "Pay for a cart".', '']);
+    assert.ok(brief.includes('- checkout fails silently') && brief.includes('- checkout times out'), brief.join('\n'));
+    assert.ok(brief.includes('7. The test file is placed where a `journeyTests` pattern matches it: `e2e/**`.'), brief.join('\n'));
+    assert.ok(brief.includes('Trace: Addy Osmani, "Testing for coding agents", 2026-12-20, https://addyo.substack.com/p/testing-for-coding-agents; journey checkout in factory/memory/journeys.json.'), brief.join('\n'));
+    assert.equal(brief.at(-1), `NEXT: start a job from this ticket and run it like any other job: ${SELF} create --title "<the TITLE text>" --body "<the BODY text>". When that job merges: ${SELF} journeys pass checkout --test <path of the new test>. If it blocks because the new test fails and the application looks wrong: ${SELF} journeys dispute checkout --reason "<one line>".`);
     assert.equal(run(r, 1, 'start', 'sign-in'), 'ERROR: Journey checkout is already building; pass or dispute it before starting sign-in.');
     assert.match(run(r, 0, 'next'), /^Journey checkout is building; finish it first: /);
     // A pass with a test outside journeyTests, or not in the checkout, is refused.
@@ -66,7 +76,8 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     assert.match(run(r, 1, 'start', 'search'), /^ERROR: Journey sign-in is disputed and waits for a person to answer; nothing else changes until then: /);
     assert.match(run(r, 1, 'pass', 'sign-in', '--test', 'e2e/checkout.spec.ts'), /^ERROR: Journey sign-in is disputed/);
     assert.equal(bytes(r), frozen);
-    assert.equal(run(r, 0, 'answer', 'sign-in', '--wrong', 'app', '--note', 'the session length is read in seconds, not minutes'), `A person answered for journey sign-in: the app is wrong. It is building again: fix the app, not the test, then ${SELF} journeys pass sign-in --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)`);
+    assert.match(run(r, 1, 'brief'), /^ERROR: Journey sign-in is disputed and waits for a person to answer; there is no ticket to build until then: /);
+    assert.equal(run(r, 0, 'answer', 'sign-in', '--wrong', 'app', '--note', 'the session length is read in seconds, not minutes'), `A person answered for journey sign-in: the app is wrong. It is building again: fix the app, not the test, from the ticket ${SELF} journeys brief, which now holds the answer; then ${SELF} journeys pass sign-in --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)`);
     writeFile(r, 'e2e/sign-in.spec.ts', 'test("signs in", () => {});\n');
     assert.match(run(r, 0, 'pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts'), /^Journey sign-in passes with e2e\/sign-in\.spec\.ts\. Build journey search now/);
     // The file on disk: versioned, as journeysText writes it, with the answer and the tests recorded.
