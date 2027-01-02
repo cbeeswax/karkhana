@@ -555,6 +555,30 @@ export {
   updateNote,
 } from './core/context/index.mts';
 export {
+  JOURNEYS_MAX,
+  JOURNEYS_NAME,
+  JOURNEYS_USAGE,
+  JOURNEYS_VERSION,
+  JOURNEY_CAPS,
+  checkProposal,
+  decideJourneysAnswer,
+  decideJourneysCheck,
+  decideJourneysDispute,
+  decideJourneysLine,
+  decideJourneysNext,
+  decideJourneysPass,
+  decideJourneysPropose,
+  decideJourneysStart,
+  journeyTestPath,
+  journeyTextProblems,
+  journeysShowLines,
+  journeysText,
+  journeysUnreadable,
+  journeysWriteFailure,
+  proposalUnreadable,
+  readJourneys,
+} from './core/journeys/index.mts';
+export {
   profileLimit,
   projectProfile,
 } from './core/profile.mts';

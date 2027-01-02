@@ -152,6 +152,19 @@ Merged jobs are released with `node factory/bin/release.mjs cut`. It takes every
 
 With `deploy.staging` set, `cut` also deploys the release to staging and runs its smoke checks. Production is always a person's call: `release.mjs promote <tag>` deploys a release that passed staging, and a failed production check rolls back to the release before. `release.mjs watch <tag>` then watches production's health and files each new error as a bug ticket naming the job whose files its stack trace touches. Every failure files a ticket with the evidence ([Configuration](configuration.md)).
 
+### Critical journeys
+
+A project with no journey suite builds one in the order the testing article gives (#722; this is its first part, the record and the stops): a list of the critical journeys, the ones a failure of would wake someone at night, each with one to five ways it can fail; a person checks the list; the hardest journey is built first; the rest follow one at a time. `node factory/bin/job.mjs journeys` keeps the list in `factory/memory/journeys.json` (committed) and is its only writer:
+
+- `journeys propose --file <json file>` stores a proposed list, a JSON list (or `{ "journeys": [...] }`) of at most 30 journeys, each `{ "id", "title", "why", "failures"[, "first"] }`: a kebab-case id of at most 40 characters, one-line texts of at most 120, 200 and 160 characters, no secret and no personal data. A refusal names the journey, the field and the rule, never the text. Once a person checked the list it is refused unless `--again`, which keeps each passing journey still listed.
+- `journeys show` prints the list by status and a `NEXT:` line; `journeys next` names the one journey to build now.
+- `journeys check [--drop <id>]... [--first <id>]` is **a person's step, never the orchestrator's**, like `approve-human`: every proposed journey is accepted but the dropped ones, and `--first` names the hardest, built first. Nothing is built before it.
+- `journeys start <id>` marks the journey `next` names as building; only one builds at a time.
+- `journeys pass <id> --test <path>` records the building journey's test. The file must be in the checkout and match a `journeyTests` pattern, as the gate reads them; otherwise the command prints the line to add to `factory/factory.config.json` and changes nothing. It never edits the config itself.
+- `journeys dispute <id> --reason "<one line>"` says the building journey's new test fails. The question, is the test wrong or the app, then waits for a person, and nothing else changes until a person answers with `journeys answer <id> --wrong test|app [--note "<one line>"]`, also **a person's step, never the orchestrator's**.
+
+No agent proposes the list or builds a journey yet, and nothing runs the tests: that is the next part of #722.
+
 ### Other agent CLIs
 
 The headless orchestrator can start agents with another CLI: set `runner.adapter` in `factory/factory.config.json`, and set `models` to model names that CLI accepts. Each adapter was built from its CLI's documentation, not from a run, so try one job with it before you leave it unattended.

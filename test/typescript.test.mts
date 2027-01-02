@@ -222,6 +222,11 @@ const CONVERTED = [
   'factory/lib/core/context/pack.mts',
   'factory/lib/core/context/prose.mts',
   'factory/lib/core/context/source-heads.mts',
+  // #722: the journey list.
+  'factory/lib/core/journeys/command.mts',
+  'factory/lib/core/journeys/index.mts',
+  'factory/lib/core/journeys/list.mts',
+  'factory/lib/core/journeys/steps.mts',
   'factory/lib/core/evals/case-check.mts',
   'factory/lib/core/evals/case-format.mts',
   'factory/lib/core/evals/index.mts',
@@ -327,6 +332,7 @@ const CONVERTED = [
   'bench/adapter/config.mts',
   'bench/adapter/evaluate.mts',
   'bench/adapter/fast-checks.mts',
+  'bench/adapter/journey-list.mts',
   'bench/adapter/journey-trust.mts',
   'bench/adapter/mock-only-data.mts',
   'bench/adapter/index.mts',
@@ -365,6 +371,7 @@ const CONVERTED = [
   'bench/cases/host-pending.mts',
   'bench/cases/host-threads.mts',
   'bench/cases/human-correction.mts',
+  'bench/cases/journey-list.mts',
   'bench/cases/journey-test.mts',
   'bench/cases/flaky-check.mts',
   'bench/cases/large-change.mts',
@@ -475,6 +482,7 @@ const CONVERTED = [
   'factory/cli/job/note.mts',
   'factory/cli/job/planner.mts',
   'factory/cli/job/prose.mts',
+  'factory/cli/job/journeys.mts',
   'factory/cli/job/queue.mts',
   'factory/cli/job/records.mts',
   'factory/cli/job/review.mts',
@@ -758,6 +766,9 @@ const CONVERTED = [
   'test/core-commands-gate-route.test.mts',
   'test/core-commands-gate-run.test.mts',
   'test/job-effects.test.mts',
+  'test/core-journeys-list.test.mts',
+  'test/core-journeys-steps.test.mts',
+  'test/job-journeys.test.mts',
 ];
 
 test('typed modules: the converted list is exact, and none has an untyped twin (#517)', () => {
