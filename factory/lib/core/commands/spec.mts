@@ -32,6 +32,8 @@ import {
   specSize,
   specTestPaths,
   testPlanVerdict,
+  unnamedSourcesLine,
+  unnamedSourcesVerdict,
 } from '../spec/index.mts';
 import { planReviewAhead } from '../plan-review.mts';
 import { planReviewReason } from '../text/index.mts';
@@ -164,9 +166,10 @@ export interface SpecChecksRefusal {
 export type SpecTestPlan = TestPlanRecord & { readonly specRound: number };
 
 /**
- * An accepted spec, applied in this order: job.estimate set to `estimate`, `overBudget` and then `testPlanFlags`
- * recorded as sloppy work (null: nothing), job.testPlan set to `testPlan` (null: removed), context.md written or
- * removed, then decideSpecDoneFollowUp with `route` and `sizeLine`, `testPlanLine` (when not empty) on the line after it.
+ * An accepted spec, applied in this order: job.estimate set to `estimate`, `overBudget`, `testPlanFlags` and then
+ * `sourceFlags` recorded as sloppy work (null: nothing), job.testPlan set to `testPlan` (null: removed), context.md
+ * written or removed, then decideSpecDoneFollowUp with `route` and `sizeLine`, then `testPlanLine` and `sourcesLine`
+ * (each when not empty) on the lines after it.
  */
 export interface SpecDoneAccept {
   readonly kind: 'accept';
@@ -177,6 +180,10 @@ export interface SpecDoneAccept {
   readonly testPlan: SpecTestPlan | null;
   /** What spec-done prints of the Test plan's flagged problems: '' when none. */
   readonly testPlanLine: string;
+  /** The citations that name no source under specSources.mode flag (#728), once per spec round; null when there are none. */
+  readonly sourceFlags: readonly DetectedSloppy[] | null;
+  /** What spec-done prints of them: '' when none. */
+  readonly sourcesLine: string;
   readonly context: ContextStep;
   /** 'grill' when the plan (or, without one, the config) sends the spec to the spec check; 'accept' otherwise. */
   readonly route: 'grill' | 'accept';
@@ -235,6 +242,8 @@ export function decideSpecDoneChecks(job: CommandJob, input: SpecDoneChecksInput
   const testPlanLine = flagged.length
     ? `Test plan: ${flagged.length} problem${flagged.length === 1 ? '' : 's'} (testPlan.mode flag)${tableRules.length ? ', recorded as sloppy work' : ''}:\n${flagged.map((p) => `- ${p.message}`).join('\n')}`
     : '';
+  // A source cited by a bare phrase with nothing in its paragraph naming it (#728): printed and recorded, never refused.
+  const sources = unnamedSourcesVerdict(spec, cfg);
   return {
     kind: 'accept',
     // Recorded on every accepted spec, never refused on: a later round's estimate replaces the earlier one.
@@ -244,6 +253,8 @@ export function decideSpecDoneChecks(job: CommandJob, input: SpecDoneChecksInput
     testPlanFlags: tableRules.length ? [{ kind: 'spec-test-plan-flagged', detail: `${tableRules.join(', ')}, spec round ${job.specRound}` }] : null,
     testPlan: plan.record ? { ...plan.record, specRound: job.specRound } : null,
     testPlanLine,
+    sourceFlags: sources.total ? [{ kind: 'spec-unnamed-source', detail: `${sources.total} citation${sources.total === 1 ? '' : 's'}, spec round ${job.specRound}` }] : null,
+    sourcesLine: unnamedSourcesLine(sources),
     context: typeof pack.text === 'string' ? { kind: 'write', file: { name: 'context.md', content: pack.text } } : { kind: 'remove', note: contextPackNote(pack) },
     route: (job.plan ? dig(job.plan, 'specCheck') : cfg.specReview) ? 'grill' : 'accept',
     sizeLine,

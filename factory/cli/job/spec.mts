@@ -77,8 +77,9 @@ export const specDoneCommand: (args: Args) => void = ({ _ }) => {
   job.estimate = checked.estimate;
   if (checked.overBudget) recordSloppy(job, checked.overBudget);
   if (checked.testPlanFlags) recordSloppy(job, checked.testPlanFlags);
+  if (checked.sourceFlags) recordSloppy(job, checked.sourceFlags);
   if (checked.testPlan) job.testPlan = checked.testPlan; else delete job.testPlan;
-  const sizeLine = checked.testPlanLine ? `${checked.sizeLine}\n${checked.testPlanLine}` : checked.sizeLine;
+  const sizeLine = [checked.sizeLine, checked.testPlanLine, checked.sourcesLine].filter(Boolean).join('\n');
   const then = decideSpecDoneFollowUp({ route: checked.route, sizeLine, context: writeContextPack(job, checked.context) });
   if (then.kind === 'grill') {
     transition(job, then.to);

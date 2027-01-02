@@ -263,6 +263,8 @@ Spec pins (`spec-done` refuses each one missing):
 
 ## Output
 
+Name every source the spec rests on (an article, a paper, an RFC, a design doc) with its title and a link, issue number or file path in the same paragraph, never as a bare "the article": `spec-done` flags one that is not (#728).
+
 Write `<job dir>/spec.md`:
 
 ```markdown

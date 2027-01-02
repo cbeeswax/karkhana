@@ -188,6 +188,8 @@ export interface Config {
   maxAutoAnswers: number;
   grill: { fullReadAbove: number };
   specSize: { budget: number; ceiling: number };
+  /** spec-done's check that every source a spec cites is named (#728): 'flag' prints and records a bare "the article"; 'off' reads nothing. */
+  specSources: { mode: 'off' | 'flag' };
   /** The spec's Test plan check (#704), the gate's check of the cited tests' layers (#709), and the path patterns per layer it reads. */
   testPlan: { mode: CheckMode; gate: CheckMode; paths: Record<string, string[]> };
   /** The gate's check of a data change proven only by unit tests (#712), the path patterns it adds to surfacePaths.data, and the services started around the checks (#713). */
