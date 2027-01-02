@@ -569,6 +569,7 @@ export {
   decideJourneysPass,
   decideJourneysPropose,
   decideJourneysStart,
+  isJourneyId,
   journeyTestPath,
   journeyTextProblems,
   journeysShowLines,
