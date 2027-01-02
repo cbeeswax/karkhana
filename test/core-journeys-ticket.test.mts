@@ -12,7 +12,7 @@ const SELF = 'node factory/bin/job.mjs';
 const NOW = '2027-01-01T00:00:00.000Z';
 const CFG = { journeyTests: ['e2e/**', 'tests/journeys/**'] };
 const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ id, title: `Journey ${id}`, why: 'A broken one wakes someone at night.', failures: ['the total shows 0', 'the receipt is never sent'], status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
-const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys });
+const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys, run: null });
 const SOURCE = 'Addy Osmani, "Testing for coding agents", 2026-12-20, https://addyo.substack.com/p/testing-for-coding-agents';
 
 /** The rule and message of a decision the test expects to refuse. */
@@ -62,7 +62,7 @@ const TRACE = `Trace: ${SOURCE}; journey pay in factory/memory/journeys.json.`;
 
 test('brief is refused with no list, before a person checked it, while a journey is disputed, and with none building', () => {
   assert.deepEqual(refusal(decideJourneysBrief(null, CFG, SELF)), ['no-list', `There is no journey list yet; propose one first: ${SELF} journeys propose --file <json file>.`]);
-  const unchecked: JourneyList = { checked: null, journeys: [journey('pay', { status: 'proposed' })] };
+  const unchecked: JourneyList = { checked: null, journeys: [journey('pay', { status: 'proposed' })], run: null };
   assert.deepEqual(refusal(decideJourneysBrief(unchecked, CFG, SELF)), ['unchecked', `No journey is built before a person checks the list: ${SELF} journeys check [--drop <id>]... [--first <id>].`]);
   const disputed = checkedList(journey('pay', { status: 'disputed', question: 'Is the test wrong or the app? x' }), journey('cart'));
   assert.deepEqual(refusal(decideJourneysBrief(disputed, CFG, SELF)), ['waits-for-person', `Journey pay is disputed and waits for a person to answer; there is no ticket to build until then: ${SELF} journeys answer pay --wrong test|app [--note "<one line>"].`]);
@@ -111,6 +111,13 @@ test('a person\'s recorded answer is in the body, with the note when there is on
   const w = wrongTest.indexOf('## A person\'s answer');
   assert.deepEqual(wrongTest.slice(w), ['## A person\'s answer', '', 'A person answered an earlier dispute: the test was wrong, not the application. Write the test again so it checks what the application should do.', '', TRACE]);
   assert.ok(!journeyTicket(journey('pay'), CFG).body.includes('A person answered'));
+});
+
+test('with a journey command configured, criterion 6 names it and NEXT runs the suite before the pass', () => {
+  const cfg = { ...CFG, journeys: { command: 'npx playwright test' } };
+  const t = ticket(decideJourneysBrief(checkedList(journey('pay', { status: 'building', first: true })), cfg, SELF));
+  assert.ok(t.body.split('\n').includes('6. The test runs with the project\'s journey command, `npx playwright test`, with no manual step.'), t.body);
+  assert.ok(t.lines.at(-1)?.includes(`When that job merges: ${SELF} journeys run, then ${SELF} journeys pass pay --test <path of the new test>.`), t.lines.at(-1));
 });
 
 test('the ticket is deterministic: the same journey and config give the same text', () => {

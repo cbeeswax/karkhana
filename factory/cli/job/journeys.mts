@@ -1,8 +1,10 @@
 // Part of the job program (factory/cli/job.mts): the journeys command: the list of a project's critical journeys, a
-// person's check of it, one journey built at a time, and the ticket that builds it as a job (#722). Every decision is a pure function in
-// factory/lib/core/journeys/; this file reads and writes factory/memory/journeys.json and prints.
+// person's check of it, one journey built at a time, the ticket that builds it as a job, and the one command that runs
+// the journey suite (#722). Every decision is a pure function in factory/lib/core/journeys/; this file reads and writes
+// factory/memory/journeys.json, runs the configured journey command, and prints.
 import { join, resolve } from 'node:path';
 import {
+  JOURNEYS_NAME,
   decideJourneysAnswer,
   decideJourneysBrief,
   decideJourneysCheck,
@@ -11,24 +13,33 @@ import {
   decideJourneysNext,
   decideJourneysPass,
   decideJourneysPropose,
+  decideJourneysRun,
   decideJourneysStart,
   journeyTestPath,
   journeysShowLines,
   journeysText,
+  journeysTimeoutMs,
   journeysUnreadable,
   journeysWriteFailure,
   proposalUnreadable,
   readJourneys,
+  recordJourneysRun,
+  servicesVerdict,
 } from '../../lib/core.mts';
 import {
   JOURNEYS_FILE,
   ROOT,
   errorCode,
+  gitTry,
   readJourneysFile,
   saveJourneys,
+  shWithinKept,
   withFileLock,
 } from '../../lib/env.mts';
+import { tail } from '../../lib/checks.mts';
 import { isRegularFile, readTextFile } from '../../lib/job-files.mts';
+import { servicesDirAt, withServices } from '../../lib/services.mts';
+import { dig } from '../../lib/core/values.mts';
 import { SELF, cfg, fail, say } from './session.mts';
 import type { JourneyList, JourneyRefusal, JourneySave } from '../../lib/core/journeys/index.mts';
 import type { Args } from './args.mts';
@@ -63,6 +74,52 @@ function changeList(decide: (list: JourneyList | null) => JourneyRefusal | Journ
   });
 }
 
+/** HEAD of the main checkout, or null outside git. */
+function headOfMain(): string | null {
+  const r = gitTry(['rev-parse', '--verify', 'HEAD'], ROOT);
+  return r.ok && r.out ? r.out : null;
+}
+
+/** Whether the main checkout has uncommitted changes to tracked files, the journey list itself left out (a run writes it). */
+function dirtyMain(): boolean {
+  const r = gitTry(['status', '--porcelain', '--untracked-files=no', '--', '.', `:(exclude)${JOURNEYS_NAME}`], ROOT);
+  return !r.ok || r.out !== '';
+}
+
+/**
+ * `journeys run`: runs the configured journey command in the main checkout with main's services up, outside the lock,
+ * as checks.mjs runs a check (a failing run's output last 80 lines printed), then stores the run under the lock. Exits
+ * 1 after the run is stored when it failed.
+ */
+function runSuite(): void {
+  const read = readList();
+  if (!read.ok) fail(read.message);
+  const plan = decideJourneysRun(read.list, cfg, SELF);
+  if (plan.kind === 'refuse') fail(plan.message);
+  const commit = headOfMain();
+  if (commit === null) fail('The main checkout has no commit yet, so a run could not be tied to one; commit first, then run it again.');
+  const dirty = dirtyMain();
+  const at = new Date().toISOString();
+  const started = Date.now();
+  const where = servicesDirAt(ROOT);
+  let services;
+  try {
+    services = withServices(cfg, { cwd: ROOT, logDir: where }, () => shWithinKept(plan.command, ROOT, journeysTimeoutMs(cfg)));
+  } catch (e) {
+    fail(String(dig(e, 'message')));
+  }
+  const verdict = servicesVerdict(services.run, { branchIgnored: false, where });
+  if (verdict?.section) say(`${verdict.section}\n`);
+  const result = services.ran ? services.value : null;
+  if (!services.ran) say(`A service was not ready, so the journey command did not run: ${verdict?.reason ?? 'a service was not ready'}`);
+  if (result && result.code !== 0) say(`${tail(result.out, 80)}\n`);
+  if (result?.timedOut) say(`The journey command ran past journeys.timeoutMs (${journeysTimeoutMs(cfg)} ms) and was stopped.`);
+  const passed = result !== null && result.code === 0;
+  const ms = Date.now() - started;
+  const message = changeList((list) => recordJourneysRun(list, { at, commit, passed, ms, dirty }, SELF));
+  if (passed) say(message); else fail(message);
+}
+
 /** `journeys`: the journey list (#722). `check` and `answer` are a person's steps, never the orchestrator's. Touches no job state. */
 export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
   const step = decideJourneysLine(_, repeated);
@@ -82,6 +139,7 @@ export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
     say(next.message);
     return;
   }
+  if (step.kind === 'run') return runSuite();
   const now = new Date().toISOString();
   if (step.kind === 'propose') {
     const proposal = readProposal(step.file);
@@ -95,5 +153,6 @@ export const journeysCommand: (args: Args) => void = ({ _, repeated = [] }) => {
   // pass: the file is looked at only when the path is a repository path.
   const path = journeyTestPath(step.test);
   const present = path !== null && isRegularFile(join(ROOT, path));
-  say(changeList((list) => decideJourneysPass(list, { id: step.id, test: step.test, cfg, self: SELF }, { present })));
+  const head = headOfMain();
+  say(changeList((list) => decideJourneysPass(list, { id: step.id, test: step.test, cfg, self: SELF }, { present, head })));
 };

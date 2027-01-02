@@ -2,7 +2,7 @@
 // critical journeys, a person's check of it, and one journey built at a time, in a throwaway repository.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   journeysText,
@@ -67,7 +67,7 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     assert.equal(run(r, 1, 'pass', 'checkout', '--test', 'tests/ui/checkout.spec.ts'), 'ERROR: tests/ui/checkout.spec.ts matches no journeyTests pattern, so the gate would not hold it as a journey test; add this line to factory/factory.config.json: "journeyTests": ["e2e/**","tests/ui/**"].');
     assert.equal(run(r, 1, 'pass', 'checkout', '--test', 'e2e/checkout.spec.ts'), 'ERROR: e2e/checkout.spec.ts is not a file in the checkout; write the journey\'s test there first.');
     writeFile(r, 'e2e/checkout.spec.ts', 'test("pays", () => {});\n');
-    assert.equal(run(r, 0, 'pass', 'checkout', '--test', 'e2e/checkout.spec.ts'), `Journey checkout passes with e2e/checkout.spec.ts. Build journey sign-in now: Sign in with email. Run: ${SELF} journeys start sign-in.`);
+    assert.equal(run(r, 0, 'pass', 'checkout', '--test', 'e2e/checkout.spec.ts'), `Journey checkout passes with e2e/checkout.spec.ts. No journey command is configured, so no run of the suite was checked. Build journey sign-in now: Sign in with email. Run: ${SELF} journeys start sign-in.`);
     // The second journey's new test fails: the question goes to a person and nothing else moves.
     run(r, 0, 'start', 'sign-in');
     assert.equal(run(r, 0, 'dispute', 'sign-in', '--reason', 'the session expires after one second'), `Journey sign-in is disputed and waits for a person: is the test wrong or the app? Nothing else changes until a person answers: ${SELF} journeys answer sign-in --wrong test|app [--note "<one line>"].`);
@@ -79,14 +79,17 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     assert.match(run(r, 1, 'brief'), /^ERROR: Journey sign-in is disputed and waits for a person to answer; there is no ticket to build until then: /);
     assert.equal(run(r, 0, 'answer', 'sign-in', '--wrong', 'app', '--note', 'the session length is read in seconds, not minutes'), `A person answered for journey sign-in: the app is wrong. It is building again: fix the app, not the test, from the ticket ${SELF} journeys brief, which now holds the answer; then ${SELF} journeys pass sign-in --test <path>. (journeys answer is a person's step; the orchestrator never runs it.)`);
     writeFile(r, 'e2e/sign-in.spec.ts', 'test("signs in", () => {});\n');
-    assert.match(run(r, 0, 'pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts'), /^Journey sign-in passes with e2e\/sign-in\.spec\.ts\. Build journey search now/);
+    assert.match(run(r, 0, 'pass', 'sign-in', '--test', 'e2e/sign-in.spec.ts'), /^Journey sign-in passes with e2e\/sign-in\.spec\.ts\. No journey command is configured, so no run of the suite was checked\. Build journey search now/);
+    // With no journey command configured, a run is refused with the line to add.
+    assert.equal(run(r, 1, 'run'), 'ERROR: No journey command is configured, so there is nothing to run; add the one command that runs the journey tests to factory/factory.config.json: "journeys": { "command": "<the command>" }.');
     // The file on disk: versioned, as journeysText writes it, with the answer and the tests recorded.
     const text = readFileSync(listPath(r), 'utf8');
     const read = readJourneys(text);
     assert.ok(read.ok && read.list);
     assert.equal(text, journeysText(read.list));
     const file = stored(r);
-    assert.equal(file.version, 1);
+    assert.equal(file.version, 2);
+    assert.equal(file.run, null);
     assert.deepEqual(file.journeys.map((j: { id: string; first: boolean; test: string | null }) => [j.id, j.first, j.test]), [['sign-in', false, 'e2e/sign-in.spec.ts'], ['checkout', true, 'e2e/checkout.spec.ts'], ['search', false, null], ['export', false, null]]);
     assert.deepEqual({ ...file.journeys[0].answer, at: 'x' }, { wrong: 'app', note: 'the session length is read in seconds, not minutes', at: 'x' });
     assert.equal(file.journeys[0].question, 'Is the test wrong or the app? the session expires after one second');
@@ -95,6 +98,53 @@ test('journeys: propose, show, next refused, a person\'s check, one journey at a
     writeFile(r, 'again.json', JSON.stringify([entry('checkout', 'Pay for a cart'), entry('refund', 'Refund an order')]));
     assert.match(run(r, 0, 'propose', '--again', '--file', 'again.json'), /\(1 passing journey kept\)/);
     assert.deepEqual(statuses(r), ['checkout:passing', 'refund:proposed']);
+  } finally { r.cleanup(); }
+});
+
+test('journeys run: the configured command runs in the main checkout, the last run is stored, and pass rests on it', () => {
+  const r = makeRepo({ journeyTests: ['e2e/**'], journeys: { command: 'node suite.js' } });
+  try {
+    // The suite: prints a line and fails while a marker file is there. Untracked files leave the tree clean.
+    writeFile(r, 'suite.js', 'const fs = require("fs"); console.log("journey suite output"); process.exit(fs.existsSync("SUITE_FAILS") ? 1 : 0);\n');
+    writeFile(r, 'e2e/checkout.spec.ts', 'test("pays", () => {});\n');
+    writeFile(r, 'proposal.json', JSON.stringify(PROPOSAL.slice(0, 2)));
+    assert.match(run(r, 1, 'run'), /^ERROR: There is no journey list yet; propose one first: /);
+    run(r, 0, 'propose', '--file', 'proposal.json');
+    assert.match(run(r, 1, 'run'), /^ERROR: No journey is built before a person checks the list: /);
+    run(r, 0, 'check', '--first', 'checkout');
+    run(r, 0, 'start', 'checkout');
+    const pass = ['pass', 'checkout', '--test', 'e2e/checkout.spec.ts'];
+    assert.equal(run(r, 1, ...pass), `ERROR: A journey passes only on a passing run of the journey suite, and none is recorded; run it first: ${SELF} journeys run.`);
+    const head = () => r.g('rev-parse', 'HEAD').trim();
+    const short = () => head().slice(0, 12);
+    // A failing run: its output, the line, exit 1, and the run stored.
+    writeFile(r, 'SUITE_FAILS', '');
+    const failed = run(r, 1, 'run');
+    assert.match(failed, new RegExp(`journey suite output\\s+ERROR: Journey suite failed in \\d+\\.\\d s on ${short()}; its output is above\\.\\nNEXT: fix journey checkout's test and run the suite again`));
+    assert.deepEqual([stored(r).run.passed, stored(r).run.commit, stored(r).run.dirty], [false, head(), false]);
+    assert.ok(Number.isSafeInteger(stored(r).run.ms) && Number.isFinite(Date.parse(stored(r).run.at)));
+    assert.equal(run(r, 1, ...pass), `ERROR: The last run of the journey suite failed; fix it and run it again: ${SELF} journeys run.`);
+    // A passing run: one line and the pass to run next; a passing run's output is not printed.
+    rmSync(join(r.root, 'SUITE_FAILS'));
+    const passed = run(r, 0, 'run');
+    assert.match(passed, new RegExp(`^Journey suite passed in \\d+\\.\\d s on ${short()}\\.\\nNEXT: ${SELF} journeys pass checkout --test <path of its test>\\.$`));
+    assert.equal(stored(r).run.passed, true);
+    assert.match(run(r, 0, 'show'), /\nLast run of the journey suite: passed on [^,]+, commit [0-9a-f]{12}\.\nNEXT: /);
+    // A commit after the run makes it stale; uncommitted changes to a tracked file make the next run dirty.
+    r.g('commit', '-q', '--allow-empty', '-m', 'later');
+    assert.match(run(r, 1, ...pass), /^ERROR: The last run of the journey suite was on commit [0-9a-f]{12}, not the current one; run it again: /);
+    writeFileSync(join(r.root, 'README.md'), '# changed\n');
+    assert.match(run(r, 0, 'run'), /\nThe working tree had uncommitted changes to tracked files, so journeys pass will not rest on this run\.\nNEXT: commit the changes, then run it again: /);
+    assert.equal(run(r, 1, ...pass), `ERROR: The last run of the journey suite was on uncommitted changes; commit and run again: ${SELF} journeys run.`);
+    r.g('checkout', '--', 'README.md');
+    // A fresh passing run on HEAD, with the list committed and then changed by a run, as in a project that commits it: not dirty, and the pass is accepted.
+    r.g('add', 'factory/memory/journeys.json');
+    r.g('commit', '-q', '-m', 'the journey list');
+    run(r, 0, 'run');
+    run(r, 0, 'run');
+    assert.equal(stored(r).run.dirty, false);
+    assert.match(run(r, 0, ...pass), /^Journey checkout passes with e2e\/checkout\.spec\.ts\. Build journey sign-in now/);
+    assert.deepEqual(statuses(r), ['sign-in:accepted', 'checkout:passing']);
   } finally { r.cleanup(); }
 });
 

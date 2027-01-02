@@ -232,6 +232,10 @@ export const DEFAULT_CONFIG: Config = {
   // Journey trust (#719): the gate reads each journey test file a job adds (a path matching journeyTests) and flags a
   // fixed wait, structural selectors with no recommended locator, or fewer than two assertion calls. Only a flag; 'off' reads nothing.
   journeyTrust: { mode: 'flag' },
+  // The journey suite (#722): the one shell command that runs the journey tests ('' is none), which `journeys run` runs
+  // in the main checkout as a check's command is run, with the services up, stopped after timeoutMs (30 minutes).
+  // With a command set, `journeys pass` needs a passing run on HEAD with a clean tree.
+  journeys: { command: '', timeoutMs: 1800000 },
   // Names that decide whether a job skips a human, a reviewer or a stage (lesson L10), and the Markdown readers
   // whose output those decisions read (this replaces lesson L8). A spec or diff naming one, or a spec whose Plan names a function and its file where one of them uses it (planCallers), needs Boundary probes.
   // Hand-maintained: a new function or config key that decides a skip, or a new reader of the factory's Markdown, must be added here.

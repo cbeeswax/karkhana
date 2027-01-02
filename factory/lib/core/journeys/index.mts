@@ -9,3 +9,7 @@ export { JOURNEYS_USAGE, decideJourneysLine, journeysUnreadable, journeysWriteFa
 export type { JourneysStep } from './command.mts';
 export { decideJourneysBrief, journeyTicket } from './ticket.mts';
 export type { JourneyTicket } from './ticket.mts';
+export { JOURNEY_COMMAND_CAP, JOURNEY_TIMEOUT, journeyRunRefusal, journeysCommand, journeysConfigProblems, journeysTimeoutMs } from './config.mts';
+export type { JourneyRun, JourneyRunRule } from './config.mts';
+export { decideJourneysRun, journeysRunLines, recordJourneysRun } from './run.mts';
+export type { JourneysRunPlan } from './run.mts';

@@ -2,6 +2,7 @@
 import { journeyGlobs, matchesAny } from '../paths.mts';
 import { scanSecrets } from '../secrets.mts';
 import { JOURNEYS_NAME, JOURNEY_CAPS, checkProposal, isJourneyId, journeyTextProblems } from './list.mts';
+import { journeyRunRefusal, journeysCommand, shortCommit } from './config.mts';
 import type { Journey, JourneyAnswer, JourneyList, JourneyStatus } from './list.mts';
 
 // ---------------------------------------------------------------- the journey list's steps (#722)
@@ -29,7 +30,12 @@ export type JourneyRule =
   | 'nothing-kept'
   | 'test-path'
   | 'test-missing'
-  | 'test-unlisted';
+  | 'test-unlisted'
+  | 'no-command'
+  | 'run-missing'
+  | 'run-failed'
+  | 'run-stale'
+  | 'run-dirty';
 
 /** A refused step: its rule and the one sentence the command stops with. */
 export interface JourneyRefusal {
@@ -69,7 +75,7 @@ function disputeWaits(list: JourneyList, self: string): JourneyRefusal | null {
 /**
  * `propose`: stores a proposed list, every journey `proposed`, and clears `checked`. Refused with every problem when the
  * proposal breaks a rule, while a dispute waits, and once a person checked the list unless `again`, which keeps each
- * `passing` journey whose id is still proposed (its test and first mark with it).
+ * `passing` journey whose id is still proposed (its test and first mark with it). The last run of the suite is kept.
  * Requires: list is the stored list or null; proposal is the parsed file; self names the job program.
  * Ensures: a save holds only proposed journeys and kept passing ones, checked null; never throws.
  */
@@ -90,7 +96,7 @@ export function decideJourneysPropose(list: JourneyList | null, proposal: unknow
   });
   const still = journeys.filter((j) => j.status === 'passing').length;
   const keptNote = still ? ` (${plural(still, 'passing journey')} kept)` : '';
-  return { kind: 'save', list: { checked: null, journeys }, message: `Stored ${plural(journeys.length, 'proposed journey')} in ${JOURNEYS_NAME}${keptNote}. A person checks the list next, never the orchestrator: ${CHECK_LINE(facts.self)}.` };
+  return { kind: 'save', list: { checked: null, journeys, run: list?.run ?? null }, message: `Stored ${plural(journeys.length, 'proposed journey')} in ${JOURNEYS_NAME}${keptNote}. A person checks the list next, never the orchestrator: ${CHECK_LINE(facts.self)}.` };
 }
 
 /**
@@ -116,7 +122,7 @@ export function decideJourneysCheck(list: JourneyList | null, input: { readonly 
     first: j.id === first,
   }));
   const accepted = journeys.filter((j) => j.status === 'accepted').length;
-  return { kind: 'save', list: { checked: { at: input.now }, journeys }, message: `A person checked the journey list: ${accepted} accepted, ${new Set(input.drops).size} dropped; ${first} is built first. (journeys check is a person's step; the orchestrator never runs it.) Next: ${input.self} journeys next.` };
+  return { kind: 'save', list: { ...list, checked: { at: input.now }, journeys }, message: `A person checked the journey list: ${accepted} accepted, ${new Set(input.drops).size} dropped; ${first} is built first. (journeys check is a person's step; the orchestrator never runs it.) Next: ${input.self} journeys next.` };
 }
 
 /** How a refusal names an id given on the command line: the id when it is well formed, else "the id given". */
@@ -179,9 +185,10 @@ function building(list: JourneyList, id: string, self: string): Journey | Journe
   return journey;
 }
 
-/** What the command found of a test path in the checkout: whether it is a regular file there. */
+/** What the command found: whether the test path is a regular file in the checkout, and HEAD of the main checkout (null outside git). */
 export interface TestFacts {
   readonly present: boolean;
+  readonly head: string | null;
 }
 
 /**
@@ -206,8 +213,10 @@ function patternLine(path: string, globs: readonly string[]): string {
 /**
  * `pass`: the building journey's test passes. Refused for any other journey, for a path that is not a repository path
  * or not a file in the checkout, and for one that matches no `journeyTests` pattern (matchesAny, as the gate reads
- * them), with the line to add to factory/factory.config.json. Records the test; the journey is `passing`.
- * Requires: cfg is the factory config; facts say whether the path is a file in the checkout; self names the job program.
+ * them), with the line to add to factory/factory.config.json. With `journeys.command` set, refused unless the last run
+ * of the suite passed, on HEAD, with a clean tree (journeyRunRefusal); with none, the message says no run was checked.
+ * Records the test; the journey is `passing`.
+ * Requires: cfg is the factory config; facts say whether the path is a file in the checkout and name HEAD; self names the job program.
  * Ensures: a save changes only that journey, to passing with its test; never throws.
  */
 export function decideJourneysPass(list: JourneyList | null, input: { readonly id: string; readonly test: string; readonly cfg: unknown; readonly self: string }, facts: TestFacts): JourneyRefusal | JourneySave {
@@ -219,9 +228,13 @@ export function decideJourneysPass(list: JourneyList | null, input: { readonly i
   if (!facts.present) return refuse('test-missing', `${path} is not a file in the checkout; write the journey's test there first.`);
   const globs = journeyGlobs(input.cfg);
   if (!matchesAny(path, globs)) return refuse('test-unlisted', `${path} matches no journeyTests pattern, so the gate would not hold it as a journey test; add this line to factory/factory.config.json: ${patternLine(path, globs)}.`);
+  const command = journeysCommand(input.cfg);
+  const stale = command ? journeyRunRefusal(list.run, facts.head, input.self) : null;
+  if (stale) return refuse(stale.rule, stale.message);
   const saved = with_(list, input.id, (j) => ({ ...j, status: 'passing', test: path }));
   const next = decideJourneysNext(saved, input.self);
-  return { kind: 'save', list: saved, message: `Journey ${input.id} passes with ${path}. ${next.message}` };
+  const unchecked = command ? '' : ' No journey command is configured, so no run of the suite was checked.';
+  return { kind: 'save', list: saved, message: `Journey ${input.id} passes with ${path}.${unchecked} ${next.message}` };
 }
 
 /**
@@ -279,6 +292,7 @@ export function journeysShowLines(list: JourneyList | null, self: string): strin
       lines.push(`  - ${j.id}: ${j.title}${extra.length ? ` (${extra.join('; ')})` : ''}`);
     }
   }
+  if (list.run) lines.push(`Last run of the journey suite: ${list.run.passed ? 'passed' : 'failed'} on ${list.run.at}, commit ${shortCommit(list.run.commit)}${list.run.dirty ? ', on uncommitted changes' : ''}.`);
   const next = decideJourneysNext(list, self);
   lines.push(`NEXT: ${list.checked ? next.message : `a person checks the list, never the orchestrator: ${CHECK_LINE(self)}`}`);
   return lines;

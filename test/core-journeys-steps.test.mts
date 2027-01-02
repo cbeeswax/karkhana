@@ -25,7 +25,7 @@ const NOW = '2027-01-01T00:00:00.000Z';
 const CFG = { journeyTests: ['e2e/**'] };
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Journey ${id}`, why: 'It wakes someone at night.', failures: ['it breaks'], ...extra });
 const journey = (id: string, extra: Partial<Journey> = {}): Journey => ({ ...entry(id), status: 'accepted', first: false, test: null, question: null, answer: null, ...extra });
-const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys });
+const checkedList = (...journeys: Journey[]): JourneyList => ({ checked: { at: NOW }, journeys, run: null });
 
 /** The saved list of a decision the test expects to save. */
 function saved(d: JourneyRefusal | JourneySave): JourneyList {
@@ -41,7 +41,7 @@ function ruleOf(d: { kind: string }): string {
 const statuses = (list: JourneyList) => list.journeys.map((j) => [j.id, j.status]);
 const propose = (list: JourneyList | null, value: unknown, again = false) => decideJourneysPropose(list, value, { again, self: SELF });
 const check = (list: JourneyList | null, drops: string[] = [], first?: string) => decideJourneysCheck(list, { drops, first, now: NOW, self: SELF });
-const pass = (list: JourneyList | null, id: string, t: string, present = true, cfg: unknown = CFG) => decideJourneysPass(list, { id, test: t, cfg, self: SELF }, { present });
+const pass = (list: JourneyList | null, id: string, t: string, present = true, cfg: unknown = CFG) => decideJourneysPass(list, { id, test: t, cfg, self: SELF }, { present, head: null });
 
 test('propose stores every journey proposed and clears checked; the message names the person\'s check', () => {
   const d = propose(null, [entry('login'), entry('checkout', { first: true })]);
@@ -142,7 +142,7 @@ test('pass: only the building journey, with a file in the checkout that matches 
   const d = pass(list, 'a', 'e2e\\a.spec.ts');
   const after = saved(d);
   assert.deepEqual(after.journeys[0], journey('a', { status: 'passing', first: true, test: 'e2e/a.spec.ts' }));
-  assert.equal(d.message, `Journey a passes with e2e/a.spec.ts. Build journey b now: Journey b. Run: ${SELF} journeys start b.`);
+  assert.equal(d.message, `Journey a passes with e2e/a.spec.ts. No journey command is configured, so no run of the suite was checked. Build journey b now: Journey b. Run: ${SELF} journeys start b.`);
   const outside = pass(list, 'a', 'tests/ui/a.spec.ts');
   assert.equal(ruleOf(outside), 'test-unlisted');
   assert.equal(outside.kind === 'refuse' && outside.message, 'tests/ui/a.spec.ts matches no journeyTests pattern, so the gate would not hold it as a journey test; add this line to factory/factory.config.json: "journeyTests": ["e2e/**","tests/ui/**"].');
@@ -224,7 +224,7 @@ test('the command line: each step and its flags, and a usage refusal for anythin
   assert.deepEqual(line('dispute', 'a', '--reason', 'r'), { kind: 'dispute', id: 'a', reason: 'r' });
   assert.deepEqual(line('answer', 'a', '--wrong', 'app', '--note', 'n'), { kind: 'answer', id: 'a', wrong: 'app', note: 'n' });
   const message = (...argv: string[]) => { const d = line(...argv); return d.kind === 'refuse' ? [d.rule, d.message] : d.kind; };
-  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
+  assert.deepEqual(message(), ['usage', 'Usage: journeys propose --file <json file> [--again] | show | check [--drop <id>]... [--first <id>] | next | start <id> | brief | run | pass <id> --test <path> | dispute <id> --reason "<one line>" | answer <id> --wrong test|app [--note "<one line>"]']);
   assert.deepEqual(message('secretword')[0], 'usage');
   assert.ok(!String(message('secretword')[1]).includes('secretword'));
   assert.equal(message('start')[1]?.startsWith('journeys start needs one journey id.'), true);
