@@ -45,6 +45,11 @@ export interface ShWithinResult {
   timedOut: boolean;
 }
 
+/** What shWithinKept gives: as sh, and whether the time ran out. */
+export interface ShKeptResult extends ShResult {
+  timedOut: boolean;
+}
+
 /** What readConfigAt gives: the parsed config file, or why it could not be read. */
 export interface ConfigAt {
   cfg: unknown;
@@ -312,12 +317,13 @@ export function runNodeScript(script: string, cwd: string, timeoutMs: number): v
 
 // The child that runs shWithin's command: it starts the command through the shell (its own process group outside
 // Windows) and, when the time is up, ends the whole tree, as the headless runner's killTree does, then exits 124.
-// Killing only the shell would leave a looping test process running.
+// Killing only the shell would leave a looping test process running. A third argument `keep` passes the command's
+// output through to the child's own, for shWithinKept.
 const WITHIN = [
   "const { spawn, execFileSync } = require('node:child_process');",
-  'const [ms, cmd] = process.argv.slice(1);',
+  'const [ms, cmd, keep] = process.argv.slice(1);',
   "const win = process.platform === 'win32';",
-  "const child = spawn(cmd, { shell: true, stdio: 'ignore', detached: !win });",
+  "const child = spawn(cmd, { shell: true, stdio: keep === 'keep' ? ['ignore', 'inherit', 'inherit'] : 'ignore', detached: !win });",
   'const timer = setTimeout(() => {',
   "  try { if (win) execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch {}",
   '  process.exit(124);',
@@ -336,6 +342,18 @@ export function shWithin(cmd: string, cwd: string | undefined, timeoutMs: number
   const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd], { cwd, stdio: 'ignore', timeout: timeoutMs + 60000, env: checkEnv() });
   const code = r.status === null ? 1 : r.status;
   return { code, ms: Date.now() - started, timedOut: code === 124 };
+}
+
+/**
+ * shWithin that keeps the output, as sh does (#722): the user-configured command runs through the shell with the
+ * checks' environment (checkEnv), stdout and stderr joined; when `timeoutMs` passes, the command and every process it
+ * started are ended and `timedOut` says so (its code is then 124).
+ */
+export function shWithinKept(cmd: string, cwd: string | undefined, timeoutMs: number): ShKeptResult {
+  const started = Date.now();
+  const r = spawnSync(process.execPath, ['-e', WITHIN, String(timeoutMs), cmd, 'keep'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs + 60000, env: checkEnv(), windowsHide: true });
+  const code = r.status === null ? 1 : r.status;
+  return { code, out: `${r.stdout || ''}${r.stderr || ''}`, ms: Date.now() - started, timedOut: code === 124 };
 }
 
 /**

@@ -2,13 +2,14 @@
 import { scanSecrets } from '../secrets.mts';
 import { isPlain } from '../values.mts';
 import { NOTE_CONTROL, codePoints, personalData } from '../context/notes.mts';
+import type { JourneyRun } from './config.mts';
 
 // ---------------------------------------------------------------- the journey list (#722)
 
 // factory/memory/journeys.json: a project's critical journeys, the ones a failure of would wake someone at night, with
 // the ways each can fail; a person checks the list, then the journeys are built one at a time. `job.mjs journeys` is the
 // only writer; everything it decides is in this area.
-export const JOURNEYS_VERSION = 1;
+export const JOURNEYS_VERSION = 2;
 export const JOURNEYS_NAME = 'factory/memory/journeys.json';
 export const JOURNEYS_MAX = 30;
 const FAILURES_MAX = 5;
@@ -40,10 +41,11 @@ export interface Journey {
   answer: JourneyAnswer | null;
 }
 
-/** The journey list: when a person checked it (null before), and the journeys in the order proposed. */
+/** The journey list: when a person checked it (null before), the journeys in the order proposed, and the last run of the journey suite (null before). */
 export interface JourneyList {
   checked: { at: string } | null;
   journeys: Journey[];
+  run: JourneyRun | null;
 }
 
 /** One proposed journey, as `journeys propose --file` reads it. */
@@ -180,11 +182,30 @@ function asJourney(entry: Record<string, unknown>): Journey | null {
   return { id, title, why, failures: failures.filter((f): f is string => typeof f === 'string'), status: s, first, test: typeof test === 'string' ? test : null, question: typeof question === 'string' ? question : null, answer: a };
 }
 
+const RUN_KEYS: readonly (keyof JourneyRun)[] = ['at', 'commit', 'passed', 'ms', 'dirty'];
+
+/** The stored run when `value` is one: exactly its keys, a date as toISOString writes it, a 40- or 64-digit lower-case hex commit, booleans and a whole number of milliseconds; null otherwise. */
+function asRun(value: unknown): JourneyRun | null {
+  if (!isPlain(value) || Object.keys(value).length !== RUN_KEYS.length || !RUN_KEYS.every((k) => Object.hasOwn(value, k))) return null;
+  const { at, commit, passed, ms, dirty } = value;
+  if (typeof at !== 'string' || !isDate(at) || new Date(at).toISOString() !== at) return null;
+  if (typeof commit !== 'string' || (commit.length !== 40 && commit.length !== 64) || !/^[0-9a-f]+$/.test(commit)) return null;
+  if (typeof passed !== 'boolean' || typeof dirty !== 'boolean' || typeof ms !== 'number' || !Number.isSafeInteger(ms) || ms < 0) return null;
+  return { at, commit, passed, ms, dirty };
+}
+
+/** The version problem of a stored list, or null for version 1 or 2. */
+function versionProblem(version: unknown): string | null {
+  if (version === 1 || version === JOURNEYS_VERSION) return null;
+  if (typeof version === 'number' && Number.isSafeInteger(version) && version > JOURNEYS_VERSION) return `version ${version} was written by a newer factory; this one reads versions 1 and ${JOURNEYS_VERSION}`;
+  return `version is neither 1 nor ${JOURNEYS_VERSION}`;
+}
+
 /**
  * Reads journeys.json's text: the list, null (no file) when text is null, or the first problem found, the whole file
- * refused. A problem never quotes the file.
+ * refused. A problem never quotes the file. A version 1 file, written before runs were kept, reads with no run.
  * Requires: text is the file's text, or null when there is no file.
- * Ensures: ok only for version 1 with a valid checked stamp, at most 30 valid journeys, unique ids, at most one first and at most one building or disputed; never throws.
+ * Ensures: ok only for version 1 (no run key) or 2 (a run key, null or a valid run) with a valid checked stamp, at most 30 valid journeys, unique ids, at most one first and at most one building or disputed; never throws.
  */
 export function readJourneys(text: unknown): JourneysRead {
   const refuse = (problem: string): JourneysRead => ({ ok: false, problem });
@@ -195,9 +216,12 @@ export function readJourneys(text: unknown): JourneysRead {
     try { store = JSON.parse(text); } catch { return refuse('not valid JSON'); }
     if (!isPlain(store)) return refuse('the top level is not an object');
     const { version, checked, journeys } = store;
-    if (version !== JOURNEYS_VERSION) {
-      return refuse(typeof version === 'number' && Number.isSafeInteger(version) && version > JOURNEYS_VERSION ? `version ${version} was written by a newer factory; this one reads version ${JOURNEYS_VERSION}` : `version is not ${JOURNEYS_VERSION}`);
-    }
+    const wrong = versionProblem(version);
+    if (wrong !== null) return refuse(wrong);
+    if (version === 1 && Object.hasOwn(store, 'run')) return refuse('a version 1 file holds no run');
+    if (version === JOURNEYS_VERSION && !Object.hasOwn(store, 'run')) return refuse('run is missing; it is null or the last run');
+    const run = version === JOURNEYS_VERSION && store.run !== null ? asRun(store.run) : null;
+    if (version === JOURNEYS_VERSION && store.run !== null && run === null) return refuse('run is neither null nor a run with at, commit, passed, ms and dirty');
     if (checked !== null && !(isPlain(checked) && isDate(checked.at))) return refuse('checked is neither null nor { at } with a date');
     if (!Array.isArray(journeys)) return refuse('journeys is not a list');
     const entries: readonly unknown[] = journeys;
@@ -217,19 +241,20 @@ export function readJourneys(text: unknown): JourneysRead {
     if (list.filter((j) => j.status === 'building' || j.status === 'disputed').length > 1) return refuse('more than one journey is building or disputed');
     if (checked === null && list.some((j) => j.status !== 'proposed' && j.status !== 'passing')) return refuse('the list is not checked, yet a journey is past proposed');
     if (checked !== null && list.some((j) => j.status === 'proposed')) return refuse('the list is checked, yet a journey is still proposed');
-    return { ok: true, list: { checked: isPlain(checked) && typeof checked.at === 'string' ? { at: checked.at } : null, journeys: list } };
+    return { ok: true, list: { checked: isPlain(checked) && typeof checked.at === 'string' ? { at: checked.at } : null, journeys: list, run } };
   } catch {
     return refuse('the file cannot be read');
   }
 }
 
 /**
- * journeys.json's text for a list: 2-space JSON and a trailing newline, the version first, each journey with only the
- * keys of the format in a fixed order.
+ * journeys.json's text for a list: 2-space JSON and a trailing newline, the version (2) first, each journey with only
+ * the keys of the format in a fixed order, and the last run (null when there is none) at the end.
  * Requires: list is a JourneyList.
  * Ensures: readJourneys of the result gives the list back; never throws.
  */
 export function journeysText(list: JourneyList): string {
   const journeys = list.journeys.map((j) => Object.fromEntries(JOURNEY_KEYS.map((k) => [k, j[k]])));
-  return `${JSON.stringify({ version: JOURNEYS_VERSION, checked: list.checked, journeys }, null, 2)}\n`;
+  const run = list.run === null ? null : Object.fromEntries(RUN_KEYS.map((k) => [k, list.run?.[k]]));
+  return `${JSON.stringify({ version: JOURNEYS_VERSION, checked: list.checked, journeys, run }, null, 2)}\n`;
 }

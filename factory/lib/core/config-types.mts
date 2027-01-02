@@ -224,6 +224,8 @@ export interface Config {
   journeyTests: string[];
   /** The gate's check of each journey test a job adds (#719): 'flag' lists a fixed wait, structural selectors only or fewer than two assertions; 'off' reads nothing. */
   journeyTrust: { mode: 'off' | 'flag' };
+  /** The one shell command that runs the journey suite (#722), '' for none, run by `journeys run` in the main checkout with the services up and stopped after timeoutMs; `journeys pass` rests on its last run. */
+  journeys: { command: string; timeoutMs: number };
   probes: ProbesConfig;
   /** `sources` entries are read by the collector, which checks each as it was written. */
   collect: { label: string; autoQueue: boolean; maxPerRun: number; sources: unknown[] };

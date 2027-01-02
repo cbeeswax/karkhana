@@ -1,6 +1,7 @@
 // Part of factory/lib/core.mts, split by area. Callers import from core.mts, not from here.
 import { journeyGlobs } from '../paths.mts';
 import { JOURNEYS_NAME } from './list.mts';
+import { journeysCommand } from './config.mts';
 import { decideJourneysNext } from './steps.mts';
 import type { Journey, JourneyList } from './list.mts';
 import type { JourneyRefusal } from './steps.mts';
@@ -10,7 +11,8 @@ import type { JourneyRefusal } from './steps.mts';
 // `journeys brief`: the ticket that builds the building journey's test as an ordinary job. The body holds the testing
 // article's criteria for a journey test and is built only from the journey's stored fields, which readJourneys and
 // checkProposal already checked (one line each, within its cap, no secret, no personal data), and from the config's
-// journeyTests patterns, which `journeys pass` prints the same way.
+// journeyTests patterns, which `journeys pass` prints the same way, and from `journeys.command`, which the config check
+// holds to one line of at most 300 characters.
 
 /** The source the ticket's criteria come from. */
 const SOURCE = 'Addy Osmani, "Testing for coding agents", 2026-12-20, https://addyo.substack.com/p/testing-for-coding-agents';
@@ -30,6 +32,11 @@ function placeCriterion(globs: readonly string[]): string {
   return `The test file is placed where a \`journeyTests\` pattern matches it: ${globs.map((g) => `\`${g}\``).join(', ')}.`;
 }
 
+/** The acceptance criterion on how the test runs: with the configured journey command, or the project's existing test command. */
+function runCriterion(command: string): string {
+  return command ? `The test runs with the project's journey command, \`${command}\`, with no manual step.` : 'The test runs with the project\'s existing test command, with no manual step.';
+}
+
 /** The paragraph on a person's answer to an earlier dispute, or none. */
 function answerLines(journey: Journey): string[] {
   const a = journey.answer;
@@ -43,10 +50,11 @@ function answerLines(journey: Journey): string[] {
 /**
  * The ticket that builds one journey's test as an ordinary job: the title `Journey test: <title>` and a Markdown body
  * with what to write and why, the ways it can fail, the testing article's acceptance criteria (the test file placed
- * where a journeyTests pattern of cfg matches it, or a person adds one), what to do when the test fails, a person's
+ * where a journeyTests pattern of cfg matches it, or a person adds one, and run by cfg's journey command when one is
+ * set), what to do when the test fails, a person's
  * answer to an earlier dispute when one is recorded, and the trace to the article and the journey list.
  * Requires: journey is a stored journey, as readJourneys gives it; cfg is the factory config.
- * Ensures: the same text for the same input; only the journey's stored fields and the config's patterns are quoted; never throws.
+ * Ensures: the same text for the same input; only the journey's stored fields, the config's patterns and its journey command are quoted; never throws.
  */
 export function journeyTicket(journey: Journey, cfg: unknown): { readonly title: string; readonly body: string } {
   const criteria = [
@@ -55,7 +63,7 @@ export function journeyTicket(journey: Journey, cfg: unknown): { readonly title:
     'The test creates (seeds) the data it needs, and does not depend on data another test left behind.',
     'The test waits for a condition, never for a fixed time.',
     'The test finds elements by role, label or test id, not by page structure.',
-    'The test runs with the project\'s existing test command, with no manual step.',
+    runCriterion(journeysCommand(cfg)),
     placeCriterion(journeyGlobs(cfg)),
     'The change adds the test and what it needs to run (framework setup, seed helpers), and does not change the application\'s behaviour to make the test pass.',
   ];
@@ -86,7 +94,8 @@ export function journeyTicket(journey: Journey, cfg: unknown): { readonly title:
 
 /**
  * `brief`: the ticket for the one building journey, as the lines to print: `TITLE:`, `BODY:` and the body, then a
- * `NEXT:` line that says to start a job from it with `create --title --body`, then `journeys pass` when it merges or
+ * `NEXT:` line that says to start a job from it with `create --title --body`, then (after `journeys run` when cfg sets a
+ * journey command) `journeys pass` when it merges or
  * `journeys dispute` when it blocks because the new test fails. Read-only. Refused with no list, before a person
  * checked it, while a journey is disputed, and when no journey is building.
  * Requires: list is the stored list or null; cfg is the factory config; self names the job program.
@@ -100,6 +109,6 @@ export function decideJourneysBrief(list: JourneyList | null, cfg: unknown, self
   if (!journey) return { kind: 'refuse', rule: 'not-building', message: `No journey is building, so there is no ticket; run ${self} journeys next, then ${self} journeys start <id> for the journey it names.` };
   const { title, body } = journeyTicket(journey, cfg);
   const id = journey.id;
-  const nextLine = `NEXT: start a job from this ticket and run it like any other job: ${self} create --title "<the TITLE text>" --body "<the BODY text>". When that job merges: ${self} journeys pass ${id} --test <path of the new test>. If it blocks because the new test fails and the application looks wrong: ${self} journeys dispute ${id} --reason "<one line>".`;
+  const nextLine = `NEXT: start a job from this ticket and run it like any other job: ${self} create --title "<the TITLE text>" --body "<the BODY text>". When that job merges: ${journeysCommand(cfg) ? `${self} journeys run, then ` : ''}${self} journeys pass ${id} --test <path of the new test>. If it blocks because the new test fails and the application looks wrong: ${self} journeys dispute ${id} --reason "<one line>".`;
   return { kind: 'ticket', id, title, body, lines: [`TITLE: ${title}`, 'BODY:', ...body.split('\n'), nextLine] };
 }

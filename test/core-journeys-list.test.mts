@@ -72,14 +72,15 @@ test('journeyTextProblems: a value that is not text, and a clean one', () => {
 });
 
 test('journeysText and readJourneys: the file round-trips, version first, keys in a fixed order', () => {
-  const list: JourneyList = { checked: { at: '2027-01-01T00:00:00.000Z' }, journeys: [journey('login', { first: true, status: 'passing', test: 'e2e/login.spec.ts' }), journey('checkout', { status: 'disputed', question: 'Is the test wrong or the app? The total is off.' }), journey('search', { status: 'dropped' })] };
+  const list: JourneyList = { checked: { at: '2027-01-01T00:00:00.000Z' }, journeys: [journey('login', { first: true, status: 'passing', test: 'e2e/login.spec.ts' }), journey('checkout', { status: 'disputed', question: 'Is the test wrong or the app? The total is off.' }), journey('search', { status: 'dropped' })], run: null };
   const text = journeysText(list);
-  assert.ok(text.startsWith('{\n  "version": 1,\n  "checked": {\n'));
+  assert.ok(text.startsWith('{\n  "version": 2,\n  "checked": {\n'));
+  assert.ok(text.endsWith('  "run": null\n}\n'));
   assert.ok(text.endsWith('}\n'));
   assert.deepEqual(Object.keys(JSON.parse(text).journeys[0]), ['id', 'title', 'why', 'failures', 'status', 'first', 'test', 'question', 'answer']);
   assert.deepEqual(readJourneys(text), { ok: true, list });
   assert.deepEqual(readJourneys(null), { ok: true, list: null });
-  const answered = { checked: list.checked, journeys: [journey('login', { status: 'building', answer: { wrong: 'app', note: null, at: '2027-01-01T00:00:00.000Z' } })] };
+  const answered = { checked: list.checked, journeys: [journey('login', { status: 'building', answer: { wrong: 'app', note: null, at: '2027-01-01T00:00:00.000Z' } })], run: null };
   assert.deepEqual(readJourneys(journeysText(answered)), { ok: true, list: answered });
 });
 
@@ -90,8 +91,8 @@ test('readJourneys: a damaged file is refused with its first problem, never quot
   assert.deepEqual(readJourneys('{'), { ok: false, problem: 'not valid JSON' });
   assert.deepEqual(readJourneys(7), { ok: false, problem: 'the file is not text' });
   assert.deepEqual(readJourneys('[]'), { ok: false, problem: 'the top level is not an object' });
-  assert.deepEqual(bad({ version: 2 }), { ok: false, problem: 'version 2 was written by a newer factory; this one reads version 1' });
-  assert.deepEqual(bad({ version: '1' }), { ok: false, problem: 'version is not 1' });
+  assert.deepEqual(bad({ version: 3 }), { ok: false, problem: 'version 3 was written by a newer factory; this one reads versions 1 and 2' });
+  assert.deepEqual(bad({ version: '1' }), { ok: false, problem: 'version is neither 1 nor 2' });
   assert.deepEqual(bad({ checked: { at: 'soon' } }), { ok: false, problem: 'checked is neither null nor { at } with a date' });
   assert.deepEqual(bad({ journeys: {} }), { ok: false, problem: 'journeys is not a list' });
   assert.deepEqual(j({ status: 'done' }), { ok: false, problem: 'journey 1 (login): status is not one of proposed, accepted, dropped, building, passing, disputed' });
